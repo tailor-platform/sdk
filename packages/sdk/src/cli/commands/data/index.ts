@@ -1,8 +1,8 @@
-import { defineCommand } from "@politty/zod";
+import { defineAppCommand } from "#/cli/args/command";
 import { cloneCommand } from "./clone";
 import { operationCommand } from "./operation";
 
-export const dataCommand = defineCommand({
+export const dataCommand = defineAppCommand({
   name: "data",
   description: "Manage application data across workspaces.",
   subCommands: {

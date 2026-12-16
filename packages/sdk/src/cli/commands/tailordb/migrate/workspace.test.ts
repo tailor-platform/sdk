@@ -154,10 +154,10 @@ describe("tailordb migration commands with a workspace config", () => {
     });
     stubProjectEnv(template);
     using _logs = silenceCommandLogs();
-    await generate({ configPath: templateConfig, yes: true });
+    await generate({ configPath: templateConfig, confirm: () => true });
     fs.rmSync(path.join(template, "db", "ledger", "table.ts"));
     fs.writeFileSync(path.join(template, "db", "ledger", "entry.ts"), ENTRY_WITH_NOTE);
-    await generate({ configPath: templateConfig, yes: true });
+    await generate({ configPath: templateConfig, confirm: () => true });
     vi.unstubAllEnvs();
   });
 

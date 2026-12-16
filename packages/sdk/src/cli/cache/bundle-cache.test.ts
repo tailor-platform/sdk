@@ -2,7 +2,15 @@ import * as fs from "node:fs";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
-import { computeBundlerContextHash, createBundleCache, withCache } from "./bundle-cache";
+import { collectWarnings, reportWarning, resetPrintedWarnings } from "#/cli/errors/warnings";
+import { logger } from "#/cli/ui/logger";
+import {
+  type BundleCache,
+  computeBundlerContextHash,
+  createBundleCache,
+  withCache,
+} from "./bundle-cache";
+import { createCacheManager } from "./manager";
 import { createCacheStore } from "./store";
 
 let tmpDir: string;
@@ -502,6 +510,99 @@ describe("withCache", () => {
     expect(firstCallArgs[0]).toHaveLength(1);
     expect(store.getEntry("resolver:myResolver")).toBeDefined();
     expect(result.code).toBe("built output");
+  });
+
+  test("reports the warnings of a restored bundle again, once per key", async () => {
+    using warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    const sourceFile = writeFile("src/adapter.ts", "export default {}");
+    const warning = {
+      type: "httpAdapterBundleLarge",
+      message: "large",
+      context: {
+        name: "big",
+        kind: "input",
+        file: sourceFile,
+        byteLength: 70000,
+        recommendedBytes: 65536,
+      },
+    } as const;
+    const build = async () => {
+      reportWarning(warning, { onceKey: "httpAdapterBundleLarge:big" });
+      return builtBundle("built output");
+    };
+    const bundle = (cache: BundleCache, run: typeof build) =>
+      withCache({
+        cache,
+        kind: "http-adapter-input",
+        name: "big",
+        sourceFile,
+        contextHash: undefined,
+        build: run,
+      });
+
+    const firstRun = createCacheManager({ sdkVersion: "1.0.0", cacheDir });
+    const first = await collectWarnings(async () => {
+      await bundle(firstRun.bundleCache, build);
+      await bundle(firstRun.bundleCache, build);
+    });
+    firstRun.finalize();
+    resetPrintedWarnings();
+    const rebuild = vi.fn(build);
+    const secondRun = createCacheManager({ sdkVersion: "1.0.0", cacheDir });
+    const second = await collectWarnings(async () => {
+      await bundle(secondRun.bundleCache, rebuild);
+      await bundle(secondRun.bundleCache, rebuild);
+    });
+
+    expect(first.warnings).toEqual([warning]);
+    expect(rebuild).not.toHaveBeenCalled();
+    expect(second.warnings).toEqual([warning]);
+    expect(warn.mock.calls).toEqual([["large"], ["large"]]);
+  });
+
+  test.each([
+    { case: "a warning without a type", stored: { warning: { message: "large" } } },
+    {
+      case: "a warning without a message",
+      stored: { warning: { type: "httpAdapterBundleLarge" } },
+    },
+    {
+      case: "a suggestion that is not a string",
+      stored: { warning: { type: "httpAdapterBundleLarge", message: "large", suggestion: 1 } },
+    },
+    {
+      case: "a context that is not an object",
+      stored: { warning: { type: "httpAdapterBundleLarge", message: "large", context: 1 } },
+    },
+    {
+      case: "a onceKey that is not a string",
+      stored: { warning: { type: "httpAdapterBundleLarge", message: "large" }, onceKey: 1 },
+    },
+  ])("rebuilds a bundle whose cache entry holds $case", async ({ stored }) => {
+    const sourceFile = writeFile("src/adapter.ts", "export default {}");
+    const bundle = (cache: BundleCache, build: () => Promise<ReturnType<typeof builtBundle>>) =>
+      withCache({
+        cache,
+        kind: "http-adapter-input",
+        name: "big",
+        sourceFile,
+        contextHash: undefined,
+        build,
+      });
+    const firstRun = createCacheManager({ sdkVersion: "1.0.0", cacheDir });
+    await bundle(firstRun.bundleCache, async () => builtBundle("built output"));
+    firstRun.finalize();
+    const manifestPath = path.join(cacheDir, "manifest.json");
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+    for (const entry of Object.values<Record<string, unknown>>(manifest.entries)) {
+      entry.warnings = [stored];
+    }
+    fs.writeFileSync(manifestPath, JSON.stringify(manifest));
+
+    const rebuild = vi.fn(async () => builtBundle("rebuilt output"));
+    await bundle(createCacheManager({ sdkVersion: "1.0.0", cacheDir }).bundleCache, rebuild);
+
+    expect(rebuild).toHaveBeenCalledOnce();
   });
 
   test("passes contextHash through to tryRestore and save", async () => {

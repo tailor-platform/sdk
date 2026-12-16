@@ -1,5 +1,7 @@
 import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
+import { errorToJson } from "#/cli/errors/error-json";
 import { CLIError, toError } from "#/cli/errors/errors";
+import { reportWarning } from "#/cli/errors/warnings";
 import { formatNamespaceMigrationHint } from "#/cli/tailordb/migrate/hints";
 import {
   getTablesDeletedAfterCheckpoint,
@@ -117,10 +119,13 @@ export async function commitMigration(
       subcommand: ["sync", formatMigrationNumber(migration.number)],
       namespace: migration.namespace,
     });
-    logger.warn(
-      `Migration checkpoint ${migration.namespace}/${formatMigrationNumber(migration.number)} was committed, but post-checkpoint cleanup failed.` +
+    reportWarning({
+      type: "migrationCleanupFailed",
+      message:
+        `Migration checkpoint ${migration.namespace}/${formatMigrationNumber(migration.number)} was committed, but post-checkpoint cleanup failed.` +
         (phaseSettings.restricted ? " The leftover resources remain locked." : ""),
-    );
+      context: { namespace: migration.namespace, migrationNumber: migration.number },
+    });
     const failure = toError(error);
     throw withErrorDiagnostics(failure, {
       suggestion: [
@@ -160,10 +165,17 @@ async function confirmCheckpointAfterUpdateFailure(
       resourceTrn(flow.migrationContext.workspaceId, "tailordb", migration.namespace),
     );
   } catch (readbackError) {
-    logger.warn(
-      `Could not verify migration checkpoint ${migration.namespace}/${formatMigrationNumber(migration.number)} after its update failed: ` +
+    reportWarning({
+      type: "migrationCheckpointUnconfirmed",
+      message:
+        `Could not verify migration checkpoint ${migration.namespace}/${formatMigrationNumber(migration.number)} after its update failed: ` +
         (readbackError instanceof Error ? readbackError.message : String(readbackError)),
-    );
+      context: {
+        namespace: migration.namespace,
+        migrationNumber: migration.number,
+        error: errorToJson(readbackError).error,
+      },
+    });
     logger.log(
       "Leaving the post-migration schema unchanged to avoid rolling back a committed checkpoint.",
     );
@@ -198,13 +210,20 @@ async function confirmCheckpointAfterUpdateFailure(
       remoteState.inProgress?.kind === "steps" &&
       remoteState.inProgress.number === migration.number &&
       (remoteMigrationNumber ?? 0) === migration.number - 1;
-    logger.warn(
-      `Migration checkpoint ${migration.namespace}/${formatMigrationNumber(migration.number)} could not be confirmed after its update failed; remote remains at ${describeMigrationCheckpoint(remoteMigrationNumber)}. ` +
+    reportWarning({
+      type: "migrationCheckpointUnconfirmed",
+      message:
+        `Migration checkpoint ${migration.namespace}/${formatMigrationNumber(migration.number)} could not be confirmed after its update failed; remote remains at ${describeMigrationCheckpoint(remoteMigrationNumber)}. ` +
         "Leaving the post-migration schema unchanged to avoid rolling back a concurrent deployment. " +
         (resumable
           ? `Deploy again to resume the migration; ${COMPLETED_STEPS_ON_RESUME}.`
           : "Repair the checkpoint before retrying."),
-    );
+      context: {
+        namespace: migration.namespace,
+        migrationNumber: migration.number,
+        remoteCheckpoint: remoteState.number,
+      },
+    });
     throw updateError;
   }
 }

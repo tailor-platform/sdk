@@ -39,6 +39,7 @@ type FakeLoadResult = {
   plugins?: Plugin[];
   application?: Partial<Application>;
   namespaces?: TailorDBNamespaceData[];
+  typeDefinitions?: LoadedConfigFileNamespaces["typeDefinitions"];
 };
 
 function mockLoadResult(result: FakeLoadResult): void {
@@ -50,6 +51,7 @@ function mockLoadResult(result: FakeLoadResult): void {
     },
     services: { tailorDBServices: [], authServices: [], ...result.application },
     namespaces: result.namespaces ?? [],
+    typeDefinitions: result.typeDefinitions,
   } as unknown as LoadedConfigFileNamespaces);
 }
 
@@ -202,6 +204,14 @@ describe("loadSeedContext", () => {
     expect(context.distPath).toBe(path.resolve("/proj", "seed"));
     expect(context.machineUserName).toBeUndefined();
     expect(context.idpUser).toBeNull();
+  });
+
+  test("returns the type definitions generated while loading the config", async () => {
+    const typeDefinitions = { written: true, path: "/proj/tailor.d.ts" } as const;
+    mockLoadResult({ plugins: [seedPluginInstance({ distPath: "./seed" })], typeDefinitions });
+
+    const context = await loadSeedContext();
+    expect(context.typeDefinitions).toEqual(typeDefinitions);
   });
 
   test("keeps an absolute distPath and the configured machine user", async () => {

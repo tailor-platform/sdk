@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { automationLevel, migrationDocMajor, renderMigrationDoc } from "./migration-doc";
-import { NEXT_RELEASE } from "./registry";
+import { allCodemods, NEXT_RELEASE } from "./registry";
 import type { CodemodPackage } from "./types";
 
 function makeCodemod(overrides: Partial<CodemodPackage>): CodemodPackage {
@@ -39,6 +39,13 @@ describe("automationLevel", () => {
 
   test("no scriptPath is Manual", () => {
     expect(automationLevel(makeCodemod({ scriptPath: undefined }))).toBe("Manual");
+  });
+
+  test("a script that only reports is Manual", () => {
+    expect(automationLevel(makeCodemod({ reviewOnly: true, prompt: "do it" }))).toBe("Manual");
+    for (const id of ["v2/forward-relation-name", "v3/cli-static-website-show-progress"]) {
+      expect(automationLevel(allCodemods.find((codemod) => codemod.id === id)!)).toBe("Manual");
+    }
   });
 });
 

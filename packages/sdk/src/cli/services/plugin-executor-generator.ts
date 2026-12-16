@@ -77,7 +77,7 @@ export function generatePluginExecutorFiles(
     generatedFiles.push(filePath);
 
     const relativePath = path.relative(process.cwd(), filePath);
-    logger.log(
+    logger.debug(
       `  Plugin Executor File: ${styles.success(relativePath)} from plugin ${styles.info(info.pluginId)}`,
     );
   }

@@ -1,8 +1,8 @@
-import { defineCommand } from "@politty/zod";
+import { defineAppCommand } from "#/cli/args/command";
 import { listCommand } from "./list";
 import { sendCommand } from "./send";
 
-export const crashReportCommand = defineCommand({
+export const crashReportCommand = defineAppCommand({
   name: "crashreport",
   description: "Manage crash reports.",
   subCommands: {

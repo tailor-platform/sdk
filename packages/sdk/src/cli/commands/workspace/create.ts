@@ -22,12 +22,10 @@ import { cliDeps } from "#/cli/platform/deps";
 import { logger } from "#/cli/ui/logger";
 import { ttlArg, ttlLimit } from "#/cli/workspace/age";
 import {
-  type CreatedWorkspaceInfo,
-  createValidatedWorkspaceWithClient,
   type TtlWriteResult,
   announceUserDefaults,
   pointAtUserDefaults,
-  prepareWorkspaceCreation,
+  runWorkspaceCreation,
 } from "#/cli/workspace/create";
 import { profileNameSchema } from "#/cli/workspace/profile-name";
 import { KNOWN_WORKSPACE_REGIONS } from "#/cli/workspace/regions";
@@ -172,22 +170,23 @@ export const createCommand = defineAppCommand({
       };
     }
 
-    const { client, validated, defaults } = await prepareWorkspaceCreation(cliDeps(args), {
-      name: args.name,
-      region: args.region,
-      deleteProtection: args["delete-protection"],
-      ...locationIds(args),
-      ttl: args.ttl,
-      profile: args.profile,
-    });
-    let workspace: CreatedWorkspaceInfo;
-    try {
-      if (defaults && !logger.jsonMode) announceUserDefaults(defaults);
-      workspace = await createValidatedWorkspaceWithClient(client, validated);
-    } catch (error) {
-      if (defaults) pointAtUserDefaults(error, defaults);
-      throw error;
-    }
+    const workspace = await runWorkspaceCreation(
+      cliDeps(args),
+      {
+        name: args.name,
+        region: args.region,
+        deleteProtection: args["delete-protection"],
+        ...locationIds(args),
+        ttl: args.ttl,
+        profile: args.profile,
+      },
+      {
+        onUserDefaults: (defaults) => {
+          if (!logger.jsonMode) announceUserDefaults(defaults);
+        },
+        onUserDefaultsFailure: pointAtUserDefaults,
+      },
+    );
 
     let profileInfo: ProfileInfo | undefined;
     if (profileSetup) {
@@ -217,7 +216,7 @@ export const createCommand = defineAppCommand({
       }
     }
 
-    const { ttl, ...workspaceOutput } = workspace;
+    const { ttl, warnings, ...workspaceOutput } = workspace;
     if (!logger.jsonMode) {
       logger.success(`Workspace "${workspaceDisplayName(workspace)}" created successfully.`);
       if (ttl?.state === "written") {
@@ -230,6 +229,7 @@ export const createCommand = defineAppCommand({
         ...workspaceOutput,
         ...(ttl ? { ttl: ttlOutput(ttl) } : {}),
         ...(profileInfo ? { profile: profileInfo } : {}),
+        ...(warnings ? { warnings } : {}),
       });
     } else {
       logger.out(workspaceOutput, {

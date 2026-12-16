@@ -1,7 +1,9 @@
 import * as fs from "node:fs";
 import * as path from "pathe";
 import { describe, expect, test } from "vitest";
+import { collectWarnings } from "#/cli/errors/warnings";
 import { extractInlineSourcemap } from "#/cli/function/stack-trace";
+import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { tempCwd } from "#/cli/test-helpers/temp-cwd";
 import { assertDefined } from "#/utils/assert";
 import { bundleExecutors } from "./bundler";
@@ -36,18 +38,28 @@ function writeEncodingExecutor(projectDir: string, packageName: string): void {
 describe("bundleExecutors", () => {
   test("does not throw when no executor files match", async () => {
     using tmp = tempCwd("sdk-bundler-");
+    using _logger = silenceLogger("warn");
     fs.mkdirSync(path.join(tmp.dir, "src/backend/provisioning/executor"), {
       recursive: true,
     });
 
-    await expect(
+    const collected = await collectWarnings(() =>
       bundleExecutors({
         config: {
           files: ["./src/backend/provisioning/executor/*.ts"],
         },
         baseDir: tmp.dir,
       }),
-    ).resolves.toEqual(new Map());
+    );
+
+    expect(collected.value).toEqual(new Map());
+    expect(collected.warnings).toEqual([
+      {
+        type: "serviceFilesNotFound",
+        message: "No executor files found for patterns: ./src/backend/provisioning/executor/*.ts",
+        context: { service: "executor", patterns: ["./src/backend/provisioning/executor/*.ts"] },
+      },
+    ]);
   });
 
   test("rejects an executor that references process.env", async () => {

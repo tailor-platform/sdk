@@ -1,4 +1,6 @@
+import { getEventListeners } from "node:events";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
+import { Code, ConnectError } from "@connectrpc/connect";
 import {
   FunctionExecution_Status,
   FunctionExecutionSchema,
@@ -170,6 +172,53 @@ describe("waitForExecution", () => {
     expect(client.getFunctionExecution).toHaveBeenCalledTimes(2);
 
     await resultPromise;
+  });
+
+  test("takes the poll interval and a signal as options, leaving no timer or listener behind", async () => {
+    const controller = new AbortController();
+    const client = createMockClient({
+      getFunctionExecution: execution(FunctionExecution_Status.RUNNING, "", ""),
+    });
+
+    const resultPromise = waitForExecution(client, "workspace-1", "exec-1", {
+      pollInterval: 100,
+      signal: controller.signal,
+    });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(client.getFunctionExecution).toHaveBeenCalledTimes(2);
+    expect(getEventListeners(controller.signal, "abort")).toHaveLength(1);
+    controller.abort("stopped");
+
+    await expect(resultPromise).rejects.toBe("stopped");
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(client.getFunctionExecution).toHaveBeenCalledTimes(2);
+  });
+
+  test("rejects with the reason of a signal that aborted before the call, without a poll", async () => {
+    const client = createMockClient();
+
+    await expect(
+      waitForExecution(client, "workspace-1", "exec-1", { signal: AbortSignal.abort("stopped") }),
+    ).rejects.toBe("stopped");
+    expect(client.getFunctionExecution).not.toHaveBeenCalled();
+  });
+
+  test("rejects with the signal's reason when it aborts the poll in flight", async () => {
+    const controller = new AbortController();
+    const client = createMockClient({
+      getFunctionExecution: (_request, options) =>
+        new Promise((_resolve, reject) => {
+          options?.signal?.addEventListener("abort", () =>
+            reject(new ConnectError("the operation was aborted", Code.Canceled)),
+          );
+          controller.abort("stopped");
+        }),
+    });
+
+    await expect(
+      waitForExecution(client, "workspace-1", "exec-1", { signal: controller.signal }),
+    ).rejects.toBe("stopped");
   });
 });
 
@@ -414,5 +463,57 @@ describe("executeScript", () => {
         invoker: mockAuthInvoker,
       }),
     ).rejects.toThrow("API error");
+  });
+
+  test.each([
+    { when: "before the call", abortedBefore: true, execScriptCalls: 0 },
+    { when: "while the script starts", abortedBefore: false, execScriptCalls: 1 },
+  ])(
+    "rejects with the signal's reason when it aborts $when",
+    async ({ abortedBefore, execScriptCalls }) => {
+      const controller = new AbortController();
+      if (abortedBefore) controller.abort("stopped");
+      const client = createMockClient({
+        execScript: (_request, options) =>
+          new Promise((_resolve, reject) => {
+            const cancel = () =>
+              reject(new ConnectError("the operation was aborted", Code.Canceled));
+            if (options?.signal?.aborted) cancel();
+            options?.signal?.addEventListener("abort", cancel);
+            controller.abort("stopped");
+          }),
+      });
+
+      await expect(
+        executeScript({
+          client,
+          workspaceId: "workspace-1",
+          name: "test-script.js",
+          code: "code",
+          invoker: mockAuthInvoker,
+          signal: controller.signal,
+        }),
+      ).rejects.toBe("stopped");
+      expect(client.execScript).toHaveBeenCalledTimes(execScriptCalls);
+    },
+  );
+
+  test("stops waiting for the script when the signal aborts", async () => {
+    const controller = new AbortController();
+    const client = createExecScriptMockClient(execution(FunctionExecution_Status.RUNNING, "", ""));
+
+    const resultPromise = executeScript({
+      client,
+      workspaceId: "workspace-1",
+      name: "test-script.js",
+      code: "code",
+      invoker: mockAuthInvoker,
+      signal: controller.signal,
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    controller.abort("stopped");
+
+    await expect(resultPromise).rejects.toBe("stopped");
+    expect(client.getFunctionExecution).toHaveBeenCalledTimes(1);
   });
 });

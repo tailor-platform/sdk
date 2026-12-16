@@ -5,6 +5,7 @@ import {
   createTsconfigLookupCache,
   type TsconfigLookupCache,
 } from "#/cli/bundler/tsconfig-paths-plugin";
+import { recordWarning } from "#/cli/errors/warnings";
 import { loadFilesWithBaseDir, type FileLoadConfig } from "#/cli/services/file-loader";
 import { getModuleExportName, type ASTNode } from "#/cli/services/workflow/ast-utils";
 import { findAllJobs } from "#/cli/services/workflow/job-detector";
@@ -188,17 +189,19 @@ export async function buildStartContext(
       const source = await fs.promises.readFile(file, "utf-8");
       const parsed = parseStartModule(file, source);
       if (parsed.errors) {
-        logger.warn(`Failed to parse workflow file ${file}: ${parsed.errors.join("; ")}`, {
-          mode: "stream",
-        });
+        warnWorkflowFileNotParsed(
+          `Failed to parse workflow file ${file}: ${parsed.errors.join("; ")}`,
+          file,
+          parsed.errors,
+        );
         continue;
       }
       modules.set(normalizeFilePath(file), parsed.bindings);
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error);
-      logger.warn(`Failed to process workflow file ${file}: ${errorMessage}`, {
-        mode: "stream",
-      });
+      warnWorkflowFileNotParsed(`Failed to process workflow file ${file}: ${errorMessage}`, file, [
+        errorMessage,
+      ]);
     }
   }
 
@@ -209,6 +212,11 @@ export async function buildStartContext(
   }
 
   return { modules, baseDir: loaded.baseDir, authNamespace, tsconfigCache, unlistedModules };
+}
+
+function warnWorkflowFileNotParsed(message: string, file: string, errors: string[]): void {
+  logger.warn(message, { mode: "stream" });
+  recordWarning({ type: "workflowFileNotParsed", message, context: { file, errors } });
 }
 
 function sortedTargets(bindings: Map<string, StartTarget>) {

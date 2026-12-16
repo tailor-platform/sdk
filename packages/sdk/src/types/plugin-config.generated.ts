@@ -7,13 +7,13 @@ export type PluginConfigInput = {
   importPath?: string | undefined;
   pluginConfig?: unknown;
   tableConfigRequired?: boolean | Function | undefined;
+  onDeployed?: Function | undefined;
+  onExecutorReady?: Function | undefined;
+  onNamespaceLoaded?: Function | undefined;
+  onResolverReady?: Function | undefined;
   onTableLoaded?: Function | undefined;
   onTailorDBNamespaceLoaded?: Function | undefined;
-  onNamespaceLoaded?: Function | undefined;
   onTailorDBReady?: Function | undefined;
-  onResolverReady?: Function | undefined;
-  onExecutorReady?: Function | undefined;
-  onDeployed?: Function | undefined;
 };
 
 export type PluginConfig = {

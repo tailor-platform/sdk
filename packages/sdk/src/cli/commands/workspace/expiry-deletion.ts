@@ -1,6 +1,7 @@
 import * as c from "@toiroakr/chisel";
 import { internalError } from "#/cli/errors/errors";
 import type { WorkspaceExpiryRead } from "#/cli/workspace/expiry";
+import type { Rule } from "@toiroakr/chisel";
 
 const ExpiryRead = c.variants("state", {
   readFailed: c.object({}),
@@ -14,22 +15,19 @@ const Verdict = c.variants("verdict", {
   keep: c.object({ reason: c.enum(["readFailed", "unset", "invalid", "notExpired"]) }),
 });
 
-export const decideExpiryDeletion = c.behavior("decide-expiry-deletion", {
+const decideExpiryDeletion = c.behavior("decide-expiry-deletion", {
   input: ExpiryRead,
   result: Verdict,
   effects: c.variants("type", { none: c.object({}) }),
   ensures: (clause) => [
-    clause.always("only an expiry that has passed yields a candidate", (read, answer) =>
-      c.or(
-        c.eq(answer.verdict, "keep"),
-        c.and(c.eq(read.state, "recorded"), c.lte(read.expiresAt, read.now)),
-      ),
-    ),
-    clause.always("an expiry that has passed always yields a candidate", (read, answer) =>
-      c.or(
-        c.eq(answer.verdict, "candidate"),
-        c.not(c.and(c.eq(read.state, "recorded"), c.lte(read.expiresAt, read.now))),
-      ),
+    clause.always(
+      "a candidate exactly when the expiry has passed",
+      (read, answer) =>
+        // c.iff is typed boolean | Rule even when both sides are rules, which always() rejects
+        c.iff(
+          c.eq(answer.verdict, "candidate"),
+          c.and(c.eq(read.state, "recorded"), c.lte(read.expiresAt, read.now)),
+        ) as Rule,
     ),
   ],
 });

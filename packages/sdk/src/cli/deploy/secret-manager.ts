@@ -1,5 +1,6 @@
 import { Code, ConnectError, createContextValues } from "@connectrpc/connect";
 import { CLIError } from "#/cli/errors/errors";
+import { reportWarning } from "#/cli/errors/warnings";
 import {
   alreadyExistsExpected,
   fetchAllTolerant,
@@ -167,9 +168,11 @@ function validateDeclaredVaultNames(
       });
     }
     if (vaultName.startsWith(RESERVED_VAULT_NAME_PREFIX)) {
-      logger.warn(
-        `Vault "${vaultName}" starts with "${RESERVED_VAULT_NAME_PREFIX}", a prefix reserved for vaults the platform manages. In v3 this will be an error; rename the vault in defineSecretManager().`,
-      );
+      reportWarning({
+        type: "reservedVaultNamePrefix",
+        message: `Vault "${vaultName}" starts with "${RESERVED_VAULT_NAME_PREFIX}", a prefix reserved for vaults the platform manages. In v3 this will be an error; rename the vault in defineSecretManager().`,
+        context: { vault: vaultName, prefix: RESERVED_VAULT_NAME_PREFIX },
+      });
     }
   }
 }

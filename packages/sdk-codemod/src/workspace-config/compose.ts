@@ -2,19 +2,20 @@ import { builtinModules } from "node:module";
 import * as path from "pathe";
 import {
   arrayElements,
+  callArguments,
   entryKey,
   findImportStatements,
   hasDynamicKey,
   importSource,
   importSpecNames,
   isInsideImportStatement,
+  literalText,
   objectEntries,
   pairValue,
   parseRoot,
   staticEntries,
 } from "../ast-grep-helpers";
 import {
-  callArguments,
   calleeName,
   entryValue,
   parseConfigModule,
@@ -24,13 +25,7 @@ import {
   SDK_MODULE,
   type ConfigModule,
 } from "./config-module";
-import {
-  declaresDependency,
-  literalText,
-  relativeSpecifier,
-  type ModuleCache,
-  type Report,
-} from "./project";
+import { declaresDependency, relativeSpecifier, type ModuleCache, type Report } from "./project";
 import { addProperty, applyEdits, rebasePattern, replaceNode, type TextEdit } from "./text";
 import type { SgNode } from "@ast-grep/napi";
 

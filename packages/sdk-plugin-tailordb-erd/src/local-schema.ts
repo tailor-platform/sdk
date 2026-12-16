@@ -1,4 +1,4 @@
-import { loadTailorDBNamespaces, logger } from "@tailor-platform/sdk/cli";
+import { loadTailorDBNamespaces, logger, printTypeDefinitions } from "@tailor-platform/sdk/cli";
 import { z } from "zod";
 import { TailorDBErdPluginID } from "./index";
 import type { LoadedConfig, Plugin, TailorDBNamespaceData } from "@tailor-platform/sdk/cli";
@@ -127,30 +127,42 @@ export async function loadLocalErdSchema(
   options: LoadLocalErdSchemaOptions,
 ): Promise<LocalErdSchemaContext> {
   let sites: Record<string, string> = {};
-  const { config, namespaces } = await loadTailorDBNamespaces({
-    configPath: options.configPath,
-    namespaces: (loadedConfig, plugins) => {
-      const resolved = resolveErdSites(loadedConfig, plugins);
-      // Only commands that deploy to the sites need a fatal error, and only
-      // for the namespaces the command actually targets; everything else
-      // still surfaces the misconfiguration as warnings.
-      const fatal = resolved.issues.filter(
-        (issue) =>
-          options.requireErdSite &&
-          (!options.namespaces || options.namespaces.includes(issue.namespace)),
-      );
-      if (fatal.length > 0) {
-        throw new Error(fatal.map((issue) => issue.message).join("\n"));
-      }
-      for (const issue of resolved.issues) {
-        logger.warn(issue.message);
-      }
-      sites = resolved.sites;
-      return resolveLocalErdSchemaNamespaces(sites, {
-        namespaces: options.namespaces,
-        requireErdSite: options.requireErdSite,
-      });
-    },
-  });
-  return { config, sites, namespaces };
+  let issues: ErdSiteIssue[] = [];
+  const warnIssues = () => {
+    for (const issue of issues) {
+      logger.warn(issue.message);
+    }
+  };
+  let loaded: Awaited<ReturnType<typeof loadTailorDBNamespaces>>;
+  try {
+    loaded = await loadTailorDBNamespaces({
+      configPath: options.configPath,
+      namespaces: (loadedConfig, plugins) => {
+        const resolved = resolveErdSites(loadedConfig, plugins);
+        // Only commands that deploy to the sites need a fatal error, and only
+        // for the namespaces the command actually targets; everything else
+        // still surfaces the misconfiguration as warnings.
+        const fatal = resolved.issues.filter(
+          (issue) =>
+            options.requireErdSite &&
+            (!options.namespaces || options.namespaces.includes(issue.namespace)),
+        );
+        if (fatal.length > 0) {
+          throw new Error(fatal.map((issue) => issue.message).join("\n"));
+        }
+        issues = resolved.issues;
+        sites = resolved.sites;
+        return resolveLocalErdSchemaNamespaces(sites, {
+          namespaces: options.namespaces,
+          requireErdSite: options.requireErdSite,
+        });
+      },
+    });
+  } catch (error) {
+    warnIssues();
+    throw error;
+  }
+  printTypeDefinitions(loaded.typeDefinitions);
+  warnIssues();
+  return { config: loaded.config, sites, namespaces: loaded.namespaces };
 }

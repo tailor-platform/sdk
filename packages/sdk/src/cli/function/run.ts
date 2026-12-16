@@ -8,6 +8,7 @@ import {
 } from "#/cli/config/config-file";
 import { loadConfigFile, type LoadedConfigFile } from "#/cli/config/config-loader";
 import { CLIError } from "#/cli/errors/errors";
+import { type GenerateUserTypesResult } from "#/cli/generate/type-generator";
 import { type OperatorClient } from "#/cli/platform/client";
 import { loadMachineUserName } from "#/cli/platform/context";
 import { type CliDeps } from "#/cli/platform/deps";
@@ -44,8 +45,29 @@ export interface FunctionRunTargetOptions {
   workspaceId?: string | undefined;
   /** Machine user name; the profile's default when undefined */
   machineUser?: string | undefined;
+  /** Where `machineUser` came from; an option when undefined */
+  machineUserSource?: MachineUserInputSource | undefined;
   /** Run a scaffolded script even when its schema snapshot no longer matches */
   allowSchemaDrift: boolean;
+}
+
+/**
+ * What {@link resolveFunctionRunTarget} reports while it runs, discriminated by `type`:
+ * - `schemaSnapshotCheckStarted`: a scaffolded script's schema snapshot is being checked for drift.
+ * - `typeDefinitionsGenerated`: the check generated the user type definitions while loading the local tables.
+ * - `schemaSnapshotCheckSkipped`: `allowSchemaDrift` skipped the check of a script that has a schema snapshot.
+ */
+export type FunctionRunTargetProgressEvent =
+  | { type: "schemaSnapshotCheckStarted" }
+  | { type: "typeDefinitionsGenerated"; typeDefinitions: GenerateUserTypesResult }
+  | { type: "schemaSnapshotCheckSkipped" };
+
+/** What only the `tailor function run` command passes to {@link resolveFunctionRunTarget}. */
+export interface FunctionRunTargetHooks {
+  /** Receives what the resolution does while it runs */
+  onProgress?: ((event: FunctionRunTargetProgressEvent) => void) | undefined;
+  /** Build the rerun of the command that skips the schema snapshot check, from its context flags */
+  allowSchemaDriftCommand?: ((contextFlags: readonly string[]) => string) | undefined;
 }
 
 /**
@@ -53,11 +75,13 @@ export interface FunctionRunTargetOptions {
  * user, check a scaffolded script's schema snapshot, and gather what a run of the function needs.
  * @param deps - Platform access
  * @param options - Function file and the options that select the workspace and machine user
+ * @param hooks - What only the `tailor function run` command passes
  * @returns What `prepareFunction` and `executeFunction` take
  */
 export async function resolveFunctionRunTarget(
   deps: CliDeps,
   options: FunctionRunTargetOptions,
+  hooks: FunctionRunTargetHooks = {},
 ): Promise<FunctionRunTarget> {
   const filePath = path.resolve(options.file);
   if (!fs.existsSync(filePath)) {
@@ -79,7 +103,9 @@ export async function resolveFunctionRunTarget(
     workspaceId,
     loaded,
     cliMachineUser: options.machineUser,
-    cliMachineUserSource: resolveMachineUserInputSource(options.machineUser),
+    cliMachineUserSource:
+      options.machineUserSource ??
+      resolveMachineUserInputSource(options.machineUser, [], { valueIsExplicit: true }),
     profile: options.profile,
   });
 
@@ -87,12 +113,12 @@ export async function resolveFunctionRunTarget(
   if (!filePath.endsWith(".js")) {
     if (options.allowSchemaDrift) {
       if (fs.existsSync(path.join(path.dirname(filePath), SCRIPT_SNAPSHOT_FILE_NAME))) {
-        logger.warn("Skipping the schema snapshot check (--allow-schema-drift).");
+        hooks.onProgress?.({ type: "schemaSnapshotCheckSkipped" });
       }
     } else {
       const sidecar = loadScriptSchemaSnapshot(filePath);
       if (sidecar) {
-        logger.info("Checking the script's schema snapshot for drift...");
+        hooks.onProgress?.({ type: "schemaSnapshotCheckStarted" });
         await verifyScriptSchemaSnapshot({
           client,
           workspaceId,
@@ -101,6 +127,9 @@ export async function resolveFunctionRunTarget(
           scriptArgValue: options.file,
           profileArgValue: options.profile,
           sidecar,
+          onTypeDefinitions: (typeDefinitions) =>
+            hooks.onProgress?.({ type: "typeDefinitionsGenerated", typeDefinitions }),
+          allowSchemaDriftCommand: hooks.allowSchemaDriftCommand,
         });
       }
     }
@@ -209,7 +238,7 @@ export async function resolveRunMachineUser(
     })) ?? defaultMachineUser(loaded);
   if (!value) {
     const sources =
-      "Provide --machine-user, set TAILOR_PLATFORM_MACHINE_USER_NAME, or set a profile default with 'tailor profile update <profile> --machine-user <name>'";
+      "Provide `machineUser` / `--machine-user`, set TAILOR_PLATFORM_MACHINE_USER_NAME, or set a profile default with 'tailor profile update <profile> --machine-user <name>'";
     throw CLIError({
       code: "MACHINE_USER_REQUIRED",
       message: "Machine user is required.",

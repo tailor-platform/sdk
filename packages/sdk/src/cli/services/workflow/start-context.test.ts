@@ -1,12 +1,14 @@
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { tempDir, tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { describe, expect, test, vi } from "vitest";
+import { collectWarnings } from "#/cli/errors/warnings";
 import { transformStartCalls } from "#/cli/services/workflow/start-transformer";
 import { logger } from "#/cli/ui/logger";
 import {
   buildStartContext,
   normalizeFilePath,
+  parseStartModule,
   serializeStartContext,
   type StartContext,
   type StartModuleBindings,
@@ -265,20 +267,49 @@ await step.start();
 });
 
 describe("buildStartContext parse error handling", () => {
-  test("warns instead of silently binding a syntactically invalid workflow file", async () => {
-    using tmp = tempDir("build-start-context-parse-error-");
-    const dir = tmp.dir;
-    const brokenFile = path.join(dir, "broken.ts");
-    writeFileSync(brokenFile, "this is not valid syntax &&&\n");
+  const brokenSource = "this is not valid syntax &&&\n";
+  const eisdir = "EISDIR: illegal operation on a directory, read";
 
-    const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
-    try {
-      const context = await buildStartContext({ files: [brokenFile] });
+  test.each([
+    {
+      case: "a syntactically invalid workflow file",
+      create: (file: string) => {
+        writeFileSync(file, brokenSource);
+      },
+      expected: (file: string) => {
+        const errors = parseStartModule(file, brokenSource).errors ?? [];
+        return { message: `Failed to parse workflow file ${file}: ${errors.join("; ")}`, errors };
+      },
+    },
+    {
+      case: "a matched path it cannot read",
+      create: (file: string) => {
+        mkdirSync(file);
+      },
+      expected: (file: string) => ({
+        message: `Failed to process workflow file ${file}: ${eisdir}`,
+        errors: [eisdir],
+      }),
+    },
+  ])(
+    "warns about $case instead of silently binding it, and goes on without it",
+    async ({ create, expected }) => {
+      using tmp = tempDir("build-start-context-unparsed-");
+      const file = path.join(tmp.dir, "workflow.ts");
+      create(file);
 
-      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining(brokenFile), expect.anything());
-      expect(context.modules.has(normalizeFilePath(brokenFile))).toBe(false);
-    } finally {
-      warnSpy.mockRestore();
-    }
-  });
+      using warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
+      const { value: context, warnings } = await collectWarnings(() =>
+        buildStartContext({ files: [file] }),
+      );
+
+      const { message, errors } = expected(file);
+      expect(errors).not.toEqual([]);
+      expect(context.modules.size).toBe(0);
+      expect(warnings).toEqual([
+        { type: "workflowFileNotParsed", message, context: { file, errors } },
+      ]);
+      expect(warnSpy.mock.calls).toEqual([[message, { mode: "stream" }]]);
+    },
+  );
 });

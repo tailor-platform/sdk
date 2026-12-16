@@ -5,6 +5,7 @@ import * as path from "pathe";
 import { describe, expect, test } from "vitest";
 import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
 import { errorToJson } from "#/cli/errors/error-json";
+import { tempCwd } from "#/cli/test-helpers/temp-cwd";
 import { brandedDefault } from "#/cli/test-helpers/workspace-config";
 import { describeTerminalError } from "#/cli/ui/github-actions";
 import { invalidPluginsExports } from "#/plugin/test-helpers/invalid-plugins-exports";
@@ -203,6 +204,16 @@ describe("loadConfig", () => {
     expect(getErrorDiagnostics(error).location).toEqual({ file: configPath });
   });
 
+  test("reports a directory tree without a config as CONFIG_NOT_FOUND", async () => {
+    using _cwd = tempCwd("tailor-config-none-");
+
+    await expect(loadConfig()).rejects.toMatchObject({
+      code: "CONFIG_NOT_FOUND",
+      suggestion:
+        "Run from the app directory, or pass the config file with `configPath` / `--config`.",
+    });
+  });
+
   test("reports a config path that does not exist as CONFIG_NOT_FOUND", async () => {
     const configPath = path.join(os.tmpdir(), "tailor-config-missing", "tailor.config.ts");
 
@@ -211,7 +222,7 @@ describe("loadConfig", () => {
     expect(error).toMatchObject({
       code: "CONFIG_NOT_FOUND",
       message: `Configuration file not found: ${configPath}`,
-      suggestion: "Check the path given with --config or TAILOR_CONFIG_PATH.",
+      suggestion: "Check the path given with `configPath` / `--config` or TAILOR_CONFIG_PATH.",
       context: { file: configPath },
     });
     expect(getErrorDiagnostics(error).location).toBeUndefined();

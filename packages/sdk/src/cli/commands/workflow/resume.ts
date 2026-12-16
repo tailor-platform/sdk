@@ -9,7 +9,11 @@ import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { logger } from "#/cli/ui/logger";
 import { waitArgs } from "#/cli/workflow/args";
 import { waitForExecution, type WaitOptions } from "#/cli/workflow/start";
-import { printWorkflowWaitResult } from "#/cli/workflow/wait-output";
+import {
+  printWorkflowWaitResult,
+  renderWorkflowWait,
+  renderWorkflowWaitOnRequest,
+} from "#/cli/workflow/wait-output";
 import { type WorkflowWaitResult } from "#/cli/workflow/waiter";
 
 export interface ResumeWorkflowOptions {
@@ -35,7 +39,13 @@ export async function resumeWorkflow(
   return await resumeWorkflowWith(defaultCliDeps, options);
 }
 
-async function resumeWorkflowWith(
+/**
+ * {@link resumeWorkflow} with the given Platform access.
+ * @param deps - Platform access
+ * @param options - Resume options
+ * @returns Resume result with wait helper
+ */
+export async function resumeWorkflowWith(
   deps: CliDeps,
   options: ResumeWorkflowOptions,
 ): Promise<ResumeWorkflowResultWithWait> {
@@ -53,15 +63,18 @@ async function resumeWorkflowWith(
     return {
       executionId,
       wait: (waitOptions?: WaitOptions) =>
-        waitForExecution({
-          client,
-          workspaceId,
-          executionId,
-          interval: options.interval ?? 3000,
-          timeout: waitOptions?.timeout,
-          until: waitOptions?.until,
-          showProgress: waitOptions?.showProgress,
-        }),
+        renderWorkflowWaitOnRequest(waitOptions ?? {}, (onProgress) =>
+          waitForExecution({
+            client,
+            workspaceId,
+            executionId,
+            interval: options.interval ?? 3000,
+            timeout: waitOptions?.timeout,
+            until: waitOptions?.until,
+            signal: waitOptions?.signal,
+            onProgress,
+          }),
+        ),
     };
   } catch (error) {
     if (error instanceof ConnectError) {
@@ -110,11 +123,9 @@ export const resumeCommand = defineAppCommand({
     }
 
     if (args.wait) {
-      const result = await wait({
-        showProgress: !jsonOutput,
-        timeout: parseDuration(args.timeout),
-        until: args.until,
-      });
+      const result = await renderWorkflowWait((onProgress) =>
+        wait({ timeout: parseDuration(args.timeout), until: args.until, onProgress }),
+      );
       await printWorkflowWaitResult(deps, result, {
         executionId,
         workspaceId: args["workspace-id"],

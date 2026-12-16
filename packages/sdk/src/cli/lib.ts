@@ -22,7 +22,9 @@ export { arg, defineCommand, runCommand, runMain } from "@politty/zod";
 export { logger, styles, type LogMode, type LogOptions, type OutOptions } from "./ui/logger";
 export { definePublicAppCommand as defineAppCommand } from "./args/command";
 export { logBetaWarning } from "./ui/beta";
-export { prompt } from "./ui/prompt";
+export { canPrompt, prompt } from "./ui/prompt";
+export { printTypeDefinitions } from "./generate/type-definitions-output";
+export { printTruncateProgress } from "./commands/tailordb/truncate";
 export { WORKSPACE_NAME_MAX_LENGTH, workspaceNameSchema } from "./workspace/workspace-name";
 export {
   createCommonArgs,
@@ -37,6 +39,7 @@ export {
   type EnvFileArg,
 } from "./args/args";
 export {
+  // oxlint-disable-next-line typescript/no-deprecated -- only a comma-separated configPath is deprecated
   deploy,
   type AppliedDeployResult,
   type BuildOnlyDeployOptions,
@@ -48,12 +51,28 @@ export {
 /**
  * @deprecated since 2.56.0 — use {@link deploy} instead. codemod: v3/cli-apply-to-deploy
  */
+// oxlint-disable-next-line typescript/no-deprecated -- only a comma-separated configPath is deprecated
 export const apply: typeof deploy = deploy;
 /**
  * @deprecated since 2.56.0 — use {@link DeployOptions} instead. codemod: v3/cli-apply-to-deploy
  */
 export type ApplyOptions = DeployOptions;
+export type { DeployRunWarning } from "./deploy/deploy";
 export type { BundledScripts } from "./deploy/function-registry";
+export type { DeployPlan } from "./deploy/plan-report";
+export type { ConfirmDeployPlan } from "./deploy/review";
+export type {
+  DeployApplyProgressEvent,
+  DeployBuildProgressEvent,
+  DeployProgressEvent,
+  DeployWorkspaceProgressEvent,
+  DeployWorkspaceSelection,
+  DeployWorkspaceSummary,
+  TailorDBMaintenancePhase,
+  TailorDBMaintenanceReport,
+  TailorDBMigrationProgressEvent,
+  TailorDBMigrationScriptTiming,
+} from "./deploy/progress-events";
 export { ensureConfigId, type EnsureConfigIdResult } from "./deploy/config-id-injector";
 export {
   TAILOR_LOCK_FILENAME,
@@ -69,6 +88,8 @@ export {
   type AppIdEntry,
   type AppIdEntryInput,
   type AppIdLock,
+  type AppIdMove,
+  type AppIdMoveConfirmation,
   type AppIdPlan,
   type AppIdPlanMode,
   type AppIds,
@@ -77,12 +98,12 @@ export {
   type RemoveAdoptedConfigIdsResult,
   type ResolveAppIdParams,
 } from "./deploy/app-id-lock";
-export {
-  generate,
-  type GeneratedPluginFile,
-  type GenerateResult,
-} from "./commands/generate/service";
-export type { GenerateOptions } from "./commands/generate/options";
+export { generate, type GenerateResult } from "./commands/generate/service";
+export type {
+  GeneratedPluginFile,
+  GenerateOptions,
+  GenerateProgressEvent,
+} from "./commands/generate/options";
 export { listProfileInfos } from "./commands/profile/list";
 export { createProfile, type CreateProfileOptions } from "./commands/profile/create";
 export { listLoggedInUsers } from "./commands/user/list";
@@ -105,6 +126,8 @@ export {
 } from "./errors/error-json";
 export { annotateTerminalError, withSourceLocation } from "./ui/github-actions";
 export type { ErrorSourceLocation } from "./errors/error-diagnostics";
+export { collectWarnings, type CLIWarning, type CollectedWarnings } from "./errors/warnings";
+export type { CLIWarningType } from "./errors/warning-types";
 export {
   generateUserTypes,
   generateWorkspaceUserTypes,
@@ -119,8 +142,12 @@ export {
   type LoadedTailorDBNamespaces,
 } from "./tailordb/tailordb-namespaces";
 export {
+  // oxlint-disable-next-line typescript/no-deprecated -- only the boolean overload is deprecated
   deployStaticWebsite,
+  renderUploadProgress,
   type DeployResult as StaticWebsiteDeployResult,
+  type DeployStaticWebsiteOptions,
+  type StaticWebsiteDeployProgressEvent,
 } from "./staticwebsite/deploy";
 export { assertWritable, type AssertWritableOptions } from "./args/readonly-guard";
 export { isPluginGeneratedTable } from "#/parser/service/tailordb/type-source";
@@ -266,9 +293,14 @@ export {
   type GetWorkflowExecutionOptions,
   type GetWorkflowExecutionResult,
   type WorkflowExecutionWaitInfo,
+  type WorkflowExecutionWaitOptions,
 } from "./workflow/executions";
 export { waitWorkflowExecution, type WorkflowWaitOutput } from "./commands/workflow/wait";
-export type { WaitWorkflowExecutionOptions, WorkflowWaitResult } from "./workflow/waiter";
+export type {
+  WaitWorkflowExecutionOptions,
+  WorkflowWaitProgressEvent,
+  WorkflowWaitResult,
+} from "./workflow/waiter";
 export {
   resumeWorkflow,
   type ResumeWorkflowOptions,
@@ -299,6 +331,7 @@ export {
   type ExecutorJobDetailInfo,
   type WatchExecutorJobResult,
 } from "./commands/executor/jobs";
+export type { ExecutorJobWatchProgressEvent } from "./commands/executor/watch-events";
 export { listExecutors, type ListExecutorsOptions } from "./commands/executor/list";
 export { getExecutor, type GetExecutorTypedOptions } from "./commands/executor/get";
 export {
@@ -358,6 +391,7 @@ export { query, type QueryOptions, type QueryDispatchResult as QueryResult } fro
 export {
   truncate,
   type TruncateOptions,
+  type TruncateProgressEvent,
   type TruncateResult,
   type TruncatedTable,
 } from "./commands/tailordb/truncate";
@@ -367,6 +401,9 @@ export {
   generate as migrateGenerate,
   type GenerateOptions as MigrateGenerateOptions,
   type GenerateResult as MigrateGenerateResult,
+  type GeneratedMigration,
+  type MigrateGenerateConfirmation,
+  type MigrateGenerateProgressEvent,
 } from "./commands/tailordb/migrate/generate";
 export {
   createSnapshotFromLocalTypes,
@@ -389,6 +426,7 @@ export {
   formatDiffSummary,
   type MigrationDiff,
   type BreakingChangeInfo,
+  type WarningChangeInfo,
 } from "./tailordb/migrate/diff-calculator";
 export {
   SCHEMA_FILE_NAME,
@@ -442,6 +480,7 @@ export {
   waitForExecution,
   type ScriptExecutionOptions,
   type ScriptExecutionResult,
+  type WaitForExecutionOptions,
   type ScriptInvoker,
   type ExecutionWaitResult,
 } from "./function/script-executor";

@@ -1,5 +1,5 @@
 import { collectNestedMemberChanges } from "./nested-members";
-import { haveSameParent, isNestedMemberRenameCompatible } from "./rename-detection";
+import { haveSameParent, isNestedMemberRenameCompatible, RENAMES_OPTION } from "./rename-detection";
 import type { FieldModifiedChange, MigrationDiff, WarningChangeInfo } from "./diff-calculator";
 
 export const FIELD_REMOVED_WARNING_REASON =
@@ -44,7 +44,7 @@ export function collectNestedMemberRemovalWarnings(
     const hint =
       renameTargets.length > 0
         ? `. Possibly renamed to ${renameTargets.join(", ")}: confirm it with ` +
-          `--rename "${change.tableName}.${change.fieldName}.${removed.path.join(".")}:<newName>" ` +
+          `${RENAMES_OPTION} "${change.tableName}.${change.fieldName}.${removed.path.join(".")}:<newName>" ` +
           "to scaffold a copy script, or keep the removal and copy the values yourself"
         : "";
     warnings.push({

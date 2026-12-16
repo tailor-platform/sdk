@@ -117,9 +117,10 @@ let one carry information that is not also emitted as a line.
 
 Interactive prompts are not an output level either. `canPrompt()` is false under `--json`, in CI,
 and on non-TTY stdin, so every prompt needs a non-interactive path (an explicit option or `--yes`)
-rather than relying on the prompt being reached. A function that `lib.ts` exports, and the code it
-calls, asks nothing: the command asks before calling it. The known exceptions in
-[Programmatic API](../../docs/programmatic-api.md) still prompt.
+rather than relying on the prompt being reached. A programmatic API function that `lib.ts` exports,
+and the code it calls, asks nothing: the command asks before calling it, or passes a callback when
+the question depends on what the function computes (see
+[Programmatic API](../../docs/programmatic-api.md)).
 
 ### Errors under `--json`
 
@@ -148,8 +149,9 @@ these fields:
   than parse for it. A suggested `tailor` command, here or in `formatCommandHint()`, takes the
   run's env files, workspace, and profile from `recoveryContextArgs()`;
   `local/no-hand-built-context-args` rejects writing those flags by hand, but not leaving them out.
-  `recoveryContextArgs()` reads `process.argv`, so code a `lib.ts` export reaches leaves it to the
-  command and follows [Programmatic API](../../docs/programmatic-api.md) for `suggestion` and `next`.
+  `recoveryContextArgs()` passes on only the env files a command line gave, so code a `lib.ts`
+  export reaches may call it, and follows [Programmatic API](../../docs/programmatic-api.md) for
+  `suggestion` and `next`.
 - `command` — the owning command path, serialized as an `error.help` action targeting its `--help`.
 - `context` — the machine-usable facts behind the failure (resource names, per-phase causes),
   never secrets. Values that name a kind or type reuse the stable identifier strings the code
@@ -173,6 +175,16 @@ Platform produced goes through `invalidDataError()`, an `internalError()`.
 raise a `CLIError`, or an `internalError()` for an SDK invariant no user action can fix. rolldown
 rejects a build with an error of its own, so a `CLIError` raised inside a rolldown hook is kept with
 `createHookFailures()` (`cli/services/hook-failures.ts`) and thrown after the build.
+
+A warning that code a `lib.ts` export reaches prints goes through `reportWarning()`
+(`cli/errors/warnings.ts`), not `logger.warn()`: it prints the `message` and then the
+`suggestion`, and records the warning so the export can return it (see
+[Programmatic API](../../docs/programmatic-api.md)). Its `type` is a key of `cliWarningTypes`
+(`cli/errors/warning-types.ts`), whose description `pnpm docs:update` renders into
+`docs/cli/error-codes.md`; a type that a release reported moves to `removedCliWarningTypes`
+instead of being deleted. Its `context` follows the rules for an error's `context` above. A warning
+that reaches the user another way, such as a progress event the command prints or a line it prints
+in `stream` mode, is recorded with `recordWarning()`.
 
 A failure that points at a file carries it as its `location` (`locatedCLIError()` for a `CLIError`
 you raise, which also puts the file in `context.file`; the `cli/errors/validation-errors.ts`

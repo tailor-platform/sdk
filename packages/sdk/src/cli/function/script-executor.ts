@@ -10,6 +10,7 @@ import {
   isFunctionExecutionTerminalStatus,
   joinFunctionLogMessages,
 } from "#/cli/function/function-execution";
+import { sendUntilAborted, sleep } from "#/cli/platform/wait-error";
 import type { OperatorClient } from "#/cli/platform/client";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { AuthInvokerSchema } from "@tailor-platform/tailor-proto/auth_resource_pb";
@@ -41,6 +42,21 @@ export interface ScriptExecutionOptions<T extends Jsonifiable = Jsonifiable> {
   invoker: ScriptInvoker;
   /** Polling interval in milliseconds (default: 1000ms) */
   pollInterval?: number | undefined;
+  /**
+   * Stops starting or waiting for the script when it aborts; the call then rejects with its reason.
+   * A script the Platform already accepted keeps running.
+   */
+  signal?: AbortSignal | undefined;
+}
+
+/**
+ * Options for {@link waitForExecution}
+ */
+export interface WaitForExecutionOptions {
+  /** Polling interval in milliseconds (default: 1000ms) */
+  pollInterval?: number | undefined;
+  /** Stops waiting when it aborts; the call then rejects with its reason. The execution keeps running. */
+  signal?: AbortSignal | undefined;
 }
 
 /**
@@ -87,7 +103,7 @@ export interface ExecutionWaitResult {
  * @param {OperatorClient} client - Operator client instance
  * @param {string} workspaceId - Workspace ID
  * @param {string} executionId - Execution ID to wait for
- * @param {number} [pollInterval] - Polling interval in milliseconds (default: 1000ms)
+ * @param {number | WaitForExecutionOptions} [pollIntervalOrOptions] - Polling interval in milliseconds (default: 1000ms), or the options
  * @returns {Promise<ExecutionWaitResult>} Execution result
  * @throws {Error} If execution is not found
  */
@@ -95,13 +111,22 @@ export async function waitForExecution(
   client: OperatorClient,
   workspaceId: string,
   executionId: string,
-  pollInterval: number = DEFAULT_POLL_INTERVAL,
+  pollIntervalOrOptions: number | WaitForExecutionOptions = DEFAULT_POLL_INTERVAL,
 ): Promise<ExecutionWaitResult> {
+  const { pollInterval = DEFAULT_POLL_INTERVAL, signal } =
+    typeof pollIntervalOrOptions === "number"
+      ? { pollInterval: pollIntervalOrOptions }
+      : pollIntervalOrOptions;
   while (true) {
-    const { execution } = await client.getFunctionExecution({
-      workspaceId,
-      executionId,
-    });
+    signal?.throwIfAborted();
+    const request = { workspaceId, executionId };
+    const { execution } = await sendUntilAborted(
+      () =>
+        signal
+          ? client.getFunctionExecution(request, { signal })
+          : client.getFunctionExecution(request),
+      signal,
+    );
 
     if (!execution) {
       throw CLIError({
@@ -120,8 +145,7 @@ export async function waitForExecution(
       };
     }
 
-    // Wait before polling again
-    await new Promise((resolve) => setTimeout(resolve, pollInterval));
+    await sleep(pollInterval, signal);
   }
 }
 
@@ -150,21 +174,24 @@ export async function executeScript<T extends Jsonifiable = Jsonifiable>(
 export async function executeScriptReportingStart<T extends Jsonifiable = Jsonifiable>(
   options: ReportingScriptExecutionOptions<T>,
 ): Promise<ScriptExecutionResult> {
-  const { client, workspaceId, name, code, arg, invoker, pollInterval, onStart } = options;
+  const { client, workspaceId, name, code, arg, invoker, pollInterval, signal, onStart } = options;
 
-  // Execute the script
-  const response = await client.execScript({
+  signal?.throwIfAborted();
+  const request = {
     workspaceId,
     name,
     code,
     arg: JSON.stringify(arg === undefined ? {} : arg),
     invoker,
-  });
+  };
+  const response = await sendUntilAborted(
+    () => (signal ? client.execScript(request, { signal }) : client.execScript(request)),
+    signal,
+  );
   const executionId = response.executionId;
   onStart?.(executionId);
 
-  // Wait for completion
-  const result = await waitForExecution(client, workspaceId, executionId, pollInterval);
+  const result = await waitForExecution(client, workspaceId, executionId, { pollInterval, signal });
 
   if (result.status === FunctionExecution_Status.SUCCESS) {
     return {

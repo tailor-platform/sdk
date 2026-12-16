@@ -1,5 +1,10 @@
 import { logger } from "#/cli/ui/logger";
 import { assertDefined } from "#/utils/assert";
+import type {
+  TailorDBMaintenancePhase,
+  TailorDBMaintenanceReport,
+  TailorDBMigrationScriptTiming,
+} from "../progress-events";
 
 const PHASE_LABELS = {
   restrict: "restrict",
@@ -12,41 +17,19 @@ const PHASE_LABELS = {
   postMigration: "post-migration",
   remainingDeploy: "remaining deploy",
   restore: "restore",
-} as const;
+} as const satisfies Record<TailorDBMaintenancePhase, string>;
 
-/** A stretch of the time a migration keeps tables in maintenance mode. */
-export type MaintenancePhase = keyof typeof PHASE_LABELS;
-
-const MAINTENANCE_PHASES = Object.keys(PHASE_LABELS) as MaintenancePhase[];
+const MAINTENANCE_PHASES = Object.keys(PHASE_LABELS) as TailorDBMaintenancePhase[];
 
 type ScriptRunPhase = "jobSetup" | "waitingToStart" | "running" | "waitingOrRunning" | "jobCleanup";
 
-interface Mark<Phase extends MaintenancePhase = MaintenancePhase> {
+interface Mark<Phase extends TailorDBMaintenancePhase = TailorDBMaintenancePhase> {
   phase: Phase;
   at: number;
 }
 
-/** How long one migration script waited for its jobs to start and how long it ran. */
-export interface MigrationScriptTiming {
-  namespace: string;
-  migrationNumber: number;
-  /** Whether the script was seen running; when it was not, all of its time is in `waitingOrRunningMs`. */
-  startObserved: boolean;
-  waitingToStartMs: number;
-  runningMs: number;
-  /** Time when it could not be told whether the script was running. */
-  waitingOrRunningMs: number;
-}
-
 /** How long a deploy kept tables in maintenance mode while applying migrations, by phase. */
-export interface MaintenanceReport {
-  namespaces: string[];
-  /** Length of the window, equal to the sum of `phases`. */
-  maintenanceMs: number;
-  phases: Record<MaintenancePhase, number>;
-  /** One entry per migration script that ran. */
-  migrations: MigrationScriptTiming[];
-}
+export type MaintenanceReport = TailorDBMaintenanceReport;
 
 /**
  * Format a duration for progress and summary lines.
@@ -65,8 +48,8 @@ export function formatDuration(ms: number): string {
   return `${seconds}s`;
 }
 
-function sumDurations(marks: readonly Mark[], end: number): Map<MaintenancePhase, number> {
-  const durations = new Map<MaintenancePhase, number>();
+function sumDurations(marks: readonly Mark[], end: number): Map<TailorDBMaintenancePhase, number> {
+  const durations = new Map<TailorDBMaintenancePhase, number>();
   marks.forEach((mark, index) => {
     const until = marks[index + 1]?.at ?? end;
     durations.set(mark.phase, (durations.get(mark.phase) ?? 0) + (until - mark.at));
@@ -191,7 +174,7 @@ export class ScriptRunTimer {
  */
 export class MaintenanceTimeline {
   readonly #marks: Mark[] = [];
-  readonly #scripts: MigrationScriptTiming[] = [];
+  readonly #scripts: TailorDBMigrationScriptTiming[] = [];
   #end: number | undefined;
 
   /**
@@ -199,7 +182,7 @@ export class MaintenanceTimeline {
    * @param phase - Phase to start
    * @param at - When it started
    */
-  enter(phase: MaintenancePhase, at = performance.now()): void {
+  enter(phase: TailorDBMaintenancePhase, at = performance.now()): void {
     this.#logPrevious(at);
     this.#marks.push({ phase, at });
   }
@@ -213,7 +196,7 @@ export class MaintenanceTimeline {
     const marks = run.marks();
     for (const mark of marks) this.enter(mark.phase, mark.at);
     const durations = sumDurations(marks, at);
-    const ms = (phase: MaintenancePhase) => Math.round(durations.get(phase) ?? 0);
+    const ms = (phase: TailorDBMaintenancePhase) => Math.round(durations.get(phase) ?? 0);
     this.#scripts.push({
       namespace: run.namespace,
       migrationNumber: run.migrationNumber,
@@ -240,7 +223,7 @@ export class MaintenanceTimeline {
     const durations = sumDurations(this.#marks, end);
     const phases = Object.fromEntries(
       MAINTENANCE_PHASES.map((phase) => [phase, Math.round(durations.get(phase) ?? 0)]),
-    ) as Record<MaintenancePhase, number>;
+    ) as Record<TailorDBMaintenancePhase, number>;
     return {
       namespaces: [...namespaces],
       maintenanceMs: Object.values(phases).reduce((total, ms) => total + ms, 0),

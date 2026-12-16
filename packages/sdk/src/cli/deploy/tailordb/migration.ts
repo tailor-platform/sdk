@@ -19,7 +19,9 @@ import {
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 import * as path from "pathe";
 import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
+import { errorToJson } from "#/cli/errors/error-json";
 import { CLIError, isCLIError, locatedCLIError } from "#/cli/errors/errors";
+import { reportWarning } from "#/cli/errors/warnings";
 import { type OperatorClient } from "#/cli/platform/client";
 import { authNamespacesDefining, parseMachineUserRef } from "#/cli/platform/machine-user";
 import { protoEnumName } from "#/cli/platform/proto-enum";
@@ -75,8 +77,6 @@ import {
   MIGRATION_LABEL_KEY,
   sanitizeMigrationLabel,
 } from "#/cli/tailordb/migrate/types";
-import { logger, styles } from "#/cli/ui/logger";
-import { spinner } from "#/cli/ui/spinner";
 import { assertDefined } from "#/utils/assert";
 import {
   type DeployOwner,
@@ -84,12 +84,14 @@ import {
   writeMetadataLabelsDirect,
   writeMetadataLabelsDroppingOnAppLabels,
 } from "../label";
+import { reportDeployProgress } from "../progress";
 import {
   assertMigrationSkipSteps,
   formatMigrationSkipSteps,
+  MIGRATION_SKIP_STEPS_OPTION,
   type MigrationSkipStepsCheck,
 } from "./migration-skip-steps";
-import { formatDuration, ScriptRunTimer, type MaintenanceTimeline } from "./migration-timing";
+import { ScriptRunTimer, type MaintenanceTimeline } from "./migration-timing";
 import {
   executeMigrationAsWorkflow,
   executeMigrationStepsAsWorkflow,
@@ -102,7 +104,6 @@ import {
 } from "./migration-workflow";
 import type { Application, ServiceSettings } from "#/cli/services/application";
 import type { MigrationScriptForm } from "#/cli/tailordb/migrate/script-form";
-import type { Spinner } from "#/cli/ui/spinner";
 import type { AuthInvokerObject } from "#/types/auth.generated";
 import type { TailorDBServiceConfig } from "#/types/tailordb.generated";
 import type { ColumnTypeOptions } from "#/utils/field-column-type";
@@ -331,60 +332,60 @@ export async function detectPendingMigrations(
 // Migration Execution
 // ============================================================================
 
-/** Receives a migration run's progress for display and timing. */
-interface MigrationRunDisplay {
+/** Receives a migration run's progress for reporting and timing. */
+interface MigrationRunReporter {
   onRunEvent: (event: MigrationRunEvent) => void;
   onProgress: (completedSteps: number, totalSteps: number) => void;
 }
 
-function describeRunStatus(execution: WorkflowExecution): string {
-  const jobs = execution.jobExecutions.map((job) => {
-    const name = job.kind.case === "jobFunction" ? job.kind.value.name : (job.kind.case ?? "job");
-    return `${name}=${protoEnumName(WorkflowJobExecution_Status, job.status) ?? job.status}`;
-  });
-  const status = protoEnumName(WorkflowExecution_Status, execution.status) ?? execution.status;
-  return `workflow execution ${status}, ${jobs.length > 0 ? `jobs ${jobs.join(", ")}` : "no jobs yet"}`;
+interface RunStatus {
+  executionStatus: string;
+  jobs: Array<{ name: string; status: string }>;
+}
+
+function runStatusOf(execution: WorkflowExecution): RunStatus {
+  return {
+    executionStatus: String(
+      protoEnumName(WorkflowExecution_Status, execution.status) ?? execution.status,
+    ),
+    jobs: execution.jobExecutions.map((job) => ({
+      name: job.kind.case === "jobFunction" ? job.kind.value.name : (job.kind.case ?? "job"),
+      status: String(protoEnumName(WorkflowJobExecution_Status, job.status) ?? job.status),
+    })),
+  };
 }
 
 /**
- * Time a migration run's phases and show what it is doing.
- * @param migrationLabel - Migration shown in messages, e.g. `tailordb/0001`
+ * Time a migration run's phases and report what it is doing.
+ * @param migration - Migration whose script runs
  * @param timer - Timer of the run
- * @param sp - Spinner showing the run
  * @returns Callbacks for the run's progress
  */
-function displayMigrationRun(
-  migrationLabel: string,
+function reportMigrationRun(
+  migration: PendingMigration,
   timer: ScriptRunTimer,
-  sp: Spinner,
-): MigrationRunDisplay {
-  let steps = "";
+): MigrationRunReporter {
+  const ref = { namespace: migration.namespace, migrationNumber: migration.number };
+  let steps: { completed: number; total: number } | undefined;
   let lastStatus: string | undefined;
-  const aside = (write: () => void) => {
-    sp.stop();
-    write();
-    sp.start();
-  };
-  const debug = (message: string) => {
-    if (logger.verbose) aside(() => logger.debug(message));
-  };
-  const render = (at: number) => {
-    const progress = `(${steps}${formatDuration(at - timer.phaseStartedAt)})`;
-    sp.text =
-      timer.phase === "running"
-        ? `Running migration ${migrationLabel} ${progress}...`
-        : timer.phase === "waitingOrRunning"
-          ? `Executing migration ${migrationLabel} ${progress}...`
-          : `Waiting for a job of migration ${migrationLabel} to start ${progress}...`;
+  const reportUpdate = (at: number) => {
+    reportDeployProgress({
+      type: "migrationRunUpdated",
+      ...ref,
+      phase:
+        timer.phase === "running" || timer.phase === "waitingOrRunning"
+          ? timer.phase
+          : "waitingToStart",
+      phaseElapsedMs: at - timer.phaseStartedAt,
+      ...(steps ? { steps } : {}),
+    });
   };
   return {
     onRunEvent: (event) => {
       if (event.type === "finished") {
         timer.finished(event.at, event.scriptStarted);
         if (!timer.startObserved) {
-          debug(
-            `Could not observe when migration ${migrationLabel} started running, so its run is not split into waiting and running.`,
-          );
+          reportDeployProgress({ type: "migrationRunStartUnobserved", ...ref });
         }
         return;
       }
@@ -392,27 +393,25 @@ function displayMigrationRun(
       if (event.type === "waiting") timer.waiting(event.at);
       if (event.type === "running") timer.running(event.at);
       if (event.type === "unknown") timer.unknown(event.at);
-      render(event.at);
+      reportUpdate(event.at);
       if (event.type === "unknown") {
-        debug(`Migration ${migrationLabel}: could not tell whether its script is running.`);
+        reportDeployProgress({ type: "migrationRunStatusUnknown", ...ref });
       }
       if (firstStart) {
-        aside(() =>
-          logger.info(
-            `Migration ${migrationLabel} started running after waiting ${formatDuration(timer.waitedMs)} for its job to start.`,
-            { mode: "stream" },
-          ),
-        );
+        reportDeployProgress({ type: "migrationScriptStarted", ...ref, waitedMs: timer.waitedMs });
       }
-      if (event.type === "polled" && logger.verbose) {
-        const status = describeRunStatus(event.execution);
-        if (status !== lastStatus) debug(`Migration ${migrationLabel}: ${status}.`);
-        lastStatus = status;
+      if (event.type === "polled") {
+        const status = runStatusOf(event.execution);
+        const key = JSON.stringify(status);
+        if (key !== lastStatus) {
+          reportDeployProgress({ type: "migrationRunStatusChanged", ...ref, ...status });
+        }
+        lastStatus = key;
       }
     },
     onProgress: (completed, total) => {
-      steps = `${completed}/${total} steps completed, `;
-      render(performance.now());
+      steps = { completed, total };
+      reportUpdate(performance.now());
     },
   };
 }
@@ -536,21 +535,19 @@ function inProgressRecordOf(
  * @param {MigrationExecutionOptions} options - Execution options
  * @param {PendingMigration} migration - Migration to execute
  * @param inProgress - What an earlier deploy recorded for this migration, if anything
- * @param sp - Spinner showing progress
- * @param display - Receives the run's progress
+ * @param reporter - Receives the run's progress
  * @returns {Promise<ExecutionResult>} Execution result
  */
 async function executeSingleMigration(
   options: MigrationExecutionOptions,
   migration: PendingMigration,
   inProgress: MigrationInProgress | undefined,
-  sp: Spinner,
-  display: MigrationRunDisplay,
+  reporter: MigrationRunReporter,
 ): Promise<ExecutionResult> {
   const { client, workspaceId, invoker, env, configDir, owner } = options;
   const form = migration.scriptForm;
   if (form?.kind === "steps" && usesStepRunner(form, inProgress !== undefined)) {
-    return executeStepsMigration(options, migration, form, inProgress, sp, display);
+    return executeStepsMigration(options, migration, form, inProgress, reporter);
   }
 
   const bundleResult = await bundlePendingMigration(migration, {
@@ -559,7 +556,7 @@ async function executeSingleMigration(
     resumed: inProgress !== undefined,
   });
 
-  const notify = notifyAround(sp);
+  const notify = notifyOf(migration);
   const recording = { mayBeRecorded: false };
   let result: LongRunningMigrationResult;
   try {
@@ -587,7 +584,7 @@ async function executeSingleMigration(
           executionId,
           kind: "main",
         }),
-      onRunEvent: display.onRunEvent,
+      onRunEvent: reporter.onRunEvent,
     });
   } catch (error) {
     const failure =
@@ -620,16 +617,20 @@ async function executeSingleMigration(
 }
 
 /**
- * Report a notice while a spinner runs, pausing the spinner around it.
- * @param sp - Spinner showing the migration's progress
- * @returns Reports a notice, with what to do about it below when there is something to do
+ * Report notices about a migration's run.
+ * @param migration - Migration the notices are about
+ * @returns Reports a notice, with what to do about it when there is something to do
  */
-function notifyAround(sp: Spinner) {
+function notifyOf(migration: PendingMigration) {
   return (level: "info" | "warn", message: string, suggestion?: string) => {
-    sp.stop();
-    logger[level](message);
-    if (suggestion) logger.log(suggestion);
-    sp.start();
+    reportDeployProgress({
+      type: "migrationNotice",
+      namespace: migration.namespace,
+      migrationNumber: migration.number,
+      level,
+      message,
+      ...(suggestion ? { suggestion } : {}),
+    });
   };
 }
 
@@ -650,11 +651,19 @@ export async function removeRunResources(
   try {
     await removeMigrationWorkflowResources(client, workspaceId, namespace, migrationNumber);
   } catch (error) {
-    logger.warn(
-      `Could not remove the temporary resources of migration ${namespace}/${formatMigrationNumber(migrationNumber)}: ` +
+    reportWarning({
+      type: "temporaryResourcesRemain",
+      message:
+        `Could not remove the temporary resources of migration ${namespace}/${formatMigrationNumber(migrationNumber)}: ` +
         (error instanceof Error ? error.message : String(error)),
-    );
-    logger.log("A later deploy removes them.");
+      suggestion: "A later deploy removes them.",
+      context: {
+        subject: "migration",
+        namespace,
+        migrationNumber,
+        error: errorToJson(error).error,
+      },
+    });
   }
 }
 
@@ -915,7 +924,7 @@ function canceledRunAdvice(namespace: string, completedSteps: readonly string[])
   const skipSteps = formatMigrationSkipSteps(new Map([[namespace, completedSteps]]));
   return skipSteps
     ? "The run was canceled, so the next deploy runs every step again. " +
-        `To keep ${completedSteps.join(", ")} from running again, pass --migration-skip-steps ${skipSteps} to that deploy; every other step must be safe to run twice.`
+        `To keep ${completedSteps.join(", ")} from running again, pass ${skipSteps} as ${MIGRATION_SKIP_STEPS_OPTION} to that deploy; every other step must be safe to run twice.`
     : "The run was canceled, so the next deploy runs every step again; each step must be safe to run twice.";
 }
 
@@ -1192,8 +1201,7 @@ async function releaseMigrationInProgress(
  * @param migration - Migration to execute
  * @param form - The script's validated steps
  * @param inProgress - What an earlier deploy recorded for this migration, if anything
- * @param sp - Spinner showing step progress
- * @param display - Receives the run's progress
+ * @param reporter - Receives the run's progress
  * @returns Execution result
  */
 async function executeStepsMigration(
@@ -1201,8 +1209,7 @@ async function executeStepsMigration(
   migration: PendingMigration,
   form: Extract<MigrationScriptForm, { kind: "steps" }>,
   inProgress: MigrationInProgress | undefined,
-  sp: Spinner,
-  display: MigrationRunDisplay,
+  reporter: MigrationRunReporter,
 ): Promise<ExecutionResult> {
   const { client, workspaceId, invoker, env, configDir, owner } = options;
   const skipSteps = (inProgress && options.skipSteps?.get(migration.namespace)) || [];
@@ -1213,7 +1220,7 @@ async function executeStepsMigration(
     skipSteps,
   });
 
-  const notify = notifyAround(sp);
+  const notify = notifyOf(migration);
   let mayBeRecorded = inProgress !== undefined;
   let started = inProgress !== undefined;
   let result: MigrationStepsWorkflowResult;
@@ -1247,8 +1254,8 @@ async function executeStepsMigration(
           kind: "steps",
         });
       },
-      onProgress: display.onProgress,
-      onRunEvent: display.onRunEvent,
+      onProgress: reporter.onProgress,
+      onRunEvent: reporter.onRunEvent,
     });
   } catch (error) {
     if (isCLIError(error) && error.code === "MIGRATION_START_UNCONFIRMED") {
@@ -1363,14 +1370,18 @@ export async function executeMigrations(
       }),
     };
 
-    logger.info(
-      `Using machine user: ${styles.bold(invoker.machineUserName)} of auth '${invoker.namespace}' for namespace '${namespace}'`,
-    );
+    reportDeployProgress({
+      type: "migrationMachineUserSelected",
+      namespace,
+      authNamespace: invoker.namespace,
+      machineUser: invoker.machineUserName,
+    });
 
     for (const migration of namespaceMigrations) {
       const migrationLabel = `${migration.namespace}/${formatMigrationNumber(migration.number)}`;
+      const ref = { namespace: migration.namespace, migrationNumber: migration.number };
       const timer = new ScriptRunTimer(migration.namespace, migration.number);
-      const sp = spinner().start(`Executing migration ${migrationLabel}...`);
+      reportDeployProgress({ type: "migrationStarted", ...ref });
 
       let result: ExecutionResult;
       try {
@@ -1378,51 +1389,39 @@ export async function executeMigrations(
           options,
           migration,
           inProgressRecordOf(migration, inProgressByNamespace),
-          sp,
-          displayMigrationRun(migrationLabel, timer, sp),
+          reportMigrationRun(migration, timer),
         );
       } catch (error) {
-        sp.fail(
+        reportDeployProgress({ type: "migrationRunEnded", ...ref });
+        reportDeployProgress(
           isMigrationOutcomeUnknown(error)
-            ? `Could not confirm the outcome of migration ${migrationLabel}`
-            : isMigrationStartRefused(error)
-              ? `Migration ${migrationLabel} did not start`
-              : `Migration ${migrationLabel} failed`,
+            ? { type: "migrationOutcomeUnknown", ...ref }
+            : { type: "migrationFailed", ...ref, startRefused: isMigrationStartRefused(error) },
         );
-        throw error;
-      } finally {
-        sp.stop();
         timeline?.recordScript(timer);
+        throw error;
       }
+      reportDeployProgress({ type: "migrationRunEnded", ...ref });
+      timeline?.recordScript(timer);
 
       if (result.success) {
-        const timing = [
-          ...(timer.startObserved
-            ? [
-                `waiting to start ${formatDuration(timer.waitedMs)}`,
-                `running ${formatDuration(timer.ranMs)}`,
-              ]
-            : []),
-          ...(timer.unobservedMs > 0
-            ? [`waiting to start or running ${formatDuration(timer.unobservedMs)}`]
-            : []),
-        ].join(", ");
-        sp.succeed(
-          result.reusedEarlierRun
-            ? `Steps of migration ${migrationLabel} completed in an earlier run and were not run again`
-            : `Migration ${migrationLabel} completed successfully${timing ? ` (${timing})` : ""}`,
-        );
-
-        // Show logs if any
-        if (result.logs && result.logs.trim()) {
-          const heading = result.reusedEarlierRun ? "Logs from the earlier run" : "Logs";
-          logger.log(`${heading}:\n${result.logs}`);
-        }
+        reportDeployProgress({
+          type: "migrationSucceeded",
+          ...ref,
+          reusedEarlierRun: result.reusedEarlierRun === true,
+          startObserved: timer.startObserved,
+          waitedMs: timer.waitedMs,
+          ranMs: timer.ranMs,
+          unobservedMs: timer.unobservedMs,
+          logs: result.logs ?? "",
+        });
       } else {
-        sp.fail(`Migration ${migrationLabel} failed`);
-        if (result.logs) {
-          logger.error(`Logs:\n${result.logs}`);
-        }
+        reportDeployProgress({
+          type: "migrationFailed",
+          ...ref,
+          startRefused: false,
+          ...(result.logs ? { logs: result.logs } : {}),
+        });
         throw (
           result.failure ??
           CLIError({

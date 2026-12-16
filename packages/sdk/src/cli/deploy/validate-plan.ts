@@ -78,6 +78,7 @@ import {
   UpdateWorkflowRequestSchema,
 } from "@tailor-platform/tailor-proto/workflow_pb";
 import { CLIError } from "#/cli/errors/errors";
+import { reportWarning } from "#/cli/errors/warnings";
 import { logger, styles } from "#/cli/ui/logger";
 import { requestValidator } from "#/parser/proto-rules";
 import { withPlaceholderOriginsStandIn } from "#/parser/service/common";
@@ -422,9 +423,17 @@ function validateItems(params: ValidateItemsParams): void {
     } else if (result.kind === "error") {
       // Evaluator failures must not block deploys; the platform stays the authoritative validator.
       const owner = application === undefined ? "" : `Application "${application}": `;
-      logger.warn(
-        `${owner}Could not validate ${violationLabel(resourceType)} "${item.name}" (${action}): ${result.error.message}`,
-      );
+      reportWarning({
+        type: "requestNotValidated",
+        message: `${owner}Could not validate ${violationLabel(resourceType)} "${item.name}" (${action}): ${result.error.message}`,
+        context: {
+          application,
+          resourceType,
+          name: item.name,
+          action,
+          error: result.error.message,
+        },
+      });
     }
   }
 }

@@ -7,6 +7,7 @@ import { assertWritable } from "#/cli/args/readonly-guard";
 import { loadConfigForBareName } from "#/cli/config/bare-name-config";
 import { machineUserAuths } from "#/cli/config/config-file";
 import { CLIError } from "#/cli/errors/errors";
+import { type CLIWarning, withCollectedWarnings } from "#/cli/errors/warnings";
 import { type OperatorClient } from "#/cli/platform/client";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { parseMachineUserRef, resolveMachineUser } from "#/cli/platform/machine-user";
@@ -21,6 +22,8 @@ export interface RotatedMachineUserSecret {
   name: string;
   clientId: string;
   clientSecret: string;
+  /** What the rotation warned about, in the order it warned; left out when there is nothing */
+  warnings?: CLIWarning[];
 }
 
 interface MachineUserTarget {
@@ -121,12 +124,29 @@ export async function rotateMachineUserSecretWith(
   deps: CliDeps,
   options: RotateMachineUserSecretOptions,
 ): Promise<RotatedMachineUserSecret> {
-  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
-    profile: options.profile,
-    workspaceId: options.workspaceId,
+  return await runRotation(deps, options);
+}
+
+/** What only the `tailor machineuser rotate-secret` command adds to a rotation: its confirmation. */
+interface RotationAdapter {
+  /** Called once the machine user is resolved, before its secret is rotated. */
+  confirm?: (() => Promise<void>) | undefined;
+}
+
+async function runRotation(
+  deps: CliDeps,
+  options: RotateMachineUserSecretOptions,
+  adapter: RotationAdapter = {},
+): Promise<RotatedMachineUserSecret> {
+  return withCollectedWarnings(async () => {
+    const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
+      profile: options.profile,
+      workspaceId: options.workspaceId,
+    });
+    const target = await resolveTarget(options.name, options.configPath);
+    await adapter.confirm?.();
+    return await rotateResolvedMachineUserSecret({ client, workspaceId, target });
   });
-  const target = await resolveTarget(options.name, options.configPath);
-  return await rotateResolvedMachineUserSecret({ client, workspaceId, target });
 }
 
 export const rotateSecretCommand = defineAppCommand({
@@ -145,32 +165,37 @@ export const rotateSecretCommand = defineAppCommand({
   }),
   run: async (args) => {
     await assertWritable({ profile: args.profile });
-    const { client, workspaceId } = await loadOperatorWorkspaceContext(cliDeps(args), {
-      profile: args.profile,
-      workspaceId: args["workspace-id"],
-    });
-    const target = await resolveTarget(args.name, args.config);
-
-    if (!args.yes) {
-      const confirmation = await prompt.text({
-        message: `Enter the machine user name to confirm the secret rotation ("${args.name}"):`,
-        suggestion: SKIP_CONFIRMATION_SUGGESTION,
-      });
-      if (confirmation !== args.name) {
-        throw CLIError({
-          code: "MACHINE_USER_SECRET_ROTATION_CANCELLED",
-          message: "Secret rotation cancelled: the entered name did not match.",
-          suggestion:
-            "Run the command again and enter the name exactly as shown, or pass --yes to skip the confirmation.",
-        });
-      }
-    }
-
-    const rotated = await rotateResolvedMachineUserSecret({ client, workspaceId, target });
+    const rotated = await runRotation(
+      cliDeps(args),
+      {
+        name: args.name,
+        workspaceId: args["workspace-id"],
+        profile: args.profile,
+        configPath: args.config,
+      },
+      {
+        confirm: args.yes
+          ? undefined
+          : async () => {
+              const confirmation = await prompt.text({
+                message: `Enter the machine user name to confirm the secret rotation ("${args.name}"):`,
+                suggestion: SKIP_CONFIRMATION_SUGGESTION,
+              });
+              if (confirmation !== args.name) {
+                throw CLIError({
+                  code: "MACHINE_USER_SECRET_ROTATION_CANCELLED",
+                  message: "Secret rotation cancelled: the entered name did not match.",
+                  suggestion:
+                    "Run the command again and enter the name exactly as shown, or pass --yes to skip the confirmation.",
+                });
+              }
+            },
+      },
+    );
 
     logger.success(
       `Client secret of machine user "${rotated.authNamespace}/${rotated.name}" rotated.`,
     );
-    logger.out(rotated);
+    logger.out(rotated, { display: { warnings: null } });
   },
 });

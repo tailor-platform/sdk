@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { collectWarnings } from "#/cli/errors/warnings";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { logger } from "#/cli/ui/logger";
@@ -714,10 +715,25 @@ describe("applyRemainingResources with a held maintenance mode", () => {
       throw new Error("release failed");
     });
     mocks.applyExecutor.mockRejectedValueOnce(new Error("executor apply failed"));
+    using _logger = silenceLogger("warn");
 
-    await expect(
-      applyRemainingResources(mockOperatorClient({}), [deployment("supplier")]),
-    ).rejects.toThrow("executor apply failed");
+    const { warnings } = await collectWarnings(() =>
+      expect(
+        applyRemainingResources(mockOperatorClient({}), [deployment("supplier")]),
+      ).rejects.toThrow("executor apply failed"),
+    );
+
+    expect(warnings).toEqual([
+      {
+        type: "migrationRestorationFailed",
+        message: "Could not lift the maintenance mode of TailorDB tables: release failed",
+        context: {
+          application: "supplier",
+          configPath: "/supplier/tailor.config.ts",
+          error: { code: "UNEXPECTED_ERROR", message: "release failed" },
+        },
+      },
+    ]);
   });
 
   test("lifts every held maintenance mode when one release fails", async () => {

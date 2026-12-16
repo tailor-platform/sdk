@@ -2,6 +2,7 @@ import { describe, expect, test, vi } from "vitest";
 import { getErrorDiagnostics } from "#/cli/errors/error-diagnostics";
 import { serializeError } from "#/cli/errors/error-json";
 import { isCLIError } from "#/cli/errors/errors";
+import { collectWarnings, resetPrintedWarnings } from "#/cli/errors/warnings";
 import { logger } from "#/cli/ui/logger";
 import { assertEnvHasNoSecrets, resolveEnvValue, scanEnvForSecrets } from "./env-secret-scan";
 
@@ -316,16 +317,28 @@ describe("assertEnvHasNoSecrets", () => {
     expect(getErrorDiagnostics(error).location).toEqual({ file: "/project/tailor.config.ts" });
   });
 
-  test("warns once when the same entries are scanned repeatedly", async () => {
+  test("warns once when the same entries are scanned repeatedly, returning the warning once to each call that collects warnings", async () => {
+    resetPrintedWarnings();
     using warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
     const input = {
       env: { REPEATED_TOKEN: "Zk3xQ9pLmVn7WcT2bYr5JdHgSaEuIoPq8FvNzXwCkMj4" },
       configPath: "/project/repeated.config.ts",
     };
 
-    await assertEnvHasNoSecrets(input);
-    await assertEnvHasNoSecrets({ ...input });
+    const first = await collectWarnings(() => assertEnvHasNoSecrets(input));
+    const second = await collectWarnings(async () => {
+      await assertEnvHasNoSecrets({ ...input });
+      await assertEnvHasNoSecrets(input);
+    });
 
+    const warning = {
+      type: "envValueLooksLikeCredential",
+      message:
+        "env.REPEATED_TOKEN looks like a randomly generated credential. If it is one, move it to Secret Manager; otherwise allow it with allowSecretReason.",
+      context: { path: "env.REPEATED_TOKEN", configPath: "/project/repeated.config.ts" },
+    };
+    expect(first.warnings).toEqual([warning]);
+    expect(second.warnings).toEqual([warning]);
     expect(warnSpy).toHaveBeenCalledTimes(1);
   });
 

@@ -58,8 +58,7 @@ export async function bundleResolvers(
     return bundledCode;
   }
 
-  logger.newline();
-  logger.log(
+  logger.debug(
     `Bundling ${styles.highlight(files.length.toString())} files for ${styles.info(
       `"${namespace}"`,
     )}`,
@@ -131,7 +130,7 @@ export async function bundleResolvers(
     bundledCode.set(name, code);
   }
 
-  logger.log(`${styles.success("Bundled")} ${styles.info(`"${namespace}"`)}`);
+  logger.debug(`${styles.success("Bundled")} ${styles.info(`"${namespace}"`)}`);
 
   return bundledCode;
 }

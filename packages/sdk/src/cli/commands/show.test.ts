@@ -7,6 +7,7 @@ import { Subgraph_ServiceType } from "@tailor-platform/tailor-proto/application_
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { loadConfigFile } from "#/cli/config/config-loader";
+import { collectWarnings } from "#/cli/errors/warnings";
 import { captureStdout } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
@@ -365,10 +366,18 @@ describe("show", () => {
         new ConnectError("permission denied", Code.PermissionDenied),
       );
 
-      const info = await showWith(deps);
+      const { value: info, warnings } = await collectWarnings(() => showWith(deps));
 
       expect(info.oauth2Clients).toBeNull();
       expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('"my-auth"'));
+      expect(warnings).toEqual([
+        {
+          type: "oauth2ClientsNotListed",
+          message:
+            'The current credentials cannot list OAuth2 clients in auth namespace "my-auth", so oauth2Clients is null.',
+          context: { namespace: "my-auth" },
+        },
+      ]);
     });
 
     test("fails when listing OAuth2 clients fails for another reason", async () => {
@@ -609,27 +618,33 @@ describe("show", () => {
 
     test("prints the deployed applications and warns about one that is not deployed yet", async () => {
       using warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
+      using _log = vi.spyOn(logger, "log").mockImplementation(() => {});
       const configPath = await writeWorkspaceConfig(twoApps);
       serveApplications({ undeployed: ["backoffice"] });
       using stdout = captureStdout();
       using _json = jsonMode();
 
-      const result = await runCommand(showCommand, ["--config", configPath, "--profile", "dev"], {
-        deps,
-      });
+      const { value: result, warnings } = await collectWarnings(() =>
+        runCommand(showCommand, ["--config", configPath, "--profile", "dev"], { deps }),
+      );
 
       expect(result.error).toBeUndefined();
       const output = JSON.parse(stdout.output);
       expect(output.applications.map((app: { name: string }) => app.name)).toEqual(["shop"]);
       expect(warnSpy).toHaveBeenCalledTimes(1);
-      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('"backoffice"'));
-      expect(warnSpy).toHaveBeenCalledWith(
-        expect.stringMatching(
-          new RegExp(
-            `\`tailor deploy --workspace-id=${testWorkspaceId} --profile=dev --config=\\S+\``,
+      expect(warnings).toEqual([
+        {
+          type: "applicationNotShown",
+          message:
+            'Skipped application "backoffice": it is not deployed yet, or the current credentials cannot read it.',
+          suggestion: expect.stringMatching(
+            new RegExp(
+              `^To deploy it, run \`tailor deploy --workspace-id=${testWorkspaceId} --profile=dev --config=\\S+\`\\.$`,
+            ),
           ),
-        ),
-      );
+          context: { application: "backoffice" },
+        },
+      ]);
     });
 
     test("warns about no application when the workspace cannot be read", async () => {
