@@ -1096,7 +1096,7 @@ export default createWorkflow({ name: "workflow", mainJob });
       );
       const context = await buildStartContext({ files: [jobsFile, workflowFile] });
 
-      const logSpy = vi.spyOn(logger, "log").mockImplementation(() => {});
+      const logSpy = vi.spyOn(logger, "debug").mockImplementation(() => {});
       try {
         await expect(
           bundleWorkflowJobs({

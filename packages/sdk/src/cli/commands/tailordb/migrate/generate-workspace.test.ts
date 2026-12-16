@@ -29,7 +29,7 @@ describe("tailordb migration generate with a workspace config", () => {
   });
 
   test("generates the migration of a namespace no application lists", async () => {
-    const result = await generate({ configPath, yes: true });
+    const result = await generate({ configPath, confirm: () => true });
 
     expect(result.migrations.map((migration) => migration.namespace)).toEqual(["ledger-db"]);
   });

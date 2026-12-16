@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { z } from "zod";
 import { seedValidateCommand } from "./validate";
 
-const sdk = vi.hoisted(() => ({ loadSeedContext: vi.fn() }));
+const sdk = vi.hoisted(() => ({ loadSeedContext: vi.fn(), printTypeDefinitions: vi.fn() }));
 
 const logger = await vi.hoisted(async () => {
   const { mockCliLogger } = await import("@tailor-platform/shared/test-helpers/cli-logger");
@@ -99,6 +99,20 @@ function runValidate(args: string[]) {
 }
 
 describe("seedValidateCommand", () => {
+  test("prints the type definitions loading the seed context generated", async () => {
+    sdk.loadSeedContext.mockResolvedValue({
+      ...(await sdk.loadSeedContext()),
+      typeDefinitions: { written: true, path: path.resolve("tailor.d.ts") },
+    });
+
+    expect((await runValidate([])).exitCode).toBe(0);
+
+    expect(sdk.printTypeDefinitions).toHaveBeenCalledWith({
+      written: true,
+      path: path.resolve("tailor.d.ts"),
+    });
+  });
+
   test.each([undefined, null])("requires an id with --upsert: %s", async (id) => {
     writeLines(path.join(dataDir, "Item.jsonl"), [{ id, name: "item" }]);
     expect((await runValidate([])).exitCode).toBe(0);

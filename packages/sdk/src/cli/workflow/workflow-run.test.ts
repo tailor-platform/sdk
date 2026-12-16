@@ -7,6 +7,7 @@ import {
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { writeMetadataLabelsDirect } from "#/cli/deploy/label";
+import { type CollectedWarnings, collectWarnings } from "#/cli/errors/warnings";
 import { createConcurrencyProbe } from "#/cli/test-helpers/concurrency-probe";
 import { freezeDate, neverAnswers } from "#/cli/test-helpers/deadline-read";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
@@ -509,18 +510,20 @@ describe("awaitWorkflowRun when removing the resources is slow", () => {
   });
 
   function startWaiting(client: ReturnType<typeof createClient>) {
-    let outcome: WorkflowRunOutcome | undefined;
-    void awaitWorkflowRun({
-      client,
-      workspaceId: "ws",
-      started,
-      pollInterval: 1,
-      timeoutMs: 60_000,
-      profile: "staging",
-    }).then((settled) => {
+    let outcome: CollectedWarnings<WorkflowRunOutcome> | undefined;
+    void collectWarnings(() =>
+      awaitWorkflowRun({
+        client,
+        workspaceId: "ws",
+        started,
+        pollInterval: 1,
+        timeoutMs: 60_000,
+        profile: "staging",
+      }),
+    ).then((settled) => {
       outcome = settled;
     });
-    return () => outcome;
+    return Object.assign(() => outcome?.value, { warnings: () => outcome?.warnings });
   }
 
   test("reports the result once a removal gets no answer within 30 seconds, and warns once about it and the removals it skipped", async () => {
@@ -539,13 +542,24 @@ describe("awaitWorkflowRun when removing the resources is slow", () => {
     expect(outcome()).toMatchObject({ state: "finished", result: { success: true } });
     expect(client.deleteWorkflow).toHaveBeenCalledOnce();
     expect(client.deleteFunctionRegistry).not.toHaveBeenCalled();
-    expect(vi.mocked(logger.warn).mock.calls).toEqual([
-      [
-        `The temporary workflow run job function '${mainFunctionName}' ` +
-          `and function '${mainFunctionName}' may remain. ` +
-          "`tailor workflow prune --workspace-id=ws --profile=staging` retries the removal once the run has finished. " +
-          `Reason: the removal of the job function '${mainFunctionName}' got no answer within 30 seconds.`,
-      ],
+    const message =
+      `The temporary workflow run job function '${mainFunctionName}' ` +
+      `and function '${mainFunctionName}' may remain. ` +
+      "`tailor workflow prune --workspace-id=ws --profile=staging` retries the removal once the run has finished. " +
+      `Reason: the removal of the job function '${mainFunctionName}' got no answer within 30 seconds.`;
+    expect(vi.mocked(logger.warn).mock.calls).toEqual([[message]]);
+    expect(outcome.warnings()).toEqual([
+      {
+        type: "temporaryResourcesRemain",
+        message,
+        context: {
+          subject: "workflow run",
+          resources: [
+            { kind: "job function", name: mainFunctionName },
+            { kind: "function", name: mainFunctionName },
+          ],
+        },
+      },
     ]);
   });
 

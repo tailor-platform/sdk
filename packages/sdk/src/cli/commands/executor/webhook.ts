@@ -1,4 +1,3 @@
-import { defineCommand } from "@politty/zod";
 import { z } from "zod";
 import {
   type Order,
@@ -122,7 +121,7 @@ const listWebhookCommand = defineAppCommand({
   },
 });
 
-export const webhookCommand = defineCommand({
+export const webhookCommand = defineAppCommand({
   name: "webhook",
   description: "Manage executor webhooks",
   subCommands: {

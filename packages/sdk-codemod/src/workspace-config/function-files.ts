@@ -2,14 +2,15 @@ import * as path from "pathe";
 import picomatch from "picomatch";
 import {
   arrayElements,
+  callArguments,
   entryKey,
   hasDynamicKey,
+  literalText,
   objectEntries,
   pairValue,
 } from "../ast-grep-helpers";
 import { SOURCE_EXTENSIONS } from "../walk-files";
 import {
-  callArguments,
   calleeName,
   entryValue,
   resolveString,
@@ -18,9 +19,9 @@ import {
   withoutTypeOperators,
   type ConfigModule,
 } from "./config-module";
-import { literalText, type ModuleCache, type Report, type SourceModule } from "./project";
 import { machineUserAmbiguity, type GroupFacts } from "./sections";
 import { addProperty, applyEdits, replaceNode, type TextEdit } from "./text";
+import type { ModuleCache, Report, SourceModule } from "./project";
 import type { SgNode } from "@ast-grep/napi";
 
 const IDP_TRIGGERS: ReadonlySet<string> = new Set([

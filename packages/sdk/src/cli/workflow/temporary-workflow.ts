@@ -20,11 +20,12 @@ import {
   withExtraLabels,
   writeMetadataLabelsDirect,
 } from "#/cli/deploy/label";
+import { errorToJson } from "#/cli/errors/error-json";
 import { CLIError, internalError } from "#/cli/errors/errors";
+import { type CLIWarning, reportWarning } from "#/cli/errors/warnings";
 import { fetchPaged, getOrNull, isNotFoundError } from "#/cli/platform/client";
 import { readWithinDeadline } from "#/cli/platform/read-within-deadline";
 import { isRetryableWaitError } from "#/cli/platform/wait-error";
-import { logger } from "#/cli/ui/logger";
 import { isWorkflowExecutionFailureStatus } from "#/cli/workflow/status";
 import type { OperatorClient } from "#/cli/platform/client";
 import type { MessageInitShape } from "@bufbuild/protobuf";
@@ -133,7 +134,7 @@ export interface TeardownTemporaryWorkflowParams {
   subject: string;
   /** Sentence of the warning telling how a resource left behind gets removed. */
   leftoverNote: string;
-  /** Receives the warning for a resource that could not be removed (default: `logger.warn`) */
+  /** Receives the warning for a resource that could not be removed (default: `reportWarning`) */
   warn?: ((message: string) => void) | undefined;
 }
 
@@ -164,7 +165,10 @@ async function removeTemporaryResources(
   wait: RemovalWait,
 ): Promise<boolean> {
   const { client, workspaceId, name, workflowId, subject, leftoverNote } = params;
-  const warn = params.warn ?? ((message: string) => logger.warn(message));
+  const warn = (warning: CLIWarning) => {
+    if (params.warn) params.warn(warning.message);
+    else reportWarning(warning);
+  };
   const jobFunctionNames = params.jobFunctionNames ?? [name];
   const steps: [
     label: string,
@@ -208,19 +212,28 @@ async function removeTemporaryResources(
       if (isNotFoundError(error)) continue;
       removedAll = false;
       if (controller.signal.aborted) {
-        const kept = steps
-          .slice(index)
-          .map(([keptLabel, keptResource]) => `${keptLabel} '${keptResource}'`);
-        warn(
-          `The temporary ${subject} ${new Intl.ListFormat("en").format(kept)} may remain. ${leftoverNote} ` +
+        const kept = steps.slice(index).map(([kind, keptName]) => ({ kind, name: keptName }));
+        const keptList = kept.map((item) => `${item.kind} '${item.name}'`);
+        warn({
+          type: "temporaryResourcesRemain",
+          message:
+            `The temporary ${subject} ${new Intl.ListFormat("en").format(keptList)} may remain. ${leftoverNote} ` +
             `Reason: the removal of the ${label} '${resource}' got no answer within ${REMOVAL_TIMEOUT_MS / 1000} seconds.`,
-        );
+          context: { subject, resources: kept },
+        });
         break;
       }
-      warn(
-        `Could not remove the temporary ${subject} ${label} '${resource}'. ${leftoverNote} ` +
+      warn({
+        type: "temporaryResourcesRemain",
+        message:
+          `Could not remove the temporary ${subject} ${label} '${resource}'. ${leftoverNote} ` +
           `Reason: ${error instanceof Error ? error.message : String(error)}`,
-      );
+        context: {
+          subject,
+          resources: [{ kind: label, name: resource }],
+          error: errorToJson(error).error,
+        },
+      });
     } finally {
       clearTimeout(timer);
     }

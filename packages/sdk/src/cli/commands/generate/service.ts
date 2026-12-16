@@ -10,6 +10,7 @@ import {
 } from "#/cli/config/config-loader";
 import { errorToJson } from "#/cli/errors/error-json";
 import { CLIError, isCLIError } from "#/cli/errors/errors";
+import { type CLIWarning, withCollectedWarnings } from "#/cli/errors/warnings";
 import {
   generateUserTypes,
   generateWorkspaceUserTypes,
@@ -28,8 +29,10 @@ import { createExecutorService } from "#/cli/services/executor/service";
 import { assertUniqueLocalTailorDBTypeNames } from "#/cli/services/tailordb/type-name-validation";
 import { withSpan } from "#/cli/telemetry/index";
 import { logger, plainRedacted, styles } from "#/cli/ui/logger";
+import { guardProgressListener } from "#/cli/ui/progress-listener";
 import { PluginManager } from "#/plugin/manager";
 import { assertDefined } from "#/utils/assert";
+import type { GENERATION_TIME_HOOK_KEYS } from "#/parser/plugin-config/hooks";
 import type { TypeSourceInfo, TailorDBType } from "#/parser/service/tailordb/types";
 import type {
   GeneratorResult,
@@ -40,23 +43,13 @@ import type {
 } from "#/plugin/types";
 import type { Executor } from "#/types/executor.generated";
 import type { Resolver } from "#/types/resolver.generated";
-import type { GenerateOptions } from "./options";
+import type { GeneratedPluginFile, GenerateOptions, GenerateProgressEvent } from "./options";
 
 type TypeInfo = {
   types: Record<string, TailorDBType>;
   sourceInfo: TypeSourceInfo;
   pluginAttachments: ReadonlyMap<string, readonly PluginAttachment[]>;
 };
-
-/** A file that a plugin's generation hook returned. */
-export interface GeneratedPluginFile {
-  /** The ID of the plugin whose hook returned the file */
-  plugin: string;
-  /** The file's absolute path */
-  path: string;
-  /** `false` when the file sets `skipIfExists` and already existed */
-  written: boolean;
-}
 
 /** What `generate()` generated. */
 export interface GenerateResult {
@@ -67,6 +60,8 @@ export interface GenerateResult {
    * then in plugin order, then in the order each hook returned them.
    */
   files: GeneratedPluginFile[];
+  /** What the generation warned about, in the order it warned; left out when there is nothing */
+  warnings?: CLIWarning[];
 }
 
 /**
@@ -83,14 +78,15 @@ export type GenerationManager = {
   generate: () => Promise<GeneratedPluginFile[]>;
 };
 
-function generationTarget(config: LoadedConfig | LoadedWorkspaceConfig): string {
-  if (!isLoadedWorkspaceConfig(config)) {
-    return `application: ${styles.highlight(config.name)}`;
-  }
+function generationStarted(
+  config: LoadedConfig | LoadedWorkspaceConfig,
+): Extract<GenerateProgressEvent, { type: "generationStarted" }> {
+  const event = { type: "generationStarted", configPath: config.path } as const;
+  if (!isLoadedWorkspaceConfig(config)) return { ...event, application: config.name };
   const [appName] = Object.keys(config.apps);
   return config.definedBy === "defineApp" && appName !== undefined
-    ? `application: ${styles.highlight(appName)}`
-    : `workspace: ${styles.highlight(path.relative(process.cwd(), config.path))}`;
+    ? { ...event, application: appName }
+    : event;
 }
 
 /**
@@ -103,6 +99,8 @@ export interface CreateGenerationManagerParams {
   config: LoadedConfig | LoadedWorkspaceConfig;
   /** Plugin manager for processing plugins */
   pluginManager?: PluginManager | undefined;
+  /** Receives what the generation does while it runs */
+  onProgress?: GenerateOptions["onProgress"];
 }
 
 /**
@@ -111,7 +109,7 @@ export interface CreateGenerationManagerParams {
  * @returns GenerationManager instance
  */
 export function createGenerationManager(params: CreateGenerationManagerParams): GenerationManager {
-  const { configServices, config, pluginManager } = params;
+  const { configServices, config, pluginManager, onProgress } = params;
   const configPath = config.path;
   const configDir = path.dirname(configPath);
   const baseDir = path.resolve(getDistDir(), "generated");
@@ -162,7 +160,7 @@ export function createGenerationManager(params: CreateGenerationManagerParams): 
    */
   async function runPluginPhaseHook(
     plugin: Plugin,
-    hookName: "onTailorDBReady" | "onResolverReady" | "onExecutorReady",
+    hookName: (typeof GENERATION_TIME_HOOK_KEYS)[number],
   ): Promise<GeneratedPluginFile[]> {
     const hook = plugin[hookName];
     if (!hook) return [];
@@ -244,7 +242,7 @@ export function createGenerationManager(params: CreateGenerationManagerParams): 
    * @returns The files the hooks returned, in plugin order
    */
   async function runPluginHook(
-    hookName: "onTailorDBReady" | "onResolverReady" | "onExecutorReady",
+    hookName: (typeof GENERATION_TIME_HOOK_KEYS)[number],
   ): Promise<GeneratedPluginFile[]> {
     const plugins = generationPlugins.filter((p) => p[hookName] != null);
     if (plugins.length === 0) return [];
@@ -328,8 +326,8 @@ export function createGenerationManager(params: CreateGenerationManagerParams): 
         });
       }),
     );
-    if (result.files.length > 0) {
-      logger.log(`${sourceId} | generation complete`);
+    if (files.length > 0) {
+      onProgress?.({ type: "pluginFilesWritten", plugin: sourceId, files });
     }
     return files;
   }
@@ -341,8 +339,7 @@ export function createGenerationManager(params: CreateGenerationManagerParams): 
 
     async generate(): Promise<GeneratedPluginFile[]> {
       const files: GeneratedPluginFile[] = [];
-      logger.newline();
-      logger.log(`Generation for ${generationTarget(config)}`);
+      onProgress?.(generationStarted(config));
 
       // Load TailorDB tables (includes plugin-generated tables)
       await withSpan("generate.loadTailorDBTypes", async (span) => {
@@ -411,11 +408,6 @@ export function createGenerationManager(params: CreateGenerationManagerParams): 
         });
       }
 
-      // Add blank line after TailorDB tables loaded
-      if (configServices.tailorDBServices.length > 0 || pluginExecutorFiles.length > 0) {
-        logger.newline();
-      }
-
       // Run plugin hooks for onTailorDBReady
       const hasOnTailorDBReady = generationPlugins.some((p) => p.onTailorDBReady != null);
       if (hasOnTailorDBReady) {
@@ -424,7 +416,6 @@ export function createGenerationManager(params: CreateGenerationManagerParams): 
             runPluginHook("onTailorDBReady"),
           )),
         );
-        logger.newline();
       }
 
       // Load Resolvers (can now import generated files)
@@ -457,7 +448,6 @@ export function createGenerationManager(params: CreateGenerationManagerParams): 
             runPluginHook("onResolverReady"),
           )),
         );
-        logger.newline();
       }
 
       // Load Executors (can now import generated files)
@@ -484,7 +474,6 @@ export function createGenerationManager(params: CreateGenerationManagerParams): 
             runPluginHook("onExecutorReady"),
           )),
         );
-        logger.newline();
       }
       return files;
     },
@@ -497,42 +486,51 @@ export function createGenerationManager(params: CreateGenerationManagerParams): 
  * @returns The type definitions and the files plugins generated
  */
 export async function generate(options?: GenerateOptions): Promise<GenerateResult> {
-  return withSpan("generate", async (rootSpan) => {
-    const loaded = await withSpan("generate.loadConfig", async () => {
-      return loadConfigFile(options?.configPath);
-    });
-    const pluginManager = loaded.plugins.length > 0 ? new PluginManager(loaded.plugins) : undefined;
+  return withCollectedWarnings(() =>
+    withSpan("generate", async (rootSpan) => {
+      const loaded = await withSpan("generate.loadConfig", async () => {
+        return loadConfigFile(options?.configPath);
+      });
+      const pluginManager =
+        loaded.plugins.length > 0 ? new PluginManager(loaded.plugins) : undefined;
 
-    if (loaded.kind === "workspace") {
-      const { workspace } = loaded;
+      const onProgress = guardProgressListener(options?.onProgress);
+
+      if (loaded.kind === "workspace") {
+        const { workspace } = loaded;
+        const typeDefinitions = await withSpan("generate.generateUserTypes", async () =>
+          generateWorkspaceUserTypes({ workspace }),
+        );
+        onProgress({ type: "typeDefinitionsGenerated", typeDefinitions });
+        const configServices = defineWorkspaceServices({ workspace, pluginManager });
+        const files = await createGenerationManager({
+          configServices,
+          config: workspace,
+          pluginManager,
+          onProgress,
+        }).generate();
+        return { typeDefinitions, files };
+      }
+
+      const { config } = loaded;
       const typeDefinitions = await withSpan("generate.generateUserTypes", async () =>
-        generateWorkspaceUserTypes({ workspace }),
+        generateUserTypes({ config, configPath: config.path }),
       );
-      const configServices = defineWorkspaceServices({ workspace, pluginManager });
-      const files = await createGenerationManager({
-        configServices,
-        config: workspace,
+      onProgress({ type: "typeDefinitionsGenerated", typeDefinitions });
+
+      // Create a lightweight application (tables not yet loaded)
+      const application = defineApplication({ config, pluginManager });
+
+      rootSpan.setAttribute("app.name", application.config.name);
+
+      const manager = createGenerationManager({
+        configServices: application,
+        config,
         pluginManager,
-      }).generate();
+        onProgress,
+      });
+      const files = await manager.generate();
       return { typeDefinitions, files };
-    }
-
-    const { config } = loaded;
-    const typeDefinitions = await withSpan("generate.generateUserTypes", async () =>
-      generateUserTypes({ config, configPath: config.path }),
-    );
-
-    // Create a lightweight application (tables not yet loaded)
-    const application = defineApplication({ config, pluginManager });
-
-    rootSpan.setAttribute("app.name", application.config.name);
-
-    const manager = createGenerationManager({
-      configServices: application,
-      config,
-      pluginManager,
-    });
-    const files = await manager.generate();
-    return { typeDefinitions, files };
-  });
+    }),
+  );
 }

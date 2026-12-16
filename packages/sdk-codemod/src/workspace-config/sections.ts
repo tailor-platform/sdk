@@ -2,12 +2,12 @@ import * as path from "pathe";
 import {
   arrayElements,
   entryKey,
+  literalText,
   objectEntries,
   pairValue,
   staticEntries,
 } from "../ast-grep-helpers";
 import { entryValue, resolveString, type ConfigModule, type ServiceRef } from "./config-module";
-import { literalText, type ModuleCache, type Report } from "./project";
 import {
   addProperty,
   canRebaseFrom,
@@ -18,6 +18,7 @@ import {
   replaceNode,
   type TextEdit,
 } from "./text";
+import type { ModuleCache, Report } from "./project";
 import type { SgNode } from "@ast-grep/napi";
 
 const PATTERN_KEYS: ReadonlySet<string> = new Set(["files", "ignores", "job_files", "job_ignores"]);

@@ -4,6 +4,7 @@ import {
   AuthConnection_Type,
 } from "@tailor-platform/tailor-proto/auth_resource_pb";
 import { partition } from "es-toolkit";
+import { reportWarning } from "#/cli/errors/warnings";
 import { fetchAllTolerant, type OperatorClient } from "#/cli/platform/client";
 import { type AuthService } from "#/cli/services/auth/service";
 import { logger } from "#/cli/ui/logger";
@@ -19,6 +20,7 @@ import {
   writeMetadataLabels,
 } from "./label";
 import { createOwnershipTracker } from "./owned-resource";
+import { reportDeployProgress } from "./progress";
 import {
   hashValue,
   loadSecretsState,
@@ -256,22 +258,21 @@ export async function applyAuthConnections(
           changeSet.creates.map(async (create) => {
             await client.createAuthConnection(create.request);
             await writeMetadataLabels(client, create.metaRequest);
-            logger.info(
-              `Connection "${create.name}" was created. Authorize it with:\n` +
-                `  tailor authconnection authorize --name ${create.name}\n` +
-                `Or via the Console: tailor authconnection open`,
-            );
+            reportDeployProgress({ type: "authConnectionCreated", name: create.name });
           }),
         );
 
         for (const update of configUpdates) {
           const resp = await client.updateAuthConnection(update.request);
           if (resp.connection?.status === AuthConnection_Status.UNAUTHORIZED) {
-            logger.warn(
-              `Connection "${update.name}" requires re-authorization. Authorize with:\n` +
+            reportWarning({
+              type: "authConnectionUnauthorized",
+              message:
+                `Connection "${update.name}" requires re-authorization. Authorize with:\n` +
                 `  tailor authconnection authorize --name ${update.name}\n` +
                 `Or via the Console: tailor authconnection open`,
-            );
+              context: { name: update.name },
+            });
           }
           await writeMetadataLabels(client, update.metaRequest);
         }

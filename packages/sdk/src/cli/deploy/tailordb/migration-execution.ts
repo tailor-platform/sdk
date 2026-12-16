@@ -1,6 +1,8 @@
 import { type MessageInitShape } from "@bufbuild/protobuf";
 import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
+import { errorToJson } from "#/cli/errors/error-json";
 import { CLIError, toError } from "#/cli/errors/errors";
+import { type CLIWarning, reportWarning } from "#/cli/errors/warnings";
 import { fetchAllTolerant, type OperatorClient } from "#/cli/platform/client";
 import {
   reconstructSnapshotFromMigrations,
@@ -13,7 +15,6 @@ import {
   generateTailorDBTypeManifestFromSnapshot,
   protoGqlPermission,
 } from "#/cli/tailordb/migrate/snapshot-manifest";
-import { logger } from "#/cli/ui/logger";
 import type { TailorDBDeployInput } from "#/cli/tailordb/migrate/schema-checks";
 import type { PendingMigration } from "#/cli/tailordb/migrate/types";
 import type { NamespacedNames } from "#/cli/tailordb/publish-events";
@@ -319,17 +320,6 @@ type RewriteRestrictedTablesParams = {
   continueOnError?: boolean | undefined;
 };
 
-export function acceptsMigrationWrites(settings: MigrationTableSettings): boolean {
-  const operations = settings.disableGqlOperations;
-  return (
-    settings.publishRecordEvents ||
-    settings.bulkUpsert ||
-    operations?.create !== true ||
-    operations.update !== true ||
-    operations.delete !== true
-  );
-}
-
 type RestrictedTablesRewrite = { failedTables: string[]; firstError?: Error | undefined };
 
 /** Tables of one namespace that kept their migration restrictions. */
@@ -350,6 +340,26 @@ interface LeftRestrictedOptions {
   cause?: unknown;
 }
 
+type LeftRestrictedType =
+  | "migrationPartiallyApplied"
+  | "migrationRestorationFailed"
+  | "migrationRollbackIncomplete";
+
+/** The facts {@link warnTablesLeftRestricted} adds to the context of its warning. */
+type LeftRestrictedFacts = Pick<
+  CLIWarning<"migrationPartiallyApplied">["context"],
+  "restrictedTables" | "error"
+>;
+
+/** What left tables restricted, as the warning that reports them starts. */
+export type LeftRestrictedReason = {
+  [T in LeftRestrictedType]: {
+    type: T;
+    message: string;
+    context: Omit<CLIWarning<T>["context"], keyof LeftRestrictedFacts>;
+  };
+}[LeftRestrictedType];
+
 /**
  * Warn about tables that keep their migration restrictions, and how they are released.
  * @param reason - What left the tables restricted
@@ -358,24 +368,59 @@ interface LeftRestrictedOptions {
  * failure behind them
  */
 export function warnTablesLeftRestricted(
-  reason: string,
+  reason: LeftRestrictedReason,
   restricted: readonly RestrictedTables[],
   options: LeftRestrictedOptions = {},
 ): void {
   const { recovery = RESTRICTED_TABLES_RECOVERY, namesUnknown = false, cause } = options;
   const causeSuffix = cause === undefined ? "" : ` Reason: ${toError(cause).message}`;
   const tables = restricted.filter((entry) => entry.tables.length > 0);
+  const facts: LeftRestrictedFacts = {
+    restrictedTables: tables,
+    ...(cause === undefined ? {} : { error: errorToJson(cause).error }),
+  };
   if (tables.length === 0) {
-    logger.warn(`${reason}${causeSuffix}`);
-    if (namesUnknown) logger.log(recovery);
+    reportWarning(
+      leftRestrictedWarning(
+        reason,
+        {
+          message: `${reason.message}${causeSuffix}`,
+          ...(namesUnknown ? { suggestion: recovery } : {}),
+        },
+        facts,
+      ),
+    );
     return;
   }
-  logger.warn(
-    `${reason} Still restricted (${RESTRICTION_EFFECT}): ` +
-      `${tables.map((entry) => `namespace '${entry.namespace}': ${entry.tables.join(", ")}`).join("; ")}.` +
-      causeSuffix,
+  reportWarning(
+    leftRestrictedWarning(
+      reason,
+      {
+        message:
+          `${reason.message} Still restricted (${RESTRICTION_EFFECT}): ` +
+          `${tables.map((entry) => `namespace '${entry.namespace}': ${entry.tables.join(", ")}`).join("; ")}.` +
+          causeSuffix,
+        suggestion: recovery,
+      },
+      facts,
+    ),
   );
-  logger.log(recovery);
+}
+
+function leftRestrictedWarning(
+  reason: LeftRestrictedReason,
+  text: Pick<CLIWarning, "message" | "suggestion">,
+  facts: LeftRestrictedFacts,
+): CLIWarning<LeftRestrictedType> {
+  // One case per type, since TypeScript cannot match a union's context to its type otherwise.
+  switch (reason.type) {
+    case "migrationPartiallyApplied":
+      return { ...text, type: reason.type, context: { ...reason.context, ...facts } };
+    case "migrationRestorationFailed":
+      return { ...text, type: reason.type, context: { ...reason.context, ...facts } };
+    case "migrationRollbackIncomplete":
+      return { ...text, type: reason.type, context: { ...reason.context, ...facts } };
+  }
 }
 
 async function rewriteRestrictedTables(

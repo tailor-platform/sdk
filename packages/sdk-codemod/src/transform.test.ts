@@ -575,4 +575,8 @@ export function read(plugins: unknown) { return generators; }
   test("v3/cli-apply-to-deploy transforms correctly", async () => {
     await expect(runFixtureCases("v3/cli-apply-to-deploy")).resolves.toBeUndefined();
   });
+
+  test("v3/cli-option-names transforms correctly", async () => {
+    await expect(runFixtureCases("v3/cli-option-names")).resolves.toBeUndefined();
+  });
 });

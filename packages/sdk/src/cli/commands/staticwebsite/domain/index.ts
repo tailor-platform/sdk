@@ -1,8 +1,8 @@
-import { defineCommand } from "@politty/zod";
+import { defineAppCommand } from "#/cli/args/command";
 import { domainGetCommand } from "./get";
 import { domainListCommand } from "./list";
 
-export const domainCommand = defineCommand({
+export const domainCommand = defineAppCommand({
   name: "domain",
   description: "Manage custom domains for static websites.",
   subCommands: {

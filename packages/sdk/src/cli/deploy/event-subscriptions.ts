@@ -123,7 +123,7 @@ function missingOwnerMessage(
   const subject = `Executor "${executorName}" subscribes to ${lookup.resource}, which no config in this deploy declares.`;
   const external = lookup.externalHint(subscriber);
   if (external) {
-    return `${subject} This config declares ${external}, so add the config that owns it to --config.`;
+    return `${subject} This config declares ${external}, so add the config that owns it to \`configPath\` / \`--config\`.`;
   }
   if (
     lookup.trigger.kind === "workflowExecution" ||
@@ -132,7 +132,7 @@ function missingOwnerMessage(
     return (
       `${subject} A workflow has no "external" declaration, unlike a TailorDB namespace or resolver, so ` +
       `nothing in this config points at the one that owns it. Check the name, or add the config that ` +
-      `declares the workflow to --config.`
+      "declares the workflow to `configPath` / `--config`."
     );
   }
   return `${subject} This config declares nothing external that could hold it, so check the name.`;

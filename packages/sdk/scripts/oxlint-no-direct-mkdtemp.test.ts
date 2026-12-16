@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { lintWithLocalRule } from "./test-helpers/local-rule";
+import { lintMessagesWithLocalRule, lintWithLocalRule } from "./test-helpers/local-rule";
 
 const fixture = [
   'fs.mkdtempSync(path.join(os.tmpdir(), "a-"));',
@@ -32,6 +32,16 @@ describe("local/no-direct-mkdtemp", () => {
     expect(lint("error")).toEqual(
       [1, 2, 3, 4, 5, 6, 7, 7].map((line) => ({ rule: "local(no-direct-mkdtemp)", line })),
     );
+  });
+
+  test("tells the user which directories makeTempDir() is still for", () => {
+    const [first] = lintMessagesWithLocalRule({
+      rule: "no-direct-mkdtemp",
+      level: "error",
+      fileName: "src/cli/commands/command.test.ts",
+      source: "mkdtemp(prefix);\n",
+    });
+    expect(first?.message).toContain("inside one of the directories these helpers remove.");
   });
 
   test("reports nothing when disabled, so the fixture itself is clean", () => {

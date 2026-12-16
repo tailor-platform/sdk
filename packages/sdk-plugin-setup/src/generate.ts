@@ -1,15 +1,18 @@
 import * as fs from "node:fs";
 import {
   appIdLockKey,
+  canPrompt,
   findAppIdLock,
   lockVersionFor,
   logger,
   planAppIds,
+  prompt,
   removeAdoptedConfigIds,
   styles,
   TAILOR_LOCK_FILENAME,
   WORKSPACE_NAME_MAX_LENGTH,
   workspaceNameSchema,
+  type AppIdMove,
 } from "@tailor-platform/sdk/cli";
 import * as path from "pathe";
 import {
@@ -1212,6 +1215,18 @@ function planFile(obj: {
   return { file, existing, currentContent, decision, render };
 }
 
+async function confirmAppIdMove(move: AppIdMove): Promise<boolean> {
+  const { from, to } = move;
+  logger.warn(
+    `${TAILOR_LOCK_FILENAME} records an app id for ${from}, which no longer exists, ` +
+      `and ${to} has none.`,
+  );
+  return prompt.confirm({
+    message: `Was ${from} moved to ${to}? Yes keeps its app id; no assigns a fresh one.`,
+    default: false,
+  });
+}
+
 /**
  * Generate a deploy target workflow and reconcile it with the lock file.
  * @param options - Setup options
@@ -1288,7 +1303,15 @@ export async function setupTarget(options: SetupTargetOptions): Promise<SetupTar
         })),
     ),
     mode: "write",
+    confirmMove: canPrompt() ? confirmAppIdMove : undefined,
   });
+  for (const { key, id, movedFrom } of appIdPlan.recorded) {
+    logger.info(
+      movedFrom === undefined
+        ? `Generated app id for ${key}: ${id}`
+        : `Keeping the app id of ${movedFrom} for ${key}: ${id}`,
+    );
+  }
   const workspaces = [
     ...new Set([
       ...(lock?.workspaces ?? []),
@@ -1345,7 +1368,10 @@ export async function setupTarget(options: SetupTargetOptions): Promise<SetupTar
     appIds: appIdPlan.appIds,
     ...(workspaces.length > 0 ? { workspaces } : {}),
   });
-  const { configEdited } = await removeAdoptedConfigIds(appIdPlan);
+  const { configEdited, movedToLock } = await removeAdoptedConfigIds(appIdPlan);
+  for (const key of movedToLock) {
+    logger.info(`Moved the app id of ${key} from the config into ${TAILOR_LOCK_FILENAME}.`);
+  }
   const knownCollisions = new Set(planEnvironmentCollisions(lock?.targets ?? []));
 
   for (const { decision, file, movedFrom } of written) {

@@ -109,8 +109,7 @@ export function createExecutorService(params: CreateExecutorServiceParams): Exec
 
           const executorFiles = loadFilesWithIgnores(config, baseDir);
 
-          logger.newline();
-          logger.log(`Found ${styles.highlight(executorFiles.length.toString())} executor files`);
+          logger.debug(`Found ${styles.highlight(executorFiles.length.toString())} executor files`);
 
           await Promise.all(executorFiles.map((executorFile) => loadExecutorForFile(executorFile)));
           assertUniqueExecutorNames(executors);
@@ -126,8 +125,7 @@ export function createExecutorService(params: CreateExecutorServiceParams): Exec
     loadPluginExecutorFiles: async (filePaths: string[]) => {
       if (filePaths.length === 0) return;
 
-      logger.newline();
-      logger.log(
+      logger.debug(
         `Loading ${styles.highlight(filePaths.length.toString())} plugin-generated executor files`,
       );
 

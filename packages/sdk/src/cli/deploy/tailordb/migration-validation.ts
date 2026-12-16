@@ -1,5 +1,6 @@
 import * as path from "pathe";
 import { CLIError } from "#/cli/errors/errors";
+import { reportWarning } from "#/cli/errors/warnings";
 import {
   getNamespacesWithMigrations,
   type NamespaceWithMigrations,
@@ -42,6 +43,7 @@ import {
 } from "#/cli/tailordb/migrate/snapshot";
 import { logger } from "#/cli/ui/logger";
 import { assertDefined } from "#/utils/assert";
+import { reportDeployProgress } from "../progress";
 import { detectPendingMigrations } from "./migration";
 import {
   formatMigrationExecutionsHint,
@@ -57,6 +59,7 @@ import type {
   MigrationInProgress,
   PendingMigration,
 } from "#/cli/tailordb/migrate/types";
+import type { JsonValue } from "type-fest";
 
 export type ValidateAndDetectResult = {
   pendingMigrations: PendingMigration[];
@@ -307,6 +310,10 @@ async function validateMigrationsInProgress(
   return result;
 }
 
+function jsonValue(value: object): JsonValue {
+  return JSON.parse(JSON.stringify(value));
+}
+
 /**
  * Refuse to deploy while a namespace's remote migration checkpoint is not in its local migration
  * history. Only `tailordb migration sync` moves such a checkpoint.
@@ -332,7 +339,7 @@ function assertCheckpointsInLocalHistory(
       ...missingCheckpointRecoveryHints(missing, commandContext),
       ...(missing.some((result) => result.rebaselinePending)
         ? [
-            "For a namespace that fell behind before 'migration rebaseline' ran, follow the recovery steps above.",
+            "For a namespace that fell behind before 'migration rebaseline' ran: restore the migrations/ directory from the commit before the rebaseline, deploy with it until the checkpoint reaches the migration that `replacedLatestMigration` names, running the migrate.ts scripts it still needs, then deploy again with the current migration files.",
           ]
         : []),
     ].join("\n"),
@@ -425,6 +432,13 @@ export async function validateAndDetectMigrations(
           code: "MIGRATION_SCHEMA_CHECK_FAILED",
           message: "Schema migration check failed",
           suggestion: `Run ${formatMigrationGenerateHint(config.path)} to create migration files.`,
+          context: {
+            namespaces: migrationResults
+              .filter((result) => result.hasDiff)
+              .map(({ namespace, diff }) =>
+                diff ? { namespace, diff: jsonValue(diff) } : { namespace, snapshotMissing: true },
+              ),
+          },
         });
       }
 
@@ -486,14 +500,23 @@ export async function validateAndDetectMigrations(
         logger.log(formatRemoteVerificationResults(remoteVerificationResults));
         logger.newline();
         logRemoteDriftGuidance(commandContext, remoteVerificationResults);
-        logger.newline();
-        logger.info("Use '--no-schema-check' to skip this check (not recommended).");
         throw CLIError({
           code: "MIGRATION_REMOTE_DRIFT",
           message: "Remote schema verification failed",
-          suggestion:
-            unsetCheckpointDriftHints(remoteVerificationResults, commandContext).join("\n") ||
-            undefined,
+          suggestion: [
+            ...unsetCheckpointDriftHints(remoteVerificationResults, commandContext),
+            "Use `schemaCheck: false` / `--no-schema-check` to skip this check (not recommended).",
+          ].join("\n"),
+          context: {
+            namespaces: remoteVerificationResults
+              .filter((result) => result.hasDrift)
+              .map(({ namespace, remoteMigrationNumber, checkpointUnset, drifts }) => ({
+                namespace,
+                remoteMigrationNumber,
+                ...(checkpointUnset ? { checkpointUnset } : {}),
+                drifts: drifts.map((drift) => ({ ...drift })),
+              })),
+          },
         });
       }
       for (const result of remoteVerificationResults) {
@@ -583,7 +606,8 @@ export async function validateAndDetectMigrations(
 }
 
 /**
- * Tell what the deploy will do to the migration state it validated.
+ * Tell what the deploy will do to the migration state it validated: warn about what it changes
+ * besides running the migrations, and report the migrations it runs.
  * @param result - Validated migration state
  */
 export function logMigrationPlanNotices(result: ValidateAndDetectResult): void {
@@ -596,42 +620,43 @@ export function logMigrationPlanNotices(result: ValidateAndDetectResult): void {
   }
   for (const [namespace, { migrationNumber, tableNames }] of unfinishedRemovals) {
     if (tableNames.length === 0) continue;
-    logger.warn(
-      `An earlier deploy committed migration ${namespace}/${formatMigrationNumber(migrationNumber)} but did not delete the tables it removed: ${tableNames.join(", ")}. They will be deleted after confirmation.`,
-    );
+    reportWarning({
+      type: "migrationTablesLeftToDelete",
+      message: `An earlier deploy committed migration ${namespace}/${formatMigrationNumber(migrationNumber)} but did not delete the tables it removed: ${tableNames.join(", ")}. They will be deleted after confirmation.`,
+      context: { namespace, migrationNumber, tables: [...tableNames] },
+    });
   }
   for (const [namespace, migrationNumber] of Object.entries(interruptedMigrations)) {
-    logger.info(
-      `An earlier deploy left the pre-migration schema or maintenance mode of migration ${namespace}/${formatMigrationNumber(migrationNumber)} in place without recording it as in progress; this deploy runs it again from the start.`,
-    );
+    reportDeployProgress({ type: "migrationInterrupted", namespace, migrationNumber });
   }
   for (const migration of pendingMigrations) {
-    const migrationLabel = `${migration.namespace}/${formatMigrationNumber(migration.number)}`;
     const { scriptSkipped } = migration.diff;
     if (scriptSkipped) {
-      logger.info(
-        `Migration ${migrationLabel} runs without a script (skip acknowledged at ${scriptSkipped.acknowledgedAt}: ${scriptSkipped.reason})`,
-      );
+      reportDeployProgress({
+        type: "migrationScriptSkipAcknowledged",
+        namespace: migration.namespace,
+        migrationNumber: migration.number,
+        acknowledgedAt: scriptSkipped.acknowledgedAt,
+        reason: scriptSkipped.reason,
+      });
     }
     if (migration.scriptForm?.kind === "main" && migration.scriptForm.ignoredSteps) {
-      logger.warn(ignoredStepsWarning(migrationLabel));
+      reportWarning({
+        type: "migrationStepsIgnored",
+        message: ignoredStepsWarning(
+          `${migration.namespace}/${formatMigrationNumber(migration.number)}`,
+        ),
+        context: { namespace: migration.namespace, migrationNumber: migration.number },
+      });
     }
   }
   if (pendingMigrations.length === 0) return;
-  logger.newline();
-  const withScripts = pendingMigrations.filter((m) => m.hasScript);
-  const withoutScripts = pendingMigrations.filter((m) => !m.hasScript);
-  logger.info(`${pendingMigrations.length} pending migration(s) will be applied:`);
-  if (withoutScripts.length > 0) {
-    logger.info(
-      `  • ${withoutScripts.length} schema change(s) (applied automatically with schema deployment)`,
-      { mode: "plain" },
-    );
-  }
-  if (withScripts.length > 0) {
-    logger.info(
-      `  • ${withScripts.length} data migration(s) (requires migration script execution)`,
-      { mode: "plain" },
-    );
-  }
+  reportDeployProgress({
+    type: "pendingMigrationsFound",
+    migrations: pendingMigrations.map((migration) => ({
+      namespace: migration.namespace,
+      migrationNumber: migration.number,
+      hasScript: migration.hasScript,
+    })),
+  });
 }

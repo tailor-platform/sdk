@@ -7,7 +7,7 @@ import { z } from "zod";
 import { seedFillCommand } from "./fill";
 import { fillSeedData } from "./seed-data";
 
-const sdk = vi.hoisted(() => ({ loadSeedContext: vi.fn() }));
+const sdk = vi.hoisted(() => ({ loadSeedContext: vi.fn(), printTypeDefinitions: vi.fn() }));
 
 const logger = await vi.hoisted(async () => {
   const { mockCliLogger } = await import("@tailor-platform/shared/test-helpers/cli-logger");
@@ -386,6 +386,20 @@ describe("seedFillCommand", () => {
       globalArgs: z.strictObject(createCommonArgs({ verboseAlias: "v" })),
     });
   }
+
+  test("prints the type definitions loading the seed context generated", async () => {
+    sdk.loadSeedContext.mockResolvedValue({
+      ...(await sdk.loadSeedContext()),
+      typeDefinitions: { written: true, path: path.resolve("tailor.d.ts") },
+    });
+
+    expect((await runFill([])).exitCode).toBe(0);
+
+    expect(sdk.printTypeDefinitions).toHaveBeenCalledWith({
+      written: true,
+      path: path.resolve("tailor.d.ts"),
+    });
+  });
 
   test("loads a seed context that accepts tables several namespaces define", async () => {
     expect((await runFill([])).exitCode).toBe(0);

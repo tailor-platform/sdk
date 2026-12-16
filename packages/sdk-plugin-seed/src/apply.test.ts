@@ -12,6 +12,8 @@ const sdk = vi.hoisted(() => ({
   loadAccessToken: vi.fn(),
   loadSeedContext: vi.fn(),
   loadWorkspaceId: vi.fn(),
+  printTruncateProgress: vi.fn(),
+  printTypeDefinitions: vi.fn(),
   prompt: { confirm: vi.fn() },
   show: vi.fn(),
   truncate: vi.fn(),
@@ -181,6 +183,7 @@ describe("seedApplyCommand", () => {
       profile: undefined,
       workspaceId: undefined,
       all: true,
+      onProgress: sdk.printTruncateProgress,
     });
     expect(logger.out).toHaveBeenCalledWith(
       expect.objectContaining({ success: true, datasets: ["cogs", "local"] }),
@@ -432,6 +435,7 @@ describe("seedApplyCommand", () => {
       configPath: undefined,
       profile: undefined,
       workspaceId: undefined,
+      onProgress: sdk.printTruncateProgress,
     });
     expect(workflow.runScript).toHaveBeenNthCalledWith(
       1,
@@ -445,6 +449,20 @@ describe("seedApplyCommand", () => {
       3,
       expect.objectContaining({ name: "tailor-seed-idp-seed--idp" }),
     );
+  });
+
+  test("prints the type definitions loading the seed context generated", async () => {
+    sdk.loadSeedContext.mockResolvedValue({
+      ...(await sdk.loadSeedContext()),
+      typeDefinitions: { written: true, path: path.resolve("tailor.d.ts") },
+    });
+
+    await runApply([]);
+
+    expect(sdk.printTypeDefinitions).toHaveBeenCalledWith({
+      written: true,
+      path: path.resolve("tailor.d.ts"),
+    });
   });
 
   test("checks every workflow the command touches for a running execution before truncating", async () => {
@@ -501,6 +519,7 @@ describe("seedApplyCommand", () => {
       namespace: "tailordb",
       profile: undefined,
       workspaceId: undefined,
+      onProgress: sdk.printTruncateProgress,
     });
     expect(workflow.runScript).not.toHaveBeenCalled();
   });
@@ -513,6 +532,7 @@ describe("seedApplyCommand", () => {
       profile: undefined,
       tables: ["User"],
       workspaceId: undefined,
+      onProgress: sdk.printTruncateProgress,
     });
     expect(workflow.runScript).not.toHaveBeenCalled();
   });
@@ -1688,6 +1708,7 @@ describe("seedApplyCommand with a table name several namespaces define", () => {
       workspaceId: undefined,
       namespace: "crm-db",
       tables: ["Customer"],
+      onProgress: sdk.printTruncateProgress,
     });
   });
 });

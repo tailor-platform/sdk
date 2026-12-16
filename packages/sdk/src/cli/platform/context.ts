@@ -654,7 +654,7 @@ export async function loadWorkspaceId(opts?: LoadWorkspaceIdOptions): Promise<st
     code: "WORKSPACE_ID_REQUIRED",
     message: "Workspace ID not found.",
     suggestion:
-      "Specify the workspace ID via the --workspace-id option or the TAILOR_PLATFORM_WORKSPACE_ID environment variable.",
+      "Specify the workspace ID with `workspaceId` / `--workspace-id`, or set the TAILOR_PLATFORM_WORKSPACE_ID environment variable.",
   });
 }
 
@@ -669,7 +669,7 @@ export async function tryLoadWorkspaceId(
   const profile = resolveProfileName(opts?.profile);
 
   if (opts?.workspaceId !== undefined) {
-    return validateUUID(opts.workspaceId, "--workspace-id option");
+    return validateUUID(opts.workspaceId, "`workspaceId` / `--workspace-id`");
   }
 
   const envWorkspaceId = readStringEnv("TAILOR_PLATFORM_WORKSPACE_ID");

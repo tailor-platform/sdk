@@ -230,18 +230,3 @@ export function toFinding(report: Report): LlmReviewFinding {
     excerpt: report.excerpt ?? excerptOf(report.node),
   };
 }
-
-/**
- * The text of a string literal or a template literal without substitutions.
- * @param node - Node to read
- * @returns The literal's text, or null for any other node
- */
-export function literalText(node: SgNode | null | undefined): string | null {
-  if (!node) return null;
-  if (node.kind() === "string") return node.text().slice(1, -1);
-  if (node.kind() === "template_string") {
-    if (node.children().some((child) => child.kind() === "template_substitution")) return null;
-    return node.text().slice(1, -1);
-  }
-  return null;
-}

@@ -1,5 +1,6 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { aroundEach, describe, expect, test, vi } from "vitest";
+import { collectWarnings } from "#/cli/errors/warnings";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { logger } from "#/cli/ui/logger";
 import {
@@ -88,13 +89,27 @@ describe("workspace transform", () => {
     });
     using warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
 
-    const info = await workspaceInfoWithFolderName(mockClient, workspace());
+    const { value: info, warnings } = await collectWarnings(() =>
+      workspaceInfoWithFolderName(mockClient, workspace()),
+    );
 
     expect(info).not.toHaveProperty("folderName");
     expect(workspaceDisplayName(info)).toBe("sample-space");
     expect(warnSpy).toHaveBeenCalledWith(
       expect.stringContaining("Failed to resolve workspace folder name:"),
     );
+    expect(warnings).toEqual([
+      {
+        type: "workspaceFolderNameUnresolved",
+        message:
+          "Failed to resolve workspace folder name: ConnectError: [unavailable] service unavailable",
+        context: {
+          organizationId: "organization-1",
+          folderId: "folder-1",
+          error: "ConnectError: [unavailable] service unavailable",
+        },
+      },
+    ]);
   });
 
   test("adds folderName to workspace details", async () => {

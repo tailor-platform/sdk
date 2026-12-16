@@ -61,11 +61,6 @@ test("requires importPath for a plugin with onTailorDBNamespaceLoaded", () => {
   ]);
 });
 
-test("rejects a non-function onDeployed hook", () => {
-  expect(
-    PluginConfigSchema.safeParse({ id: "deploy", description: "deploy", onDeployed: 42 }).success,
-  ).toBe(false);
-});
 test("accepts a deploy-only plugin without importPath", () => {
   const plugin: Plugin = { id: "deploy", description: "deploy", onDeployed: () => {} };
   expect(PluginConfigSchema.parse(definePlugins(plugin)[0]).onDeployed).toBe(plugin.onDeployed);

@@ -1,7 +1,7 @@
-import { defineCommand } from "@politty/zod";
+import { defineAppCommand } from "#/cli/args/command";
 import { listCommand } from "./list";
 
-export const pluginCommand = defineCommand({
+export const pluginCommand = defineAppCommand({
   name: "plugin",
   description: "Manage and inspect CLI plugins (beta).",
   subCommands: {

@@ -303,6 +303,24 @@ describe("function scaffold", () => {
     expect(fetchRemoteSchemaSnapshot).not.toHaveBeenCalled();
   });
 
+  test("prints the type definitions it generated while loading local definitions", async () => {
+    using tmp = tempCwd("sdk-function-script-");
+    using _logger = silenceLogger("info", "warn");
+    const success = vi.spyOn(logger, "success").mockImplementation(() => {});
+    using _success = { [Symbol.dispose]: () => success.mockRestore() };
+    mockConfig(tmp.dir);
+    vi.mocked(loadTailorDBNamespaces).mockResolvedValue({
+      ...(await vi.mocked(loadTailorDBNamespaces)()),
+      typeDefinitions: { written: true, path: path.join(tmp.dir, "tailor.d.ts") },
+    });
+
+    await runCommand(scaffoldCommand, ["scripts/fix.ts"]);
+
+    expect(success).toHaveBeenCalledWith("Generated type definitions: tailor.d.ts", {
+      mode: "plain",
+    });
+  });
+
   test("generates db.ts and db.snapshot.json from the deployed schema with --remote", async () => {
     using tmp = tempCwd("sdk-function-script-");
     using _logger = silenceLogger("info", "success", "warn");

@@ -29,6 +29,7 @@ import {
   clearMigrationScriptSkipped,
   isPgliteAvailable,
   markMigrationScriptSkipped,
+  resolveTargetNamespace,
   scriptCommand,
 } from "./script";
 import type { MigrationDiff } from "#/cli/tailordb/migrate/diff-calculator";
@@ -701,6 +702,22 @@ describe("addMigrationScriptFiles", () => {
 
     expect(result).toEqual({ clearedScriptSkip: true, pgliteTestRequested: false });
     expect(loadDiff(migrationFile(DIFF_FILE_NAME)).scriptSkipped).toBeUndefined();
+  });
+});
+
+describe("resolveTargetNamespace", () => {
+  test("lists the namespaces to choose from when several have migrations", () => {
+    expect(() =>
+      resolveTargetNamespace([
+        { namespace: "tailordb", migrationsDir: "/work/app/migrations/tailordb" },
+        { namespace: "analyticsdb", migrationsDir: "/work/app/migrations/analyticsdb" },
+      ]),
+    ).toThrow(
+      expect.objectContaining({
+        code: "MIGRATION_NAMESPACE_REQUIRED",
+        context: { namespaces: ["tailordb", "analyticsdb"] },
+      }),
+    );
   });
 });
 

@@ -1,6 +1,6 @@
 {
   "name": "@tailor-platform/sdk-plugin-frontend",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Build and deploy frontend assets after Tailor Platform deployments",
   "license": "MIT",
   "repository": {
@@ -40,8 +40,8 @@
   "devDependencies": {
     "@tailor-platform/sdk": "workspace:^",
     "@tailor-platform/shared": "workspace:^",
-    "@types/node": "26.6.11",
-    "oxlint": "1.96.0",
+    "@types/node": "26.6.12",
+    "oxlint": "1.97.0",
     "tsdown": "0.23.8",
     "tsrs": "0.25.0-ts7.1.0-beta",
     "typescript": "6.0.3",

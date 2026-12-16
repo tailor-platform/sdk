@@ -81,6 +81,12 @@ function createClient() {
   });
 }
 
+const PINNED_PROFILE = {
+  workspaceId: testWorkspaceId,
+  machineUser: "pinned-bot",
+  machineUserOverride: "deny",
+} as const;
+
 describe("function run --json", () => {
   let scriptPath: string;
   let tsScriptPath: string;
@@ -179,6 +185,22 @@ describe("function run --json", () => {
       expect.objectContaining({ name: "admin" }),
     );
     expect(JSON.parse(stdout.output)).toMatchObject({ success: true });
+  });
+
+  test("names the machineUser option and its flag when no machine user is found", async () => {
+    vi.mocked(loadConfigFile).mockResolvedValue({
+      kind: "config",
+      config: { path: path.join(path.dirname(scriptPath), "tailor.config.ts") },
+      plugins: [],
+    } as unknown as Awaited<ReturnType<typeof loadConfigFile>>);
+
+    await expect(
+      resolveFunctionRunTarget(deps, { file: scriptPath, allowSchemaDrift: false }),
+    ).rejects.toMatchObject({
+      code: "MACHINE_USER_REQUIRED",
+      suggestion:
+        "Provide `machineUser` / `--machine-user`, set TAILOR_PLATFORM_MACHINE_USER_NAME, or set a profile default with 'tailor profile update <profile> --machine-user <name>', or ensure tailor.config.ts has machine users configured.",
+    });
   });
 
   test("loads the config path from TAILOR_CONFIG_PATH when --config is absent", async () => {
@@ -727,6 +749,10 @@ describe("function run --json", () => {
       expect.objectContaining({ sidecar, workspaceId: testWorkspaceId }),
     );
     expect(JSON.parse(stdout.output)).toMatchObject({ success: true });
+    const { allowSchemaDriftCommand } = vi.mocked(verifyScriptSchemaSnapshot).mock.calls[0]![0];
+    expect(allowSchemaDriftCommand?.(["--workspace-id=ws-1"])).toBe(
+      `\`tailor function run ${tsScriptPath} --allow-schema-drift --workspace-id=ws-1\``,
+    );
   });
 
   test("refuses to run when the schema snapshot check reports drift", async () => {
@@ -767,6 +793,101 @@ describe("function run --json", () => {
     expect(verifyScriptSchemaSnapshot).not.toHaveBeenCalled();
     expect(stderr.output).toContain("Skipping the schema snapshot check");
     expect(JSON.parse(stdout.output)).toMatchObject({ success: true });
+  });
+
+  test("tells machine user resolution that a TAILOR_PLATFORM_MACHINE_USER_NAME without --machine-user came from the env", async () => {
+    vi.stubEnv("TAILOR_PLATFORM_MACHINE_USER_NAME", "env-bot");
+    platformLoginForTest({ profiles: { dev: PINNED_PROFILE } });
+    using _argv = tailorArgv(["function", "run", scriptPath, "--profile", "dev"]);
+    using _stdout = captureStdout();
+    using _stderr = captureStderr();
+    using _json = jsonMode();
+
+    const result = await runCommand(runFunctionCommand, [scriptPath, "--profile", "dev"], { deps });
+
+    expect(result.error).toMatchObject({
+      code: "PROFILE_MACHINE_USER_OVERRIDE_DENIED",
+      details: expect.stringContaining(
+        "via the TAILOR_PLATFORM_MACHINE_USER_NAME environment variable",
+      ),
+    });
+  });
+
+  test("resolveFunctionRunTarget takes a machine user given to it as an option, whatever argv and the env hold", async () => {
+    vi.stubEnv("TAILOR_PLATFORM_MACHINE_USER_NAME", "env-bot");
+    platformLoginForTest({ profiles: { dev: PINNED_PROFILE } });
+    using _argv = tailorArgv(["function", "run", scriptPath]);
+
+    await expect(
+      resolveFunctionRunTarget(deps, {
+        file: scriptPath,
+        machineUser: "env-bot",
+        profile: "dev",
+        allowSchemaDrift: false,
+      }),
+    ).rejects.toMatchObject({
+      code: "PROFILE_MACHINE_USER_OVERRIDE_DENIED",
+      details: 'This profile fixes the machine user to "pinned-bot" for application-data commands.',
+    });
+  });
+
+  test("resolveFunctionRunTarget prints nothing while it checks the schema snapshot, and reports the type definitions and the check", async () => {
+    const sidecar = { snapshotPath: "/tmp/db.snapshot.json", snapshot: { namespace: "tailordb" } };
+    vi.mocked(loadScriptSchemaSnapshot).mockReturnValueOnce(sidecar as never);
+    const typeDefinitions = { written: true, path: "/proj/tailor.d.ts" } as const;
+    vi.mocked(verifyScriptSchemaSnapshot).mockImplementationOnce(async (options) => {
+      options.onTypeDefinitions?.(typeDefinitions);
+    });
+    const events: unknown[] = [];
+    using stdout = captureStdout();
+    using stderr = captureStderr();
+
+    await resolveFunctionRunTarget(
+      deps,
+      { file: tsScriptPath, machineUser: "admin", allowSchemaDrift: false },
+      { onProgress: (event) => events.push(event) },
+    );
+
+    expect(stdout.output).toBe("");
+    expect(stderr.output).toBe("");
+    expect(events).toEqual([
+      { type: "schemaSnapshotCheckStarted" },
+      { type: "typeDefinitionsGenerated", typeDefinitions },
+    ]);
+  });
+
+  test("resolveFunctionRunTarget reports a skipped schema snapshot check instead of warning", async () => {
+    fs.writeFileSync(path.join(path.dirname(tsScriptPath), "db.snapshot.json"), "{}");
+    const events: unknown[] = [];
+    using stdout = captureStdout();
+    using stderr = captureStderr();
+
+    await resolveFunctionRunTarget(
+      deps,
+      { file: tsScriptPath, machineUser: "admin", allowSchemaDrift: true },
+      { onProgress: (event) => events.push(event) },
+    );
+
+    expect(stdout.output).toBe("");
+    expect(stderr.output).toBe("");
+    expect(events).toEqual([{ type: "schemaSnapshotCheckSkipped" }]);
+  });
+
+  test("prints the schema snapshot check and the type definitions it generated", async () => {
+    const sidecar = { snapshotPath: "/tmp/db.snapshot.json", snapshot: { namespace: "tailordb" } };
+    vi.mocked(loadScriptSchemaSnapshot).mockReturnValueOnce(sidecar as never);
+    vi.mocked(verifyScriptSchemaSnapshot).mockImplementationOnce(async (options) => {
+      options.onTypeDefinitions?.({ written: true, path: path.resolve("tailor.d.ts") });
+    });
+    using _stdout = captureStdout();
+    using stderr = captureStderr();
+    using _json = jsonMode(false);
+
+    await runCommand(runFunctionCommand, [tsScriptPath, "--machine-user", "admin"], { deps });
+
+    expect(stderr.output).toContain(
+      "ℹ Checking the script's schema snapshot for drift...\n\nGenerated type definitions: tailor.d.ts\n",
+    );
   });
 
   test("forwards the --machine-user flag to machine user resolution and uses the resolved name", async () => {

@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
   initTelemetry: vi.fn(),
 }));
 
-vi.mock("#/cli/deploy/deploy", () => ({
+vi.mock("#/cli/deploy/cli-deploy", () => ({
   deployFromCLI: mocks.deployFromCLI,
   printDeployResult: mocks.printDeployResult,
 }));
@@ -101,13 +101,13 @@ describe("deployCommand", () => {
       name: "reads comma-separated config paths from TAILOR_CONFIG_PATH",
       env: { TAILOR_CONFIG_PATH: "a/tailor.config.ts,b/tailor.config.ts" },
       args: [],
-      configPath: "a/tailor.config.ts,b/tailor.config.ts",
+      configPath: ["a/tailor.config.ts", "b/tailor.config.ts"],
     },
     {
-      name: "prefers --config over TAILOR_CONFIG_PATH",
+      name: "prefers comma-separated --config paths over TAILOR_CONFIG_PATH",
       env: { TAILOR_CONFIG_PATH: "env/tailor.config.ts" },
-      args: ["--config", "flag/tailor.config.ts"],
-      configPath: "flag/tailor.config.ts",
+      args: ["--config", "flag/a/tailor.config.ts,flag/b/tailor.config.ts"],
+      configPath: ["flag/a/tailor.config.ts", "flag/b/tailor.config.ts"],
     },
     {
       name: "leaves the config path to the default lookup when TAILOR_CONFIG_PATH is empty",
@@ -147,12 +147,28 @@ describe("deployCommand", () => {
 
       expect(mocks.deployFromCLI).toHaveBeenCalledWith(
         deps,
-        expect.objectContaining({ configPath: "env-file/tailor.config.ts" }),
+        expect.objectContaining({ configPath: ["env-file/tailor.config.ts"] }),
         expect.any(Object),
       );
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+
+  test.each([
+    { args: [], options: { validate: true, cache: true, schemaCheck: true } },
+    {
+      args: ["--no-validate", "--no-cache", "--no-schema-check"],
+      options: { validate: false, cache: false, schemaCheck: false },
+    },
+  ])("maps $args to the deploy options $options", async ({ args, options }) => {
+    await runCommand(deployCommand, args, { deps });
+
+    expect(mocks.deployFromCLI).toHaveBeenCalledWith(
+      deps,
+      expect.objectContaining(options),
+      expect.any(Object),
+    );
   });
 
   test("does not treat --yes as workspace creation consent", async () => {

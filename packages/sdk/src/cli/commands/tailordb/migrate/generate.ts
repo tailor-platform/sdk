@@ -16,6 +16,7 @@ import { defineAppCommand } from "#/cli/args/command";
 import { configOf, defineConfigFileServices } from "#/cli/config/config-file";
 import { loadConfigFile } from "#/cli/config/config-loader";
 import { CLIError } from "#/cli/errors/errors";
+import { type CLIWarning, withCollectedWarnings } from "#/cli/errors/warnings";
 import { effectiveDateDefault } from "#/cli/services/tailordb/date-default";
 import {
   getNamespacesWithMigrations,
@@ -27,7 +28,9 @@ import {
   formatDiffSummary,
   formatWarnings,
   hasChanges,
+  type BreakingChangeInfo,
   type MigrationDiff,
+  type WarningChangeInfo,
 } from "#/cli/tailordb/migrate/diff-calculator";
 import {
   canConvertField,
@@ -56,6 +59,7 @@ import {
   renameSpecApplies,
   typeDropSpecApplies,
   typeRenameSpecApplies,
+  RENAMES_OPTION,
   type FieldDropSpec,
   type FieldExpandContractSpec,
   type FieldRenameSpec,
@@ -72,16 +76,20 @@ import {
   compareSnapshots,
   getNextMigrationNumber,
   assertValidMigrationFiles,
+  formatInitCommandHint,
   formatMigrationNumber,
   INITIAL_SCHEMA_NUMBER,
   MAX_MIGRATION_NUMBER,
+  type InitHintTarget,
   type NormalizedSchemaSnapshot,
   type SchemaSnapshot,
+  type SnapshotFieldConfig,
 } from "#/cli/tailordb/migrate/snapshot";
 import { logBetaWarning } from "#/cli/ui/beta";
 import { getConfiguredEditorCommand, openInConfiguredEditor } from "#/cli/ui/editor";
 import { logger, styles } from "#/cli/ui/logger";
 import { printMutationResult } from "#/cli/ui/mutation-result";
+import { guardProgressListener } from "#/cli/ui/progress-listener";
 import { canPrompt, prompt } from "#/cli/ui/prompt";
 import { resolveKyselyColumnTypes } from "#/plugin/builtin/kysely-type/index";
 import { assertDefined } from "#/utils/assert";
@@ -98,22 +106,142 @@ import type { ColumnTypeOptions } from "#/utils/field-column-type";
 export interface GenerateOptions {
   configPath?: string | undefined;
   name?: string | undefined;
-  yes?: boolean | undefined;
+  /**
+   * Delete the existing migrations and write a new baseline from the local tables, for every
+   * namespace with migrations configured or only `namespace`. `confirm` is asked before deleting.
+   */
   init?: boolean | undefined;
   /** Create a migration with no schema changes that exists to run a migration script. */
   dataOnly?: boolean | undefined;
-  /** Namespace targeted by `--data-only`, or the only namespace `--init` resets. */
+  /** Namespace targeted by `dataOnly`, or the only namespace `init` resets. */
   namespace?: string | undefined;
   /**
-   * `--rename Table.oldField:newField` / `--rename OldTable:NewTable` /
-   * `--rename Table.field.oldMember:newMember` values confirming renames non-interactively.
+   * Renames to record instead of a removal and an addition, as `Table.oldField:newField`,
+   * `OldTable:NewTable`, or `Table.field.oldMember:newMember` (`--rename` in the CLI).
    */
   renames?: string[] | undefined;
-  /** `--drop Table.field` / `--drop Table` / `--drop Table.field.member` values confirming removals non-interactively. */
+  /**
+   * Removals that are not renames, as `Table.field`, `Table`, or `Table.field.member` (`--drop` in
+   * the CLI). A removal that could be a rename fails the call unless `renames` or `drops` names it.
+   */
   drops?: string[] | undefined;
-  /** `--expand-contract Table.field` values approving a field type conversion. */
+  /** Fields, as `Table.field`, whose type change is converted through a temporary field in two migrations (`--expand-contract` in the CLI). */
   expandContracts?: string[] | undefined;
+  /**
+   * Answers each {@link MigrateGenerateConfirmation} the call needs before it deletes or writes
+   * migrations. Without it, a call that needs one rejects with
+   * `MIGRATION_GENERATE_CONFIRMATION_REQUIRED` before writing anything.
+   */
+  confirm?: ((request: MigrateGenerateConfirmation) => boolean | Promise<boolean>) | undefined;
+  /**
+   * Receives each {@link MigrateGenerateProgressEvent} while the call runs. A promise it returns is
+   * not awaited. An error it throws, or a rejection of that promise, is logged as a warning, once per
+   * call, and does not change what the call does or returns.
+   */
+  onProgress?: ((event: MigrateGenerateProgressEvent) => void) | undefined;
 }
+
+/**
+ * **Beta:** A confirmation `migrateGenerate()` asks through `confirm`, discriminated by `type`:
+ * - `init`: `init` is about to delete the migration directories in `directories`. Answering `false`
+ *   rejects with `MIGRATION_GENERATE_CANCELLED` and deletes nothing.
+ * - `breakingChanges`: the migration of `namespace` carries the breaking changes in `changes`.
+ *   Answering `false` skips the namespace, which the result lists in `skippedNamespaces`.
+ */
+export type MigrateGenerateConfirmation =
+  | { type: "init"; directories: { namespace: string; path: string }[] }
+  | { type: "breakingChanges"; namespace: string; changes: BreakingChangeInfo[] };
+
+/**
+ * **Beta:** What `migrateGenerate()` reports while it runs, discriminated by `type`:
+ * - `noMigrationNamespaces`: no TailorDB namespace has migrations configured, so nothing is generated.
+ * - `namespaceStarted`: the tables of `namespace` are about to load.
+ * - `serviceNotFound`: no TailorDB service defines `namespace`, so it is left out.
+ * - `migrationDirectoryDeleted`: `init` deleted the migration directory of `namespace` at `path`.
+ * - `migrationDirectoriesCleared`: `init` finished deleting; `namespaces` lists the namespaces whose
+ *   directory it deleted, empty when none existed.
+ * - `noSchemaChanges`: the tables of `namespace` match its last migration.
+ * - `schemaChangesDetected`: `diff` holds the changes of `namespace` since its last migration, with
+ *   the renames applied, before any confirmation about them.
+ * - `unsupportedChangesDetected`: `changes` of `namespace` cannot be applied by a migration, and the
+ *   call rejects with `MIGRATION_UNSUPPORTED_SCHEMA_CHANGE`; `expandContracts` can convert the
+ *   fields in `convertibleFields`.
+ * - `namespaceSkipped`: `confirm` declined the breaking changes of `namespace`.
+ * - `baselineWritten`: the baseline `migration` was written with `tableCount` tables.
+ * - `migrationWritten`: `migration` was written; `warnings` lists its changes that can lose data.
+ * - `conversionWritten`: the `expand` and `contract` migrations converting `fields` were written;
+ *   `warnings` lists the changes that can lose data.
+ * - `schemaChangesPending`: `dataOnly` found the changes in `diff` that no migration records, and
+ *   the call rejects with `MIGRATION_SCHEMA_CHANGES_PENDING`.
+ */
+export type MigrateGenerateProgressEvent =
+  | { type: "noMigrationNamespaces" }
+  | { type: "namespaceStarted"; namespace: string }
+  | { type: "serviceNotFound"; namespace: string }
+  | { type: "migrationDirectoryDeleted"; namespace: string; path: string }
+  | { type: "migrationDirectoriesCleared"; namespaces: string[] }
+  | { type: "noSchemaChanges"; namespace: string }
+  | { type: "schemaChangesDetected"; namespace: string; diff: MigrationDiff }
+  | {
+      type: "unsupportedChangesDetected";
+      namespace: string;
+      changes: BreakingChangeInfo[];
+      convertibleFields: string[];
+    }
+  | { type: "namespaceSkipped"; namespace: string }
+  | { type: "baselineWritten"; migration: GeneratedMigration; tableCount: number }
+  | { type: "migrationWritten"; migration: GeneratedMigration; warnings: WarningChangeInfo[] }
+  | {
+      type: "conversionWritten";
+      expand: GeneratedMigration;
+      contract: GeneratedMigration;
+      fields: string[];
+      warnings: WarningChangeInfo[];
+    }
+  | { type: "schemaChangesPending"; namespace: string; diff: MigrationDiff };
+
+/** A removed table, field, or nested member whose rename the CLI asks about. */
+interface RenameChoice {
+  /** Removed item, as `Table`, `Table.field`, or `Table.field.member`. */
+  label: string;
+  oldName: string;
+  kind: "table" | "field" | "member";
+  /** Added siblings it may have been renamed to. */
+  targets: string[];
+}
+
+/** A field type change the CLI offers to convert through a temporary field. */
+interface FieldConversionOffer {
+  tableName: string;
+  fieldName: string;
+  before: SnapshotFieldConfig;
+  after: SnapshotFieldConfig;
+}
+
+/** A migration written with data-loss warnings and no script. */
+interface NoScriptMigration {
+  namespace: string;
+  migrationsDir: string;
+  migrationNumber: number;
+}
+
+/** Questions and wording only the CLI supplies; without a hook, the call takes its non-interactive path. */
+interface GenerateHooks {
+  /** Returns the target a removed item was renamed to, or undefined for a removal. */
+  chooseRename?: ((choice: RenameChoice) => Promise<string | undefined>) | undefined;
+  /** Returns whether to convert the field through two migrations. */
+  offerConversion?: ((offer: FieldConversionOffer) => Promise<boolean>) | undefined;
+  /** Runs after a migration with data-loss warnings and no script is written. */
+  acknowledgeNoScript?: ((migration: NoScriptMigration) => Promise<void>) | undefined;
+  /** Names recreating the baseline in the remediation of a broken migration history. */
+  formatInitHint?: ((target: InitHintTarget) => string) | undefined;
+}
+
+const DROPS_OPTION = "`drops` / `--drop`";
+const EXPAND_CONTRACTS_OPTION = "`expandContracts` / `--expand-contract`";
+const INIT_OPTION = "`init` / `--init`";
+const DATA_ONLY_OPTION = "`dataOnly` / `--data-only`";
+const NAMESPACE_OPTION = "`namespace` / `--namespace`";
 
 /**
  * Build the safety-critical manual migration guidance for unsupported changes.
@@ -151,74 +279,111 @@ function assertNoNestedNamespaceMigrations(
   if (nested.length === 0) return;
   throw CLIError({
     code: "MIGRATION_GENERATE_OPTIONS_CONFLICT",
-    message: `--init --namespace ${target.namespace} would also delete the migrations of ${nested.map(({ namespace }) => namespace).join(", ")}, whose directories are inside ${target.migrationsDir}.`,
-    suggestion: "Run --init without --namespace, or move the nested migration directories out.",
+    message: `${INIT_OPTION} with ${NAMESPACE_OPTION} ${target.namespace} would also delete the migrations of ${nested.map(({ namespace }) => namespace).join(", ")}, whose directories are inside ${target.migrationsDir}.`,
+    suggestion: `Use ${INIT_OPTION} without ${NAMESPACE_OPTION}, or move the nested migration directories out.`,
     command: "tailordb migration generate",
   });
 }
 
 /**
- * Handle --init option: delete existing migrations directories
+ * The migration directories of the namespaces that exist on disk.
+ * @param {readonly NamespaceWithMigrations[]} namespaces - Namespaces with migrations
+ * @returns {{ namespace: string; path: string }[]} Each existing directory with its namespace
+ */
+function existingMigrationDirectories(
+  namespaces: readonly NamespaceWithMigrations[],
+): { namespace: string; path: string }[] {
+  return namespaces
+    .filter(({ migrationsDir }) => fs.existsSync(migrationsDir))
+    .map(({ namespace, migrationsDir }) => ({ namespace, path: migrationsDir }));
+}
+
+/**
+ * The error for a call that needs confirmations but has no `confirm`.
+ * @param {MigrateGenerateConfirmation[]} confirmations - What the call would have asked
+ * @returns {CLIError} The error to throw
+ */
+function confirmationRequiredError(confirmations: MigrateGenerateConfirmation[]): CLIError {
+  const needs = confirmations.map((confirmation) =>
+    confirmation.type === "init"
+      ? `Deleting the migration directories of ${confirmation.directories.map(({ namespace }) => namespace).join(", ")} needs confirmation.`
+      : `The breaking changes of namespace "${confirmation.namespace}" need confirmation.`,
+  );
+  return CLIError({
+    code: "MIGRATION_GENERATE_CONFIRMATION_REQUIRED",
+    message: needs.join("\n"),
+    suggestion:
+      "Pass `confirm`, a callback that receives each confirmation and returns whether to proceed.",
+    context: {
+      confirmations: confirmations.map((confirmation) =>
+        confirmation.type === "init"
+          ? confirmation
+          : { ...confirmation, changes: confirmation.changes.map((change) => ({ ...change })) },
+      ),
+    },
+  });
+}
+
+/**
+ * Ask `confirm`, or fail when the call has none.
+ * @param {GenerateOptions["confirm"]} confirm - The caller's answer to each confirmation
+ * @param {MigrateGenerateConfirmation} request - The confirmation needed
+ * @returns {Promise<boolean>} Whether to proceed
+ */
+async function confirmOrThrow(
+  confirm: GenerateOptions["confirm"],
+  request: MigrateGenerateConfirmation,
+): Promise<boolean> {
+  if (!confirm) throw confirmationRequiredError([request]);
+  return await confirm(request);
+}
+
+/**
+ * Delete the existing migration directories for `init`, after `confirm` approves.
  * @param {NamespaceWithMigrations[]} namespaces - Namespaces with migrations
- * @param {boolean} skipConfirmation - Whether to skip confirmation prompt
+ * @param {GenerateOptions} options - Generate options
  * @returns {Promise<string[]>} Namespaces whose migration directory was deleted
  */
-async function handleInitOption(
+async function clearMigrationDirectories(
   namespaces: NamespaceWithMigrations[],
-  skipConfirmation?: boolean,
+  options: GenerateOptions,
 ): Promise<string[]> {
-  // Find directories that exist
-  const existingDirs = namespaces.filter(({ migrationsDir }) => fs.existsSync(migrationsDir));
-
-  if (existingDirs.length === 0) {
-    logger.info("No existing migration directories found.");
-    return [];
-  }
-
-  // Show warning
-  logger.newline();
-  logger.warn("This will DELETE all existing migration files:");
-  for (const { namespace, migrationsDir } of existingDirs) {
-    logger.log(`  - ${namespace}: ${migrationsDir}`);
-  }
-  logger.newline();
-
-  // Confirmation prompt
-  if (!skipConfirmation) {
-    const confirmation = await prompt.confirm({
-      message: "Are you sure you want to delete these directories and start fresh?",
-      default: false,
-    });
-
-    if (!confirmation) {
+  const directories = existingMigrationDirectories(namespaces);
+  if (directories.length > 0) {
+    if (!(await confirmOrThrow(options.confirm, { type: "init", directories }))) {
       throw CLIError({
         code: "MIGRATION_GENERATE_CANCELLED",
         message: "Migration generation cancelled. No migration files were deleted.",
       });
     }
-    logger.newline();
-  }
-
-  // Delete directories
-  for (const { namespace, migrationsDir } of existingDirs) {
-    try {
-      await fsPromises.rm(migrationsDir, { recursive: true, force: true });
-      logger.success(`Deleted migration directory for ${styles.bold(namespace)}`);
-    } catch (error) {
-      logger.error(`Failed to delete ${migrationsDir}: ${error}`);
-      throw error;
+    for (const { namespace, path: directory } of directories) {
+      try {
+        await fsPromises.rm(directory, { recursive: true, force: true });
+      } catch (error) {
+        logger.error(`Failed to delete ${directory}: ${error}`);
+        throw error;
+      }
+      options.onProgress?.({ type: "migrationDirectoryDeleted", namespace, path: directory });
     }
   }
-
-  logger.newline();
-  logger.info("Migration directories cleared. Generating initial snapshot...");
-  logger.newline();
-  return existingDirs.map(({ namespace }) => namespace);
+  const cleared = directories.map(({ namespace }) => namespace);
+  options.onProgress?.({ type: "migrationDirectoriesCleared", namespaces: cleared });
+  return cleared;
 }
 
-/** A migration this run wrote; paths are null for files it did not write. */
-type GeneratedMigration = {
+/** **Beta:** A migration `migrateGenerate()` wrote; paths are null for files it did not write. */
+export type GeneratedMigration = {
   namespace: string;
+  /**
+   * What the migration carries:
+   * - `initial`: the baseline of a namespace without migrations, or the one `init` writes.
+   * - `diff`: the schema changes since the namespace's last migration.
+   * - `dataOnly`: no schema change; the migration exists to run its script.
+   * - `expand` and `contract`: the two migrations that convert a field named in `expandContracts`
+   *   through a temporary field. The `expand` script converts the values and needs editing; the
+   *   `contract` script copies them back and is complete.
+   */
+  kind: "initial" | "diff" | "dataOnly" | "expand" | "contract";
   migrationNumber: number;
   schemaPath: string | null;
   diffPath: string | null;
@@ -226,16 +391,24 @@ type GeneratedMigration = {
   dbTypesPath: string | null;
   pgliteSchemaPath: string | null;
   pgliteSchemaError: string | null;
+  /**
+   * The changes in this migration that can lose data, the same ones its `migrationWritten` or
+   * `conversionWritten` event lists; left out when there are none. A field conversion lists them on
+   * its `contract` migration.
+   */
+  dataLossWarnings?: Readonly<WarningChangeInfo>[];
 };
 
 /** **Beta:** The outcome of generating TailorDB migrations. */
 export type GenerateResult = {
   changed: boolean;
-  /** Namespaces whose migration directory --init deleted */
+  /** Namespaces whose migration directory `init` deleted */
   clearedNamespaces: string[];
-  /** Namespaces whose breaking changes the user declined to generate */
+  /** Namespaces whose breaking changes `confirm` declined */
   skippedNamespaces: string[];
   migrations: GeneratedMigration[];
+  /** What the generation warned about, in the order it warned; left out when there is nothing */
+  warnings?: CLIWarning[];
 };
 
 type WrittenMigrationFiles = {
@@ -247,9 +420,15 @@ type WrittenMigrationFiles = {
   pgliteSchemaError?: string | undefined;
 };
 
-function generatedMigration(namespace: string, files: WrittenMigrationFiles): GeneratedMigration {
+function generatedMigration(
+  namespace: string,
+  kind: GeneratedMigration["kind"],
+  files: WrittenMigrationFiles,
+  dataLossWarnings: WarningChangeInfo[] = [],
+): GeneratedMigration {
   return {
     namespace,
+    kind,
     migrationNumber: files.migrationNumber,
     schemaPath: null,
     diffPath: files.diffFilePath,
@@ -257,30 +436,60 @@ function generatedMigration(namespace: string, files: WrittenMigrationFiles): Ge
     dbTypesPath: files.dbTypesFilePath ?? null,
     pgliteSchemaPath: files.pgliteSchemaFilePath ?? null,
     pgliteSchemaError: files.pgliteSchemaError ?? null,
+    ...(dataLossWarnings.length > 0 ? { dataLossWarnings } : {}),
   };
+}
+
+/**
+ * Name the options that recreate a namespace's baseline.
+ * @param {InitHintTarget} target - Namespace whose baseline to recreate
+ * @returns {string} The options to pass
+ */
+function formatInitOptionHint(target: InitHintTarget): string {
+  return `${INIT_OPTION} and ${NAMESPACE_OPTION} set to "${target.namespace}"`;
 }
 
 /**
  * Generate migration files for TailorDB schema changes
  *
  * **Beta:** This API may change in future releases.
- * Declining a breaking-change confirmation skips that namespace and resolves successfully.
- * Declining the `--init` confirmation rejects with `MIGRATION_GENERATE_CANCELLED`.
+ * Before `init` deletes migrations, and before a namespace's breaking changes are written, it asks
+ * `confirm`; without `confirm`, a call that needs a confirmation rejects with
+ * `MIGRATION_GENERATE_CONFIRMATION_REQUIRED` before writing anything.
  * @param {GenerateOptions} options - Generation options
  * @returns {Promise<GenerateResult>} The migrations written, the directories cleared, and the namespaces skipped
  */
 export async function generate(options: GenerateOptions): Promise<GenerateResult> {
-  return generateMigrations(options);
+  return runGenerate(options, {});
+}
+
+/**
+ * Generate migration files for TailorDB schema changes, collecting the warnings the run reports
+ * @param {GenerateOptions} options - Generation options
+ * @param {GenerateHooks} hooks - Questions and wording the CLI supplies
+ * @returns {Promise<GenerateResult>} The migrations written, the directories cleared, the namespaces skipped, and the warnings
+ */
+async function runGenerate(
+  options: GenerateOptions,
+  hooks: GenerateHooks,
+): Promise<GenerateResult> {
+  return withCollectedWarnings(() => generateMigrations(options, hooks));
 }
 
 /**
  * Generate migration files for TailorDB schema changes
- * @param {GenerateOptions} options - Generation options
+ * @param {GenerateOptions} callerOptions - Generation options
+ * @param {GenerateHooks} hooks - Questions and wording the CLI supplies
  * @returns {Promise<GenerateResult>} The migrations written, the directories cleared, and the namespaces skipped
  */
-async function generateMigrations(options: GenerateOptions): Promise<GenerateResult> {
-  logBetaWarning("tailordb migration");
-
+async function generateMigrations(
+  callerOptions: GenerateOptions,
+  hooks: GenerateHooks,
+): Promise<GenerateResult> {
+  const options: GenerateOptions = {
+    ...callerOptions,
+    onProgress: guardProgressListener(callerOptions.onProgress),
+  };
   // Load configuration
   const loaded = await loadConfigFile(options.configPath);
   const { plugins } = loaded;
@@ -296,10 +505,7 @@ async function generateMigrations(options: GenerateOptions): Promise<GenerateRes
   );
 
   if (namespacesWithMigrations.length === 0) {
-    logger.warn("No TailorDB namespaces with migrations config found.");
-    logger.info(
-      'Add "migration: { directory: \\"./migrations\\" }" to your db config to enable migrations.',
-    );
+    options.onProgress?.({ type: "noMigrationNamespaces" });
     return { changed: false, clearedNamespaces: [], skippedNamespaces: [], migrations: [] };
   }
 
@@ -346,7 +552,7 @@ async function generateMigrations(options: GenerateOptions): Promise<GenerateRes
   if (options.init && (hasRenameOrDropFlags || expandContractFlags.length > 0)) {
     throw CLIError({
       code: "MIGRATION_GENERATE_OPTIONS_CONFLICT",
-      message: "--rename, --drop, and --expand-contract cannot be used together with --init.",
+      message: `${RENAMES_OPTION}, ${DROPS_OPTION}, and ${EXPAND_CONTRACTS_OPTION} cannot be used together with ${INIT_OPTION}.`,
       command: "tailordb migration generate",
     });
   }
@@ -365,7 +571,7 @@ async function generateMigrations(options: GenerateOptions): Promise<GenerateRes
   if (options.namespace !== undefined && !options.dataOnly && !options.init) {
     throw CLIError({
       code: "MIGRATION_GENERATE_OPTIONS_CONFLICT",
-      message: "--namespace can only be used together with --data-only or --init.",
+      message: `${NAMESPACE_OPTION} can only be used together with ${DATA_ONLY_OPTION} or ${INIT_OPTION}.`,
       command: "tailordb migration generate",
     });
   }
@@ -377,12 +583,21 @@ async function generateMigrations(options: GenerateOptions): Promise<GenerateRes
   ) {
     throw CLIError({
       code: "MIGRATION_GENERATE_OPTIONS_CONFLICT",
-      message:
-        "--init, --rename, --drop, and --expand-contract cannot be used together with --data-only.",
+      message: `${INIT_OPTION}, ${RENAMES_OPTION}, ${DROPS_OPTION}, and ${EXPAND_CONTRACTS_OPTION} cannot be used together with ${DATA_ONLY_OPTION}.`,
       command: "tailordb migration generate",
     });
   }
 
+  if (options.dataOnly && !options.namespace && namespacesWithMigrations.length > 1) {
+    const namespaces = namespacesWithMigrations.map(({ namespace }) => namespace);
+    throw CLIError({
+      code: "MIGRATION_NAMESPACE_REQUIRED",
+      message: `Multiple TailorDB namespaces have migrations configured: ${namespaces.join(", ")}`,
+      suggestion: `Choose the namespace with ${NAMESPACE_OPTION}.`,
+      command: "tailordb migration generate",
+      context: { namespaces },
+    });
+  }
   const targetNamespace =
     options.dataOnly || options.namespace !== undefined
       ? resolveTargetNamespace(namespacesWithMigrations, options.namespace)
@@ -403,16 +618,23 @@ async function generateMigrations(options: GenerateOptions): Promise<GenerateRes
   // can be validated globally; --data-only and --init --namespace load only their target.
   const generations: NamespaceGeneration[] = [];
   for (const { namespace, migrationsDir } of namespacesToLoad) {
-    logger.info(`Processing namespace: ${styles.bold(namespace)}`);
+    options.onProgress?.({ type: "namespaceStarted", namespace });
 
     // Validate existing migration files before generating new ones; --init
     // discards them, so a broken history must not block it
-    if (!options.init) assertValidMigrationFiles(migrationsDir, namespace, config.path);
+    if (!options.init) {
+      assertValidMigrationFiles(
+        migrationsDir,
+        namespace,
+        config.path,
+        hooks.formatInitHint ?? formatInitOptionHint,
+      );
+    }
 
     // Find the TailorDB service for this namespace
     const tailordbService = application.tailorDBServices.find((s) => s.namespace === namespace);
     if (!tailordbService) {
-      logger.warn(`No TailorDB service found for namespace "${namespace}"`);
+      options.onProgress?.({ type: "serviceNotFound", namespace });
       continue;
     }
 
@@ -456,37 +678,37 @@ async function generateMigrations(options: GenerateOptions): Promise<GenerateRes
     renameFlags,
     generations,
     renameSpecApplies,
-    "--rename does not match a removed + added field pair",
+    `${RENAMES_OPTION} does not match a removed + added field pair`,
   );
   const typeRenameSpecsByNamespace = matchFlagsToNamespaces(
     typeRenameFlags,
     generations,
     typeRenameSpecApplies,
-    "--rename does not match a removed + added table pair",
+    `${RENAMES_OPTION} does not match a removed + added table pair`,
   );
   const dropSpecsByNamespace = matchFlagsToNamespaces(
     dropFlags,
     generations,
     dropSpecApplies,
-    "--drop does not match a removed field",
+    `${DROPS_OPTION} does not match a removed field`,
   );
   const typeDropSpecsByNamespace = matchFlagsToNamespaces(
     typeDropFlags,
     generations,
     typeDropSpecApplies,
-    "--drop does not match a removed table",
+    `${DROPS_OPTION} does not match a removed table`,
   );
   const nestedRenameSpecsByNamespace = matchFlagsToNamespaces(
     nestedRenameFlags,
     generations,
     nestedMemberRenameSpecApplies,
-    "--rename does not match a removed + added nested member pair",
+    `${RENAMES_OPTION} does not match a removed + added nested member pair`,
   );
   const nestedDropSpecsByNamespace = matchFlagsToNamespaces(
     nestedDropFlags,
     generations,
     nestedMemberDropSpecApplies,
-    "--drop does not match a removed nested member",
+    `${DROPS_OPTION} does not match a removed nested member`,
   );
 
   const expandContractKeysByNamespace = new Map<string, Set<string>>();
@@ -509,7 +731,7 @@ async function generateMigrations(options: GenerateOptions): Promise<GenerateRes
       });
       if (!eligibility.eligible) {
         ineligibleExpandContracts.push(
-          `--expand-contract cannot convert ${flag.raw} (namespace: ${namespace}): ${eligibility.reason}`,
+          `${EXPAND_CONTRACTS_OPTION} cannot convert ${flag.raw} (namespace: ${namespace}): ${eligibility.reason}`,
         );
         continue;
       }
@@ -526,7 +748,7 @@ async function generateMigrations(options: GenerateOptions): Promise<GenerateRes
   if (unusedExpandContracts.length > 0) {
     throw CLIError({
       code: "MIGRATION_EXPAND_CONTRACT_UNMATCHED",
-      message: `--expand-contract does not match a field whose type or array-ness changed: ${unusedExpandContracts
+      message: `${EXPAND_CONTRACTS_OPTION} does not match a field whose type or array-ness changed: ${unusedExpandContracts
         .map((flag) => flag.raw)
         .join(", ")}`,
       command: "tailordb migration generate",
@@ -552,7 +774,7 @@ async function generateMigrations(options: GenerateOptions): Promise<GenerateRes
       generation.diff = diff;
       continue;
     }
-    const resolution = await resolveRenames(previousSnapshot, currentSnapshot, diff, options, {
+    const resolution = await resolveRenames(previousSnapshot, currentSnapshot, diff, hooks, {
       fieldRenames: renameSpecsByNamespace.get(namespace) ?? [],
       typeRenames: typeRenameSpecsByNamespace.get(namespace) ?? [],
       fieldDrops: dropSpecsByNamespace.get(namespace) ?? [],
@@ -566,7 +788,7 @@ async function generateMigrations(options: GenerateOptions): Promise<GenerateRes
       previousSnapshot,
       currentSnapshot,
       diff: resolution.diff,
-      options,
+      offerConversion: hooks.offerConversion,
       confirmedKeys: expandContractKeysByNamespace.get(namespace) ?? new Set(),
     });
   }
@@ -584,9 +806,9 @@ async function generateMigrations(options: GenerateOptions): Promise<GenerateRes
     throw CLIError({
       code: "MIGRATION_RENAME_UNRESOLVED",
       message: `Possible rename(s) detected:\n${details}`,
-      suggestion:
-        'Re-run with --rename "Table.oldField:newField" (field), --rename "OldTable:NewTable" (table), or --rename "Table.field.oldMember:newMember" (nested member) to record a rename and scaffold a data copy script, or --drop "Table.field" / --drop "Table" / --drop "Table.field.member" to confirm the removal.',
+      suggestion: `Re-run with ${RENAMES_OPTION} "Table.oldField:newField" (field), "OldTable:NewTable" (table), or "Table.field.oldMember:newMember" (nested member) to record a rename and scaffold a data copy script, or ${DROPS_OPTION} "Table.field", "Table", or "Table.field.member" to confirm the removal.`,
       command: "tailordb migration generate",
+      context: { candidates: unresolvedCandidates.map((candidate) => ({ ...candidate })) },
     });
   }
 
@@ -597,9 +819,14 @@ async function generateMigrations(options: GenerateOptions): Promise<GenerateRes
     options.configPath,
   );
 
+  if (!options.confirm) {
+    const confirmations = breakingChangeConfirmations(generations);
+    if (confirmations.length > 0) throw confirmationRequiredError(confirmations);
+  }
+
   // --init deletes only after every step above, so their failures keep the migrations intact
   const clearedNamespaces = options.init
-    ? await handleInitOption(namespacesToLoad, options.yes)
+    ? await clearMigrationDirectories(namespacesToLoad, options)
     : [];
 
   const skippedNamespaces: string[] = [];
@@ -614,24 +841,28 @@ async function generateMigrations(options: GenerateOptions): Promise<GenerateRes
   } of generations) {
     if (!previousSnapshot) {
       // First migration - generate initial schema snapshot
-      migrations.push(await generateInitialSnapshot(namespace, currentSnapshot, migrationsDir));
+      const migration = await generateInitialSnapshot(namespace, currentSnapshot, migrationsDir);
+      options.onProgress?.({
+        type: "baselineWritten",
+        migration,
+        tableCount: Object.keys(currentSnapshot.tables).length,
+      });
+      migrations.push(migration);
     } else {
       const generated = await generateDiffFromSnapshot(
-        previousSnapshot,
-        assertDefined(diff, "Migration diff was not resolved during preflight"),
-        migrationsDir,
-        options,
-        currentSnapshot,
-        expandPlans ?? [],
-        columnTypes,
-        dateDefault,
+        {
+          namespace,
+          migrationsDir,
+          previousSnapshot,
+          currentSnapshot,
+          diff: assertDefined(diff, "Migration diff was not resolved during preflight"),
+          expandPlans: expandPlans ?? [],
+        },
+        { options, hooks, columnTypes, dateDefault },
       );
       if (generated.declined) skippedNamespaces.push(namespace);
-      migrations.push(...generated.migrations.map((files) => generatedMigration(namespace, files)));
+      migrations.push(...generated.migrations);
     }
-  }
-  if (skippedNamespaces.length > 0) {
-    logger.info(`Skipped: ${skippedNamespaces.join(", ")}`);
   }
   return {
     changed: clearedNamespaces.length > 0 || migrations.length > 0,
@@ -676,13 +907,11 @@ async function generateDataOnlyMigration(
 
   const diff = compareSnapshots(previousSnapshot, currentSnapshot);
   if (hasChanges(diff)) {
-    logger.newline();
-    logger.log(formatMigrationDiff(diff));
-    logger.newline();
+    options.onProgress?.({ type: "schemaChangesPending", namespace, diff });
     throw CLIError({
       code: "MIGRATION_SCHEMA_CHANGES_PENDING",
       message: `Namespace "${namespace}" has schema changes that are not in migration files.`,
-      suggestion: "Generate the schema migration first by running without --data-only.",
+      suggestion: `Generate the schema migration first, without ${DATA_ONLY_OPTION}.`,
     });
   }
 
@@ -698,65 +927,9 @@ async function generateDataOnlyMigration(
     dateDefault,
   });
 
-  logger.success(
-    `Generated data-only migration ${styles.bold(formatMigrationNumber(result.migrationNumber))}`,
-  );
-  logger.info(`  Diff file: ${result.diffFilePath}`);
-  logger.info(`  Migration script: ${result.migrateFilePath}`);
-  logger.info(`  DB types: ${result.dbTypesFilePath}`);
-  logPgliteSchemaResult(result);
-  logger.newline();
-  logger.log("This migration carries no schema changes.");
-  logger.log(
-    "Edit the script to implement the data transformation before running 'tailor deploy'.",
-  );
-
-  await openMigrationScriptInEditor(result.migrateFilePath);
-  return generatedMigration(namespace, result);
-}
-
-type PgliteSchemaResult = Pick<WrittenMigrationFiles, "pgliteSchemaFilePath" | "pgliteSchemaError">;
-
-/**
- * Report where db.pglite.ts landed, or why it was skipped.
- * @param result - Files written for the migration
- */
-function logPgliteSchemaResult(result: PgliteSchemaResult): void {
-  if (result.pgliteSchemaFilePath) {
-    logger.info(`  PGlite schema: ${result.pgliteSchemaFilePath}`);
-  }
-  if (result.pgliteSchemaError) {
-    logger.warn(`  PGlite schema skipped: ${result.pgliteSchemaError}`);
-  }
-}
-
-/**
- * Open a generated migrate.ts in the configured editor, silently skipping
- * when no editor is configured, the run is not interactive, the file is
- * missing, or the editor fails.
- * @param {string} migrateFilePath - Path of the generated migration script
- * @returns {Promise<void>} Promise that resolves when the editor is closed or skipped
- */
-async function openMigrationScriptInEditor(migrateFilePath: string): Promise<void> {
-  const editor = getConfiguredEditorCommand();
-  if (!editor || !canPrompt()) {
-    return;
-  }
-
-  try {
-    await fsPromises.access(migrateFilePath);
-  } catch {
-    return;
-  }
-
-  logger.newline();
-  logger.info(`Opening ${path.basename(migrateFilePath)} in ${editor}...`);
-
-  try {
-    await openInConfiguredEditor(migrateFilePath);
-  } catch {
-    return;
-  }
+  const migration = generatedMigration(namespace, "dataOnly", result);
+  options.onProgress?.({ type: "migrationWritten", migration, warnings: [] });
+  return migration;
 }
 
 /** Inputs for {@link resolveExpandContractPlans}. */
@@ -764,23 +937,23 @@ interface ResolveExpandContractOptions {
   previousSnapshot: NormalizedSchemaSnapshot;
   currentSnapshot: NormalizedSchemaSnapshot;
   diff: MigrationDiff;
-  options: GenerateOptions;
+  offerConversion: GenerateHooks["offerConversion"];
   confirmedKeys: ReadonlySet<string>;
 }
 
 /**
  * Decide which unsupported field type changes to carry through a migration
- * pair, asking about each one that was not already named by a flag.
- * @param input - Snapshots, diff, command options, and flag-approved fields
+ * pair, offering each one that was not already named by a flag.
+ * @param input - Snapshots, diff, the offer hook, and flag-approved fields
  * @returns Approved plans, empty when nothing was confirmed
  */
 async function resolveExpandContractPlans(
   input: ResolveExpandContractOptions,
 ): Promise<ExpandContractPlan[]> {
-  const { previousSnapshot, currentSnapshot, diff, options, confirmedKeys } = input;
+  const { previousSnapshot, currentSnapshot, diff, offerConversion, confirmedKeys } = input;
   const confirmed = new Set(confirmedKeys);
 
-  if (!options.yes && canPrompt()) {
+  if (offerConversion) {
     for (const change of diff.changes) {
       if (!isExpandContractCandidate(change)) continue;
       const key = fieldKey(change.tableName, change.fieldName);
@@ -796,15 +969,8 @@ async function resolveExpandContractPlans(
         continue;
       }
 
-      logger.newline();
-      logger.info(
-        `${change.tableName}.${change.fieldName} changes from ${formatFieldShape(change.before)} to ${formatFieldShape(change.after)}, which cannot be applied in one step.`,
-      );
-      const approved = await prompt.confirm({
-        message: `Generate two migrations to convert ${change.tableName}.${change.fieldName} through a temporary field?`,
-        default: true,
-      });
-      if (approved) confirmed.add(key);
+      const { tableName, fieldName, before, after } = change;
+      if (await offerConversion({ tableName, fieldName, before, after })) confirmed.add(key);
     }
   }
 
@@ -829,14 +995,9 @@ async function generateInitialSnapshot(
   migrationsDir: string,
 ): Promise<GeneratedMigration> {
   const result = await generateSchemaFile(snapshot, migrationsDir, INITIAL_SCHEMA_NUMBER);
-
-  logger.success(`Generated initial schema snapshot`);
-  logger.info(`  File: ${result.filePath}`);
-  logger.info(`  Tables: ${Object.keys(snapshot.tables).length}`);
-
-  logger.log("\nThis is the baseline schema. Future changes will be tracked as diffs.");
   return {
     namespace,
+    kind: "initial",
     migrationNumber: result.migrationNumber,
     schemaPath: result.filePath,
     diffPath: null,
@@ -895,7 +1056,7 @@ function assertNoRenameDropConflict(
   if (conflicting.length > 0) {
     throw CLIError({
       code: "MIGRATION_RENAME_DROP_CONFLICT",
-      message: `--rename and --drop conflict for: ${conflicting.join(", ")}`,
+      message: `${RENAMES_OPTION} and ${DROPS_OPTION} conflict for: ${conflicting.join(", ")}`,
       command: "tailordb migration generate",
     });
   }
@@ -1027,59 +1188,26 @@ interface RenameQuestion {
 }
 
 /**
- * Ask the user whether a removed field, table, or nested member was renamed to
- * one of the compatible added siblings. Returns the confirmed new name, or undefined.
- * @param {RenameQuestion} question - Removed item to ask about
- * @param {string[]} addedNames - Added sibling names still available as rename targets
- * @returns {Promise<string | undefined>} Confirmed new name, if any
- */
-async function promptRename(
-  question: RenameQuestion,
-  addedNames: string[],
-): Promise<string | undefined> {
-  const { label, oldName, kind } = question;
-  const compatibility = kind === "table" ? "schema" : "type";
-  const [firstName] = addedNames;
-  if (addedNames.length === 1 && firstName) {
-    const isRename = await prompt.confirm({
-      message: `${label} was removed and ${firstName} was added with a compatible ${compatibility}. Was it renamed to ${firstName}?`,
-      default: true,
-    });
-    return isRename ? firstName : undefined;
-  }
-  const selected = await prompt.select({
-    message: `${label} was removed. Was it renamed to one of these added ${kind}s?`,
-    choices: [
-      ...addedNames.map((name) => ({
-        name: `Yes, renamed to ${name}`,
-        value: name as string | null,
-      })),
-      { name: `No, ${oldName} was removed`, value: null },
-    ],
-  });
-  return selected ?? undefined;
-}
-
-/**
  * Resolve field, table, and nested member renames for a diff: apply
- * `--rename` flags, skip candidates whose removal is confirmed by `--drop`,
- * confirm the rest interactively, and recompute the diff with the confirmed
- * renames. When prompting is unavailable (`--yes` or no TTY), the remaining
- * candidates are returned as unresolved for the caller to fail on.
+ * `renames`, skip candidates whose removal `drops` confirms, ask `chooseRename`
+ * about the rest, and recompute the diff with the confirmed renames. Without
+ * `chooseRename`, the remaining candidates are returned as unresolved for the
+ * caller to fail on.
  * @param {NormalizedSchemaSnapshot} previousSnapshot - Previous normalized schema snapshot
  * @param {NormalizedSchemaSnapshot} currentSnapshot - Current normalized schema snapshot
  * @param {MigrationDiff} diff - Diff computed without rename knowledge
- * @param {GenerateOptions} options - Generate options
- * @param {NamespaceRenameSpecs} specs - This namespace's `--rename` / `--drop` specs
+ * @param {GenerateHooks} hooks - Questions the CLI supplies
+ * @param {NamespaceRenameSpecs} specs - This namespace's `renames` / `drops` specs
  * @returns {Promise<RenameResolution>} Diff with confirmed renames and any unresolved candidates
  */
 async function resolveRenames(
   previousSnapshot: NormalizedSchemaSnapshot,
   currentSnapshot: NormalizedSchemaSnapshot,
   diff: MigrationDiff,
-  options: GenerateOptions,
+  hooks: GenerateHooks,
   specs: NamespaceRenameSpecs,
 ): Promise<RenameResolution> {
+  const { chooseRename } = hooks;
   const fieldRenames = [...specs.fieldRenames];
   const typeRenames = [...specs.typeRenames];
   const nestedMemberRenames = [...specs.nestedMemberRenames];
@@ -1163,7 +1291,7 @@ async function resolveRenames(
   );
 
   const unresolved: UnresolvedRenameCandidate[] = [];
-  if (options.yes || !canPrompt()) {
+  if (!chooseRename) {
     for (const question of pending) {
       unresolved.push({
         namespace: diff.namespace,
@@ -1175,7 +1303,8 @@ async function resolveRenames(
     for (const question of pending) {
       const addedNames = availableTargets(question);
       if (addedNames.length === 0) continue;
-      const newName = await promptRename(question, addedNames);
+      const { label, oldName, kind } = question;
+      const newName = await chooseRename({ label, oldName, kind, targets: addedNames });
       if (newName) {
         question.record(newName);
         question.claimed.add(question.label);
@@ -1199,57 +1328,116 @@ async function resolveRenames(
 
 type DiffGeneration = {
   declined: boolean;
-  migrations: WrittenMigrationFiles[];
+  migrations: GeneratedMigration[];
 };
 
+/** A namespace with a migration history, its diff resolved during preflight. */
+interface ResolvedNamespaceGeneration {
+  namespace: string;
+  migrationsDir: string;
+  previousSnapshot: NormalizedSchemaSnapshot;
+  currentSnapshot: NormalizedSchemaSnapshot;
+  /** Diff with confirmed renames recorded. */
+  diff: MigrationDiff;
+  /** Field changes confirmed for a migration pair. */
+  expandPlans: readonly ExpandContractPlan[];
+}
+
+/** What every namespace's generation shares. */
+interface GenerationContext {
+  options: GenerateOptions;
+  hooks: GenerateHooks;
+  /** Which opt-in column representations, such as Temporal, `db.ts` uses instead of the defaults. */
+  columnTypes: ColumnTypeOptions;
+  /** Representation applied to `t` date fields that omit `as`; recorded in `diff.json`. */
+  dateDefault: EffectiveDateDefault;
+}
+
 /**
- * Generate migration files from a diff resolved during preflight
- * @param {SchemaSnapshot} previousSnapshot - Previous schema snapshot
+ * The unsupported changes of a diff that no confirmed field conversion carries.
  * @param {MigrationDiff} diff - Diff with confirmed renames recorded
- * @param {string} migrationsDir - Migrations directory path
- * @param {GenerateOptions} options - Generate options
- * @param currentSnapshot - Schema the user now declares
- * @param expandPlans - Field changes confirmed for a migration pair
- * @param columnTypes - Which opt-in column representations, such as Temporal, `db.ts` uses
- * instead of the defaults. Defaults to none.
- * @param dateDefault - Representation applied to `t` date fields that omit `as`; recorded in `diff.json`
- * @returns {Promise<DiffGeneration>} Whether the user declined, and the files written otherwise
+ * @param {readonly ExpandContractPlan[]} expandPlans - Field changes confirmed for a migration pair
+ * @returns {BreakingChangeInfo[]} Changes no migration can apply
  */
-async function generateDiffFromSnapshot(
-  previousSnapshot: NormalizedSchemaSnapshot,
+function unsupportedChangesOf(
   diff: MigrationDiff,
-  migrationsDir: string,
-  options: GenerateOptions,
-  currentSnapshot: NormalizedSchemaSnapshot,
-  expandPlans: readonly ExpandContractPlan[] = [],
-  columnTypes: ColumnTypeOptions = {},
-  dateDefault: EffectiveDateDefault = "legacy",
-): Promise<DiffGeneration> {
-  if (!hasChanges(diff)) {
-    logger.info("No schema differences detected.");
-    return { declined: false, migrations: [] };
-  }
-
-  // Display diff
-  logger.newline();
-  logger.log(formatMigrationDiff(diff));
-  logger.newline();
-  logger.info(`Summary: ${formatDiffSummary(diff)}`);
-
+  expandPlans: readonly ExpandContractPlan[],
+): BreakingChangeInfo[] {
   const plannedKeys = new Set(expandPlans.map((plan) => fieldKey(plan.tableName, plan.fieldName)));
-  const unsupportedChanges = diff.breakingChanges.filter(
+  return diff.breakingChanges.filter(
     (change) =>
       change.unsupported &&
       !(change.fieldName && plannedKeys.has(fieldKey(change.tableName, change.fieldName))),
   );
-  if (unsupportedChanges.length > 0) {
-    for (const change of unsupportedChanges) {
-      logger.newline();
-      logger.error(`Unsupported change: ${change.tableName}.${change.fieldName}`);
-      logger.error(`  ${change.reason}`);
-    }
+}
 
-    // A field whose type and array-ness both change is reported twice above.
+/**
+ * The breaking-change confirmations the generation loop would ask, in its order.
+ * @param {readonly NamespaceGeneration[]} generations - Namespaces resolved during preflight
+ * @returns {MigrateGenerateConfirmation[]} The confirmations needed before the first write
+ */
+function breakingChangeConfirmations(
+  generations: readonly NamespaceGeneration[],
+): MigrateGenerateConfirmation[] {
+  const confirmations: MigrateGenerateConfirmation[] = [];
+  for (const { namespace, previousSnapshot, diff, expandPlans } of generations) {
+    if (!previousSnapshot || !diff || !hasChanges(diff)) continue;
+    // The loop rejects an unsupported change before it reaches any later namespace
+    if (unsupportedChangesOf(diff, expandPlans ?? []).length > 0) break;
+    if (diff.hasBreakingChanges) {
+      confirmations.push({ type: "breakingChanges", namespace, changes: diff.breakingChanges });
+    }
+  }
+  return confirmations;
+}
+
+/**
+ * The remediation for unsupported changes.
+ * @param {readonly BreakingChangeInfo[]} changes - Changes no migration can apply
+ * @param {readonly string[]} convertibleFields - `Table.field` keys `expandContracts` can convert
+ * @returns {string} Suggestion text
+ */
+function unsupportedChangeSuggestion(
+  changes: readonly BreakingChangeInfo[],
+  convertibleFields: readonly string[],
+): string {
+  const manual = "Make the change in separate migrations through a temporary field.";
+  if (convertibleFields.length === 0) return manual;
+  const convert = `Convert ${convertibleFields.join(", ")} through a temporary field with ${EXPAND_CONTRACTS_OPTION}.`;
+  const convertible = new Set(convertibleFields);
+  const allConvertible = changes.every(
+    (change) =>
+      change.fieldName !== undefined &&
+      convertible.has(fieldKey(change.tableName, change.fieldName)),
+  );
+  return allConvertible
+    ? convert
+    : `${convert} Make the other changes in separate migrations through a temporary field.`;
+}
+
+/**
+ * Generate migration files from a diff resolved during preflight
+ * @param {ResolvedNamespaceGeneration} generation - The namespace, its snapshots, diff, and confirmed field conversions
+ * @param {GenerationContext} context - Options, hooks, and column settings every namespace shares
+ * @returns {Promise<DiffGeneration>} Whether `confirm` declined, and the migrations written otherwise
+ */
+async function generateDiffFromSnapshot(
+  generation: ResolvedNamespaceGeneration,
+  context: GenerationContext,
+): Promise<DiffGeneration> {
+  const { namespace, migrationsDir, previousSnapshot, currentSnapshot, diff, expandPlans } =
+    generation;
+  const { options, hooks, columnTypes, dateDefault } = context;
+  if (!hasChanges(diff)) {
+    options.onProgress?.({ type: "noSchemaChanges", namespace });
+    return { declined: false, migrations: [] };
+  }
+
+  options.onProgress?.({ type: "schemaChangesDetected", namespace, diff });
+
+  const unsupportedChanges = unsupportedChangesOf(diff, expandPlans);
+  if (unsupportedChanges.length > 0) {
+    // A field whose type and array-ness both change is reported twice.
     const convertible = new Set<string>();
     for (const { tableName, fieldName } of unsupportedChanges) {
       if (
@@ -1264,21 +1452,13 @@ async function generateDiffFromSnapshot(
         convertible.add(fieldKey(tableName, fieldName));
       }
     }
-    if (convertible.size > 0) {
-      logger.newline();
-      logger.info("Convert these fields through a temporary field with:");
-      for (const key of convertible) {
-        logger.info(`  --expand-contract "${key}"`);
-      }
-    }
-
-    // Show 3-step migration hint if any unsupported change requires it
-    if (unsupportedChanges.some((change) => change.showThreeStepHint)) {
-      logger.newline();
-      for (const line of getUnsupportedMigrationHintLines()) {
-        logger.info(line);
-      }
-    }
+    const convertibleFields = [...convertible];
+    options.onProgress?.({
+      type: "unsupportedChangesDetected",
+      namespace,
+      changes: unsupportedChanges,
+      convertibleFields,
+    });
 
     const details = unsupportedChanges
       .map((c) => `  - ${c.tableName}.${c.fieldName}: ${c.reason}`)
@@ -1286,32 +1466,29 @@ async function generateDiffFromSnapshot(
     throw CLIError({
       code: "MIGRATION_UNSUPPORTED_SCHEMA_CHANGE",
       message: `Unsupported schema changes detected:\n${details}`,
+      suggestion: unsupportedChangeSuggestion(unsupportedChanges, convertibleFields),
+      context: {
+        namespace,
+        changes: unsupportedChanges.map(({ tableName, fieldName, reason }) => ({
+          tableName,
+          fieldName,
+          reason,
+        })),
+        convertibleFields,
+      },
     });
   }
 
-  // Warn about breaking changes
   if (diff.hasBreakingChanges) {
-    logger.newline();
-    logger.warn(formatBreakingChanges(diff.breakingChanges));
-
-    if (!options.yes) {
-      const confirmation = await prompt.confirm({
-        message: "Continue generating migration?",
-        default: true,
-      });
-
-      if (!confirmation) {
-        logger.info(`Skipped the migration for namespace "${diff.namespace}".`);
-        return { declined: true, migrations: [] };
-      }
-      logger.newline();
+    const confirmed = await confirmOrThrow(options.confirm, {
+      type: "breakingChanges",
+      namespace,
+      changes: diff.breakingChanges,
+    });
+    if (!confirmed) {
+      options.onProgress?.({ type: "namespaceSkipped", namespace });
+      return { declined: true, migrations: [] };
     }
-  }
-
-  // Warn about non-breaking but data-loss-possible changes (e.g. field/table removal)
-  if (diff.hasWarnings) {
-    logger.newline();
-    logger.warn(formatWarnings(diff.warnings));
   }
 
   if (expandPlans.length > 0) {
@@ -1325,7 +1502,16 @@ async function generateDiffFromSnapshot(
       ...columnTypes,
       dateDefault,
     });
-    return { declined: false, migrations: pair };
+    const expand = generatedMigration(namespace, "expand", pair.expand);
+    const contract = generatedMigration(namespace, "contract", pair.contract, diff.warnings);
+    options.onProgress?.({
+      type: "conversionWritten",
+      expand,
+      contract,
+      fields: expandPlans.map((plan) => fieldKey(plan.tableName, plan.fieldName)),
+      warnings: diff.warnings,
+    });
+    return { declined: false, migrations: [expand, contract] };
   }
 
   // Get next migration number
@@ -1343,32 +1529,16 @@ async function generateDiffFromSnapshot(
     dateDefault,
   );
 
-  logger.success(
-    `Generated migration ${styles.bold(formatMigrationNumber(result.migrationNumber))}`,
-  );
-  logger.info(`  Diff file: ${result.diffFilePath}`);
-
-  if (result.migrateFilePath) {
-    logger.info(`  Migration script: ${result.migrateFilePath}`);
-    if (result.dbTypesFilePath) {
-      logger.info(`  DB types: ${result.dbTypesFilePath}`);
-      logPgliteSchemaResult(result);
-    }
-    logger.newline();
-    logger.log("A migration script was generated for breaking changes.");
-    logger.log("Please review and edit the script before running 'tailor deploy'.");
-
-    await openMigrationScriptInEditor(result.migrateFilePath);
-  } else if (diff.hasWarnings) {
-    await acknowledgeWarnings({
-      namespace: diff.namespace,
+  const migration = generatedMigration(namespace, "diff", result, diff.warnings);
+  options.onProgress?.({ type: "migrationWritten", migration, warnings: diff.warnings });
+  if (!result.migrateFilePath && diff.hasWarnings) {
+    await hooks.acknowledgeNoScript?.({
+      namespace,
       migrationsDir,
       migrationNumber: result.migrationNumber,
-      skipPrompt: options.yes,
-      configPath: options.configPath,
     });
   }
-  return { declined: false, migrations: [result] };
+  return { declined: false, migrations: [migration] };
 }
 
 /** Inputs for {@link generateExpandContractMigrations}. */
@@ -1387,11 +1557,11 @@ interface GenerateExpandContractOptions extends ColumnTypeOptions {
  * Write the two migrations that carry a field type change: one that converts
  * values into a temporary field, and one that renames it back.
  * @param input - Snapshots, confirmed plans, and output location
- * @returns {Promise<WrittenMigrationFiles[]>} The conversion and rename migrations written
+ * @returns The conversion and rename migrations written
  */
 async function generateExpandContractMigrations(
   input: GenerateExpandContractOptions,
-): Promise<WrittenMigrationFiles[]> {
+): Promise<{ expand: WrittenMigrationFiles; contract: WrittenMigrationFiles }> {
   const {
     previousSnapshot,
     currentSnapshot,
@@ -1461,74 +1631,342 @@ async function generateExpandContractMigrations(
     plans,
   );
 
-  const fields = plans.map((plan) => `${plan.tableName}.${plan.fieldName}`).join(", ");
-  logger.success(
-    `Generated migrations ${styles.bold(formatMigrationNumber(expand.migrationNumber))} and ${styles.bold(
-      formatMigrationNumber(contract.migrationNumber),
-    )} to convert ${fields}`,
-  );
-  logger.info(`  Diff files: ${expand.diffFilePath}, ${contract.diffFilePath}`);
-  if (expand.migrateFilePath) {
-    logger.info(`  Conversion script: ${expand.migrateFilePath}`);
-  }
-  if (contract.migrateFilePath) {
-    logger.info(`  Copy script: ${contract.migrateFilePath}`);
-  }
-  logger.newline();
-  logger.info(
-    `Edit the conversion in ${formatMigrationNumber(expand.migrationNumber)} before deploying. The copy script in ${formatMigrationNumber(
-      contract.migrationNumber,
-    )} is complete, though that migration also carries any other change in this run.`,
-    { mode: "plain" },
-  );
-  logger.info("Both migrations are applied by 'tailor deploy'.", { mode: "plain" });
-  return [expand, contract];
+  return { expand, contract };
 }
 
-interface AcknowledgeWarningsOptions {
-  namespace: string;
-  migrationsDir: string;
-  migrationNumber: number;
-  skipPrompt?: boolean | undefined;
-  configPath?: string | undefined;
+/** How the command renders a run. */
+interface GenerateView {
+  /** Whether the command asks the CLI-only questions, which also print the follow-up commands themselves. */
+  interactive: boolean;
+  /** Config path the current run used, kept in the suggested commands. */
+  configPath: string | undefined;
 }
 
 /**
- * Offer to record a --no-script acknowledgment for a warning-only migration,
- * or print the follow-up commands when the session is non-interactive
- * @param {AcknowledgeWarningsOptions} options - Target migration and prompt behavior
+ * Show what a confirmation is about, then ask it unless `--yes` answered it.
+ * @param {MigrateGenerateConfirmation} request - The confirmation to ask
+ * @param {boolean} yes - Whether `--yes` was given
+ * @returns {Promise<boolean>} Whether to proceed
  */
-async function acknowledgeWarnings(options: AcknowledgeWarningsOptions): Promise<void> {
-  const { namespace, migrationsDir, migrationNumber, skipPrompt, configPath } = options;
-  const label = formatMigrationNumber(migrationNumber);
-
+async function confirmAtTerminal(
+  request: MigrateGenerateConfirmation,
+  yes: boolean,
+): Promise<boolean> {
   logger.newline();
-  logger.log("Data loss is possible for this migration but no script was generated.");
+  if (request.type === "init") {
+    logger.warn("This will DELETE all existing migration files:");
+    for (const { namespace, path: directory } of request.directories) {
+      logger.log(`  - ${namespace}: ${directory}`);
+    }
+    logger.newline();
+  } else {
+    logger.warn(formatBreakingChanges(request.changes));
+  }
+  if (yes) return true;
+  const confirmed = await prompt.confirm(
+    request.type === "init"
+      ? {
+          message: "Are you sure you want to delete these directories and start fresh?",
+          default: false,
+        }
+      : { message: "Continue generating migration?", default: true },
+  );
+  if (confirmed) logger.newline();
+  return confirmed;
+}
 
-  if (!skipPrompt && canPrompt()) {
-    const record = await prompt.confirm({
-      message: "Record a reason acknowledging that this migration intentionally has no script?",
+/**
+ * Ask the user whether a removed field, table, or nested member was renamed to
+ * one of the compatible added siblings.
+ * @param {RenameChoice} choice - Removed item and its rename targets
+ * @returns {Promise<string | undefined>} Confirmed new name, if any
+ */
+async function promptRename(choice: RenameChoice): Promise<string | undefined> {
+  const { label, oldName, kind, targets } = choice;
+  const compatibility = kind === "table" ? "schema" : "type";
+  const [firstName] = targets;
+  if (targets.length === 1 && firstName) {
+    const isRename = await prompt.confirm({
+      message: `${label} was removed and ${firstName} was added with a compatible ${compatibility}. Was it renamed to ${firstName}?`,
       default: true,
     });
-    if (record) {
-      const reason = await prompt.text({
-        message: "Reason:",
-        validate: (value) => value.trim() !== "" || "Reason must not be empty.",
-      });
-      const scriptSkipped = markMigrationScriptSkipped({ migrationsDir, migrationNumber, reason });
-      logger.success(
-        `Recorded that migration ${styles.bold(label)} intentionally has no migration script`,
-      );
-      logger.info(`  Reason: ${scriptSkipped.reason}`);
-      return;
-    }
+    return isRename ? firstName : undefined;
   }
+  const selected = await prompt.select({
+    message: `${label} was removed. Was it renamed to one of these added ${kind}s?`,
+    choices: [
+      ...targets.map((name) => ({
+        name: `Yes, renamed to ${name}`,
+        value: name as string | null,
+      })),
+      { name: `No, ${oldName} was removed`, value: null },
+    ],
+  });
+  return selected ?? undefined;
+}
 
-  const commandOptions = { migrationNumber, namespace, configPath };
+/**
+ * Offer to convert a field type change through two migrations.
+ * @param {FieldConversionOffer} offer - The changed field
+ * @returns {Promise<boolean>} Whether the user approved the conversion
+ */
+async function promptConversion(offer: FieldConversionOffer): Promise<boolean> {
+  const field = `${offer.tableName}.${offer.fieldName}`;
+  logger.newline();
+  logger.info(
+    `${field} changes from ${formatFieldShape(offer.before)} to ${formatFieldShape(offer.after)}, which cannot be applied in one step.`,
+  );
+  return await prompt.confirm({
+    message: `Generate two migrations to convert ${field} through a temporary field?`,
+    default: true,
+  });
+}
+
+/**
+ * Print the commands that add a script to a migration, or record that it has none.
+ * @param {Pick<GeneratedMigration, "namespace" | "migrationNumber">} migration - The migration written without a script
+ * @param {string | undefined} configPath - Config path the current run used
+ */
+function printScriptCommands(
+  migration: Pick<GeneratedMigration, "namespace" | "migrationNumber">,
+  configPath: string | undefined,
+): void {
+  const commandOptions = {
+    migrationNumber: migration.migrationNumber,
+    namespace: migration.namespace,
+    configPath,
+  };
   logger.log("To add a custom migrate.ts, run:");
   logger.log(`  ${styles.bold(formatMigrationScriptHint(commandOptions))}`);
   logger.log("To record that this migration intentionally has no script, run:");
   logger.log(`  ${styles.bold(formatMigrationScriptHint({ ...commandOptions, noScript: true }))}`);
+}
+
+/**
+ * Offer to record a --no-script acknowledgment for a warning-only migration,
+ * or print the follow-up commands when the user declines.
+ * @param {NoScriptMigration} migration - The migration written without a script
+ * @param {string | undefined} configPath - Config path the current run used
+ */
+async function promptNoScriptAcknowledgment(
+  migration: NoScriptMigration,
+  configPath: string | undefined,
+): Promise<void> {
+  const record = await prompt.confirm({
+    message: "Record a reason acknowledging that this migration intentionally has no script?",
+    default: true,
+  });
+  if (!record) {
+    printScriptCommands(migration, configPath);
+    return;
+  }
+  const reason = await prompt.text({
+    message: "Reason:",
+    validate: (value) => value.trim() !== "" || "Reason must not be empty.",
+  });
+  const scriptSkipped = markMigrationScriptSkipped({
+    migrationsDir: migration.migrationsDir,
+    migrationNumber: migration.migrationNumber,
+    reason,
+  });
+  logger.success(
+    `Recorded that migration ${styles.bold(formatMigrationNumber(migration.migrationNumber))} intentionally has no migration script`,
+  );
+  logger.info(`  Reason: ${scriptSkipped.reason}`);
+}
+
+/**
+ * Report where db.pglite.ts landed, or why it was skipped.
+ * @param {GeneratedMigration} migration - The migration written
+ */
+function printPgliteSchemaResult(migration: GeneratedMigration): void {
+  if (migration.pgliteSchemaPath) {
+    logger.info(`  PGlite schema: ${migration.pgliteSchemaPath}`);
+  }
+  if (migration.pgliteSchemaError) {
+    logger.warn(`  PGlite schema skipped: ${migration.pgliteSchemaError}`);
+  }
+}
+
+/**
+ * Print the data-loss warnings of a namespace's changes.
+ * @param {WarningChangeInfo[]} warnings - Changes that can lose data
+ */
+function printDataLossWarnings(warnings: WarningChangeInfo[]): void {
+  if (warnings.length === 0) return;
+  logger.newline();
+  logger.warn(formatWarnings(warnings));
+}
+
+/**
+ * Print a written migration other than a baseline or a field conversion.
+ * @param {GeneratedMigration} migration - The migration written
+ * @param {WarningChangeInfo[]} warnings - Its changes that can lose data
+ * @param {GenerateView} view - How the command renders the run
+ */
+function printMigrationWritten(
+  migration: GeneratedMigration,
+  warnings: WarningChangeInfo[],
+  view: GenerateView,
+): void {
+  const label = styles.bold(formatMigrationNumber(migration.migrationNumber));
+  if (migration.kind === "dataOnly") {
+    logger.success(`Generated data-only migration ${label}`);
+    logger.info(`  Diff file: ${migration.diffPath}`);
+    logger.info(`  Migration script: ${migration.migratePath}`);
+    logger.info(`  DB types: ${migration.dbTypesPath}`);
+    printPgliteSchemaResult(migration);
+    logger.newline();
+    logger.log("This migration carries no schema changes.");
+    logger.log(
+      "Edit the script to implement the data transformation before running 'tailor deploy'.",
+    );
+    return;
+  }
+  printDataLossWarnings(warnings);
+  logger.success(`Generated migration ${label}`);
+  logger.info(`  Diff file: ${migration.diffPath}`);
+  if (migration.migratePath) {
+    logger.info(`  Migration script: ${migration.migratePath}`);
+    if (migration.dbTypesPath) {
+      logger.info(`  DB types: ${migration.dbTypesPath}`);
+      printPgliteSchemaResult(migration);
+    }
+    logger.newline();
+    logger.log("A migration script was generated for breaking changes.");
+    logger.log("Please review and edit the script before running 'tailor deploy'.");
+  } else if (warnings.length > 0) {
+    logger.newline();
+    logger.log("Data loss is possible for this migration but no script was generated.");
+    if (!view.interactive) printScriptCommands(migration, view.configPath);
+  }
+}
+
+/**
+ * Print what a generate run reports while it runs.
+ * @param {MigrateGenerateProgressEvent} event - What the run reported
+ * @param {GenerateView} view - How the command renders the run
+ */
+function printGenerateProgress(event: MigrateGenerateProgressEvent, view: GenerateView): void {
+  switch (event.type) {
+    case "noMigrationNamespaces":
+      logger.warn("No TailorDB namespaces with migrations config found.");
+      logger.info(
+        'Add "migration: { directory: \\"./migrations\\" }" to your db config to enable migrations.',
+      );
+      return;
+    case "namespaceStarted":
+      logger.info(`Processing namespace: ${styles.bold(event.namespace)}`);
+      return;
+    case "serviceNotFound":
+      logger.warn(`No TailorDB service found for namespace "${event.namespace}"`);
+      return;
+    case "migrationDirectoryDeleted":
+      logger.success(`Deleted migration directory for ${styles.bold(event.namespace)}`);
+      return;
+    case "migrationDirectoriesCleared":
+      if (event.namespaces.length === 0) {
+        logger.info("No existing migration directories found.");
+        return;
+      }
+      logger.newline();
+      logger.info("Migration directories cleared. Generating initial snapshot...");
+      logger.newline();
+      return;
+    case "noSchemaChanges":
+      logger.info("No schema differences detected.");
+      return;
+    case "schemaChangesDetected":
+      logger.newline();
+      logger.log(formatMigrationDiff(event.diff));
+      logger.newline();
+      logger.info(`Summary: ${formatDiffSummary(event.diff)}`);
+      return;
+    case "unsupportedChangesDetected":
+      for (const change of event.changes) {
+        logger.newline();
+        logger.error(`Unsupported change: ${change.tableName}.${change.fieldName}`);
+        logger.error(`  ${change.reason}`);
+      }
+      if (event.changes.some((change) => change.showThreeStepHint)) {
+        logger.newline();
+        for (const line of getUnsupportedMigrationHintLines()) {
+          logger.info(line);
+        }
+      }
+      return;
+    case "namespaceSkipped":
+      logger.info(`Skipped the migration for namespace "${event.namespace}".`);
+      return;
+    case "baselineWritten":
+      logger.success(`Generated initial schema snapshot`);
+      logger.info(`  File: ${event.migration.schemaPath}`);
+      logger.info(`  Tables: ${event.tableCount}`);
+      logger.log("\nThis is the baseline schema. Future changes will be tracked as diffs.");
+      return;
+    case "migrationWritten":
+      printMigrationWritten(event.migration, event.warnings, view);
+      return;
+    case "conversionWritten": {
+      const { expand, contract } = event;
+      printDataLossWarnings(event.warnings);
+      logger.success(
+        `Generated migrations ${styles.bold(formatMigrationNumber(expand.migrationNumber))} and ${styles.bold(
+          formatMigrationNumber(contract.migrationNumber),
+        )} to convert ${event.fields.join(", ")}`,
+      );
+      logger.info(`  Diff files: ${expand.diffPath}, ${contract.diffPath}`);
+      if (expand.migratePath) {
+        logger.info(`  Conversion script: ${expand.migratePath}`);
+      }
+      if (contract.migratePath) {
+        logger.info(`  Copy script: ${contract.migratePath}`);
+      }
+      logger.newline();
+      logger.info(
+        `Edit the conversion in ${formatMigrationNumber(expand.migrationNumber)} before deploying. The copy script in ${formatMigrationNumber(
+          contract.migrationNumber,
+        )} is complete, though that migration also carries any other change in this run.`,
+        { mode: "plain" },
+      );
+      logger.info("Both migrations are applied by 'tailor deploy'.", { mode: "plain" });
+      return;
+    }
+    case "schemaChangesPending":
+      logger.newline();
+      logger.log(formatMigrationDiff(event.diff));
+      logger.newline();
+      return;
+  }
+}
+
+/**
+ * Open a generated migrate.ts in the configured editor, silently skipping
+ * when no editor is configured, the run is not interactive, the file is
+ * missing, or the editor fails.
+ * @param {string} migrateFilePath - Path of the generated migration script
+ * @returns {Promise<void>} Promise that resolves when the editor is closed or skipped
+ */
+async function openMigrationScriptInEditor(migrateFilePath: string): Promise<void> {
+  const editor = getConfiguredEditorCommand();
+  if (!editor || !canPrompt()) {
+    return;
+  }
+
+  try {
+    await fsPromises.access(migrateFilePath);
+  } catch {
+    return;
+  }
+
+  logger.newline();
+  logger.info(`Opening ${path.basename(migrateFilePath)} in ${editor}...`);
+
+  try {
+    await openInConfiguredEditor(migrateFilePath);
+  } catch {
+    return;
+  }
 }
 
 /**
@@ -1571,17 +2009,41 @@ export const generateCommand = defineAppCommand({
     }),
   }),
   run: async (args) => {
-    const generated = await generateMigrations({
-      configPath: args.config,
-      name: args.name,
-      yes: args.yes,
-      init: args.init,
-      dataOnly: args["data-only"],
-      namespace: args.namespace,
-      renames: args.rename,
-      drops: args.drop,
-      expandContracts: args["expand-contract"],
-    });
+    logBetaWarning("tailordb migration");
+    const view: GenerateView = { interactive: !args.yes && canPrompt(), configPath: args.config };
+    const generated = await runGenerate(
+      {
+        configPath: args.config,
+        name: args.name,
+        init: args.init,
+        dataOnly: args["data-only"],
+        namespace: args.namespace,
+        renames: args.rename,
+        drops: args.drop,
+        expandContracts: args["expand-contract"],
+        confirm: (request) => confirmAtTerminal(request, args.yes),
+        onProgress: (event) => printGenerateProgress(event, view),
+      },
+      {
+        formatInitHint: formatInitCommandHint,
+        ...(view.interactive
+          ? {
+              chooseRename: promptRename,
+              offerConversion: promptConversion,
+              acknowledgeNoScript: (migration: NoScriptMigration) =>
+                promptNoScriptAcknowledgment(migration, args.config),
+            }
+          : {}),
+      },
+    );
+    for (const migration of generated.migrations) {
+      if ((migration.kind === "diff" || migration.kind === "dataOnly") && migration.migratePath) {
+        await openMigrationScriptInEditor(migration.migratePath);
+      }
+    }
+    if (generated.skippedNamespaces.length > 0) {
+      logger.info(`Skipped: ${generated.skippedNamespaces.join(", ")}`);
+    }
     printMutationResult(generated);
   },
 });
