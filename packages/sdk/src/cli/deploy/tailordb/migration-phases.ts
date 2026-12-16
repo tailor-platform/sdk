@@ -32,9 +32,9 @@ import {
   getAffectedTableNames,
   entriesOfNamespace,
 } from "./migration-execution";
-import { settlePreFailure } from "./migration-machine";
 import { rollbackMigration } from "./migration-rollback";
 import { formatMigrationSkipSteps, MIGRATION_SKIP_STEPS_OPTION } from "./migration-skip-steps";
+import { settlePreFailure } from "./pre-failure-decision";
 import type { OperatorClient } from "#/cli/platform/client";
 import type {
   FieldDiffChange,

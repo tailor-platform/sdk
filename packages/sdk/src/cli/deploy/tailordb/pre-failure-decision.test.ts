@@ -1,11 +1,11 @@
-import { checkMachine, specifyMachine } from "@toiroakr/chisel/verification";
+import { verify } from "@toiroakr/chisel/full";
 import { describe, expect, test } from "vitest";
 import {
-  migrationFailureMachine,
+  decidePreFailureImplementation,
   type PreFailureFacts,
   type PreFailureOutcome,
   settlePreFailure,
-} from "./migration-machine";
+} from "./pre-failure-decision";
 
 const FLAGS = [
   "rollsBackOnFailure",
@@ -82,9 +82,8 @@ describe("settlePreFailure", () => {
   });
 });
 
-describe("migrationFailureMachine", () => {
-  test("holds on every combination of facts", () => {
-    const report = checkMachine(specifyMachine(migrationFailureMachine, {}));
-    expect(report.status).toBe("held");
+describe("decidePreFailureImplementation", () => {
+  test("holds its clauses on every combination of facts", () => {
+    expect(verify(decidePreFailureImplementation).status).toBe("verified");
   });
 });
