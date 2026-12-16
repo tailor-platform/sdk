@@ -8,7 +8,7 @@ import {
   printExecutionWarnings,
   printExecutionWithLogs,
 } from "./executions";
-import { isWorkflowExecutionFailureStatus, isWorkflowExecutionSuspendedStatus } from "./status";
+import { isWorkflowExecutionFailureStatus } from "./status";
 import { workflowJobExecutionLabel } from "./transform";
 import {
   getWorkflowWaitFailure,
@@ -105,8 +105,8 @@ export function startWorkflowWaitRenderer(): WorkflowWaitRenderer {
       const value = parseProtoEnumName(WorkflowExecution_Status, status);
       if (value === undefined || value === WorkflowExecution_Status.SUCCESS) sp.succeed(line);
       else if (isWorkflowExecutionFailureStatus(value)) sp.fail(line);
-      else if (isWorkflowExecutionSuspendedStatus(value)) sp.warn(line);
-      else sp.succeed(line);
+      // A wait ends at any other status only at a wait point.
+      else sp.warn(line);
     },
     stop: () => {
       sp.stop();

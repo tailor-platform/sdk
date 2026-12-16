@@ -102,7 +102,7 @@ describe("renderWorkflowWait", () => {
     },
     {
       result: waitResult({ status: "RUNNING", statusClass: "suspended" }),
-      line: "✓ Completed: RUNNING",
+      line: "⚠ Completed: RUNNING",
     },
     {
       result: waitResult({ status: "PENDING", statusClass: "transient", timedOut: true }),
