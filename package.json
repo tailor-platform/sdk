@@ -68,7 +68,7 @@
     "oxlint": "1.97.0",
     "pkg-pr-new": "0.0.95",
     "publint": "0.3.25",
-    "tsx": "4.23.15",
+    "tsx": "4.23.16",
     "typescript": "6.0.3"
   },
   "engines": {
