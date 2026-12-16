@@ -1,11 +1,11 @@
-import { defineCommand } from "@politty/zod";
+import { defineAppCommand } from "#/cli/args/command";
 import { createSecretCommand } from "./create";
 import { deleteSecretCommand } from "./delete";
 import { listSecretCommand } from "./list";
 import { updateSecretCommand } from "./update";
 import { vaultCommand } from "./vault";
 
-export const secretCommand = defineCommand({
+export const secretCommand = defineAppCommand({
   name: "secret",
   description: "Manage Secret Manager vaults and secrets.",
   subCommands: {
