@@ -332,6 +332,7 @@ async function watchExecutorJobReporting<E extends ExecutorLike>(
   const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options.profile,
     workspaceId: options.workspaceId,
+    signal,
   });
 
   const interval = options.interval ?? 3000;

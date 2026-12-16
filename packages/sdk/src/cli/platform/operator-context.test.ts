@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { tempPlatformConfigDirForTest } from "#/cli/test-helpers/platform-config-dir";
@@ -7,7 +7,14 @@ import {
   testProfileToken,
   testWorkspaceId,
 } from "#/cli/test-helpers/platform-login";
+import { loadAccessToken } from "./context";
 import { loadOperatorWorkspaceContext } from "./operator-context";
+import type * as ContextModule from "./context";
+
+vi.mock("./context", async (importOriginal) => {
+  const actual = await importOriginal<typeof ContextModule>();
+  return { ...actual, loadAccessToken: vi.fn(actual.loadAccessToken) };
+});
 
 const requestedWorkspaceId = "99999999-8888-4777-8666-555555555555";
 
@@ -32,6 +39,18 @@ describe("loadOperatorWorkspaceContext", () => {
         createsPlannedResources: true,
       },
     );
+  });
+
+  test("hands its signal to the login token load, which waits for a refresh", async () => {
+    platformLoginForTest({ profiles: { development: { workspaceId: testWorkspaceId } } });
+    const { signal } = new AbortController();
+
+    await loadOperatorWorkspaceContext(fakeCliDeps({ client: mockOperatorClient({}) }), {
+      profile: "development",
+      signal,
+    });
+
+    expect(loadAccessToken).toHaveBeenCalledWith({ profile: "development", signal });
   });
 
   test("returns the profile's workspace when none is requested", async () => {

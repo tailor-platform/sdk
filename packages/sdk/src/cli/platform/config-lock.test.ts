@@ -48,6 +48,46 @@ describe("withConfigLock", () => {
     expect(fs.existsSync(lockPath)).toBe(false);
   });
 
+  test("stops waiting for a lock another process holds when the signal aborts", async () => {
+    using tempDir = tempCwd("tailor-config-lock-");
+    const lockPath = path.join(tempDir.dir, "config.yaml.lock");
+    writeHeldConfigLock(lockPath);
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    setTimeout(() => controller.abort(reason), 50);
+    setTimeout(() => fs.rmSync(lockPath, { force: true }), 400);
+    const fn = vi.fn(async () => "entered");
+
+    await expect(withConfigLock(lockPath, fn, { signal: controller.signal })).rejects.toBe(reason);
+    expect(fn).not.toHaveBeenCalled();
+  });
+
+  test("gives up the turn of a caller that aborts while queued, without letting a later caller in before the holder releases", async () => {
+    using tempDir = tempCwd("tailor-config-lock-");
+    const lockPath = path.join(tempDir.dir, "config.yaml.lock");
+    let release: () => void = () => {};
+    const holding = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const holder = withConfigLock(lockPath, () => holding);
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    const abortedFn = vi.fn(async () => "aborted");
+    const aborted = withConfigLock(lockPath, abortedFn, { signal: controller.signal });
+    setTimeout(() => controller.abort(reason), 20);
+    setTimeout(release, 400);
+
+    await expect(aborted).rejects.toBe(reason);
+    const laterFn = vi.fn(async () => fs.existsSync(lockPath));
+    const later = withConfigLock(lockPath, laterFn);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(laterFn).not.toHaveBeenCalled();
+
+    await holder;
+    await expect(later).resolves.toBe(true);
+    expect(abortedFn).not.toHaveBeenCalled();
+  });
+
   test("lets the holder take the lock again", async () => {
     using tempDir = tempCwd("tailor-config-lock-");
     const lockPath = path.join(tempDir.dir, "config.yaml.lock");

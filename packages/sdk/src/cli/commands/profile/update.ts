@@ -139,12 +139,10 @@ export const updateCommand = defineAppCommand({
       args["platform-url"] !== undefined
     ) {
       // Check if user exists
-      const refreshed = await fetchLatestToken(
-        config,
-        newUser,
-        tokenLookupPlatformConfig,
-        args.name,
-      );
+      const refreshed = await fetchLatestToken(config, newUser, {
+        platformConfig: tokenLookupPlatformConfig,
+        profile: args.name,
+      });
       if (config.profiles[args.name] !== profile) {
         throw profileNotFoundError(args.name);
       }

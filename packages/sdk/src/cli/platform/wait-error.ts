@@ -62,6 +62,32 @@ export async function pollOnce<Response>(
 }
 
 /**
+ * Wait for a promise, ending early when the signal aborts; the work behind the promise goes on.
+ * @param promise - What to wait for
+ * @param signal - Signal that stops the wait
+ * @returns What the promise resolves to; rejects with the signal's reason once it aborts
+ */
+export async function untilAborted<T>(
+  promise: Promise<T>,
+  signal: AbortSignal | undefined,
+): Promise<T> {
+  if (!signal) return await promise;
+  signal.throwIfAborted();
+  let stop: () => void = () => {};
+  const aborted = new Promise<undefined>((resolve) => {
+    stop = () => resolve(undefined);
+    signal.addEventListener("abort", stop, { once: true });
+  });
+  try {
+    const settled = await Promise.race([promise.then((value) => ({ value })), aborted]);
+    signal.throwIfAborted();
+    return (settled as { value: T }).value;
+  } finally {
+    signal.removeEventListener("abort", stop);
+  }
+}
+
+/**
  * Wait before the next poll, ending early when the signal aborts.
  * @param ms - Milliseconds to wait
  * @param signal - Signal that stops the wait

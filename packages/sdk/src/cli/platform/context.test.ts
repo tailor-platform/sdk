@@ -2,7 +2,16 @@ import * as fs from "node:fs";
 import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { parseYAML, stringifyYAML } from "confbox";
 import * as path from "pathe";
-import { afterEach, aroundEach, beforeEach, describe, expect, test, vi } from "vitest";
+import {
+  afterEach,
+  aroundEach,
+  beforeEach,
+  describe,
+  expect,
+  onTestFinished,
+  test,
+  vi,
+} from "vitest";
 import { getErrorDiagnostics } from "#/cli/errors/error-diagnostics";
 import { errorToJson } from "#/cli/errors/error-json";
 import { isCLIError } from "#/cli/errors/errors";
@@ -1530,6 +1539,62 @@ describe("loadAccessToken", () => {
 
       await expect(loadAccessToken()).resolves.toBe("fresh-access");
       expect(clientMocks.refreshToken).not.toHaveBeenCalled();
+    });
+
+    test("stops waiting for a process holding the config lock when the signal aborts, refreshing nothing", async () => {
+      writeFileUser({
+        access_token: "expired-access",
+        refresh_token: "refresh-0",
+        token_expires_at: pastDate,
+      });
+      const heldLock = lockPath;
+      writeHeldConfigLock(heldLock);
+      const controller = new AbortController();
+      const reason = new Error("stop");
+      setTimeout(() => controller.abort(reason), 50);
+      const release = setTimeout(() => fs.rmSync(heldLock, { force: true }), 400);
+      onTestFinished(() => clearTimeout(release));
+      rotateRefreshTokens("refresh-0");
+
+      await expect(loadAccessToken({ signal: controller.signal })).rejects.toBe(reason);
+      expect(clientMocks.refreshToken).not.toHaveBeenCalled();
+    });
+
+    test("stops the caller once the refresh is sent, and still stores the refreshed token for settleCredentialRefreshes()", async () => {
+      writeFileUser({
+        access_token: "expired-access",
+        refresh_token: "refresh-0",
+        token_expires_at: pastDate,
+      });
+      let respond: () => void = () => {};
+      clientMocks.refreshToken.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            respond = () =>
+              resolve({
+                accessToken: "access-1",
+                refreshToken: "refresh-1",
+                expiresAt: Date.now() + 3600 * 1000,
+              });
+          }),
+      );
+      const controller = new AbortController();
+      const reason = new Error("stop");
+
+      const loading = loadAccessToken({ signal: controller.signal });
+      await vi.waitFor(() => expect(clientMocks.refreshToken).toHaveBeenCalledTimes(1));
+      controller.abort(reason);
+      await expect(loading).rejects.toBe(reason);
+
+      const settleController = new AbortController();
+      settleController.abort(reason);
+      await expect(settleCredentialRefreshes({ signal: settleController.signal })).rejects.toBe(
+        reason,
+      );
+      respond();
+      await settleCredentialRefreshes();
+      await expect(loadAccessToken()).resolves.toBe("access-1");
+      expect(clientMocks.refreshToken).toHaveBeenCalledTimes(1);
     });
 
     test("keeps a token that expires within five minutes while another process holds the lock", async () => {

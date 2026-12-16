@@ -60,6 +60,7 @@ export async function runFunctionWatch(
       workspaceId: options.workspaceId,
       machineUser: options.machineUser,
       allowSchemaDrift: options.allowSchemaDrift ?? false,
+      signal: options.signal,
     },
     { report },
   );
