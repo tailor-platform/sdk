@@ -217,6 +217,7 @@ Changes to \`tailor.config.ts\`, \`tsconfig.json\`, \`package.json\`, env files,
         target,
         argFile,
         initialArg: functionArg?.value,
+        signal: undefined,
       });
       await watch.closed;
       return;
@@ -238,7 +239,7 @@ Changes to \`tailor.config.ts\`, \`tsconfig.json\`, \`package.json\`, env files,
       return;
     }
     logger.info(`Executing on workspace ${styles.dim(workspaceId)}...`);
-    const result = await executeFunction({ target, prepared, arg: argValue });
+    const result = await executeFunction({ target, prepared, arg: argValue, signal: undefined });
 
     // 6. Display result
     const suggestion =

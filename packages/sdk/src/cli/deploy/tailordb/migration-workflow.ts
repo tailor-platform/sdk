@@ -245,6 +245,7 @@ async function pollUntilTerminal(
     executionId,
     pollInterval,
     subject: "Migration",
+    signal: undefined,
     options,
   });
 }

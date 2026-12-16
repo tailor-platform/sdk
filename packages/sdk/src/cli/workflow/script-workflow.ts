@@ -16,12 +16,14 @@ import {
 import { recoveryContextArgs } from "#/cli/args/args";
 import { applicationOwner, type DeployOwner } from "#/cli/deploy/label";
 import { CLIError, formatCommandHint } from "#/cli/errors/errors";
+import { reportWarning } from "#/cli/errors/warnings";
 import { joinFunctionLogMessages } from "#/cli/function/function-execution";
 import { readWithinDeadline } from "#/cli/platform/read-within-deadline";
-import { isRetryableWaitError } from "#/cli/platform/wait-error";
+import { isRetryableWaitError, sendUntilAborted, sleep } from "#/cli/platform/wait-error";
 import {
   createTemporaryWorkflow,
   isExecutionActive,
+  isStartRefused,
   listTemporaryWorkflowExecutions,
   pollUntilTerminal,
   reclaimTemporaryWorkflow,
@@ -69,12 +71,19 @@ export interface ScriptWorkflowOptions {
    * config owns them.
    */
   appName: string | undefined;
-  /** Sentence telling how a resource left behind after a failed removal gets removed */
+  /** Sentence telling how a resource left behind gets removed */
   leftoverNote: string;
   /** Profile the run uses, carried into the hint of a refusal so the hinted command selects it too */
   profile?: string | undefined;
   /** Poll interval in milliseconds (default: 3000ms) */
   pollIntervalMs?: number | undefined;
+  /**
+   * Stops the call when it aborts: setup stops before the next step, and a run stops waiting.
+   * Each rejects with its reason, which the call rejects with unless `use` catches a run's
+   * rejection. An execution the Platform already accepted keeps running, and its resources are
+   * left for the next call to remove.
+   */
+  signal?: AbortSignal | undefined;
 }
 
 /**
@@ -85,8 +94,11 @@ export type RunScript = (arg: Jsonifiable) => Promise<ScriptExecutionResult>;
 /**
  * Register the script as a temporary workflow, hand `use` a function that runs
  * it once per argument, and remove the resources afterwards, whether or not
- * `use` threw. A removal that gets no answer within 30 seconds is given up on,
- * together with the removals after it, with a warning naming the resources that may remain.
+ * `use` threw. They are left for the next call to remove, with a warning, while an
+ * execution a run started may still be running: after an abort, a failure to poll it,
+ * or a failed start that may have started one. A removal that gets no answer within 30 seconds
+ * is given up on, together with the removals after it, with a warning naming the
+ * resources that may remain.
  * @param options - Script and where to register it
  * @param use - Receives the function that starts the script
  * @returns What `use` returned
@@ -95,15 +107,18 @@ export async function withScriptWorkflow<T>(
   options: ScriptWorkflowOptions,
   use: (run: RunScript) => Promise<T>,
 ): Promise<T> {
-  const { client, workspaceId, name, appName, invoker, leftoverNote, profile } = options;
+  const { client, workspaceId, name, appName, invoker, leftoverNote, profile, signal } = options;
   const owner: DeployOwner =
     appName === undefined
       ? { kind: "workspace" }
       : applicationOwner({ name: appName, id: undefined });
   const pollInterval = options.pollIntervalMs ?? POLL_INTERVAL_MS;
 
+  signal?.throwIfAborted();
   await assertMachineUserExists({ client, workspaceId, invoker });
+  signal?.throwIfAborted();
   await assertNoActiveScriptWorkflow({ client, workspaceId, names: [name], profile });
+  signal?.throwIfAborted();
   await reclaimTemporaryWorkflow({
     client,
     workspaceId,
@@ -111,6 +126,7 @@ export async function withScriptWorkflow<T>(
     subject: SUBJECT,
     leftoverNote,
   });
+  signal?.throwIfAborted();
 
   const created: CreatedTemporaryWorkflow = {};
   let workflowId: string;
@@ -123,6 +139,7 @@ export async function withScriptWorkflow<T>(
       description: options.description,
       owner,
     });
+    signal?.throwIfAborted();
     workflowId = await createTemporaryWorkflow(
       {
         client,
@@ -146,40 +163,71 @@ export async function withScriptWorkflow<T>(
     throw error;
   }
 
+  let runsThatMayExecute = 0;
   const run: RunScript = async (arg) => {
-    const { executionId } = await client.startWorkflow({
-      workspaceId,
-      workflowId,
-      authInvoker: invoker,
-      arg: JSON.stringify(arg),
-    });
+    signal?.throwIfAborted();
+    const serializedArg = JSON.stringify(arg);
+    runsThatMayExecute += 1;
+    let executionId: string;
+    try {
+      ({ executionId } = await client.startWorkflow({
+        workspaceId,
+        workflowId,
+        authInvoker: invoker,
+        arg: serializedArg,
+      }));
+    } catch (error) {
+      if (isStartRefused(error)) runsThatMayExecute -= 1;
+      throw error;
+    }
     const execution = await pollUntilTerminal({
       client,
       workspaceId,
       executionId,
       pollInterval,
       subject: "Script",
+      signal,
     });
+    runsThatMayExecute -= 1;
     const { jobFunctionName: _jobFunctionName, ...outcome } = await readOutcome({
       client,
       workspaceId,
       execution,
       pollInterval,
+      signal,
     });
     return outcome;
   };
 
   try {
+    signal?.throwIfAborted();
     return await use(run);
   } finally {
-    await teardownTemporaryWorkflow({
-      client,
-      workspaceId,
-      name,
-      workflowId,
-      subject: SUBJECT,
-      leftoverNote,
-    });
+    if (runsThatMayExecute === 0) {
+      await teardownTemporaryWorkflow({
+        client,
+        workspaceId,
+        name,
+        workflowId,
+        subject: SUBJECT,
+        leftoverNote,
+      });
+    } else {
+      const resources = [
+        { kind: "workflow", name },
+        { kind: "job function", name },
+        { kind: "function", name },
+      ];
+      const keptList = resources.map((resource) => `${resource.kind} '${resource.name}'`);
+      reportWarning({
+        type: "temporaryResourcesRemain",
+        message:
+          `The temporary ${SUBJECT} ${new Intl.ListFormat("en").format(keptList)} are kept, ` +
+          "since an execution a run started may still be running. " +
+          `Until it finishes, the next run stops with SCRIPT_WORKFLOW_EXECUTION_ACTIVE. ${leftoverNote}`,
+        context: { subject: SUBJECT, resources },
+      });
+    }
   }
 }
 
@@ -235,8 +283,8 @@ export interface AssertNoActiveScriptWorkflowOptions {
 
 /**
  * Refuse to go on while an earlier run of one of the workflows is still executing: an interrupted
- * command leaves its chunk running on the platform, and removing the workflow under it would make
- * the chunk's outcome unknowable. A caller that deletes data before it runs a script calls this
+ * or stopped run leaves its execution running on the platform, and removing the workflow under it would
+ * make the execution's outcome unknowable. A caller that deletes data before it runs a script calls this
  * first, so the refusal comes before anything is deleted.
  * @param options - Workflows to check and the workspace they live in
  */
@@ -253,7 +301,7 @@ export async function assertNoActiveScriptWorkflow(
       code: "SCRIPT_WORKFLOW_EXECUTION_ACTIVE",
       message: `The temporary workflow '${name}' still has an execution that is running (${active.id}).`,
       suggestion:
-        "An earlier command that was interrupted can still be applying its chunk. " +
+        "An earlier run that was interrupted or stopped can still be executing. " +
         `Wait for the execution to finish (${formatCommandHint({
           command: "tailor",
           args: [
@@ -367,6 +415,11 @@ export interface ReadOutcomeParams {
   deadline?: number | undefined;
   /** Names a job function in the logs of a run that started other jobs (default: its name) */
   jobLabel?: ((jobFunctionName: string) => string) | undefined;
+  /**
+   * Stops reading when it aborts, rejecting with its reason. A read bounded by `deadline` is sent
+   * with the deadline's signal alone.
+   */
+  signal: AbortSignal | undefined;
 }
 
 /** What a finished run reported, and which job it was read from. */
@@ -381,10 +434,11 @@ interface ReadJobParams {
   executionId: string;
   pollInterval: number;
   deadline: number | undefined;
+  signal: AbortSignal | undefined;
 }
 
 async function readJobExecution(params: ReadJobParams): Promise<FunctionExecution | undefined> {
-  const { client, workspaceId, executionId, pollInterval, deadline } = params;
+  const { client, workspaceId, executionId, pollInterval, deadline, signal } = params;
   const timeoutError = () =>
     CLIError({
       code: "SCRIPT_OUTCOME_READ_TIMEOUT",
@@ -393,10 +447,15 @@ async function readJobExecution(params: ReadJobParams): Promise<FunctionExecutio
   const request = { workspaceId, executionId };
   for (let attempt = 1; attempt <= READ_ATTEMPTS; attempt++) {
     try {
-      const read = await readWithinDeadline(deadline, (signal) =>
-        signal
-          ? client.getFunctionExecution(request, { signal })
-          : client.getFunctionExecution(request),
+      const read = await sendUntilAborted(
+        () =>
+          readWithinDeadline(deadline, (deadlineSignal) => {
+            const requestSignal = deadlineSignal ?? signal;
+            return requestSignal
+              ? client.getFunctionExecution(request, { signal: requestSignal })
+              : client.getFunctionExecution(request);
+          }),
+        signal,
       );
       if (read.timedOut) throw timeoutError();
       return read.value.execution;
@@ -407,7 +466,7 @@ async function readJobExecution(params: ReadJobParams): Promise<FunctionExecutio
         deadline === undefined
           ? pollInterval
           : Math.min(pollInterval, Math.max(0, deadline - Date.now()));
-      await new Promise((resolve) => setTimeout(resolve, wait));
+      await sleep(wait, signal);
     }
   }
   return undefined;
@@ -425,10 +484,11 @@ async function readJobExecution(params: ReadJobParams): Promise<FunctionExecutio
  * @returns Result in the shape synchronous execution reports
  */
 export async function readOutcome(params: ReadOutcomeParams): Promise<ScriptWorkflowOutcome> {
-  const { client, workspaceId, execution, pollInterval, deadline } = params;
+  const { client, workspaceId, execution, pollInterval, deadline, signal } = params;
+  signal?.throwIfAborted();
   const executionId = outcomeJobExecutionId(execution);
   const read = (id: string) =>
-    readJobExecution({ client, workspaceId, executionId: id, pollInterval, deadline });
+    readJobExecution({ client, workspaceId, executionId: id, pollInterval, deadline, signal });
   const job = executionId ? await read(executionId) : undefined;
   const outcomeRow = execution.jobExecutions.find((row) => row.executionId === executionId);
   const jobFunctionName =
@@ -445,6 +505,7 @@ export async function readOutcome(params: ReadOutcomeParams): Promise<ScriptWork
           : read(row.executionId).catch(() => undefined),
       ),
     );
+    signal?.throwIfAborted();
     const blocks: string[] = [];
     for (const [index, row] of rows.entries()) {
       const rowJob = rowJobs[index];

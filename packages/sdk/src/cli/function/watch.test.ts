@@ -1,10 +1,10 @@
-import { EventEmitter } from "node:events";
+import { EventEmitter, getEventListeners } from "node:events";
 import * as fs from "node:fs";
 import { stripVTControlCharacters } from "node:util";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { watch } from "chokidar";
 import * as path from "pathe";
-import { aroundEach, describe, expect, test, vi } from "vitest";
+import { aroundEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { beginUserModuleRun } from "#/cli/config/user-modules";
 import { CLIError } from "#/cli/errors/errors";
 import { syntaxInvalidError } from "#/cli/errors/validation-errors";
@@ -33,7 +33,9 @@ vi.mock("./bundle", () => ({ bundleForRun: vi.fn() }));
 class FakeWatcher extends EventEmitter {
   readonly add = vi.fn();
   readonly unwatch = vi.fn();
-  readonly close = vi.fn(async () => {});
+  readonly close = vi.fn(async () => {
+    this.removeAllListeners();
+  });
 }
 
 const STOP_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
@@ -102,6 +104,7 @@ describe("startFunctionRunWatch", () => {
       target: target(),
       argFile: undefined,
       initialArg: undefined,
+      signal: undefined,
       ...options,
     });
     return running;
@@ -603,6 +606,157 @@ describe("startFunctionRunWatch", () => {
       expect(events[0]).toEqual({ type: "ready", argFile: fs.realpathSync(argFile) });
     });
 
+    test.each(["finished", "failed"] as const)(
+      "stops waiting for the run in flight when closed, and reports no %s after it",
+      async (outcome) => {
+        const { events, onEvent } = collect();
+        let runSignal: AbortSignal | undefined;
+        let settleRun: () => void = () => {};
+        vi.mocked(executeScriptReportingStart).mockImplementation(
+          (options) =>
+            new Promise((resolve, reject) => {
+              runSignal = options.signal;
+              options.onStart?.("exec-1");
+              settleRun = () =>
+                outcome === "finished"
+                  ? resolve({ success: true, logs: "", result: "{}" })
+                  : reject(new Error("lost"));
+            }),
+        );
+        const watchHandle = await start({ onEvent });
+        await vi.waitFor(() => expect(executeScriptReportingStart).toHaveBeenCalledTimes(1));
+
+        await stop(watchHandle);
+        settleRun();
+        await settle(20);
+
+        expect(runSignal?.aborted).toBe(true);
+        expect(types(events)).toEqual(["ready", "started"]);
+      },
+    );
+
+    test("stops a run whose function is being prepared when closed, before watching its files or executing it", async () => {
+      const { events, onEvent } = collect();
+      let prepared: () => void = () => {};
+      vi.mocked(bundleForRun).mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            prepared = () =>
+              resolve({
+                bundledCode: "code",
+                scriptName: "test-run--fn.js",
+                sourceFiles: [fnPath, path.join(cwd, "dep.ts")],
+              });
+          }),
+      );
+      const watchHandle = await start({ onEvent });
+      await vi.waitFor(() => expect(bundleForRun).toHaveBeenCalledTimes(1));
+
+      await stop(watchHandle);
+      prepared();
+      await settle(20);
+
+      expect(watcher.add).not.toHaveBeenCalled();
+      expect(executeScriptReportingStart).not.toHaveBeenCalled();
+      expect(types(events)).toEqual(["ready", "started"]);
+    });
+
+    test("closes when its signal aborts, and a close() meanwhile waits for that close to end", async () => {
+      const controller = new AbortController();
+      const watchHandle = await start({ onEvent: () => {}, signal: controller.signal });
+      let closeWatcher: () => void = () => {};
+      watcher.close.mockImplementation(
+        () =>
+          new Promise<void>((resolve) => {
+            closeWatcher = resolve;
+          }),
+      );
+
+      controller.abort();
+      let closedAgain = false;
+      const again = watchHandle.close().then(() => {
+        closedAgain = true;
+      });
+      await settle(20);
+      expect(closedAgain).toBe(false);
+      closeWatcher();
+      await again;
+
+      expect(watcher.close.mock.calls).toEqual([[]]);
+      await watchHandle.closed;
+    });
+
+    test("stops listening to its signal once closed", async () => {
+      const controller = new AbortController();
+      const watchHandle = await start({ onEvent: () => {}, signal: controller.signal });
+
+      await stop(watchHandle);
+
+      expect(getEventListeners(controller.signal, "abort")).toEqual([]);
+    });
+
+    test("rejects with the signal's reason once the watcher is closed and the temporary argument file removed, reporting nothing, when its signal aborts before the watch is ready", async () => {
+      const { events, onEvent } = collect();
+      const controller = new AbortController();
+      const reason = new Error("stopped");
+      const tmpDir = path.join(cwd, "tmp");
+      fs.mkdirSync(tmpDir);
+      vi.stubEnv("TMPDIR", tmpDir);
+      onTestFinished(() => void vi.unstubAllEnvs());
+      watcher.close.mockImplementation(() => {
+        watcher.removeAllListeners();
+        return new Promise((resolve) => setImmediate(resolve));
+      });
+      vi.mocked(watch).mockImplementation(() => {
+        setImmediate(() => {
+          controller.abort(reason);
+          watcher.emit("ready");
+        });
+        return watcher as never;
+      });
+
+      await expect(start({ onEvent, signal: controller.signal })).rejects.toBe(reason);
+      expect(fs.readdirSync(tmpDir)).toEqual([]);
+      expect(events).toEqual([]);
+      expect(watcher.close.mock.calls).toEqual([[]]);
+      expect(executeScriptReportingStart).not.toHaveBeenCalled();
+    });
+
+    test.each([
+      { abortOn: "ready", runOnStart: true, expected: [["ready"], 0] },
+      { abortOn: "ready", runOnStart: false, expected: [["ready"], 1] },
+      { abortOn: "scheduled", runOnStart: false, expected: [["ready", "scheduled"], 1] },
+      { abortOn: "started", runOnStart: true, expected: [["ready", "started"], 0] },
+    ] as const)(
+      "reports and bundles nothing more once its $abortOn callback aborts its signal (runOnStart: $runOnStart)",
+      async ({ abortOn, runOnStart, expected }) => {
+        const controller = new AbortController();
+        const events: FunctionRunWatchEvent[] = [];
+        const argFile = path.join(cwd, "arg.json");
+        fs.writeFileSync(argFile, "{}");
+        vi.mocked(watch).mockImplementation(() => {
+          setImmediate(() => {
+            watcher.emit("change", fnPath);
+            watcher.emit("ready");
+          });
+          return watcher as never;
+        });
+
+        await start({
+          onEvent: (event) => {
+            events.push(event);
+            if (event.type === abortOn) controller.abort();
+          },
+          argFile,
+          runOnStart,
+          signal: controller.signal,
+        });
+        await settle(250);
+
+        expect([types(events), vi.mocked(bundleForRun).mock.calls.length]).toEqual(expected);
+      },
+    );
+
     test("reports scheduled when a watched file changes, before the run starts", async () => {
       const { events, onEvent } = collect();
       await start({ onEvent });
@@ -898,6 +1052,7 @@ describe("startFunctionRunWatch", () => {
         target: { ...target(), ...overrides },
         argFile: undefined,
         initialArg: undefined,
+        signal: undefined,
       });
       await vi.waitFor(() => expect(executeScriptReportingStart).toHaveBeenCalledTimes(1));
       const argFile = argFileFrom(stderr.output);

@@ -1512,7 +1512,7 @@ export const cliErrorCodes = {
   },
   SCRIPT_WORKFLOW_EXECUTION_ACTIVE: {
     description:
-      "a temporary workflow that `tailor seed apply` runs its seed data through still has a running execution from an earlier run, such as one that was interrupted. `error.context.workflowName` and `error.context.executionId` name it.",
+      "a temporary workflow that `tailor seed apply` or `withScriptWorkflow()` runs a script through, or that `assertNoActiveScriptWorkflow()` checks (both from `@tailor-platform/sdk/cli`), still has a running execution from an earlier run, such as one that was interrupted or stopped through `signal`, or whose execution could not be followed to its end. `error.context.workflowName` and `error.context.executionId` name it.",
   },
   SECRET_CREATION_CANCELLED: {
     description:

@@ -25,6 +25,11 @@ export interface RunFunctionWatchOptions {
   config?: string | undefined;
   /** Run a scaffolded script even when its schema snapshot no longer matches the tables; false when undefined */
   allowSchemaDrift?: boolean | undefined;
+  /**
+   * Closes the watch when it aborts, like the handle's `close()`. Aborted before the watch is set
+   * up, the call rejects with its reason once its current step, such as reading the config, ends.
+   */
+  signal?: AbortSignal | undefined;
 }
 
 /**
@@ -40,6 +45,7 @@ export interface RunFunctionWatchOptions {
 export async function runFunctionWatch(
   options: RunFunctionWatchOptions,
 ): Promise<FunctionRunWatch> {
+  options.signal?.throwIfAborted();
   const checked: Pick<FunctionRunWatch, "typeDefinitions" | "schemaSnapshotCheckSkipped"> = {};
   const onProgress = (event: FunctionRunTargetProgressEvent): void => {
     if (event.type === "typeDefinitionsGenerated") checked.typeDefinitions = event.typeDefinitions;
@@ -57,6 +63,7 @@ export async function runFunctionWatch(
     },
     { onProgress },
   );
+  options.signal?.throwIfAborted();
   const { startFunctionRunWatch } = await import("#/cli/function/watch");
   const watch = await startFunctionRunWatch({
     target,
@@ -66,6 +73,7 @@ export async function runFunctionWatch(
     runOnStart: options.runOnStart,
     startPaused: options.startPaused,
     handleSignals: false,
+    signal: options.signal,
   });
   return { ...watch, ...checked };
 }

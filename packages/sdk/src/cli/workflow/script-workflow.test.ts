@@ -5,7 +5,7 @@ import {
   type WorkflowExecution,
   type WorkflowExecutionSchema,
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, test, vi, type Mock } from "vitest";
 import {
   sdkManagedLabelKey,
   sdkManagedLabelValue,
@@ -14,6 +14,7 @@ import {
 } from "#/cli/deploy/label";
 import { collectWarnings } from "#/cli/errors/warnings";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { assertDefined } from "#/utils/assert";
 import { omitUndefined } from "#/utils/omit-undefined";
 import {
   assertNoActiveScriptWorkflow,
@@ -27,6 +28,7 @@ import type { ScriptInvoker } from "#/cli/function/script-executor";
 import type * as LoggerModule from "#/cli/ui/logger";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { FunctionLogEntrySchema } from "@tailor-platform/tailor-proto/function_resource_pb";
+import type { Jsonifiable } from "type-fest";
 
 const logger = await vi.hoisted(async () => {
   const { mockCliLogger } = await import("@tailor-platform/shared/test-helpers/cli-logger");
@@ -417,6 +419,251 @@ describe("withScriptWorkflow", () => {
       vi.useRealTimers();
     }
   });
+
+  const removals = ["deleteWorkflow", "deleteWorkflowJobFunction", "deleteFunctionRegistry"];
+  const removedAfterRegistering = (calls: string[]) => {
+    const registered = calls.indexOf("createFunctionRegistry");
+    if (registered < 0) return [];
+    return calls.slice(registered + 1).filter((name) => removals.includes(name));
+  };
+  const executionWith = (status: WorkflowExecution_Status) =>
+    Promise.resolve({ execution: { status, jobExecutions: [] } });
+  const abortDuring = <A extends unknown[], R>(
+    method: Mock<(...args: A) => R>,
+    abort: () => void,
+  ) => {
+    const answer = assertDefined(method.getMockImplementation(), "no answer to abort during");
+    method.mockImplementationOnce((...args) => {
+      abort();
+      return answer(...args);
+    });
+  };
+  const steps = [
+    "getAuthMachineUser",
+    "listWorkflowExecutions",
+    "getWorkflowByName",
+    "createFunctionRegistry",
+    "createWorkflowJobFunction",
+    "use",
+    "startWorkflow",
+    "getWorkflowExecution",
+  ] as const;
+
+  test.each<{
+    when: string;
+    arrange: (client: ReturnType<typeof createMockClient>["client"], abort: () => void) => void;
+    abortBeforeRun?: true;
+    pollIntervalMs?: number;
+    lastStep: (typeof steps)[number] | undefined;
+    removed: string[];
+  }>([
+    {
+      when: "before the call",
+      arrange: (_client, abort) => abort(),
+      lastStep: undefined,
+      removed: [],
+    },
+    {
+      when: "while the machine user is looked up",
+      arrange: (client, abort) => abortDuring(client.getAuthMachineUser, abort),
+      lastStep: "getAuthMachineUser",
+      removed: [],
+    },
+    {
+      when: "while earlier runs are looked for",
+      arrange: (client, abort) => abortDuring(client.listWorkflowExecutions, abort),
+      lastStep: "listWorkflowExecutions",
+      removed: [],
+    },
+    {
+      when: "while the leftovers of an earlier run are removed",
+      arrange: (client, abort) => abortDuring(client.deleteFunctionRegistry, abort),
+      lastStep: "getWorkflowByName",
+      removed: [],
+    },
+    {
+      when: "while the script is uploaded",
+      arrange: (client, abort) => abortDuring(client.createFunctionRegistry, abort),
+      lastStep: "createFunctionRegistry",
+      removed: ["deleteWorkflowJobFunction", "deleteFunctionRegistry"],
+    },
+    {
+      when: "while the workflow is created",
+      arrange: (client, abort) => abortDuring(client.createWorkflow, abort),
+      lastStep: "createWorkflowJobFunction",
+      removed: removals,
+    },
+    {
+      when: "before a run starts",
+      arrange: () => {},
+      abortBeforeRun: true,
+      lastStep: "use",
+      removed: removals,
+    },
+    {
+      when: "while the run's start is sent",
+      arrange: (client, abort) => abortDuring(client.startWorkflow, abort),
+      lastStep: "startWorkflow",
+      removed: [],
+    },
+    {
+      when: "while the run is polled",
+      arrange: (client, abort) =>
+        client.getWorkflowExecution.mockImplementationOnce(() => {
+          abort();
+          return executionWith(WorkflowExecution_Status.RUNNING);
+        }),
+      lastStep: "getWorkflowExecution",
+      removed: [],
+    },
+    {
+      when: "while a transient poll failure is retried",
+      arrange: (client, abort) =>
+        client.getWorkflowExecution.mockImplementationOnce(() => {
+          abort();
+          return Promise.reject(new ConnectError("unavailable", Code.Unavailable));
+        }),
+      lastStep: "getWorkflowExecution",
+      removed: [],
+    },
+    {
+      when: "while the poll that finds the run finished is answered",
+      arrange: (client, abort) =>
+        client.getWorkflowExecution.mockImplementationOnce(() => {
+          abort();
+          return executionWith(WorkflowExecution_Status.SUCCESS);
+        }),
+      lastStep: "getWorkflowExecution",
+      removed: removals,
+    },
+    {
+      when: "while the finished run's outcome is read",
+      arrange: (client, abort) =>
+        client.getFunctionExecution.mockImplementationOnce(() => {
+          abort();
+          return Promise.reject(new ConnectError("canceled", Code.Canceled));
+        }),
+      lastStep: "getWorkflowExecution",
+      removed: removals,
+    },
+    {
+      when: "while the read of the finished run's outcome waits to be retried",
+      arrange: (client, abort) =>
+        client.getFunctionExecution.mockImplementationOnce(() => {
+          setTimeout(abort, 0);
+          return Promise.reject(new ConnectError("unavailable", Code.Unavailable));
+        }),
+      pollIntervalMs: 60_000,
+      lastStep: "getWorkflowExecution",
+      removed: removals,
+    },
+  ])(
+    "rejects with the signal's reason when it aborts $when, removing the resources only when no run may still execute",
+    async ({ arrange, abortBeforeRun, pollIntervalMs, lastStep, removed }) => {
+      const { client, calls: recorded } = createMockClient({ result: '{"success":true}' });
+      const controller = new AbortController();
+      const reason = new Error("stopped");
+      const abort = () => controller.abort(reason);
+      arrange(client, abort);
+      let used = 0;
+
+      const done = withScriptWorkflow(
+        { ...baseOptions, ...omitUndefined({ pollIntervalMs }), client, signal: controller.signal },
+        async (run) => {
+          used += 1;
+          if (abortBeforeRun) abort();
+          return await run({});
+        },
+      );
+
+      await expect(done).rejects.toBe(reason);
+      const reached = lastStep === undefined ? -1 : steps.indexOf(lastStep);
+      expect({
+        getAuthMachineUser: client.getAuthMachineUser.mock.calls.length,
+        listWorkflowExecutions: client.listWorkflowExecutions.mock.calls.length,
+        getWorkflowByName: client.getWorkflowByName.mock.calls.length,
+        createFunctionRegistry: client.createFunctionRegistry.mock.calls.length,
+        createWorkflowJobFunction: client.createWorkflowJobFunction.mock.calls.length,
+        use: used,
+        startWorkflow: client.startWorkflow.mock.calls.length,
+        getWorkflowExecution: client.getWorkflowExecution.mock.calls.length,
+      }).toEqual(Object.fromEntries(steps.map((step, index) => [step, index <= reached ? 1 : 0])));
+      expect(removedAfterRegistering(recorded)).toEqual(removed);
+    },
+  );
+
+  test.each([
+    {
+      when: "fails without telling whether an execution started",
+      code: Code.Unavailable,
+      removed: [],
+    },
+    { when: "is refused", code: Code.InvalidArgument, removed: removals },
+  ])(
+    "rethrows when a run's start $when, removing the resources only when no execution can exist",
+    async ({ code, removed }) => {
+      const { client, calls } = createMockClient();
+      client.startWorkflow.mockRejectedValue(new ConnectError("start", code));
+
+      const done = withScriptWorkflow({ ...baseOptions, client }, (run) => run({}));
+
+      await expect(done).rejects.toThrow("start");
+      expect(removedAfterRegistering(calls)).toEqual(removed);
+    },
+  );
+
+  test("removes the resources when a run's argument cannot be serialized", async () => {
+    const { client, calls } = createMockClient();
+    const circular: { self?: Jsonifiable } = {};
+    circular.self = circular;
+
+    const done = withScriptWorkflow({ ...baseOptions, client }, (run) => run(circular));
+
+    await expect(done).rejects.toThrow(TypeError);
+    expect(client.startWorkflow).not.toHaveBeenCalled();
+    expect(removedAfterRegistering(calls)).toEqual(removals);
+  });
+
+  test("sends its signal with each poll and with the read of the outcome", async () => {
+    const { client } = createMockClient({ result: '{"success":true}' });
+    const { signal } = new AbortController();
+
+    await withScriptWorkflow({ ...baseOptions, client, signal }, (run) => run({}));
+
+    expect(client.getWorkflowExecution).toHaveBeenCalledWith(expect.anything(), { signal });
+    expect(client.getFunctionExecution).toHaveBeenCalledWith(expect.anything(), { signal });
+  });
+
+  test("leaves the resources in place, with a warning, when polling a started run fails for good", async () => {
+    const { client, calls } = createMockClient();
+    client.getWorkflowExecution.mockRejectedValue(new ConnectError("lost", Code.Internal));
+
+    const { value: failure, warnings } = await collectWarnings(() =>
+      withScriptWorkflow({ ...baseOptions, client }, (run) => run({})).catch(
+        (error: unknown) => error,
+      ),
+    );
+
+    expect((failure as Error).message).toContain("lost");
+    expect(removedAfterRegistering(calls)).toEqual([]);
+    const message =
+      "The temporary script workflow 'tailordb-seed--tailordb', job function 'tailordb-seed--tailordb', and function 'tailordb-seed--tailordb' are kept, since an execution a run started may still be running. Until it finishes, the next run stops with SCRIPT_WORKFLOW_EXECUTION_ACTIVE. It is removed by the next run.";
+    expect(vi.mocked(logger.warn).mock.calls.map(([warned]) => warned)).toEqual([message]);
+    expect(warnings).toEqual([
+      {
+        type: "temporaryResourcesRemain",
+        message,
+        context: {
+          subject: "script",
+          resources: [
+            { kind: "workflow", name: "tailordb-seed--tailordb" },
+            { kind: "job function", name: "tailordb-seed--tailordb" },
+            { kind: "function", name: "tailordb-seed--tailordb" },
+          ],
+        },
+      },
+    ]);
+  });
 });
 
 describe("assertNoActiveScriptWorkflow", () => {
@@ -438,8 +685,8 @@ describe("assertNoActiveScriptWorkflow", () => {
     });
 
     await expect(check).rejects.toMatchObject({
-      suggestion: expect.stringContaining(
-        "tailor workflow executions exec-old --workspace-id=ws --profile=staging",
+      suggestion: expect.stringMatching(
+        /^An earlier run that was interrupted or stopped can still be executing\. .*tailor workflow executions exec-old --workspace-id=ws --profile=staging/,
       ),
     });
   });
@@ -515,6 +762,7 @@ describe("the main job of a workflow execution", () => {
       workspaceId: "ws",
       execution: executionOf(row("fn-main", 0), row("fn-child", 1)),
       pollInterval: 1,
+      signal: undefined,
     });
 
     expect(outcome).toEqual({
@@ -599,6 +847,7 @@ describe("the job a finished run's outcome is read from", () => {
         workspaceId: "ws",
         execution: succeeded,
         pollInterval: 1,
+        signal: undefined,
         jobLabel: (name) => name.replace("run-", ""),
       });
 
@@ -628,6 +877,7 @@ describe("the job a finished run's outcome is read from", () => {
         workspaceId: "ws",
         execution: failed,
         pollInterval: 1,
+        signal: undefined,
       });
 
       expect(outcome.logs).toBe("[run-main] parent log\n[run-child] child log");
@@ -647,6 +897,7 @@ describe("the job a finished run's outcome is read from", () => {
         workspaceId: "ws",
         execution: succeeded,
         pollInterval: 1,
+        signal: undefined,
         jobLabel: (name) => name.replace("run-", ""),
       });
 
@@ -656,6 +907,30 @@ describe("the job a finished run's outcome is read from", () => {
         result: '"main"',
         jobFunctionName: "run-main",
       });
+    });
+
+    test("rejects with the signal's reason when it aborts while the log of another job is read", async () => {
+      const controller = new AbortController();
+      const reason = new Error("stopped");
+      const client = mockOperatorClient({
+        getFunctionExecution: async (request) => {
+          if (request.executionId === "fn-child") {
+            controller.abort(reason);
+            throw new ConnectError("canceled", Code.Canceled);
+          }
+          return { execution: { logEntries: [{ message: "main line" }], result: '"main"' } };
+        },
+      });
+
+      const outcome = readOutcome({
+        client: client,
+        workspaceId: "ws",
+        execution: succeeded,
+        pollInterval: 1,
+        signal: controller.signal,
+      });
+
+      await expect(outcome).rejects.toBe(reason);
     });
 
     test("reads the logs of the jobs it started at the same time", async () => {
@@ -685,6 +960,7 @@ describe("the job a finished run's outcome is read from", () => {
         workspaceId: "ws",
         execution: manyJobs,
         pollInterval: 1,
+        signal: undefined,
       });
 
       expect(peak).toBe(3);
@@ -696,6 +972,7 @@ describe("the job a finished run's outcome is read from", () => {
         workspaceId: "ws",
         execution: succeeded,
         pollInterval: 1,
+        signal: undefined,
       });
 
       expect(outcome.jobFunctionName).toBe("run-main");
@@ -731,6 +1008,7 @@ describe("the job a finished run's outcome is read from", () => {
         workspaceId: "ws",
         execution: canceledRun(job("fn-main", 0, CANCELED)),
         pollInterval: 1,
+        signal: undefined,
       });
 
       expect(outcome).toMatchObject({ success: false, error: "Script execution was canceled" });
@@ -752,6 +1030,7 @@ describe("the job a finished run's outcome is read from", () => {
       workspaceId: "ws",
       execution: failedRun(job("fn-main", 0, FAILED), job("fn-child", 1, FAILED)),
       pollInterval: 1,
+      signal: undefined,
     });
 
     expect(outcome).toMatchObject({ success: false, error: "boom-from-child" });

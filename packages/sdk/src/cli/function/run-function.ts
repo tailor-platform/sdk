@@ -80,6 +80,8 @@ interface ExecuteFunctionOptions {
   arg: Jsonifiable | undefined;
   /** Called with the execution ID once the Platform accepts the script */
   onStart?: ((executionId: string) => void) | undefined;
+  /** Stops starting or waiting for the script when it aborts, rejecting with its reason */
+  signal: AbortSignal | undefined;
 }
 
 /**
@@ -264,7 +266,7 @@ export function argumentToSend(
 export async function executeFunction(
   options: ExecuteFunctionOptions,
 ): Promise<ScriptExecutionResult> {
-  const { target, prepared, arg, onStart } = options;
+  const { target, prepared, arg, onStart, signal } = options;
   return await executeScriptReportingStart({
     client: target.client,
     workspaceId: target.workspaceId,
@@ -276,6 +278,7 @@ export async function executeFunction(
       machineUserName: target.machineUser.name,
     }),
     onStart,
+    signal,
   });
 }
 
