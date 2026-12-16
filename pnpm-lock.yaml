@@ -242,13 +242,7 @@ snapshots:
 				"tsrs": "0.25.0-ts7.1.0-beta",
 				"tsx": "4.23.16",
 				"typescript": "6.0.3",
-				"vitest": {
-					"specifier": "5.1.2",
-					"with": {
-						"@vitest/coverage-v8": "5.1.2",
-						"vite": "8.4.2",
-					},
-				},
+				"vitest": "5.1.2",
 			},
 		},
 
@@ -278,13 +272,7 @@ snapshots:
 				"tsdown": "0.23.8",
 				"tsrs": "0.25.0-ts7.1.0-beta",
 				"typescript": "6.0.3",
-				"vitest": {
-					"specifier": "5.1.2",
-					"with": {
-						"@vitest/coverage-v8": "5.1.2",
-						"vite": "8.4.2",
-					},
-				},
+				"vitest": "5.1.2",
 			},
 		},
 
@@ -310,13 +298,7 @@ snapshots:
 				"oxlint": "1.97.0",
 				"tsrs": "0.25.0-ts7.1.0-beta",
 				"typescript": "6.0.3",
-				"vitest": {
-					"specifier": "5.1.2",
-					"with": {
-						"@vitest/coverage-v8": "5.1.2",
-						"vite": "8.4.2",
-					},
-				},
+				"vitest": "5.1.2",
 			},
 		},
 
@@ -330,13 +312,7 @@ snapshots:
 				"oxlint": "1.97.0",
 				"tsrs": "0.25.0-ts7.1.0-beta",
 				"typescript": "6.0.3",
-				"vitest": {
-					"specifier": "5.1.2",
-					"with": {
-						"@vitest/coverage-v8": "5.1.2",
-						"vite": "8.4.2",
-					},
-				},
+				"vitest": "5.1.2",
 			},
 		},
 
@@ -385,13 +361,7 @@ snapshots:
 				"oxlint": "1.97.0",
 				"tsrs": "0.25.0-ts7.1.0-beta",
 				"typescript": "6.0.3",
-				"vitest": {
-					"specifier": "5.1.2",
-					"with": {
-						"@vitest/coverage-v8": "5.1.2",
-						"vite": "8.4.2",
-					},
-				},
+				"vitest": "5.1.2",
 			},
 		},
 
@@ -416,13 +386,7 @@ snapshots:
 				"oxlint": "1.97.0",
 				"tsrs": "0.25.0-ts7.1.0-beta",
 				"typescript": "6.0.3",
-				"vitest": {
-					"specifier": "5.1.2",
-					"with": {
-						"@vitest/coverage-v8": "5.1.2",
-						"vite": "8.4.2",
-					},
-				},
+				"vitest": "5.1.2",
 			},
 		},
 
@@ -437,13 +401,7 @@ snapshots:
 				"oxlint": "1.97.0",
 				"tsrs": "0.25.0-ts7.1.0-beta",
 				"typescript": "6.0.3",
-				"vitest": {
-					"specifier": "5.1.2",
-					"with": {
-						"@vitest/coverage-v8": "5.1.2",
-						"vite": "8.4.2",
-					},
-				},
+				"vitest": "5.1.2",
 			},
 		},
 
@@ -459,13 +417,7 @@ snapshots:
 				"oxlint": "1.97.0",
 				"tsdown": "0.23.8",
 				"typescript": "6.0.3",
-				"vitest": {
-					"specifier": "5.1.2",
-					"with": {
-						"@vitest/coverage-v8": "5.1.2",
-						"vite": "8.4.2",
-					},
-				},
+				"vitest": "5.1.2",
 			},
 		},
 
@@ -578,13 +530,7 @@ snapshots:
 				"tsdown": "0.23.8",
 				"tsrs": "0.25.0-ts7.1.0-beta",
 				"typescript": "6.0.3",
-				"vitest": {
-					"specifier": "5.1.2",
-					"with": {
-						"@vitest/coverage-v8": "5.1.2",
-						"vite": "8.4.2",
-					},
-				},
+				"vitest": "5.1.2",
 			},
 		},
 
@@ -607,13 +553,7 @@ snapshots:
 				"tsdown": "0.23.8",
 				"tsrs": "0.25.0-ts7.1.0-beta",
 				"typescript": "6.0.3",
-				"vitest": {
-					"specifier": "5.1.2",
-					"with": {
-						"@vitest/coverage-v8": "5.1.2",
-						"vite": "8.4.2",
-					},
-				},
+				"vitest": "5.1.2",
 			},
 		},
 
@@ -629,13 +569,7 @@ snapshots:
 				"tsdown": "0.23.8",
 				"tsrs": "0.25.0-ts7.1.0-beta",
 				"typescript": "6.0.3",
-				"vitest": {
-					"specifier": "5.1.2",
-					"with": {
-						"@vitest/coverage-v8": "5.1.2",
-						"vite": "8.4.2",
-					},
-				},
+				"vitest": "5.1.2",
 			},
 		},
 
@@ -703,7 +637,7 @@ snapshots:
 				"tsdown": "0.23.8",
 				"tsrs": "0.25.0-ts7.1.0-beta",
 				"typescript": "6.0.3",
-				"vite": "8.4.1",
+				"vite": "8.4.2",
 				"vitest": "5.1.2",
 			},
 		},
@@ -728,13 +662,7 @@ snapshots:
 				"tsdown": "0.23.8",
 				"tsrs": "0.25.0-ts7.1.0-beta",
 				"typescript": "6.0.3",
-				"vitest": {
-					"specifier": "5.1.2",
-					"with": {
-						"@vitest/coverage-v8": "5.1.2",
-						"vite": "8.4.2",
-					},
-				},
+				"vitest": "5.1.2",
 			},
 		},
 
@@ -787,13 +715,7 @@ snapshots:
 				"tsdown": "0.23.8",
 				"tsrs": "0.25.0-ts7.1.0-beta",
 				"typescript": "6.0.3",
-				"vitest": {
-					"specifier": "5.1.2",
-					"with": {
-						"@vitest/coverage-v8": "5.1.2",
-						"vite": "8.4.2",
-					},
-				},
+				"vitest": "5.1.2",
 			},
 		},
 
@@ -806,13 +728,7 @@ snapshots:
 				"open": "11.0.4",
 				"oxlint": "1.97.0",
 				"tsrs": "0.25.0-ts7.1.0-beta",
-				"vitest": {
-					"specifier": "5.1.2",
-					"with": {
-						"@vitest/coverage-v8": "5.1.2",
-						"vite": "8.4.2",
-					},
-				},
+				"vitest": "5.1.2",
 			},
 		},
 
@@ -4775,27 +4691,14 @@ snapshots:
 					"specifier": ">=0.152.0 <0.157.0",
 					"optional": true,
 				},
-				"vite": "^8.0.0",
+				"vite": {
+					"specifier": "^8.0.0",
+					"version": "8.4.2",
+				},
 			},
 			"dependencies": {
 				"@rolldown/pluginutils": "1.1.2",
 			},
-			"snapshots": [
-				{
-					"peerDependencies": {
-						"vite": {
-							"version": "8.4.1",
-						},
-					},
-				},
-				{
-					"peerDependencies": {
-						"vite": {
-							"version": "8.4.2",
-						},
-					},
-				},
-			],
 		},
 
 		"@vitest/coverage-v8@5.1.2": {
@@ -4820,25 +4723,6 @@ snapshots:
 				"std-env": "4.3.0",
 				"tinyrainbow": "3.2.1",
 			},
-			"snapshots": [
-				{
-					"peerDependencies": {
-						"vite": {
-							"version": "8.4.1",
-							"below": true,
-						},
-					},
-					"optional": true,
-				},
-				{
-					"peerDependencies": {
-						"vite": {
-							"version": "8.4.2",
-							"below": true,
-						},
-					},
-				},
-			],
 		},
 
 		"@vitest/istanbul-lib-coverage@2.1.1": {
@@ -4863,6 +4747,7 @@ snapshots:
 				},
 				"vite": {
 					"specifier": "^6.0.0 || ^7.0.0 || ^8.0.0",
+					"version": "8.4.2",
 					"optional": true,
 				},
 			},
@@ -4872,22 +4757,6 @@ snapshots:
 				"estree-walker": "3.0.3",
 				"magic-string": "1.4.5",
 			},
-			"snapshots": [
-				{
-					"peerDependencies": {
-						"vite": {
-							"version": "8.4.1",
-						},
-					},
-				},
-				{
-					"peerDependencies": {
-						"vite": {
-							"version": "8.4.2",
-						},
-					},
-				},
-			],
 		},
 
 		"@vitest/spy@5.1.2": {
@@ -6832,10 +6701,6 @@ snapshots:
 			"engines": {"node": "^20.19.0 || >=22.12.0"},
 			"hasBin": true,
 			"peerDependencies": {
-				"@vitest/coverage-v8": {
-					"version": "5.1.2",
-					"below": true,
-				},
 				"@vue/compiler-dom": {
 					"specifier": "^3.5.0",
 					"version": "3.5.47",
@@ -6853,10 +6718,6 @@ snapshots:
 				"svelte": {
 					"specifier": "^5.0.0",
 					"optional": true,
-				},
-				"vite": {
-					"version": "8.4.2",
-					"below": true,
 				},
 				"vitest": {
 					"specifier": "^5.0.0",
@@ -8316,78 +8177,6 @@ snapshots:
 			"engines": {"node": ">=18.12.0"},
 		},
 
-		"vite@8.4.1": {
-			"integrity": "sha512-2bl8n3+GkKBKQQR8CZC+t+3NvjWCBNh9S0Dbfu7hr7+Jjeg71jcZk7uKF6mo8GZXjIws+Nl6jhvAfHUO320VuQ==",
-			"engines": {"node": "^20.19.0 || >=22.12.0"},
-			"hasBin": true,
-			"peerDependencies": {
-				"@types/node": {
-					"specifier": "^20.19.0 || >=22.12.0",
-					"version": "26.6.12",
-					"optional": true,
-				},
-				"@vitejs/devtools": {
-					"specifier": "^0.7.1 || ^0.8.0",
-					"optional": true,
-				},
-				"esbuild": {
-					"specifier": "0.28.2",
-					"version": "0.28.2",
-					"optional": true,
-				},
-				"jiti": {
-					"specifier": ">=1.21.0",
-					"version": "2.7.0",
-					"optional": true,
-				},
-				"less": {
-					"specifier": "^4.0.0",
-					"optional": true,
-				},
-				"sass": {
-					"specifier": "^1.70.0",
-					"optional": true,
-				},
-				"sass-embedded": {
-					"specifier": "^1.70.0",
-					"optional": true,
-				},
-				"stylus": {
-					"specifier": ">=0.54.8",
-					"optional": true,
-				},
-				"sugarss": {
-					"specifier": "^5.0.0",
-					"optional": true,
-				},
-				"terser": {
-					"specifier": "^5.16.0",
-					"optional": true,
-				},
-				"tsx": {
-					"specifier": "^4.8.1",
-					"version": "4.23.16",
-					"optional": true,
-				},
-				"yaml": {
-					"specifier": "^2.4.2",
-					"version": "2.9.1",
-					"optional": true,
-				},
-			},
-			"dependencies": {
-				"lightningcss": "1.33.0",
-				"picomatch": "4.0.7",
-				"postcss": "8.5.34",
-				"rolldown": "1.3.4",
-				"tinyglobby": "0.2.17",
-			},
-			"optionalDependencies": {
-				"fsevents": "2.3.3",
-				"napi-windows-process-start-time": "0.1.0",
-			},
-		},
-
 		"vite@8.4.2": {
 			"integrity": "sha512-d4dCHvfwICKgIMhjM/z7jeDck0b8i/Wx+gXXKNPeJ/kWiwssd8b0euHVSV1AXPJfnT/WcTIaxsueWBemexUpzw==",
 			"engines": {"node": "^20.19.0 || >=22.12.0"},
@@ -8512,7 +8301,10 @@ snapshots:
 					"specifier": "*",
 					"optional": true,
 				},
-				"vite": "^6.4.0 || ^7.0.0 || ^8.0.0",
+				"vite": {
+					"specifier": "^6.4.0 || ^7.0.0 || ^8.0.0",
+					"version": "8.4.2",
+				},
 			},
 			"dependencies": {
 				"@types/chai": "5.2.3",
@@ -8529,22 +8321,6 @@ snapshots:
 				"tinyglobby": "0.2.17",
 				"why-is-node-running": "3.2.1",
 			},
-			"snapshots": [
-				{
-					"peerDependencies": {
-						"vite": {
-							"version": "8.4.1",
-						},
-					},
-				},
-				{
-					"peerDependencies": {
-						"vite": {
-							"version": "8.4.2",
-						},
-					},
-				},
-			],
 		},
 
 		"w3c-keyname@2.2.8": {
