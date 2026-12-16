@@ -47,6 +47,13 @@ type WarningContexts = CheckedWarningContexts<{
   configIdNotInLock: { lockKey: string; configPath: string };
   configIdNotRemoved: { lockKey: string; configPath: string };
   deleteSkippedStillReferenced: { resourceType: string; name: string };
+  downstreamExecutionNotTracked: {
+    executor: string;
+    jobId: string;
+    target: "workflow" | "function";
+    executionId: string;
+    error: WarningError;
+  };
   envStaticWebsiteUrlPending: StaticWebsiteUrlContext & { envKey: string };
   envStaticWebsiteUrlUnresolved: StaticWebsiteUrlContext & { envKey: string };
   envValueLooksLikeCredential: { path: string; configPath: string };
@@ -150,6 +157,11 @@ type WarningContexts = CheckedWarningContexts<{
   typeDefinitionsFailed: { configPath: string; error: WarningError };
   typeDefinitionsStale: { configPath: string; path: string };
   workflowFileNotParsed: { file: string; errors: string[] };
+  workflowLogsNotFetched: {
+    workflowExecutionId: string;
+    functionExecutionId?: string | undefined;
+    error: WarningError;
+  };
   workspaceFolderNameUnresolved: { organizationId: string; folderId: string; error: string };
   workspaceSelectionNotSaved: {
     workspaceId: string;

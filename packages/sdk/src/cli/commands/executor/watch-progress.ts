@@ -8,6 +8,7 @@ import {
   type WorkflowWaitRenderer,
 } from "#/cli/workflow/wait-output";
 import { colorizeExecutorJobStatus } from "./status";
+import type { CLIWarning } from "#/cli/errors/warnings";
 import type { ExecutorJobWatchProgressEvent } from "./watch-events";
 
 type WatchPhase = "job" | "workflow" | "function" | "done";
@@ -17,7 +18,7 @@ type ExecutorJobWatchOutcome = {
   timedOut: boolean;
   workflowStatus?: string | undefined;
   functionStatus?: string | undefined;
-  warnings?: string[] | undefined;
+  warnings?: CLIWarning[] | undefined;
 };
 
 /**

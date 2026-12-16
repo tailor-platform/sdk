@@ -19,7 +19,9 @@ import {
   workspaceArgs,
 } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
+import { errorToJson } from "#/cli/errors/error-json";
 import { CLIError, isCLIError } from "#/cli/errors/errors";
+import { type CLIWarning, recordWarning, withCollectedWarnings } from "#/cli/errors/warnings";
 import {
   collectFunctionExecutionLogs,
   formatFunctionLogMessages,
@@ -133,7 +135,7 @@ export interface WatchExecutorJobResult {
   functionLogs?: string | undefined;
   functionLogEntries?: FunctionLogEntryInfo[] | undefined;
   /** Why the downstream execution or its logs could not be read; left out when nothing failed. */
-  warnings?: string[] | undefined;
+  warnings?: CLIWarning[] | undefined;
 }
 
 function createUnknownExecutorJob(executorName: string, jobId: string): ExecutorJobDetailInfo {
@@ -315,7 +317,7 @@ export async function watchExecutorJobWith<E extends ExecutorLike>(
   options: WatchExecutorJobTypedOptions<E>,
 ): Promise<WatchExecutorJobResult> {
   return await renderExecutorJobWatchOnRequest(options, (onProgress) =>
-    watchExecutorJobReporting(deps, { ...options, onProgress }),
+    withCollectedWarnings(() => watchExecutorJobReporting(deps, { ...options, onProgress })),
   );
 }
 
@@ -338,7 +340,6 @@ async function watchExecutorJobReporting<E extends ExecutorLike>(
 
   let attempts = 0;
   let lastError: string | null = null;
-  const warnings: string[] = [];
 
   type WatchExecutorJobResultBase = Omit<
     WatchExecutorJobResult,
@@ -363,7 +364,6 @@ async function watchExecutorJobReporting<E extends ExecutorLike>(
       attempts,
       timedOut,
       lastError,
-      ...(warnings.length > 0 ? { warnings } : {}),
     };
   };
 
@@ -379,10 +379,24 @@ async function watchExecutorJobReporting<E extends ExecutorLike>(
       true,
     );
 
-  const trackingWarning = (what: string, error: unknown): string => {
+  const recordNotTracked = (
+    target: "workflow" | "function",
+    executionId: string,
+    error: unknown,
+  ): void => {
     signal?.throwIfAborted();
     if (!isPlatformFailure(error)) throw error;
-    return `Could not track ${what}: ${formatWaitError(error)}`;
+    recordWarning({
+      type: "downstreamExecutionNotTracked",
+      message: `Could not track ${target} execution: ${formatWaitError(error)}`,
+      context: {
+        executor: executorName,
+        jobId: options.jobId,
+        target,
+        executionId,
+        error: errorToJson(error).error,
+      },
+    });
   };
 
   // Get executor details to determine target type
@@ -529,7 +543,6 @@ async function watchExecutorJobReporting<E extends ExecutorLike>(
                 logs: true,
                 signal,
               });
-              warnings.push(...(execWithLogs.warnings ?? []));
               if (execWithLogs.jobDetails) {
                 workflowJobLogs = execWithLogs.jobDetails
                   .filter((job) => job.logs || job.result)
@@ -543,7 +556,14 @@ async function watchExecutorJobReporting<E extends ExecutorLike>(
               }
             } catch (error) {
               if (!isPlatformFailure(error)) throw error;
-              warnings.push(`Could not fetch workflow execution logs: ${formatWaitError(error)}`);
+              recordWarning({
+                type: "workflowLogsNotFetched",
+                message: `Could not fetch workflow execution logs: ${formatWaitError(error)}`,
+                context: {
+                  workflowExecutionId: operationReference,
+                  error: errorToJson(error).error,
+                },
+              });
             }
           }
 
@@ -558,7 +578,7 @@ async function watchExecutorJobReporting<E extends ExecutorLike>(
             executionResult.timedOut,
           );
         } catch (error) {
-          warnings.push(trackingWarning("workflow execution", error));
+          recordNotTracked("workflow", operationReference, error);
           return withWaitMetadata(
             {
               job: jobDetail,
@@ -660,7 +680,7 @@ async function watchExecutorJobReporting<E extends ExecutorLike>(
               );
             }
           } catch (error) {
-            warnings.push(trackingWarning("function execution", error));
+            recordNotTracked("function", operationReference, error);
             return withWaitMetadata(
               {
                 job: jobDetail,

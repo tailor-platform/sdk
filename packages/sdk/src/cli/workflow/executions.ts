@@ -7,13 +7,15 @@ import {
 } from "@tailor-platform/tailor-proto/resource_pb";
 import { WorkflowExecution_Status } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 import { type Order, toPageDirection } from "#/cli/args/args";
+import { errorToJson } from "#/cli/errors/error-json";
 import { CLIError } from "#/cli/errors/errors";
+import { type CLIWarning, collectWarnings, recordWarning } from "#/cli/errors/warnings";
 import {
   collectFunctionExecutionLogs,
   formatFunctionLogLines,
   type FunctionLogEntryInfo,
 } from "#/cli/function/function-execution";
-import { fetchAll, fetchPaged, getOrNull } from "#/cli/platform/client";
+import { fetchAll, fetchPaged, getOrNull, isRequestFailure } from "#/cli/platform/client";
 import { type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { parseProtoEnumName, protoEnumNames } from "#/cli/platform/proto-enum";
@@ -72,7 +74,7 @@ export interface WorkflowExecutionDetailInfo extends WorkflowExecutionInfo {
       })[]
     | undefined;
   /** Why the logs of some job executions could not be read; those jobs come without logs. */
-  warnings?: string[] | undefined;
+  warnings?: CLIWarning[] | undefined;
 }
 
 export interface WorkflowExecutionWaitInfo extends WorkflowExecutionDetailInfo {
@@ -271,7 +273,6 @@ export async function getWorkflowExecutionWith(
 
   async function fetchFunctionExecution(
     functionExecutionId: string,
-    warnings: string[],
     signal: AbortSignal | undefined,
   ): Promise<FunctionExecution | undefined> {
     try {
@@ -281,10 +282,18 @@ export async function getWorkflowExecutionWith(
         : client.getFunctionExecution(request));
       return execution;
     } catch (error) {
+      signal?.throwIfAborted();
+      if (!isRequestFailure(error)) throw error;
       if (!(error instanceof ConnectError && error.code === Code.NotFound)) {
-        warnings.push(
-          `Could not fetch logs for function execution '${functionExecutionId}': ${error instanceof Error ? error.message : String(error)}`,
-        );
+        recordWarning({
+          type: "workflowLogsNotFetched",
+          message: `Could not fetch logs for function execution '${functionExecutionId}': ${error.message}`,
+          context: {
+            workflowExecutionId: options.executionId,
+            functionExecutionId,
+            error: errorToJson(error).error,
+          },
+        });
       }
       return undefined;
     }
@@ -314,27 +323,25 @@ export async function getWorkflowExecutionWith(
     const result: WorkflowExecutionDetailInfo = toWorkflowExecutionInfo(execution);
 
     if (includeLogs && execution.jobExecutions.length > 0) {
-      const warnings: string[] = [];
-      result.jobDetails = await Promise.all(
-        execution.jobExecutions.map(async (job) => {
-          const jobInfo = toWorkflowJobExecutionInfo(job);
-          if (job.executionId) {
-            const functionExecution = await fetchFunctionExecution(
-              job.executionId,
-              warnings,
-              signal,
-            );
-            if (functionExecution) {
-              return {
-                ...jobInfo,
-                ...collectFunctionExecutionLogs(functionExecution.logEntries),
-                result: functionExecution.result || undefined,
-              };
+      const { value: jobDetails, warnings } = await collectWarnings(() =>
+        Promise.all(
+          execution.jobExecutions.map(async (job) => {
+            const jobInfo = toWorkflowJobExecutionInfo(job);
+            if (job.executionId) {
+              const functionExecution = await fetchFunctionExecution(job.executionId, signal);
+              if (functionExecution) {
+                return {
+                  ...jobInfo,
+                  ...collectFunctionExecutionLogs(functionExecution.logEntries),
+                  result: functionExecution.result || undefined,
+                };
+              }
             }
-          }
-          return jobInfo;
-        }),
+            return jobInfo;
+          }),
+        ),
       );
+      result.jobDetails = jobDetails;
       if (warnings.length > 0) result.warnings = warnings;
     }
 
@@ -390,7 +397,7 @@ export async function getWorkflowExecutionWith(
 export function printExecutionWarnings(
   execution: Pick<WorkflowExecutionDetailInfo, "warnings">,
 ): void {
-  for (const warning of execution.warnings ?? []) logger.warn(warning);
+  for (const warning of execution.warnings ?? []) logger.warn(warning.message);
 }
 
 /**

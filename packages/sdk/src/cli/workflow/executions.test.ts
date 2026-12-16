@@ -18,6 +18,8 @@ import {
 import { beforeEach, describe, expect, test } from "vitest";
 import { executionsCommand } from "#/cli/commands/workflow/executions";
 import { waitCommand } from "#/cli/commands/workflow/wait";
+import { errorToJson } from "#/cli/errors/error-json";
+import { collectWarnings } from "#/cli/errors/warnings";
 import { captureStderr, captureStdout } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
@@ -199,7 +201,7 @@ describe("getWorkflowExecution", () => {
     expect(stderr.output).toBe("");
   });
 
-  test("returns a warning and keeps the job info when the function execution lookup fails otherwise", async () => {
+  test("returns and records a warning and keeps the job info when the function execution lookup fails otherwise", async () => {
     using stderr = captureStderr();
     const deps = fakeCliDeps({
       client: mockOperatorClient({
@@ -210,23 +212,70 @@ describe("getWorkflowExecution", () => {
       }),
     });
 
-    const { execution: detail, wait } = await getWorkflowExecutionWith(deps, {
-      executionId: "execution-1",
-      logs: true,
-      interval: 1,
-      timeout: 5,
-      until: "success",
-    });
+    const read = await collectWarnings(() =>
+      getWorkflowExecutionWith(deps, {
+        executionId: "execution-1",
+        logs: true,
+        interval: 1,
+        timeout: 5,
+        until: "success",
+      }),
+    );
+    const { execution: detail, wait } = read.value;
 
     expect(detail.jobDetails).toEqual([
       expect.objectContaining({ kind: { type: "jobFunction", name: "main" } }),
     ]);
-    const warning =
-      "Could not fetch logs for function execution 'fn-exec-1': [unavailable] try later";
-    expect(detail.warnings).toEqual([warning]);
-    expect((await wait()).warnings).toEqual([warning]);
+    const warning = {
+      type: "workflowLogsNotFetched",
+      message: "Could not fetch logs for function execution 'fn-exec-1': [unavailable] try later",
+      context: {
+        workflowExecutionId: "execution-1",
+        functionExecutionId: "fn-exec-1",
+        error: { code: "RPC_UNAVAILABLE", message: "[unavailable] try later" },
+      },
+    };
+    expect(read.warnings).toMatchObject([warning]);
+    expect(detail.warnings).toEqual(read.warnings);
+    const waited = await collectWarnings(() => wait());
+    expect(waited.warnings).toMatchObject([warning]);
+    expect(waited.value.warnings).toEqual(waited.warnings);
     expect(stderr.output).toBe("");
   });
+
+  test.each([
+    { failure: "the signal aborts", aborts: true },
+    { failure: "a failure that is not a request failure occurs", aborts: false },
+  ])(
+    "rejects, recording no warning, when $failure during a job's log lookup",
+    async ({ aborts }) => {
+      const controller = new AbortController();
+      const reason = new Error("stopped");
+      const deps = fakeCliDeps({
+        client: mockOperatorClient({
+          getWorkflowExecution: {
+            execution: execution(WorkflowExecution_Status.SUCCESS, [runningJob]),
+          },
+          getFunctionExecution: () => {
+            if (!aborts) return Promise.reject(reason);
+            controller.abort(reason);
+            return Promise.reject(new ConnectError("the operation was aborted", Code.Canceled));
+          },
+        }),
+      });
+
+      const error = await collectWarnings(() =>
+        getWorkflowExecutionWith(deps, {
+          executionId: "execution-1",
+          logs: true,
+          signal: controller.signal,
+        }),
+      ).catch((rejected: unknown) => rejected);
+
+      expect(error).toBe(reason);
+      expect(errorToJson(error).error.context).toBeUndefined();
+    },
+  );
 
   test.each([
     { name: "executions <id> --logs", command: executionsCommand, argv: ["--logs"] },
@@ -248,15 +297,17 @@ describe("getWorkflowExecution", () => {
         },
         getFunctionExecution: () => Promise.reject(new ConnectError("try later", Code.Unavailable)),
       });
-      const warning =
+      const message =
         "Could not fetch logs for function execution 'fn-exec-1': [unavailable] try later";
 
       await runCommand(command, ["execution-1", "--interval", "1ms", ...argv], {
         deps: fakeCliDeps({ client }),
       });
 
-      expect(stripVTControlCharacters(stderr.output)).toContain(warning);
-      expect(JSON.parse(stdout.output)).toMatchObject({ warnings: [warning] });
+      expect(stripVTControlCharacters(stderr.output)).toContain(message);
+      expect(JSON.parse(stdout.output)).toMatchObject({
+        warnings: [{ type: "workflowLogsNotFetched", message }],
+      });
       expect(client.getWorkflowExecution).toHaveBeenLastCalledWith(
         expect.objectContaining({ executionId: "execution-1" }),
       );

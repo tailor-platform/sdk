@@ -18,13 +18,14 @@ import {
   type WaitWorkflowExecutionOptions,
   type WorkflowWaitResult,
 } from "#/cli/workflow/waiter";
+import type { CLIWarning } from "#/cli/errors/warnings";
 
 export interface WorkflowWaitOutput extends WorkflowWaitResult {
   jobDetails?:
     | Awaited<ReturnType<typeof getWorkflowExecution>>["execution"]["jobDetails"]
     | undefined;
   /** Why the logs of some job executions could not be read. */
-  warnings?: string[] | undefined;
+  warnings?: CLIWarning[] | undefined;
 }
 
 /**

@@ -245,7 +245,7 @@ prints no progress: pass `onProgress` to follow the watch, which receives
 `ExecutorJobWatchProgressEvent` objects discriminated by `type`, and `signal` to
 stop watching: the call then rejects with the signal's `reason`, and the job and
 its downstream execution keep running. `result.warnings` lists the downstream executions and logs it could not
-read.
+read, as `downstreamExecutionNotTracked` and `workflowLogsNotFetched` warnings.
 
 ```ts
 import { triggerExecutor, watchExecutorJob } from "@tailor-platform/sdk/cli";

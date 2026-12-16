@@ -4,6 +4,7 @@ import { captureStderr } from "#/cli/test-helpers/capture-output";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { ttyStreams } from "#/cli/test-helpers/tty-streams";
 import { renderExecutorJobWatch } from "./watch-progress";
+import type { CLIWarning } from "#/cli/errors/warnings";
 import type { WatchExecutorJobResult } from "./jobs";
 import type { ExecutorJobInfo } from "./transform";
 import type { ExecutorJobWatchProgressEvent } from "./watch-events";
@@ -16,6 +17,20 @@ const succeededJob: ExecutorJobInfo = {
   createdAt: "N/A",
   updatedAt: "N/A",
 };
+
+function notTracked(target: "function" | "workflow", message: string): CLIWarning {
+  return {
+    type: "downstreamExecutionNotTracked",
+    message,
+    context: {
+      executor: "my-executor",
+      jobId: "job-1",
+      target,
+      executionId: "downstream-1",
+      error: { code: "RPC_INTERNAL", message: "[internal] boom" },
+    },
+  };
+}
 
 function watchResult(overrides: Partial<WatchExecutorJobResult>): WatchExecutorJobResult {
   return {
@@ -184,7 +199,7 @@ describe("renderExecutorJobWatch", () => {
           : [jobCompleted, { type: "downstreamStarted", target: "function", executionId: "f" }],
         watchResult({
           functionExecutionId: "f",
-          warnings: ["Could not track function execution: [internal] boom"],
+          warnings: [notTracked("function", "Could not track function execution: [internal] boom")],
         }),
       ),
     );
@@ -216,7 +231,7 @@ describe("renderExecutorJobWatch", () => {
       await renderExecutorJobWatch(
         emitting(
           [jobCompleted, { type: "downstreamStarted", target, executionId: "downstream-1" }],
-          watchResult({ ...outcome, warnings: [warning] }),
+          watchResult({ ...outcome, warnings: [notTracked(target, warning)] }),
         ),
       );
 

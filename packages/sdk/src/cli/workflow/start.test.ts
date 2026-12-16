@@ -306,13 +306,15 @@ describe("startWorkflow", () => {
       client.getFunctionExecution.mockRejectedValue(
         new ConnectError("try later", Code.Unavailable),
       );
-      const warning =
+      const message =
         "Could not fetch logs for function execution 'function-execution-1': [unavailable] try later";
 
       await runWaitCommand(deps, command, "--logs");
 
-      expect(stripVTControlCharacters(stderr.output)).toContain(warning);
-      expect(JSON.parse(stdout.output)).toMatchObject({ warnings: [warning] });
+      expect(stripVTControlCharacters(stderr.output)).toContain(message);
+      expect(JSON.parse(stdout.output)).toMatchObject({
+        warnings: [{ type: "workflowLogsNotFetched", message }],
+      });
     },
   );
 

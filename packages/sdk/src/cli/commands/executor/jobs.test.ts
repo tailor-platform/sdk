@@ -18,6 +18,7 @@ import {
   WorkflowJobExecution_Status,
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 import { aroundEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { collectWarnings } from "#/cli/errors/warnings";
 import { captureStderr, captureStdout } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
@@ -239,7 +240,14 @@ describe("watchExecutorJob", () => {
       failing: "the log fetch",
       logsUnavailable: true,
       jobExecutions: [],
-      warning: "Could not fetch workflow execution logs: [internal] logs unavailable",
+      warning: {
+        type: "workflowLogsNotFetched",
+        message: "Could not fetch workflow execution logs: [internal] logs unavailable",
+        context: {
+          workflowExecutionId: "workflow-execution-1",
+          error: { code: "RPC_INTERNAL", message: "[internal] logs unavailable" },
+        },
+      },
     },
     {
       failing: "the log fetch of one job",
@@ -252,11 +260,19 @@ describe("watchExecutorJob", () => {
           executionId: "function-execution-1",
         },
       ],
-      warning:
-        "Could not fetch logs for function execution 'function-execution-1': [internal] boom",
+      warning: {
+        type: "workflowLogsNotFetched",
+        message:
+          "Could not fetch logs for function execution 'function-execution-1': [internal] boom",
+        context: {
+          workflowExecutionId: "workflow-execution-1",
+          functionExecutionId: "function-execution-1",
+          error: { code: "RPC_INTERNAL", message: "[internal] boom" },
+        },
+      },
     },
   ])(
-    "preserves workflow failure status when $failing fails",
+    "preserves workflow failure status, and returns and records one warning, when $failing fails",
     async ({ logsUnavailable, jobExecutions, warning }) => {
       const failed = {
         execution: {
@@ -280,13 +296,15 @@ describe("watchExecutorJob", () => {
           .mockRejectedValueOnce(new ConnectError("logs unavailable", Code.Internal));
       }
 
-      const result = await watchExecutorJobWith(workflowDeps, {
-        executor: { name: "my-executor" },
-        jobId: "job-1",
-        interval: 1,
-        timeout: 100,
-        logs: true,
-      });
+      const { value: result, warnings } = await collectWarnings(() =>
+        watchExecutorJobWith(workflowDeps, {
+          executor: { name: "my-executor" },
+          jobId: "job-1",
+          interval: 1,
+          timeout: 100,
+          logs: true,
+        }),
+      );
 
       expect(result).toMatchObject({
         targetType: "WORKFLOW",
@@ -306,7 +324,8 @@ describe("watchExecutorJob", () => {
       expect(getExecutorWaitFailureMessage(result)).toBe(
         "Workflow execution 'workflow-execution-1' failed.",
       );
-      expect(result.warnings).toEqual([warning]);
+      expect(warnings).toMatchObject([warning]);
+      expect(result.warnings).toEqual(warnings);
     },
   );
 
@@ -484,7 +503,19 @@ describe("watchExecutorJob", () => {
       failure: new ConnectError("boom", Code.Internal),
       expected: {
         status: undefined,
-        warnings: ["Could not track function execution: [internal] boom"],
+        warnings: [
+          {
+            type: "downstreamExecutionNotTracked",
+            message: "Could not track function execution: [internal] boom",
+            context: {
+              executor: "my-executor",
+              jobId: "job-1",
+              target: "function",
+              executionId: "function-execution-1",
+              error: { code: "RPC_INTERNAL", message: "[internal] boom" },
+            },
+          },
+        ],
         events: [
           { type: "downstreamStarted", target: "function", executionId: "function-execution-1" },
         ],
@@ -497,7 +528,19 @@ describe("watchExecutorJob", () => {
       failure: new ConnectError("boom", Code.Internal),
       expected: {
         status: undefined,
-        warnings: ["Could not track workflow execution: [internal] boom"],
+        warnings: [
+          {
+            type: "downstreamExecutionNotTracked",
+            message: "Could not track workflow execution: [internal] boom",
+            context: {
+              executor: "my-executor",
+              jobId: "job-1",
+              target: "workflow",
+              executionId: "workflow-execution-1",
+              error: { code: "RPC_INTERNAL", message: "[internal] boom" },
+            },
+          },
+        ],
         events: [
           { type: "downstreamStarted", target: "workflow", executionId: "workflow-execution-1" },
         ],
@@ -515,13 +558,15 @@ describe("watchExecutorJob", () => {
     downstreamClient.getWorkflowExecution.mockRejectedValueOnce(failure);
     const events: ExecutorJobWatchProgressEvent[] = [];
 
-    const result = await watchExecutorJobWith(downstreamDeps, {
-      executor: { name: "my-executor" },
-      jobId: "job-1",
-      interval: 1,
-      timeout: 100,
-      onProgress: (event) => events.push(event),
-    });
+    const { value: result, warnings } = await collectWarnings(() =>
+      watchExecutorJobWith(downstreamDeps, {
+        executor: { name: "my-executor" },
+        jobId: "job-1",
+        interval: 1,
+        timeout: 100,
+        onProgress: (event) => events.push(event),
+      }),
+    );
 
     expect({
       executionId: result.functionExecutionId ?? result.workflowExecutionId,
@@ -530,6 +575,7 @@ describe("watchExecutorJob", () => {
       warnings: result.warnings,
       events: events.slice(2),
     }).toEqual({ executionId: reference, timedOut: false, ...expected });
+    expect(warnings).toEqual(result.warnings ?? []);
   });
 
   test.each([
@@ -637,8 +683,13 @@ describe("watchExecutorJob", () => {
       timeout: 100,
     });
 
-    expect(result.warnings).toEqual([
-      "Could not track function execution: Function execution 'function-execution-1' not found.",
+    expect(result.warnings).toMatchObject([
+      {
+        type: "downstreamExecutionNotTracked",
+        message:
+          "Could not track function execution: Function execution 'function-execution-1' not found.",
+        context: { error: { code: "FUNCTION_EXECUTION_NOT_FOUND" } },
+      },
     ]);
   });
 
