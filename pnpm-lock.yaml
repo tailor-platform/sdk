@@ -548,7 +548,7 @@ snapshots:
 				"@tailor-platform/sdk": "workspace:^",
 				"@tailor-platform/shared": "workspace:^",
 				"@types/node": "26.6.12",
-				"lucide-static": "1.89.0",
+				"lucide-static": "1.91.0",
 				"oxlint": "1.97.0",
 				"tsdown": "0.23.8",
 				"tsrs": "0.25.0-ts7.1.0-beta",
@@ -683,7 +683,7 @@ snapshots:
 				"@types/react": "19.3.3",
 				"@types/react-dom": "19.3.0",
 				"@vitejs/plugin-react": "6.3.1",
-				"lucide-react": "1.89.0",
+				"lucide-react": "1.91.0",
 				"oxlint": "1.97.0",
 				"react": "19.3.1",
 				"react-dom": "19.3.1",
@@ -6585,8 +6585,8 @@ snapshots:
 			},
 		},
 
-		"lucide-react@1.89.0": {
-			"integrity": "sha512-yBHSg1Axuap6ebaiCNd88ZRE8hEIGyRYiX/4WdXf4bTT5kx/OkDyoILBpB1HaNuA5YvrZXH3A42aeK85mAxV9A==",
+		"lucide-react@1.91.0": {
+			"integrity": "sha512-v8ouIvdloBZ/EMVvyCNvQ9wipkMRlo0XKEotm8cQdquuZOwfhUdh8WFSdCJpejPrFGC6Pjv2PbFajRVH8oZ7Ug==",
 			"peerDependencies": {
 				"@types/react": {
 					"specifier": "*",
@@ -6600,8 +6600,8 @@ snapshots:
 			},
 		},
 
-		"lucide-static@1.89.0": {
-			"integrity": "sha512-bYYyGCTr49WMpv920sv8hs1YyQquQBi5gnNMfozJXJaSl4N2K7Qa0VYgOYXgar2rqZuIVy3vwB+JY7hXSOXmqw==",
+		"lucide-static@1.91.0": {
+			"integrity": "sha512-yAqxh8H5ZiXzJunysLy+DlCrzblmbtZEd/B2dGhgE//LKKpv1DO7FmyOdypiDYoNQjlqao1fY781tFzZsiBIzg==",
 		},
 
 		"madge@8.0.0": {
