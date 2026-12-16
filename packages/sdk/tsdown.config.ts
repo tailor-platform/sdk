@@ -1,8 +1,8 @@
 import { cpSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { parseJSONC } from "confbox/jsonc";
 import Sonda from "sonda/rolldown";
 import { defineConfig } from "tsdown";
-import ts from "typescript";
 import { entry } from "./scripts/build-entries.mjs";
 import type { OutputOptions, PreRenderedChunk } from "rolldown";
 
@@ -41,16 +41,10 @@ const externalDeps = ["vite", "vitest", /^@tailor-platform\/sdk$/];
 
 const tsconfig = "./tsconfig.json";
 
-const { config: tsconfigJson, error: tsconfigError } = ts.readConfigFile(
-  path.join(import.meta.dirname, tsconfig),
-  (file) => ts.sys.readFile(file),
+const { include: tsconfigInclude } = parseJSONC<{ include: string[] }>(
+  readFileSync(path.join(import.meta.dirname, tsconfig), "utf8"),
+  { allowTrailingComma: true },
 );
-if (tsconfigError) {
-  throw new Error(
-    `${tsconfig}: ${ts.flattenDiagnosticMessageText(tsconfigError.messageText, "\n")}`,
-  );
-}
-const tsconfigInclude = (tsconfigJson as { include: string[] }).include;
 
 const sharedOptions = {
   entry,
