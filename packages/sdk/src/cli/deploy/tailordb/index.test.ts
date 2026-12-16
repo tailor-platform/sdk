@@ -4885,9 +4885,28 @@ describe("applyTailorDB migration label reconciliation", () => {
     expect(error).toMatchObject({
       code: "MIGRATION_REMOTE_DRIFT",
       message: "Remote schema verification failed",
-      suggestion:
-        "Use `schemaCheck: false` / `--no-schema-check` to skip this check (not recommended).",
+      details: [
+        "This may indicate:",
+        "  - Another developer applied different migrations",
+        "  - Manual schema changes were made directly",
+        "  - Migration history is out of sync",
+      ].join("\n"),
     });
+    expect((error as CLIError).suggestion?.split("\n")).toEqual([
+      expect.stringMatching(
+        /^Run `tailor tailordb migration status --config=\S+ --workspace-id=test-workspace` to compare local vs remote\.$/,
+      ),
+      expect.stringMatching(
+        /^If remote is correct, update local tables and run `tailor tailordb migration generate --config=\S+`\.$/,
+      ),
+      expect.stringMatching(
+        /^If local migration history is correct, run `tailor tailordb migration sync '<N>' --namespace test-tailordb --config=\S+ --workspace-id=test-workspace` to overwrite remote\.$/,
+      ),
+      expect.stringMatching(
+        /^If remote already matches another migration, run `tailor tailordb migration sync '<N>' --namespace test-tailordb [^`]+` with that migration to move only the checkpoint\.$/,
+      ),
+      "Use `schemaCheck: false` / `--no-schema-check` to skip this check (not recommended).",
+    ]);
     expect((error as CLIError).context).toStrictEqual({
       namespaces: [
         {
@@ -4899,6 +4918,8 @@ describe("applyTailorDB migration label reconciliation", () => {
     });
     expect(stderr.output).toContain("Remote schema drift detected");
     expect(stderr.output).not.toContain("to skip this check");
+    expect(stderr.output).not.toContain("This may indicate");
+    expect(stderr.output).not.toContain("To resolve");
     expect(client.setMetadata).not.toHaveBeenCalled();
   });
 
@@ -5274,6 +5295,8 @@ describe("applyTailorDB migration label reconciliation", () => {
     expect((error as { suggestion: string }).suggestion).toMatch(
       /`tailor tailordb migration generate --init --namespace test-tailordb --config=\S+tailor\.config\.ts`,/,
     );
+    expect((error as CLIError).details).toBeUndefined();
+    expect((error as { suggestion: string }).suggestion).not.toContain("compare local vs remote");
     expect(client.setMetadata).not.toHaveBeenCalled();
   });
 

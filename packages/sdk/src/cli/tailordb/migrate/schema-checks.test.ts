@@ -14,7 +14,9 @@ import {
   buildInProgressSnapshot,
   formatRemoteVerificationResults,
   logRemoteDriftGuidance,
+  remoteDriftGuidance,
   verifyRemoteSchema,
+  type RemoteDriftGuidance,
 } from "./schema-checks";
 import {
   applyDiffToSnapshot,
@@ -66,114 +68,135 @@ const scriptNotOnRemoteDrift: SchemaDrift = {
   details: "Table 'Qux' has scripts in snapshot but not on remote",
 };
 
-function hintWasLogged(infoSpy: ReturnType<typeof vi.spyOn>): boolean {
-  return (infoSpy.mock.calls as unknown[][]).some(
-    ([message]) => typeof message === "string" && message.includes("add the missing hashes"),
-  );
+function hasMissingHashHint(guidance: RemoteDriftGuidance | undefined): boolean {
+  return guidance?.remedies.some((line) => line.includes("add the missing hashes")) ?? false;
 }
+
+const drifted = (drifts: SchemaDrift[], namespace = "main") => ({
+  namespace,
+  hasDrift: true,
+  drifts,
+});
+
+describe("remoteDriftGuidance", () => {
+  test("keeps the config, workspace, and profile of this run in the commands it suggests", () => {
+    const guidance = remoteDriftGuidance(
+      { configPath: "custom.config.ts", contextArgs: ["--workspace-id=ws-1", "--profile=staging"] },
+      [drifted([scriptsDifferDrift])],
+    );
+    expect(guidance?.remedies.slice(0, 3)).toEqual([
+      "Run `tailor tailordb migration status --config=custom.config.ts --workspace-id=ws-1 --profile=staging` to compare local vs remote.",
+      "If remote is correct, update local tables and run `tailor tailordb migration generate --config=custom.config.ts`.",
+      "If local migration history is correct, run `tailor tailordb migration sync '<N>' --namespace main --config=custom.config.ts --workspace-id=ws-1 --profile=staging` to overwrite remote.",
+    ]);
+  });
+
+  test("lists the likely causes and the ways to resolve the drift", () => {
+    expect(remoteDriftGuidance({}, [drifted([scriptsDifferDrift])])).toEqual({
+      causes: [
+        "Another developer applied different migrations",
+        "Manual schema changes were made directly",
+        "Migration history is out of sync",
+      ],
+      remedies: [
+        "Run `tailor tailordb migration status` to compare local vs remote.",
+        "If remote is correct, update local tables and run `tailor tailordb migration generate`.",
+        "If local migration history is correct, run `tailor tailordb migration sync '<N>' --namespace main` to overwrite remote.",
+        "If remote already matches another migration, run `tailor tailordb migration sync '<N>' --namespace main` with that migration to move only the checkpoint.",
+      ],
+    });
+  });
+
+  test("leaves the namespace to choose when several namespaces with a checkpoint drifted", () => {
+    const guidance = remoteDriftGuidance({}, [
+      drifted([scriptsDifferDrift], "main"),
+      drifted([scriptsDifferDrift], "other"),
+    ]);
+    expect(guidance?.remedies[2]).toBe(
+      "If local migration history is correct, run `tailor tailordb migration sync '<N>' --namespace '<namespace>'` to overwrite remote.",
+    );
+  });
+
+  test("adds the missing-hash remedy when every drift is a missing script hash", () => {
+    expect(hasMissingHashHint(remoteDriftGuidance({}, [drifted([missingHashDrift])]))).toBe(true);
+  });
+
+  test.each([
+    {
+      name: "a drift is not a missing script hash",
+      results: [drifted([missingHashDrift, scriptsDifferDrift])],
+    },
+    {
+      name: "only one of several namespaces has a non-missing-hash drift",
+      results: [drifted([missingHashDrift]), drifted([scriptsDifferDrift], "other")],
+    },
+    { name: "a drift is a conflicting hash", results: [drifted([conflictingHashDrift])] },
+    { name: "a script is not on the remote", results: [drifted([scriptNotOnRemoteDrift])] },
+  ])("omits the missing-hash remedy when $name", ({ results }) => {
+    expect(hasMissingHashHint(remoteDriftGuidance({}, results))).toBe(false);
+  });
+
+  test("adds the missing-hash remedy when namespaces without drift are ignored", () => {
+    const guidance = remoteDriftGuidance({}, [
+      drifted([missingHashDrift]),
+      { namespace: "other", hasDrift: false, drifts: [] },
+    ]);
+    expect(hasMissingHashHint(guidance)).toBe(true);
+  });
+
+  test("gives no guidance when every drifted namespace has no checkpoint yet", () => {
+    expect(
+      remoteDriftGuidance({}, [
+        { ...drifted([scriptsDifferDrift]), checkpointUnset: true },
+        { namespace: "other", hasDrift: false, drifts: [] },
+      ]),
+    ).toBeUndefined();
+  });
+
+  test("gives the guidance when a namespace with a checkpoint also drifted", () => {
+    const guidance = remoteDriftGuidance({}, [
+      { ...drifted([scriptsDifferDrift], "fresh"), checkpointUnset: true },
+      drifted([scriptsDifferDrift]),
+    ]);
+    expect(guidance?.remedies[2]).toContain("--namespace main");
+  });
+});
 
 describe("logRemoteDriftGuidance", () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  test("keeps the config, workspace, and profile of this run in the status command it suggests", () => {
+  test("prints the causes and the remedies under their headings", () => {
     const infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {});
-    logRemoteDriftGuidance(
-      { configPath: "custom.config.ts", contextArgs: ["--workspace-id=ws-1", "--profile=staging"] },
-      [{ hasDrift: true, drifts: [scriptsDifferDrift] }],
-    );
-    expect(infoSpy).toHaveBeenCalledWith(
-      "  - Run `tailor tailordb migration status --config=custom.config.ts --workspace-id=ws-1 --profile=staging` to compare local vs remote.",
-      { mode: "plain" },
-    );
-    expect(infoSpy).toHaveBeenCalledWith(
-      "  - If remote is correct, update local tables and run `tailor tailordb migration generate --config=custom.config.ts`.",
-      { mode: "plain" },
-    );
-  });
-
-  test("lists the ways to resolve the drift", () => {
-    const infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {});
-    logRemoteDriftGuidance({}, [{ hasDrift: true, drifts: [scriptsDifferDrift] }]);
-    const messages = (infoSpy.mock.calls as unknown[][]).map(([message]) => message);
-    expect(messages.slice(messages.indexOf("To resolve:") + 1)).toEqual([
-      "  - Run `tailor tailordb migration status` to compare local vs remote.",
-      "  - If remote is correct, update local tables and run `tailor tailordb migration generate`.",
-      "  - If local migration history is correct, run 'migration sync <N>' to overwrite remote.",
-      "  - If remote already matches another migration, run 'migration sync <N>' with that migration to move only the checkpoint.",
+    vi.spyOn(logger, "newline").mockImplementation(() => {});
+    logRemoteDriftGuidance({}, [drifted([scriptsDifferDrift])]);
+    expect(infoSpy.mock.calls).toEqual([
+      ["This may indicate:"],
+      ["  - Another developer applied different migrations", { mode: "plain" }],
+      ["  - Manual schema changes were made directly", { mode: "plain" }],
+      ["  - Migration history is out of sync", { mode: "plain" }],
+      ["To resolve:"],
+      ["  - Run `tailor tailordb migration status` to compare local vs remote.", { mode: "plain" }],
+      [
+        "  - If remote is correct, update local tables and run `tailor tailordb migration generate`.",
+        { mode: "plain" },
+      ],
+      [
+        "  - If local migration history is correct, run `tailor tailordb migration sync '<N>' --namespace main` to overwrite remote.",
+        { mode: "plain" },
+      ],
+      [
+        "  - If remote already matches another migration, run `tailor tailordb migration sync '<N>' --namespace main` with that migration to move only the checkpoint.",
+        { mode: "plain" },
+      ],
     ]);
   });
 
-  test("adds the missing-hash hint when every drift is a missing script hash", () => {
+  test("prints nothing when every drifted namespace has no checkpoint yet", () => {
     const infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {});
-    logRemoteDriftGuidance({}, [{ hasDrift: true, drifts: [missingHashDrift] }]);
-    expect(hintWasLogged(infoSpy)).toBe(true);
-  });
-
-  test("omits the hint when a drift is not a missing script hash", () => {
-    const infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {});
-    logRemoteDriftGuidance({}, [
-      { hasDrift: true, drifts: [missingHashDrift, scriptsDifferDrift] },
-    ]);
-    expect(hintWasLogged(infoSpy)).toBe(false);
-  });
-
-  test("omits the hint when no drift results are passed", () => {
-    const infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {});
-    logRemoteDriftGuidance({});
-    expect(hintWasLogged(infoSpy)).toBe(false);
-  });
-
-  test("omits the hint when only one of several namespaces has a non-missing-hash drift", () => {
-    const infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {});
-    logRemoteDriftGuidance({}, [
-      { hasDrift: true, drifts: [missingHashDrift] },
-      { hasDrift: true, drifts: [scriptsDifferDrift] },
-    ]);
-    expect(hintWasLogged(infoSpy)).toBe(false);
-  });
-
-  test("shows the hint when namespaces without drift are ignored", () => {
-    const infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {});
-    logRemoteDriftGuidance({}, [
-      { hasDrift: true, drifts: [missingHashDrift] },
-      { hasDrift: false, drifts: [] },
-    ]);
-    expect(hintWasLogged(infoSpy)).toBe(true);
-  });
-
-  test("omits the hint for a conflicting-hash drift, which is not the missing-hash pattern", () => {
-    const infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {});
-    logRemoteDriftGuidance({}, [{ hasDrift: true, drifts: [conflictingHashDrift] }]);
-    expect(hintWasLogged(infoSpy)).toBe(false);
-  });
-
-  test("omits the generic steps when every drifted namespace has no checkpoint yet", () => {
-    const infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {});
-    logRemoteDriftGuidance({}, [
-      { hasDrift: true, drifts: [scriptsDifferDrift], checkpointUnset: true },
-      { hasDrift: false, drifts: [] },
-    ]);
+    logRemoteDriftGuidance({}, [{ ...drifted([scriptsDifferDrift]), checkpointUnset: true }]);
     expect(infoSpy).not.toHaveBeenCalled();
-  });
-
-  test("keeps the generic steps when a namespace with a checkpoint also drifted", () => {
-    const infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {});
-    logRemoteDriftGuidance({}, [
-      { hasDrift: true, drifts: [scriptsDifferDrift], checkpointUnset: true },
-      { hasDrift: true, drifts: [scriptsDifferDrift] },
-    ]);
-    expect(infoSpy).toHaveBeenCalledWith(
-      expect.stringContaining("migration generate"),
-      expect.anything(),
-    );
-  });
-
-  test("omits the hint for a script-not-on-remote drift, which is not the missing-hash pattern", () => {
-    const infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {});
-    logRemoteDriftGuidance({}, [{ hasDrift: true, drifts: [scriptNotOnRemoteDrift] }]);
-    expect(hintWasLogged(infoSpy)).toBe(false);
   });
 });
 
