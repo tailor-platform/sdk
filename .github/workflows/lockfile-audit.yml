@@ -48,7 +48,7 @@ jobs:
       - name: Audit lockfile for newly introduced vulnerabilities
         id: audit_regression
         continue-on-error: true
-        uses: tailor-platform/actions/lockfile-audit@1be302caca016cdcbbc33beb3cd492300b8116e8 # v2.11.1
+        uses: tailor-platform/actions/lockfile-audit@72e1af9e74b46c146562e34512e295ae047daa8b # v2.12.0
 
       - name: Require a clean full audit when the regression check fails
         if: steps.audit_regression.outcome == 'failure'
