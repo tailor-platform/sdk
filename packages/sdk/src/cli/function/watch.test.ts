@@ -892,6 +892,31 @@ describe("startFunctionRunWatch", () => {
       ]);
     });
 
+    test("does not run the queued run when closed while a run is in flight", async () => {
+      const { events, onEvent } = collect();
+      let release: (() => void) | undefined;
+      vi.mocked(executeScriptReportingStart).mockImplementationOnce(async (options) => {
+        options.onStart?.("exec-1");
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        return { success: true, logs: "", result: "" };
+      });
+      const watchHandle = await start({ onEvent });
+      await vi.waitFor(() => expect(release).toBeDefined());
+      watcher.emit("change", fnPath);
+      await settle();
+      watcher.emit("change", fnPath);
+      await settle();
+
+      await stop(watchHandle);
+      release?.();
+      await settle(20);
+
+      expect(executeScriptReportingStart).toHaveBeenCalledTimes(1);
+      expect(types(events)).toEqual(["ready", "started", "scheduled", "queued", "scheduled"]);
+    });
+
     test("does not run on start when runOnStart is false, and runs on the first change", async () => {
       const { events, onEvent } = collect();
 
