@@ -113,7 +113,7 @@ describe("deploy flow machine", () => {
       fresh: false,
       tables: { A: { here: false, ...flags } },
       records: { A: { rec: false, ...flags } },
-      history: [{ A: { here: false, shape: "s00000" } }, { A: { here: false, shape: "s00010" } }],
+      history: [{ A: { here: false, ...flags } }, { A: { here: false, ...flags, ex: true } }],
       opt: [false],
     };
     expect(runMachine(machine, state, "advance" as never).state).toMatchObject({ step: "Script" });
