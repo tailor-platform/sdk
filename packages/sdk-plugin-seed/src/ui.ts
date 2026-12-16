@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { createStudioHandler } from "@lines-db/studio";
-import { listProfileInfos, loadSeedContext } from "@tailor-platform/sdk/cli";
+import { canPrompt, listProfileInfos, loadSeedContext, prompt } from "@tailor-platform/sdk/cli";
 import { selectionArgs, selectionEnv } from "@tailor-platform/shared/workspace-selection";
 import * as path from "pathe";
 import { runSeedApplyProcess } from "./apply-process";
@@ -19,6 +19,7 @@ interface SeedUiOptions {
   loadOnStart?: boolean;
   listProfiles?: () => Promise<SeedProfile[]>;
   runApply?: (input: SeedApplyProcessInput) => Promise<SeedApplyProcessResult>;
+  confirmStop?: () => Promise<boolean>;
 }
 
 interface SeedSelection {
@@ -38,6 +39,7 @@ export interface SeedApplyTarget {
   canApply: boolean;
   reason?: string;
   truncates: boolean;
+  noBase: boolean;
 }
 
 export interface SeedApplyResponse {
@@ -59,16 +61,25 @@ export interface SeedSession {
 
 const clientDir = fileURLToPath(new URL("./client/", import.meta.url));
 const NO_CACHE = { "cache-control": "no-store" };
+
+const confirmStopInTerminal = async () =>
+  !canPrompt() ||
+  prompt.confirm({
+    message:
+      "A seed apply is still running. Stop it now? The target tables may be left empty or half-filled. Answer no to wait for it to finish.",
+    default: false,
+  });
 const DATASET_PREFIX = "dataset-";
 
 export function createSeedUiHandler(options: SeedUiOptions) {
   const studios = new Map<string, Promise<StudioHandler>>();
   let closed = false;
   let loadedContext: Promise<SeedContext> | undefined;
-  let applying = false;
+  let running: Promise<unknown> | undefined;
   const stopApply = new AbortController();
   const listProfiles = options.listProfiles ?? (() => listProfileInfos());
   const runApply = options.runApply ?? runSeedApplyProcess;
+  const confirmStop = options.confirmStop ?? confirmStopInTerminal;
 
   function loadContext(): Promise<SeedContext> {
     loadedContext ??= options.loadContext().catch((error: unknown) => {
@@ -120,6 +131,7 @@ export function createSeedUiHandler(options: SeedUiOptions) {
       return {
         canApply: false,
         truncates: false,
+        noBase: false,
         reason: "Select a profile in the header to apply to its workspace.",
       };
     }
@@ -131,6 +143,7 @@ export function createSeedUiHandler(options: SeedUiOptions) {
         profile: selection.profile,
         canApply: false,
         truncates: false,
+        noBase: false,
         reason: `The profile "${selection.profile}" was not found.`,
       };
     }
@@ -140,11 +153,17 @@ export function createSeedUiHandler(options: SeedUiOptions) {
         ...target,
         canApply: false,
         truncates: false,
+        noBase: false,
         reason: `The profile "${profile.name}" is read-only.`,
       };
     }
     const context = await loadContext();
-    return { ...target, canApply: true, truncates: context.defaults?.truncate === true };
+    return {
+      ...target,
+      canApply: true,
+      truncates: context.defaults?.truncate === true,
+      noBase: context.defaults?.noBase === true,
+    };
   }
 
   async function applyRequest(request: Request, selection: SeedSelection): Promise<Response> {
@@ -157,7 +176,7 @@ export function createSeedUiHandler(options: SeedUiOptions) {
       return new Response("Method Not Allowed", { status: 405, headers: { allow: "GET, POST" } });
     }
     const body = (await request.json().catch(() => undefined)) as
-      | { dataset?: unknown; profile?: unknown; token?: unknown }
+      | { dataset?: unknown; profile?: unknown; workspaceId?: unknown; token?: unknown }
       | undefined;
     if (typeof body?.dataset !== "string" || typeof body.profile !== "string") {
       return refuse(400, "The request needs a dataset and a profile.");
@@ -171,6 +190,12 @@ export function createSeedUiHandler(options: SeedUiOptions) {
     }
     const target = await describeApply(selection);
     if (!target.canApply) return refuse(403, target.reason ?? "This profile cannot be applied to.");
+    if (body.workspaceId !== target.workspaceId) {
+      return refuse(
+        409,
+        `The profile "${target.profile}" now points to another workspace than the one confirmed. Check it and apply again.`,
+      );
+    }
     const context = await loadContext();
     if (!(await choices(context)).some((choice) => choice.id === body.dataset)) {
       return refuse(404, "Unknown seed dataset.");
@@ -178,27 +203,29 @@ export function createSeedUiHandler(options: SeedUiOptions) {
     if ((await studio(body.dataset, context)).token !== body.token) {
       return refuse(401, "This page holds no token of this run. Reload it to get one.");
     }
-    if (applying) return refuse(409, "An apply is already running.");
-    applying = true;
+    if (running) return refuse(409, "An apply is already running.");
+    const run = runApply({
+      args: [
+        "apply",
+        ...selectionArgs(selection),
+        "--yes",
+        `--truncate=${target.truncates}`,
+        ...(body.dataset === "base"
+          ? ["--no-base=false"]
+          : [`--dataset=${body.dataset.slice(DATASET_PREFIX.length)}`]),
+      ],
+      env: selectionEnv(selection),
+      signal: stopApply.signal,
+    });
+    running = run;
     try {
-      const result = await runApply({
-        args: [
-          "apply",
-          ...selectionArgs(selection),
-          "--yes",
-          ...(body.dataset === "base"
-            ? []
-            : [`--dataset=${body.dataset.slice(DATASET_PREFIX.length)}`]),
-        ],
-        env: selectionEnv(selection),
-        signal: stopApply.signal,
-      });
+      const result = await run;
       return Response.json(
         { success: result.exitCode === 0, exitCode: result.exitCode, output: result.output },
         { headers: NO_CACHE },
       );
     } finally {
-      applying = false;
+      running = undefined;
     }
   }
 
@@ -283,7 +310,10 @@ export function createSeedUiHandler(options: SeedUiOptions) {
   return Object.assign(handler, {
     close: async () => {
       closed = true;
-      stopApply.abort();
+      if (running) {
+        if (await confirmStop()) stopApply.abort();
+        else await running.catch(() => {});
+      }
       await Promise.all(
         [...studios.values()].map(async (pending) => {
           const current = await pending.catch(() => undefined);
