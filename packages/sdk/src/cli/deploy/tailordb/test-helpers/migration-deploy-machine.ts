@@ -130,28 +130,24 @@ export function buildDeployMachine(config: DeployMachineConfig) {
       ) as Rule;
     }),
   );
-  const stateOf = (own: Record<string, c.Schema<unknown>>) =>
-    c.fields({
-      n: c.int().min(1).max(N),
-      cp: c
-        .int()
-        .min(0)
-        .max(N - 1),
-      maintenance: c.enum(["DuringMigrations", "DuringDeploy", "Off"] as const),
-      step: c.enum(["Start", "Script", "Commit", "Held", "Done"] as const),
-      idx: c.int().min(0).max(N),
-      restricted: Bool,
-      fresh: Bool,
-      tables: perTable(flagged("here")),
-      records: perTable(flagged("rec")),
-      history: c
-        .array(HistorySchema)
-        .min(N + 1)
-        .max(N + 1),
-      opt: c.array(Bool).min(N).max(N),
-      ...own,
-    });
-  const StateSchema = stateOf({});
+  const drawn = {
+    n: c.int().min(1).max(N),
+    cp: c
+      .int()
+      .min(0)
+      .max(N - 1),
+    maintenance: c.enum(["DuringMigrations", "DuringDeploy", "Off"]),
+    fresh: Bool,
+    history: c.array(HistorySchema).length(N + 1),
+    opt: c.array(Bool).length(N),
+  };
+  const derived = {
+    step: c.enum(["Start", "Script", "Commit", "Held", "Done"]),
+    idx: c.int().min(0).max(N),
+    restricted: Bool,
+    tables: perTable(flagged("here")),
+    records: perTable(flagged("rec")),
+  };
 
   type Schema = Record<string, Slot>;
   type Records = Record<string, Held>;
@@ -315,13 +311,6 @@ export function buildDeployMachine(config: DeployMachineConfig) {
     return { state: next } as unknown as c.MachineCommand<DeployState, DeployCommand>;
   };
 
-  const literal = (value: boolean | number | string) => c.literal(value as never);
-  const InitialSchema = stateOf({
-    maintenance: c.enum(config.maintenance as readonly [string, ...string[]]),
-    step: literal("Start"),
-    idx: literal(0),
-    restricted: literal(false),
-  });
   const viewOf = (slot: c.LooseTerm, flag: string) => {
     const decoded = readSlot(slot);
     return Object.fromEntries([
@@ -342,7 +331,13 @@ export function buildDeployMachine(config: DeployMachineConfig) {
       byTable((table) => viewOf(at(checkpoint, table), flag)),
     );
   };
-  const derive = { tables: startingView("here"), records: startingView("rec") };
+  const derive = {
+    step: () => "Start",
+    idx: () => 0,
+    restricted: () => false,
+    tables: startingView("here"),
+    records: startingView("rec"),
+  };
   const where = (state: c.LooseTerm) =>
     and(
       at(state, "cp").$lt(at(state, "n")),
@@ -352,13 +347,17 @@ export function buildDeployMachine(config: DeployMachineConfig) {
       ),
     );
 
-  const command = c.enum(["advance"] as const) as unknown as c.Schema<DeployCommand>;
+  const command = c.enum(["advance"]) as unknown as c.Schema<DeployCommand>;
   return c.machine<DeployState, DeployCommand>("migration deploy", {
-    state: StateSchema,
+    state: c.fields({ ...drawn, ...derived }),
     command,
     initialFrom: {
-      schema: InitialSchema,
-      derive: Object.fromEntries(Object.entries(derive).map(([key, from]) => [key, from])),
+      schema: c.fields({
+        ...drawn,
+        ...derived,
+        maintenance: c.enum(config.maintenance as readonly [string, ...string[]]),
+      }),
+      derive,
       where,
     },
     update,
