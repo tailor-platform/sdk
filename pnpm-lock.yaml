@@ -205,7 +205,7 @@ snapshots:
 				"@tailor-platform/shared": "workspace:^",
 				"@types/node": "26.6.12",
 				"eslint-plugin-zod": "5.4.0",
-				"knip": "6.53.0",
+				"knip": "6.55.0",
 				"lefthook": "2.3.2",
 				"madge": "8.0.0",
 				"oxfmt": "0.82.0",
@@ -5869,8 +5869,8 @@ snapshots:
 			},
 		},
 
-		"get-tsconfig@4.14.3": {
-			"integrity": "sha512-++QEw4DIY7WGoukz+/+A/8dGYPT9l9yIadnmSgZ8Rjr3YVSVDipQSO9CdnJo9ePqFqUUqh+wk9uIaoiAwsiPkA==",
+		"get-tsconfig@4.14.6": {
+			"integrity": "sha512-rAoS+bjL3OtXp9TsB5FQZc3qPh01/82Ymqn1/VQUvtp5f+rKIfxyKLm9ZcT5/lj5j1VAndqJUzMdxjjXe7GC+A==",
 			"dependencies": {
 				"resolve-pkg-maps": "1.0.0",
 			},
@@ -6216,8 +6216,8 @@ snapshots:
 			},
 		},
 
-		"knip@6.53.0": {
-			"integrity": "sha512-wCShzCQnYAH6Xdpbv8KZfMxTla4E3MbsUUrAPQ7uRuA8FOSklbj6REjfuyrBwNM19W3MxuEh8WiIQZ4Jl2sylg==",
+		"knip@6.55.0": {
+			"integrity": "sha512-in9W70/o85y4Ogy060DARmwvzVkvqfurrVX0yOyOFyMV2qlqVXIAt9GumiG5pIH1WfK5ZjUZllLNQ253N5HxXQ==",
 			"engines": {"node": "^20.19.0 || >=22.12.0"},
 			"hasBin": true,
 			"peerDependencies": {
@@ -6228,7 +6228,7 @@ snapshots:
 			},
 			"dependencies": {
 				"formatly": "0.12.3",
-				"get-tsconfig": "4.14.3",
+				"get-tsconfig": "4.14.6",
 				"globster": "1.0.1",
 				"jiti": "2.7.0",
 				"oxc-parser": "0.161.0",
