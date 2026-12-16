@@ -1557,6 +1557,12 @@ describe("loadAccessToken", () => {
       rotateRefreshTokens("refresh-0");
 
       await expect(loadAccessToken({ signal: controller.signal })).rejects.toBe(reason);
+      await expect(
+        Promise.race([
+          settleCredentialRefreshes().then(() => "settled"),
+          new Promise((resolve) => setTimeout(() => resolve("still waiting for the lock"), 150)),
+        ]),
+      ).resolves.toBe("settled");
       expect(clientMocks.refreshToken).not.toHaveBeenCalled();
     });
 

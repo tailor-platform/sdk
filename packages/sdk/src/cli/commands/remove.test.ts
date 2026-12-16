@@ -517,6 +517,17 @@ describe("remove command", () => {
     expect(stderr.output).toBe("");
   });
 
+  test("remove() loads nothing when its signal already aborted", async () => {
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    controller.abort(reason);
+
+    await expect(
+      removeWith(fakeCliDeps({ client: mockClient() }), { signal: controller.signal }),
+    ).rejects.toBe(reason);
+    expect(loadConfigFile).not.toHaveBeenCalled();
+  });
+
   test("remove() stops before deleting anything when its signal aborts while it loads", async () => {
     const controller = new AbortController();
     const reason = new Error("stop");

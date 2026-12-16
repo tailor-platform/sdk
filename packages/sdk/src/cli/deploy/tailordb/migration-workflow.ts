@@ -557,10 +557,9 @@ async function observeRun(
     started.size === 0 &&
     !outcomes.scriptStarted &&
     execution.status === WorkflowExecution_Status.SUCCESS;
-  const aborted = () => options.signal?.aborted ?? false;
-  for (let reread = 0; reread < START_LOG_REREADS && startLogPending() && !aborted(); reread++) {
+  for (let reread = 0; reread < START_LOG_REREADS && startLogPending(); reread++) {
     await sleep(Math.min(pollInterval, 1000), options.signal).catch(() => {});
-    if (aborted()) break;
+    if (options.signal?.aborted) break;
     outcomes = await collectJobOutcomes(client, workspaceId, execution, params);
   }
   onRunEvent?.({

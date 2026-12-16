@@ -5296,7 +5296,10 @@ describe("applyTailorDB migration label reconciliation", () => {
       /`tailor tailordb migration generate --init --namespace test-tailordb --config=\S+tailor\.config\.ts`,/,
     );
     expect((error as CLIError).details).toBeUndefined();
-    expect((error as { suggestion: string }).suggestion).not.toContain("compare local vs remote");
+    expect((error as { suggestion: string }).suggestion.split("\n")).toEqual([
+      expect.stringContaining("has no migration checkpoint yet"),
+      "Use `schemaCheck: false` / `--no-schema-check` to skip this check (not recommended).",
+    ]);
     expect(client.setMetadata).not.toHaveBeenCalled();
   });
 

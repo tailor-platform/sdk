@@ -100,7 +100,6 @@ async function acquireFileLock(
   let noticeShown = false;
   let delay = 10;
   for (;;) {
-    signal?.throwIfAborted();
     if (tryCreateLock(lockPath, nonce)) return nonce;
     if (reclaimIfStale(lockPath)) continue;
     const waitedMs = Date.now() - startedAt;

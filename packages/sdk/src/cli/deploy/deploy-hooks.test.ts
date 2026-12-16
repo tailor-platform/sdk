@@ -800,6 +800,7 @@ describe("deploy() for API callers", () => {
 
     await expect(deploy({ validate: false, signal: controller.signal })).rejects.toBe(reason);
     expect(mocks.loadDeployConfigs).not.toHaveBeenCalled();
+    expect(errorToJson(reason).error.context).toBeUndefined();
   });
 
   test("stops before applying a plan when the signal aborts while it confirms", async () => {

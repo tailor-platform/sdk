@@ -256,7 +256,7 @@ export function argumentToSend(
   reportWarning({
     type: "functionArgumentIgnored",
     message: `${arg.label} is ignored because this resolver has no input schema. Define "input" in your resolver to use ${arg.label}.`,
-    context: prepared.functionName ? { functionName: prepared.functionName } : {},
+    context: { functionName: prepared.functionName },
   });
   return undefined;
 }
@@ -300,7 +300,7 @@ export function warnStartedJobsSkipped(
   reportWarning({
     type: "startedJobsNotRun",
     message: `Only the body of workflow job "${prepared.functionName}" runs, and the jobs it starts with \`.start()\` do not. Use \`tailor workflow run <file> --job <name>\` to run them too.`,
-    context: prepared.functionName ? { job: prepared.functionName } : {},
+    context: { job: prepared.functionName },
   });
   return true;
 }
