@@ -3,6 +3,8 @@ import * as c from "@toiroakr/chisel/runtime";
 
 export type Truth = c.Truth;
 export const { and, iff, implies, ite, at, or, not } = c;
+const nth = (list: c.LooseTerm, index: number) =>
+  (list as unknown as c.TermOf<readonly unknown[]>).$at(index) as c.LooseTerm;
 const emit = (value: Truth) => c.choose(value, true, false);
 
 /** The places of the machine a mutant written in `migration-deploy-mutants.ts` replaces. */
@@ -52,7 +54,8 @@ type Held = Shape & { rec: Truth };
 
 export const mapShape = (f: (key: ShapeKey) => Truth): Shape =>
   Object.fromEntries(SHAPE_KEYS.map((key) => [key, f(key)])) as Shape;
-const readShape = (state: c.LooseTerm): Shape => mapShape((key) => at(state, key).$eq(true));
+export const readShape = (state: c.Term<unknown>): Shape =>
+  mapShape((key) => at(state, key).$eq(true));
 
 const bits = (shape: Record<ShapeKey, boolean>) =>
   SHAPE_KEYS.map((key) => (shape[key] ? 1 : 0)).join("");
@@ -150,15 +153,6 @@ export function buildDeployMachine(config: DeployMachineConfig) {
     slotMode === "pair"
       ? perTable(c.object({ here: Bool, shape: c.enum(SHAPE_NAMES) }))
       : perTable(c.enum(SLOT_NAMES));
-  const historyFields = Object.fromEntries(
-    Array.from({ length: N + 1 }, (_, i) => [`h${i}`, HistorySchema]),
-  );
-  const optionalFields = Object.fromEntries(
-    Array.from({ length: N }, (_, i) => [
-      `opt${i + 1}`,
-      Bool.describe(`migration ${i + 1} ships a script`),
-    ]),
-  );
   const stepNames = [
     "Start",
     "Script",
@@ -194,8 +188,11 @@ export function buildDeployMachine(config: DeployMachineConfig) {
       fresh: Bool.describe("whether the workspace started with no tables"),
       tables: perTable(flagged("here")),
       records: perTable(flagged("rec")),
-      ...historyFields,
-      ...optionalFields,
+      history: c
+        .array(HistorySchema)
+        .min(N + 1)
+        .max(N + 1),
+      opt: c.array(Bool).min(N).max(N).describe("whether each migration ships a script"),
       ...own,
     });
   const StateSchema = stateOf(config.failure ? { prev: perTable(Bool) } : {});
@@ -256,7 +253,7 @@ export function buildDeployMachine(config: DeployMachineConfig) {
 
   const update = (state: c.LooseTerm, command: c.LooseTerm) => {
     const history: Schema[] = Array.from({ length: N + 1 }, (_, i) =>
-      readHistory(at(state, `h${i}`)),
+      readHistory(nth(at(state, "history"), i)),
     );
     const current = readSchema(at(state, "tables"));
     const held = readRecords(at(state, "records"));
@@ -265,7 +262,7 @@ export function buildDeployMachine(config: DeployMachineConfig) {
     const stepIs = (name: string) => at(state, "step").$eq(name);
     const scripted = (i: number): Truth =>
       or(
-        at(state, `opt${i}`).$eq(true),
+        nth(at(state, "opt"), i - 1).$eq(true),
         sameSchema(history[i - 1]!, history[i]!),
         breaking(history[i - 1]!, history[i]!),
       );
@@ -416,14 +413,7 @@ export function buildDeployMachine(config: DeployMachineConfig) {
     const flags = (keys: readonly string[], of: Record<string, Truth>) =>
       Object.fromEntries(keys.map((key) => [key, emit(of[key]!)]));
     const unchanged = Object.fromEntries(
-      [
-        "n",
-        "cp",
-        "maintenance",
-        "fresh",
-        ...Array.from({ length: N + 1 }, (_, i) => `h${i}`),
-        ...Array.from({ length: N }, (_, i) => `opt${i + 1}`),
-      ].map((key) => [key, at(state, key)]),
+      ["n", "cp", "maintenance", "fresh", "history", "opt"].map((key) => [key, at(state, key)]),
     );
     const stateAfter = (after: Next): unknown => ({
       ...unchanged,
@@ -462,7 +452,7 @@ export function buildDeployMachine(config: DeployMachineConfig) {
     c.cond(
       Array.from(
         { length: N },
-        (_, i) => [at(state, "cp").$eq(i), pick(at(state, `h${i}`))] as const,
+        (_, i) => [at(state, "cp").$eq(i), pick(nth(at(state, "history"), i))] as const,
       ),
       none,
     );
@@ -507,7 +497,7 @@ export function buildDeployMachine(config: DeployMachineConfig) {
       at(state, "cp").$lt(at(state, "n")),
       or(at(state, "fresh").$eq(false), at(state, "cp").$eq(0)),
       ...Array.from({ length: N }, (_, i) =>
-        or(at(state, `opt${i + 1}`).$eq(false), at(state, "n").$gte(i + 1)),
+        or(nth(at(state, "opt"), i).$eq(false), at(state, "n").$gte(i + 1)),
       ),
     );
 
