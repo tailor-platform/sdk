@@ -32,6 +32,11 @@ export interface CreateProfileOptions {
   platformUrl?: string;
   oauth2ClientId?: string;
   consoleUrl?: string;
+  /**
+   * Stops the call, rejecting with the signal's reason, while it waits for the CLI's config file
+   * that another `tailor` command holds, for a login token's refresh, or for the workspace list.
+   */
+  signal?: AbortSignal | undefined;
 }
 
 function assertOptionsValid(options: CreateProfileOptions) {
@@ -109,19 +114,19 @@ export async function createProfileWith(
   };
   const platformConfig =
     Object.keys(platformConfigInput).length > 0 ? platformConfigInput : undefined;
-  const { accessToken: token, user: resolvedUser } = await fetchLatestToken(
-    config,
-    options.user,
+  const { signal } = options;
+  const { accessToken: token, user: resolvedUser } = await fetchLatestToken(config, options.user, {
     platformConfig,
-  );
+    signal,
+  });
   assertProfileAvailable(config, options.name);
 
   const client = await deps.initOperatorClient(token, platformConfig);
   const workspaces = await fetchAll(async (pageToken, maxPageSize) => {
-    const { workspaces, nextPageToken } = await client.listWorkspaces({
-      pageToken,
-      pageSize: maxPageSize,
-    });
+    const { workspaces, nextPageToken } = await client.listWorkspaces(
+      { pageToken, pageSize: maxPageSize },
+      { signal },
+    );
     return [workspaces, nextPageToken];
   });
 
@@ -133,21 +138,26 @@ export async function createProfileWith(
     });
   }
 
-  await withPlatformConfigLock(async () => {
-    const latest = await readPlatformConfig();
-    assertProfileAvailable(latest, options.name);
-    latest.profiles[options.name] = {
-      user: resolvedUser,
-      workspace_id: options.workspaceId,
-      ...(permission === "read" ? { readonly: true } : {}),
-      ...(options.machineUser ? { machine_user: options.machineUser } : {}),
-      ...(options.machineUserOverride === "deny" ? { machine_user_override: "deny" as const } : {}),
-      ...(options.platformUrl ? { platform_url: options.platformUrl } : {}),
-      ...(options.oauth2ClientId ? { oauth2_client_id: options.oauth2ClientId } : {}),
-      ...(options.consoleUrl ? { console_url: options.consoleUrl } : {}),
-    };
-    writePlatformConfig(latest);
-  });
+  await withPlatformConfigLock(
+    async () => {
+      const latest = await readPlatformConfig();
+      assertProfileAvailable(latest, options.name);
+      latest.profiles[options.name] = {
+        user: resolvedUser,
+        workspace_id: options.workspaceId,
+        ...(permission === "read" ? { readonly: true } : {}),
+        ...(options.machineUser ? { machine_user: options.machineUser } : {}),
+        ...(options.machineUserOverride === "deny"
+          ? { machine_user_override: "deny" as const }
+          : {}),
+        ...(options.platformUrl ? { platform_url: options.platformUrl } : {}),
+        ...(options.oauth2ClientId ? { oauth2_client_id: options.oauth2ClientId } : {}),
+        ...(options.consoleUrl ? { console_url: options.consoleUrl } : {}),
+      };
+      writePlatformConfig(latest);
+    },
+    { signal },
+  );
 
   return {
     name: options.name,

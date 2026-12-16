@@ -8,6 +8,7 @@ import { globalArgsApplied } from "#/cli/args/args";
 import { CLIError, isCLIError } from "#/cli/errors/errors";
 import { logger } from "#/cli/ui/logger";
 import { ensureSecretDir } from "./secret-file";
+import { sleep, untilAborted } from "./wait-error";
 
 const MAX_LOCK_AGE_MS = 2 * 60 * 1000;
 const DEFAULT_TIMEOUT_MS = MAX_LOCK_AGE_MS + 30_000;
@@ -40,6 +41,8 @@ type ObservedLock = {
 export type ConfigLockOptions = {
   /** How long to wait for another process to release the lock, in milliseconds. */
   timeoutMs?: number | undefined;
+  /** Stops the wait for the lock; the call then rejects with the signal's reason. */
+  signal?: AbortSignal | undefined;
 };
 
 const heldLocks = new AsyncLocalStorage<ReadonlySet<string>>();
@@ -69,9 +72,13 @@ export async function withConfigLock<T>(
   });
   const queue = previous.then(() => turn);
   localQueues.set(lockPath, queue);
-  await previous;
   try {
-    const nonce = await acquireFileLock(lockPath, options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+    await untilAborted(previous, options.signal);
+    const nonce = await acquireFileLock(
+      lockPath,
+      options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+      options.signal,
+    );
     try {
       return await heldLocks.run(new Set([...(held ?? []), lockPath]), fn);
     } finally {
@@ -79,7 +86,9 @@ export async function withConfigLock<T>(
     }
   } finally {
     releaseLocal();
-    if (localQueues.get(lockPath) === queue) localQueues.delete(lockPath);
+    void queue.then(() => {
+      if (localQueues.get(lockPath) === queue) localQueues.delete(lockPath);
+    });
   }
 }
 
@@ -92,13 +101,18 @@ export function isConfigLockTimeout(error: unknown): boolean {
   return isCLIError(error) && error.code === LOCK_TIMEOUT_CODE;
 }
 
-async function acquireFileLock(lockPath: string, timeoutMs: number): Promise<string> {
+async function acquireFileLock(
+  lockPath: string,
+  timeoutMs: number,
+  signal: AbortSignal | undefined,
+): Promise<string> {
   ensureSecretDir(path.dirname(lockPath));
   const nonce = crypto.randomUUID();
   const startedAt = Date.now();
   let noticeShown = false;
   let delay = 10;
   for (;;) {
+    signal?.throwIfAborted();
     if (tryCreateLock(lockPath, nonce)) return nonce;
     if (reclaimIfStale(lockPath)) continue;
     const waitedMs = Date.now() - startedAt;
@@ -109,7 +123,7 @@ async function acquireFileLock(lockPath: string, timeoutMs: number): Promise<str
       if (globalArgsApplied()) logger.info(notice);
       else logger.debug(notice);
     }
-    await new Promise((resolve) => setTimeout(resolve, delay * (0.5 + Math.random())));
+    await sleep(delay * (0.5 + Math.random()), signal);
     delay = Math.min(delay * 2, MAX_RETRY_DELAY_MS);
   }
 }

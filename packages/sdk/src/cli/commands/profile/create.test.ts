@@ -1,7 +1,16 @@
 import * as fs from "node:fs";
 import { runCommand } from "@politty/zod";
 import * as path from "pathe";
-import { afterEach, aroundEach, beforeEach, describe, expect, test, vi } from "vitest";
+import {
+  afterEach,
+  aroundEach,
+  beforeEach,
+  describe,
+  expect,
+  onTestFinished,
+  test,
+  vi,
+} from "vitest";
 import { readPlatformConfig, writePlatformConfig } from "#/cli/platform/context";
 import { resetKeyringState } from "#/cli/platform/token-store";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
@@ -252,6 +261,27 @@ describe("createProfile with the platform taken from the environment", () => {
 
     expect(created.platformUrl).toBeUndefined();
     expect((await readPlatformConfig()).profiles.myprofile?.platform_url).toBeUndefined();
+  });
+
+  test("stops waiting for the config file another command holds when the signal aborts, writing nothing", async () => {
+    loginOn("platform-user-sub");
+    const heldLock = path.join(configDir, "config.yaml.lock");
+    writeHeldConfigLock(heldLock);
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    setTimeout(() => controller.abort(reason), 50);
+    const release = setTimeout(() => fs.rmSync(heldLock, { force: true }), 400);
+    onTestFinished(() => clearTimeout(release));
+
+    await expect(
+      createProfileWith(deps, {
+        name: "myprofile",
+        user: "platform-user-sub",
+        workspaceId: validUUID,
+        signal: controller.signal,
+      }),
+    ).rejects.toBe(reason);
+    expect((await readPlatformConfig()).profiles).toEqual({});
   });
 
   test("keeps the platform given in the options over the environment", async () => {

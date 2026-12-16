@@ -628,6 +628,7 @@ describe("requests through the operator client", () => {
     stream?: boolean;
     method?: (typeof OperatorService.method)[keyof typeof OperatorService.method];
     clientOptions?: OperatorClientOptions | undefined;
+    signal?: AbortSignal | undefined;
   };
 
   aroundEach(async (runTest) => {
@@ -655,6 +656,7 @@ describe("requests through the operator client", () => {
       header: new Headers(),
       message: {},
       contextValues: createContextValues(),
+      signal: options.signal ?? new AbortController().signal,
     } as unknown as UnaryRequest);
   }
 
@@ -675,6 +677,28 @@ describe("requests through the operator client", () => {
     await callThroughClient("issued-1", server);
 
     expect(sent).toEqual(["Bearer renewed-1"]);
+  });
+
+  test("stops waiting for a renewal when the request's signal aborts, sending nothing", async () => {
+    let renew: (token: string) => void = () => {};
+    const source: AccessTokenSource = {
+      current: () =>
+        new Promise((resolve) => {
+          renew = resolve;
+        }),
+      replaceRejected: async () => undefined,
+    };
+    registerAccessTokenSource("issued-7", source);
+    const server = vi.fn<Next>().mockResolvedValue({ message: {} });
+    const controller = new AbortController();
+    const reason = new Error("stop");
+
+    const calling = callThroughClient("issued-7", server, { signal: controller.signal });
+    controller.abort(reason);
+    setTimeout(() => renew("renewed-7"), 100);
+
+    await expect(calling).rejects.toBe(reason);
+    expect(server).not.toHaveBeenCalled();
   });
 
   test("retries a rejected request once with the replacement token", async () => {

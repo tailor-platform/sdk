@@ -49,6 +49,8 @@ export interface FunctionRunTargetOptions {
   machineUserSource?: MachineUserInputSource | undefined;
   /** Run a scaffolded script even when its schema snapshot no longer matches */
   allowSchemaDrift: boolean;
+  /** Stops the wait for the CLI's config file and for a login token's refresh */
+  signal?: AbortSignal | undefined;
 }
 
 /**
@@ -96,6 +98,7 @@ export async function resolveFunctionRunTarget(
   const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options.profile,
     workspaceId: options.workspaceId,
+    signal: options.signal,
   });
 
   const { authNamespace, machineUser } = await resolveRunMachineUser({
