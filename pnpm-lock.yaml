@@ -449,7 +449,7 @@ snapshots:
 				"chokidar": "5.0.0",
 				"confbox": "0.3.2",
 				"decimal.js": "10.6.0",
-				"es-toolkit": "1.53.2",
+				"es-toolkit": "1.54.0",
 				"find-up-simple": "1.0.1",
 				"get-east-asian-width": "1.7.0",
 				"get-tsconfig": "4.14.7",
@@ -5303,8 +5303,8 @@ snapshots:
 			"integrity": "sha512-poHGpORABojJJucnV9KbOavETW8lBVnphkW77ER5/BQ5Fz7oXSoCNek7IH3vR5nRjdsEz926ibFYX8KtLQmdyw==",
 		},
 
-		"es-toolkit@1.53.2": {
-			"integrity": "sha512-iUqZ+NlwH4jUgRmXZUxFBsV/9762TQEa1O4IXLFBmDEjVHScBytKuseX23I0+v9ShZ5MYxEx6WKNzm6IPnex8g==",
+		"es-toolkit@1.54.0": {
+			"integrity": "sha512-FJGi3boRWj37yPXkjLxSJnz0NZoDrBZbmWFz1EBu4bi57oeiOubUrucPwm4TEF4z5G4RIfD28utqMrXa/evTNQ==",
 		},
 
 		"esbuild@0.28.2": {
