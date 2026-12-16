@@ -30,6 +30,7 @@ const MODEL_CONFIG: DeployMachineConfig = {
 };
 
 const STEPS_PER_RUN = 12;
+const MAX_RUNS_PER_TRACE = 4;
 
 /** A state of the machine as a value. */
 interface MachineState {
@@ -45,7 +46,7 @@ interface MachineState {
   readonly history: Record<string, { here: boolean; shape: string }>[];
 }
 
-function shapeOf(bits: Record<string, boolean>): ModelShape {
+export function shapeOf(bits: Record<string, boolean>): ModelShape {
   const values = [bits.ex ? "X" : undefined, bits.ey ? "Y" : undefined].filter(
     (value): value is string => value !== undefined,
   );
@@ -157,8 +158,10 @@ function seedOf(modelSeed: string, run: number): number {
 
 /**
  * Draw deploys from the machine: each run starts from one random scenario and takes steps until
- * `Done`, which the goal of the specification names so that the run reports its trace.
- * @param count - Number of runs
+ * `Done`, which the goal of the specification names so that the run reports its trace. A run that
+ * starts with a script missing is refused and never reaches `Done`, so it does not count: runs
+ * continue until `count` deploys have run.
+ * @param count - Number of deploys that run to `Done`
  * @param modelSeed - The seed that decides which scenarios the runs draw
  * @returns One trace per distinct scenario the runs drew
  */
@@ -168,7 +171,8 @@ export function simulateMachineTraces(count: number, modelSeed: string): ModelTr
     reaches: [reach<unknown>("done", (state) => at(state, "step").$eq("Done"))],
   });
   const traces = new Map<string, ModelTrace>();
-  for (let run = 0; run < count; run++) {
+  let drawn = 0;
+  for (let run = 0; drawn < count && run < count * MAX_RUNS_PER_TRACE; run++) {
     const report = simulateMachine(reachesDone, {
       runs: 1,
       steps: STEPS_PER_RUN,
@@ -177,6 +181,7 @@ export function simulateMachineTraces(count: number, modelSeed: string): ModelTr
     });
     const trace = report.reached?.[0]?.trace;
     if (!trace) continue;
+    drawn++;
     const modelTrace = modelTraceOf(
       trace.start as unknown as MachineState,
       trace.steps.map((step) => step.after as unknown as MachineState),

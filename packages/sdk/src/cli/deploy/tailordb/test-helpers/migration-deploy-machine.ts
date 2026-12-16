@@ -30,6 +30,7 @@ const STEP_LABELS: Record<string, string> = {
   Held: "waiting for the deploy to end",
   Done: "done",
   RolledBack: "rolled back",
+  Refused: "refused",
 };
 
 export type MaintenanceMode = "DuringMigrations" | "DuringDeploy" | "Off";
@@ -72,6 +73,18 @@ export const SHAPES: readonly Record<ShapeKey, boolean>[] = [false, true].flatMa
 export const shapeName = (shape: Record<ShapeKey, boolean>) => `s${bits(shape)}`;
 const SHAPE_NAMES = SHAPES.map(shapeName) as [string, ...string[]];
 const SLOT_NAMES = ["absent", ...SHAPE_NAMES] as [string, ...string[]];
+
+const shapeLabel = (shape: Record<ShapeKey, boolean>) => {
+  const field = shape.fp
+    ? `field${shape.fr || shape.fu ? ` (${[shape.fr && "required", shape.fu && "unique"].filter(Boolean).join(", ")})` : ""}`
+    : "no field";
+  const values = [shape.ex && "X", shape.ey && "Y"].filter(Boolean);
+  return values.length > 0 ? `${field}, enum ${values.join("+")}` : field;
+};
+const SHAPE_LABELS = Object.fromEntries(
+  SHAPES.map((shape) => [shapeName(shape), shapeLabel(shape)]),
+);
+const SLOT_LABELS = { absent: "table absent", ...SHAPE_LABELS };
 
 const shapeOfName = (name: c.LooseTerm): Shape =>
   Object.fromEntries(
@@ -152,14 +165,15 @@ export function buildDeployMachine(config: DeployMachineConfig) {
   const perTable = (schema: c.Schema<unknown>) => c.fields(byTable(() => schema));
   const HistorySchema =
     slotMode === "pair"
-      ? perTable(c.object({ here: Bool, shape: c.enum(SHAPE_NAMES) }))
-      : perTable(c.enum(SLOT_NAMES));
+      ? perTable(c.object({ here: Bool, shape: c.enum(SHAPE_NAMES, { labels: SHAPE_LABELS }) }))
+      : perTable(c.enum(SLOT_NAMES, { labels: SLOT_LABELS }));
   const stepNames = [
     "Start",
     "Script",
     "Commit",
     "Held",
     "Done",
+    "Refused",
     ...(config.failure ? ["RolledBack"] : []),
   ] as [string, ...string[]];
   const drawn = {
@@ -179,7 +193,10 @@ export function buildDeployMachine(config: DeployMachineConfig) {
       })
       .describe("how long the namespace is restricted"),
     fresh: Bool.describe("whether the workspace started with no tables"),
-    history: c.array(HistorySchema).length(N + 1),
+    history: c
+      .array(HistorySchema)
+      .length(N + 1)
+      .describe("the table shape at each checkpoint"),
     opt: c.array(Bool).length(N).describe("whether each migration ships a script"),
   };
   const derived = {
@@ -207,15 +224,6 @@ export function buildDeployMachine(config: DeployMachineConfig) {
     byTable((table) => decodeSlot(at(state, table), slotMode));
   const readRecords = (state: c.LooseTerm) => readFlagged("rec", state) as Records;
 
-  const sameSchema = (before: Schema, after: Schema): Truth =>
-    and(
-      ...TABLES.flatMap((table) => [
-        iff(before[table]!.here, after[table]!.here),
-        ...SHAPE_KEYS.map((key) =>
-          implies(before[table]!.here, iff(before[table]![key], after[table]![key])),
-        ),
-      ]),
-    );
   const breaking = (before: Schema, after: Schema): Truth =>
     or(
       ...TABLES.map((table) =>
@@ -255,12 +263,24 @@ export function buildDeployMachine(config: DeployMachineConfig) {
       c.TermOf<number>,
       c.TermOf<number>,
     ];
-    const historyAt = (index: c.TermOf<number>) => readHistory(nth(at(state, "history"), index));
+    const historyAt = (index: c.TermOf<number> | number) =>
+      readHistory(nth(at(state, "history"), index));
     const current = readSchema(at(state, "tables"));
     const held = readRecords(at(state, "records"));
     const failing: Truth = config.failure ? at(command, "op").$eq("fail") : false;
     const mode = (name: string) => at(state, "maintenance").$eq(name);
     const stepIs = (name: string) => at(state, "step").$eq(name);
+    const missingScript = (i: number): Truth =>
+      and(
+        n.$gte(i),
+        cp.$lt(i),
+        not(nth(at(state, "opt"), i - 1).$eq(true)),
+        breaking(historyAt(i - 1), historyAt(i)),
+      );
+    const refusedAtStart = and(
+      stepIs("Start"),
+      or(...Array.from({ length: N }, (_, i) => missingScript(i + 1))),
+    );
 
     interface Next {
       step: string;
@@ -274,11 +294,7 @@ export function buildDeployMachine(config: DeployMachineConfig) {
     const enter = (guard: Truth, from: c.TermOf<number>) => {
       const before = historyAt(from);
       const after = historyAt(from.$plus(1));
-      const hasScript = or(
-        nth(at(state, "opt"), from).$eq(true),
-        sameSchema(before, after),
-        breaking(before, after),
-      );
+      const hasScript = nth(at(state, "opt"), from).$eq(true);
       const during = c.mutationSite(SITES.script, duringScript(before, after), {
         before,
         after,
@@ -317,7 +333,7 @@ export function buildDeployMachine(config: DeployMachineConfig) {
       });
     };
 
-    enter(stepIs("Start"), cp);
+    enter(and(stepIs("Start"), not(refusedAtStart)), cp);
     const before = historyAt(idx.$minus(1));
     const after = historyAt(idx);
     const shown = atCommit(before, after);
@@ -398,6 +414,16 @@ export function buildDeployMachine(config: DeployMachineConfig) {
     settle(and(isLast, mode("DuringDeploy")), "Held", true);
     settle(and(isLast, not(mode("DuringDeploy"))), "Done", false);
     settle(stepIs("Held"), "Done", false);
+    branches.push({
+      when: refusedAtStart,
+      next: {
+        step: "Refused",
+        idx: null,
+        tables: current,
+        restricted: at(state, "restricted").$eq(true),
+        records: held,
+      },
+    });
 
     const flags = (keys: readonly string[], of: Record<string, Truth>) =>
       Object.fromEntries(keys.map((key) => [key, emit(of[key]!)]));
