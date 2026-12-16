@@ -27,7 +27,7 @@
     "publint": "publint --strict"
   },
   "dependencies": {
-    "@ast-grep/napi": "0.51.3",
+    "@ast-grep/napi": "0.51.4",
     "@politty/zod": "0.10.0",
     "diff": "9.0.0",
     "get-tsconfig": "4.14.7",
