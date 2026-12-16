@@ -152,6 +152,7 @@ vi.mock(import("./secret-manager"), async (original) => ({
   planSecretManager: async () => mocks.results.secretManager,
 }));
 import { errorToJson } from "#/cli/errors/error-json";
+import { CLIError } from "#/cli/errors/errors";
 import { reportWarning } from "#/cli/errors/warnings";
 import { promptAppIdMove } from "./app-id-move-prompt";
 import {
@@ -790,6 +791,69 @@ describe("deploy() for API callers", () => {
         context: { namespace: "main-db", migrationNumber: 2 },
       },
     ]);
+  });
+
+  test("rejects with the signal's reason before loading anything when the signal already aborted", async () => {
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    controller.abort(reason);
+
+    await expect(deploy({ validate: false, signal: controller.signal })).rejects.toBe(reason);
+    expect(mocks.loadDeployConfigs).not.toHaveBeenCalled();
+  });
+
+  test("stops before applying a plan when the signal aborts while it confirms", async () => {
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    deleteOrderTable();
+
+    await expect(
+      deploy({
+        validate: false,
+        signal: controller.signal,
+        confirm: () => {
+          controller.abort(reason);
+          return true;
+        },
+      }),
+    ).rejects.toBe(reason);
+    expect(mocks.apply).not.toHaveBeenCalled();
+  });
+
+  test("rejects with the signal's reason when it stops a step, returning what the step left as deployAborted", async () => {
+    using _logger = silenceLogger("warn", "log");
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    mocks.apply.mockImplementationOnce(async () => {
+      controller.abort(reason);
+      throw CLIError({
+        code: "MIGRATION_OUTCOME_UNKNOWN",
+        message: "Lost track of migration main-db/0002 while it ran: stop",
+        suggestion: "Run `tailor workflow executions` until its execution has finished.",
+        context: { namespace: "main-db", migrationNumber: 2, workflowName: "wf" },
+      });
+    });
+
+    const rejection = await deploy({ validate: false, signal: controller.signal }).catch(
+      (error: unknown) => error,
+    );
+
+    expect(rejection).toBe(reason);
+    expect(errorToJson(rejection).error.context).toEqual({
+      warnings: [
+        {
+          type: "deployAborted",
+          message: "Lost track of migration main-db/0002 while it ran: stop",
+          suggestion: "Run `tailor workflow executions` until its execution has finished.",
+          context: {
+            error: expect.objectContaining({
+              code: "MIGRATION_OUTCOME_UNKNOWN",
+              context: { namespace: "main-db", migrationNumber: 2, workflowName: "wf" },
+            }),
+          },
+        },
+      ],
+    });
   });
 
   const IDP_WARNING = {

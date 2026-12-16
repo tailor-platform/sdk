@@ -12,6 +12,7 @@ import { deployStaticWebsite, staticWebsiteDeployTimeoutError } from "../staticw
 import { sourceApplicationName, type BuiltDeploymentTarget } from "./deployment-target";
 import { execPluginCommand } from "./plugin-exec";
 import { reportDeployProgress } from "./progress";
+import { deploySignal } from "./signal";
 import type {
   DeployedApplication,
   DeployedContext,
@@ -186,6 +187,7 @@ async function publishStaticWebsite(
     deployStaticWebsite(client, workspaceId, name, resolved, {
       onProgress: (upload) =>
         reportDeployProgress({ type: "staticWebsiteUploadProgress", staticWebsite: name, upload }),
+      signal: deploySignal(),
     }),
     10 * 60_000,
     staticWebsiteDeployTimeoutError,
@@ -333,6 +335,14 @@ export async function runDeployedHooks(
   const applications = deployed.flatMap((entry) => entry.applications);
   const outputs: DeployedHookOutput[] = [];
   for (const [position, entry] of hooks.entries()) {
+    const signal = deploySignal();
+    if (signal?.aborted) {
+      throw deployedHookFailure(
+        "the deploy stopped before the remaining onDeployed hooks ran",
+        signal.reason,
+        hooks.slice(position).map((next) => deployedHookLabel(next.ref)),
+      );
+    }
     const { target, index, plugin, hook, ref } = entry;
     const deployedTarget = assertDefined(deployed[index], "Deployed target missing");
     try {

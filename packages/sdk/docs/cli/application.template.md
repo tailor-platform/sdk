@@ -75,6 +75,10 @@ lists them in `context.confirmations`. Where `tailor deploy` asks whether an app
 asks which workspace to deploy to or whether to create one: where `tailor deploy` would ask at a
 terminal, it stops with the error `tailor deploy` gives outside one, such as
 `WORKSPACE_SELECTION_REQUIRED` (pass `workspaceId`).
+Pass `signal` to stop the deploy at its next step: it rejects with the signal's reason. A TailorDB
+migration run it was waiting for goes on, so the next deploy stops until the run is settled; the
+reason's `errorToJson(reason).error.context.warnings` then lists a `deployAborted` warning with
+how to settle it.
 
 **Build Only:**
 

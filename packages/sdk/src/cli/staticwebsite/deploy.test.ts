@@ -2,8 +2,10 @@ import * as fs from "node:fs";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { describe, expect, test } from "vitest";
+import { collectWarnings } from "#/cli/errors/warnings";
 import { captureStderr, captureStdoutStream } from "#/cli/test-helpers/capture-output";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { assertDefined } from "#/utils/assert";
 import { deployStaticWebsite, type StaticWebsiteDeployProgressEvent } from "./deploy";
 
 function siteClient() {
@@ -149,5 +151,43 @@ describe("deployStaticWebsite", () => {
 
     expect(result).toEqual({ url: "https://site.example", fileCount: 2, skippedFiles: [] });
     expect(uploaded.map((file) => file.path).toSorted()).toEqual(["assets/app.css", "index.html"]);
+  });
+
+  test("returns the warning about a directory without files to collectWarnings()", async () => {
+    using tmp = tempDir("static-website-deploy-");
+    using _stderr = captureStderr();
+
+    const { warnings } = await collectWarnings(() =>
+      deployStaticWebsite(siteClient(), "ws-1", "site", tmp.dir),
+    );
+
+    expect(warnings).toEqual([
+      {
+        type: "staticWebsiteFilesNotFound",
+        message: `No files found under ${tmp.dir}`,
+        context: { name: "site", directory: tmp.dir },
+      },
+    ]);
+  });
+
+  test("stops before the next upload and publishes nothing when the signal aborts", async () => {
+    using tmp = tempDir("static-website-deploy-");
+    for (let file = 0; file < 8; file++) {
+      fs.writeFileSync(path.join(tmp.dir, `page-${file}.html`), "<html></html>");
+    }
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    const client = siteClient();
+    const upload = assertDefined(client.uploadFile.getMockImplementation(), "upload mock");
+    client.uploadFile.mockImplementation(async (...args) => {
+      controller.abort(reason);
+      return await upload(...args);
+    });
+
+    await expect(
+      deployStaticWebsite(client, "ws-1", "site", tmp.dir, { signal: controller.signal }),
+    ).rejects.toBe(reason);
+    expect(client.uploadFile.mock.calls.length).toBeLessThan(8);
+    expect(client.publishDeployment).not.toHaveBeenCalled();
   });
 });

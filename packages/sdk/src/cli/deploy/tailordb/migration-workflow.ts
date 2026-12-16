@@ -23,7 +23,7 @@ import {
 import { CLIError, formatCommandHint } from "#/cli/errors/errors";
 import { joinFunctionLogMessages } from "#/cli/function/function-execution";
 import { getOrNull } from "#/cli/platform/client";
-import { formatWaitError } from "#/cli/platform/wait-error";
+import { formatWaitError, sleep } from "#/cli/platform/wait-error";
 import {
   formatNamespaceMigrationHint,
   migrationSelectionArgs,
@@ -107,6 +107,8 @@ export interface LongRunningMigrationOptions {
    * when the run finished, with whether any job was seen running the script.
    */
   onRunEvent?: ((event: MigrationRunEvent) => void) | undefined;
+  /** Stops the waits for the run; the run goes on, so its outcome is then unknown. */
+  signal?: AbortSignal | undefined;
 }
 
 export interface MainMigrationWorkflowOptions extends LongRunningMigrationOptions {
@@ -237,6 +239,7 @@ async function pollUntilTerminal(
   workspaceId: string,
   executionId: string,
   pollInterval: number,
+  signal: AbortSignal | undefined,
   options: PollExecutionOptions = {},
 ): Promise<WorkflowExecution> {
   return await pollTemporaryWorkflowExecution({
@@ -245,7 +248,7 @@ async function pollUntilTerminal(
     executionId,
     pollInterval,
     subject: "Migration",
-    signal: undefined,
+    signal,
     options,
   });
 }
@@ -332,6 +335,7 @@ export async function executeMigrationAsWorkflow(
         name,
         executionIdsBeforeStart,
         pollInterval,
+        options.signal,
       );
     } catch (lookupError) {
       lookupFailure = `\nListing its executions failed: ${formatWaitError(lookupError)}`;
@@ -381,6 +385,7 @@ const START_LOOKUP_ATTEMPTS = 5;
  * @param name - Shared resource name
  * @param executionIdsBeforeStart - Executions listed before the start, which it did not create
  * @param pollInterval - Wait between lookups in milliseconds
+ * @param signal - Stops the lookups
  * @returns The newest execution that was not listed before the start, if one is listed
  */
 async function findStartedExecution(
@@ -389,9 +394,10 @@ async function findStartedExecution(
   name: string,
   executionIdsBeforeStart: ReadonlySet<string>,
   pollInterval: number,
+  signal: AbortSignal | undefined,
 ): Promise<WorkflowExecution | undefined> {
   for (let attempt = 1; attempt <= START_LOOKUP_ATTEMPTS; attempt++) {
-    if (attempt > 1) await new Promise((resolve) => setTimeout(resolve, pollInterval));
+    if (attempt > 1) await sleep(pollInterval, signal);
     try {
       const started = (await listTemporaryWorkflowExecutions(client, workspaceId, name)).find(
         (execution) => !executionIdsBeforeStart.has(execution.id),
@@ -514,28 +520,36 @@ async function observeRun(
   };
   onRunEvent?.({ type: "waiting", at: performance.now() });
 
-  const execution = await pollUntilTerminal(client, workspaceId, executionId, pollInterval, {
-    onPollFailed: () => report("unknown"),
-    onActive: async (active) => {
-      let next: RunState = "waiting";
-      for (const job of active.jobExecutions) {
-        if (job.status !== WorkflowJobExecution_Status.RUNNING || !params.runsScript(job)) continue;
-        const id = job.executionId;
-        if (!started.has(id)) {
-          const logged = id ? await hasLoggedScriptStart(client, workspaceId, id) : undefined;
-          if (logged) started.add(id);
-          else if (logged === undefined) next = "unknown";
+  const execution = await pollUntilTerminal(
+    client,
+    workspaceId,
+    executionId,
+    pollInterval,
+    options.signal,
+    {
+      onPollFailed: () => report("unknown"),
+      onActive: async (active) => {
+        let next: RunState = "waiting";
+        for (const job of active.jobExecutions) {
+          if (job.status !== WorkflowJobExecution_Status.RUNNING || !params.runsScript(job))
+            continue;
+          const id = job.executionId;
+          if (!started.has(id)) {
+            const logged = id ? await hasLoggedScriptStart(client, workspaceId, id) : undefined;
+            if (logged) started.add(id);
+            else if (logged === undefined) next = "unknown";
+          }
+          if (started.has(id)) {
+            next = "running";
+            break;
+          }
         }
-        if (started.has(id)) {
-          next = "running";
-          break;
-        }
-      }
-      report(next);
-      onRunEvent?.({ type: "polled", at: performance.now(), execution: active });
-      await params.onActive?.(active);
+        report(next);
+        onRunEvent?.({ type: "polled", at: performance.now(), execution: active });
+        await params.onActive?.(active);
+      },
     },
-  });
+  );
   const finishedAt = performance.now();
 
   let outcomes = await collectJobOutcomes(client, workspaceId, execution, params);
@@ -543,8 +557,10 @@ async function observeRun(
     started.size === 0 &&
     !outcomes.scriptStarted &&
     execution.status === WorkflowExecution_Status.SUCCESS;
-  for (let reread = 0; reread < START_LOG_REREADS && startLogPending(); reread++) {
-    await new Promise((resolve) => setTimeout(resolve, Math.min(pollInterval, 1000)));
+  const aborted = () => options.signal?.aborted ?? false;
+  for (let reread = 0; reread < START_LOG_REREADS && startLogPending() && !aborted(); reread++) {
+    await sleep(Math.min(pollInterval, 1000), options.signal).catch(() => {});
+    if (aborted()) break;
     outcomes = await collectJobOutcomes(client, workspaceId, execution, params);
   }
   onRunEvent?.({

@@ -6,6 +6,7 @@ import {
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { assertDefined } from "#/utils/assert";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { writeMetadataLabelsDirect } from "../label";
 import {
@@ -485,6 +486,33 @@ describe("executeMigrationStepsAsWorkflow", () => {
       executionId: "exec-new",
     });
     expect(result.error).toContain("network down");
+    expect(calls.slice(calls.indexOf("startWorkflow"))).not.toContain("deleteWorkflow");
+  });
+
+  test("stops waiting for the run when the signal aborts, as a lost run whose steps may have committed", async () => {
+    const { client, calls } = createStepsClient({
+      run: {
+        statuses: [WorkflowExecution_Status.RUNNING, WorkflowExecution_Status.SUCCESS],
+        jobs: ALL_STEPS_SUCCEEDED,
+      },
+    });
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    const poll = assertDefined(client.getWorkflowExecution.getMockImplementation(), "poll mock");
+    client.getWorkflowExecution.mockImplementation(async (...args) => {
+      controller.abort(reason);
+      return await poll(...args);
+    });
+
+    const result = await run(client, { signal: controller.signal });
+
+    expect(result).toMatchObject({
+      success: false,
+      stepsMayHaveCommitted: true,
+      runEnded: false,
+      executionId: "exec-new",
+    });
+    expect(client.getWorkflowExecution).toHaveBeenCalledTimes(1);
     expect(calls.slice(calls.indexOf("startWorkflow"))).not.toContain("deleteWorkflow");
   });
 

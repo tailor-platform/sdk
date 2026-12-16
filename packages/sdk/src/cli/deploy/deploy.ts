@@ -5,8 +5,14 @@ import { readBooleanEnv } from "#/cli/args/env-vars";
 import { getDistDir } from "#/cli/bundler/dist-dir";
 import { type LoadedConfigFile, tailorDBTypeNameGroupsOf } from "#/cli/config/config-loader";
 import { beginUserModuleRun } from "#/cli/config/user-modules";
+import { errorToJson } from "#/cli/errors/error-json";
 import { CLIError, internalError } from "#/cli/errors/errors";
-import { type CLIWarning, collectWarnings, recordWarning } from "#/cli/errors/warnings";
+import {
+  type CLIWarning,
+  collectWarnings,
+  recordWarning,
+  reportWarning,
+} from "#/cli/errors/warnings";
 import { getOrNull, isRequestFailure, type OperatorClient } from "#/cli/platform/client";
 import { type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { type ConfigServices } from "#/cli/services/application";
@@ -112,6 +118,7 @@ import { planPipeline } from "./resolver";
 import { assertResourcesNotInUse } from "./resources-in-use";
 import { type ConfirmDeployPlan, confirmationReview, type ReviewDeployPlan } from "./review";
 import { planSecretManager } from "./secret-manager";
+import { deploySignal, withDeploySignal } from "./signal";
 import { planStaticWebsite } from "./staticwebsite";
 import { planTailorDB } from "./tailordb";
 import { planTailorDBReplication } from "./tailordb-replication";
@@ -208,6 +215,16 @@ export interface DeployOptions {
    * as a warning, once per call, and does not change what the deploy does or returns.
    */
   onProgress?: ((event: DeployProgressEvent) => void) | undefined;
+  /**
+   * Stops the deploy at its next step, rejecting with the signal's reason. A wait stops at once:
+   * for another deploy's secrets state file lock, for the CLI's config file, and for a TailorDB
+   * migration run, which goes on, so the next deploy stops until it is settled. A request in
+   * flight and a running `onDeployed` hook finish first. When the stop leaves something for the
+   * caller to settle, such as that migration run, the reason's `--json` form (see `errorToJson`)
+   * lists it under `context.warnings` as `deployAborted` when the reason is an `Error`; it is
+   * printed either way.
+   */
+  signal?: AbortSignal | undefined;
 }
 
 /** What a deploy run reads from its options once the deprecated names are mapped to theirs. */
@@ -849,6 +866,7 @@ type MigrationNoticeWarning = CLIWarning<"migrationNotice">;
 
 /** Type definitions the deploy could not generate for a config; the deploy goes on without them. */
 type TypeDefinitionsFailedWarning = CLIWarning<"typeDefinitionsFailed">;
+type DeployAbortedWarning = CLIWarning<"deployAborted">;
 
 /** An app id the deploy wrote to `.github/tailor.lock` or a config, as `onProgress` reported it. */
 type AppIdChange = Extract<
@@ -987,11 +1005,27 @@ export async function runDeploy(
     }
     onProgress(event);
   };
-  const { value: result, warnings } = await collectWarnings(() =>
-    withDeployProgress(listener, () =>
-      deployInternal(deps, options, adapter, internalContext, reports),
-    ),
-  );
+  const { signal } = options;
+  const { value: result, warnings } = await collectWarnings(async () => {
+    try {
+      return await withDeploySignal(signal, () =>
+        withDeployProgress(listener, () =>
+          deployInternal(deps, options, adapter, internalContext, reports),
+        ),
+      );
+    } catch (error) {
+      if (!signal?.aborted || error === signal.reason) throw error;
+      const { error: stopped } = errorToJson(error);
+      const { message, suggestion } = stopped;
+      reportWarning({
+        type: "deployAborted",
+        message: typeof message === "string" ? message : String(error),
+        ...(typeof suggestion === "string" ? { suggestion } : {}),
+        context: { error: stopped },
+      } satisfies DeployAbortedWarning);
+      throw signal.reason;
+    }
+  });
   return withRunWarnings(result, warnings);
 }
 
@@ -1020,6 +1054,7 @@ async function deployInternal(
     // Before the first config load, so this run re-evaluates user modules
     // instead of reusing another run's cached ones, and is judged on the keys
     // it declares rather than on ones an earlier failed run left behind.
+    deploySignal()?.throwIfAborted();
     beginUserModuleRun();
     beginWaitPointScope();
 
@@ -1045,6 +1080,7 @@ async function deployInternal(
           }
         : { configPath: entry.workspace.path },
     );
+    deploySignal()?.throwIfAborted();
     const workspace = buildOnly
       ? undefined
       : await resolveDeployWorkspace(deps, {
@@ -1223,6 +1259,7 @@ async function deployInternal(
       missingDependentApps,
       pendingDeployedHooks,
     });
+    deploySignal()?.throwIfAborted();
 
     if (dryRun) {
       return { status: "dryRun", ...reviewedPlan };
@@ -1266,6 +1303,7 @@ async function deployInternal(
         deployments: rebuilt.deployments,
         confirmedDeployments: deployments,
       });
+      deploySignal()?.throwIfAborted();
       applied = await applyRemainingResources(client, rebuilt.deployments);
     } else {
       applied = await applyRemainingResources(client, deployments);
@@ -1311,6 +1349,7 @@ async function deployInternal(
       : [];
     if (labelRejections.length > 0) throw applicationLabelLimitError(labelRejections);
 
+    deploySignal()?.throwIfAborted();
     const reclaimedRuns = (
       await reclaimFinishedWorkflowRuns({
         client,

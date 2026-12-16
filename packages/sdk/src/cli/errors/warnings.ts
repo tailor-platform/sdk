@@ -47,6 +47,7 @@ type WarningContexts = CheckedWarningContexts<{
   configIdNotInLock: { lockKey: string; configPath: string };
   configIdNotRemoved: { lockKey: string; configPath: string };
   deleteSkippedStillReferenced: { resourceType: string; name: string };
+  deployAborted: { error: WarningError };
   downstreamExecutionNotTracked: {
     executor: string;
     jobId: string;
@@ -150,6 +151,7 @@ type WarningContexts = CheckedWarningContexts<{
     patterns: string[];
   };
   startedJobsNotRun: { job?: string | undefined };
+  staticWebsiteFilesNotFound: { name: string; directory: string };
   staticWebsiteLookupFailed: StaticWebsiteUrlContext & { error: string };
   staticWebsiteNotFound: StaticWebsiteUrlContext;
   staticWebsiteUrlNotAssigned: StaticWebsiteUrlContext;

@@ -8,7 +8,8 @@ import { globalArgsApplied } from "#/cli/args/args";
 import { CLIError, isCLIError } from "#/cli/errors/errors";
 import { logger } from "#/cli/ui/logger";
 import { ensureSecretDir } from "./secret-file";
-import { sleep, untilAborted } from "./wait-error";
+import { TurnQueue } from "./turn-queue";
+import { sleep } from "./wait-error";
 
 const MAX_LOCK_AGE_MS = 2 * 60 * 1000;
 const DEFAULT_TIMEOUT_MS = MAX_LOCK_AGE_MS + 30_000;
@@ -46,7 +47,7 @@ export type ConfigLockOptions = {
 };
 
 const heldLocks = new AsyncLocalStorage<ReadonlySet<string>>();
-const localQueues = new Map<string, Promise<void>>();
+const localTurns = new TurnQueue();
 
 /**
  * Run a callback while holding an exclusive lock that every process on this host respects.
@@ -65,15 +66,7 @@ export async function withConfigLock<T>(
   const held = heldLocks.getStore();
   if (held?.has(lockPath)) return await fn();
 
-  const previous = localQueues.get(lockPath) ?? Promise.resolve();
-  let releaseLocal = () => {};
-  const turn = new Promise<void>((resolve) => {
-    releaseLocal = resolve;
-  });
-  const queue = previous.then(() => turn);
-  localQueues.set(lockPath, queue);
-  try {
-    await untilAborted(previous, options.signal);
+  return await localTurns.run(lockPath, options.signal, async () => {
     const nonce = await acquireFileLock(
       lockPath,
       options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
@@ -84,12 +77,7 @@ export async function withConfigLock<T>(
     } finally {
       releaseFileLock(lockPath, nonce);
     }
-  } finally {
-    releaseLocal();
-    void queue.then(() => {
-      if (localQueues.get(lockPath) === queue) localQueues.delete(lockPath);
-    });
-  }
+  });
 }
 
 /**

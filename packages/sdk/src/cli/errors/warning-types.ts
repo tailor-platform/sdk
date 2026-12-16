@@ -53,6 +53,10 @@ export const cliWarningTypes = {
     description:
       "`tailor deploy` or `tailor remove` left a workflow or workflow job in place because something still references it. `context.resourceType` and `context.name` name it.",
   },
+  deployAborted: {
+    description:
+      "`deploy()` stopped when its signal aborted, and the step it stopped left something to settle, such as a TailorDB migration run that may still be running. `context.error` holds what that step would have thrown, in the form `--json` prints an error, whose `suggestion` says how to settle it.",
+  },
   downstreamExecutionNotTracked: {
     description:
       "`watchExecutorJob()`, or `tailor executor jobs --wait` or `tailor executor trigger --wait`, could not follow the workflow or function execution an executor job started, so the result leaves its status out. `context.executor` and `context.jobId` name the job, `context.target` (`workflow` or `function`) and `context.executionId` the execution, and `context.error` holds the failure in the form `--json` prints an error.",
@@ -240,6 +244,10 @@ export const cliWarningTypes = {
   startedJobsNotRun: {
     description:
       "`tailor function run`, or a run of `runFunctionWatch()`, ran only the body of a workflow job, without the jobs it starts with `.start()`. `context.job` names the job.",
+  },
+  staticWebsiteFilesNotFound: {
+    description:
+      "a static website deploy found no files to upload. `context.name` names the static website and `context.directory` the directory it read.",
   },
   staticWebsiteLookupFailed: {
     description:
