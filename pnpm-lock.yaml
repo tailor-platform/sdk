@@ -459,7 +459,7 @@ snapshots:
 				"globals": "17.15.0",
 				"inflection": "3.0.2",
 				"kysely": "0.29.9",
-				"lines-db": "0.19.5",
+				"lines-db": "0.19.6",
 				"mime-types": "3.0.2",
 				"open": "11.0.4",
 				"oxc-parser": "0.162.0",
@@ -618,7 +618,7 @@ snapshots:
 			"dependencies": {
 				"@lines-db/studio": "0.17.0",
 				"@politty/zod": "0.10.0",
-				"lines-db": "0.19.5",
+				"lines-db": "0.19.6",
 				"open": "11.0.4",
 				"pathe": "2.0.3",
 				"pkg-types": "2.4.0",
@@ -2268,7 +2268,7 @@ snapshots:
 			"peerDependencies": {
 				"lines-db": {
 					"specifier": "^0.19.5",
-					"version": "0.19.5",
+					"version": "0.19.6",
 				},
 				"react": {
 					"specifier": ">=19",
@@ -6509,8 +6509,8 @@ snapshots:
 			},
 		},
 
-		"lines-db@0.19.5": {
-			"integrity": "sha512-nppZSwYjGYqK32L4KjClKMa9eWlsz5eUS/KYly08b/iB0VOg83fkOFsJWwtJz6z2n9xUoXsaoE9Mc7JIMggrzw==",
+		"lines-db@0.19.6": {
+			"integrity": "sha512-69UFdi1yBIspUzeFQleJluuv7xmZtS4u1Ppnm4GzOpGVwhftiP7CcyWjKYEPvgpIyzeszR9p9zgprQz43SZ5yA==",
 			"engines": {"node": ">=22.18.0"},
 			"hasBin": true,
 			"peerDependencies": {
