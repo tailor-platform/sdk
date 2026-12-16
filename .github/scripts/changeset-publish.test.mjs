@@ -361,11 +361,10 @@ for (const unconfirmed of [[], [seed]]) {
     assert.match(text, /Release <https:\/\/example.com\/run\|succeeded>/);
     assert.match(text, /sdk-plugin-seed@0\.6\.1/);
     if (unconfirmed.length) {
-      assert.match(
-        text,
-        /npm での公開確認はまだ取れていません: @tailor-platform\/sdk-plugin-seed@0\.6\.1/,
-      );
+      assert.match(text, /^:warning: <[^|>]+\|@tailor-platform\/sdk-plugin-seed@0\.6\.1>$/m);
+      assert.match(text, /:warning: marks packages whose npm publication is not confirmed yet/);
     } else {
+      assert.match(text, /^• <[^|>]+\|@tailor-platform\/sdk-plugin-seed@0\.6\.1>$/m);
       assert.doesNotMatch(text, /:warning:/);
     }
   });
