@@ -63,6 +63,7 @@ describe("Spinner", () => {
       expect(stream.output).toContain("\x1B[?25l");
       // Visible content includes the text
       expect(stripVTControlCharacters(stream.output)).toContain("loading");
+      spinner.stop();
     });
 
     test("text setter updates rendered content on next frame", () => {
@@ -154,14 +155,59 @@ describe("Spinner", () => {
       spinner.stop();
     });
 
-    test("SIGINT clears the spinner line and restores the cursor", () => {
-      const { stream } = createStartedSpinner({ isTTY: true, columns: 80 });
-      // Trigger our SIGINT handler without actually killing the process
-      process.emit("SIGINT");
-      // Spinner cleared its drawn line and restored the cursor, leaving the
-      // cursor at column 0 of the cleared line for any subsequent output.
-      expect(stream.output).toContain("\x1B[2K");
-      expect(stream.output).toContain("\x1B[?25h");
+    test("SIGINT clears the spinner line, restores the cursor, and re-raises the signal nothing else handles", () => {
+      const kill = vi.spyOn(process, "kill").mockImplementation(() => true);
+      try {
+        const { stream } = createStartedSpinner({ isTTY: true, columns: 80 });
+        process.emit("SIGINT");
+        // Spinner cleared its drawn line and restored the cursor, leaving the
+        // cursor at column 0 of the cleared line for any subsequent output.
+        expect(stream.output).toContain("\x1B[2K");
+        expect(stream.output).toContain("\x1B[?25h");
+        expect(kill).toHaveBeenCalledWith(process.pid, "SIGINT");
+      } finally {
+        kill.mockRestore();
+      }
+    });
+
+    test("leaves SIGINT to the process's own listener", () => {
+      const kill = vi.spyOn(process, "kill").mockImplementation(() => true);
+      const ownListener = vi.fn();
+      process.on("SIGINT", ownListener);
+      try {
+        const { stream } = createStartedSpinner({ isTTY: true, columns: 80 });
+        process.emit("SIGINT");
+        expect(stream.output).toContain("\x1B[?25h");
+        expect(ownListener).toHaveBeenCalledOnce();
+        expect(kill).not.toHaveBeenCalled();
+      } finally {
+        process.off("SIGINT", ownListener);
+        kill.mockRestore();
+      }
+    });
+
+    test("removes its SIGINT, SIGTERM, and exit listeners once the last active spinner stops", async () => {
+      vi.resetModules();
+      const { Spinner: FreshSpinner } = await import("./spinner");
+      const listenerCounts = () =>
+        (["SIGINT", "SIGTERM", "exit"] as const).map((event) => process.listenerCount(event));
+      const before = listenerCounts();
+      const first = new FreshSpinner({
+        stream: createFakeStream({ isTTY: true, columns: 80 }) as unknown as NodeJS.WriteStream,
+      });
+      const second = new FreshSpinner({
+        stream: createFakeStream({ isTTY: true, columns: 80 }) as unknown as NodeJS.WriteStream,
+      });
+
+      first.start("first");
+      second.start("second");
+      expect(listenerCounts()).toEqual(before.map((count) => count + 1));
+
+      first.succeed("first");
+      expect(listenerCounts()).toEqual(before.map((count) => count + 1));
+
+      second.stop();
+      expect(listenerCounts()).toEqual(before);
     });
 
     test("redacts registered secrets from rendered frames", () => {

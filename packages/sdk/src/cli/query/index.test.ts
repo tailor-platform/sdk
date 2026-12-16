@@ -156,10 +156,143 @@ describe("query", () => {
     });
   });
 
-  test("resolves namespace from SQL type names when multiple namespaces exist", async () => {
+  test.each([
+    { engine: "sql" as const, query: 'select * from "User";' },
+    { engine: "gql" as const, query: "{ viewer { id } }" },
+  ])("passes the signal to the requests of the $engine query", async ({ engine, query: text }) => {
+    const { executeScript } = await import("#/cli/function/script-executor");
+    const { signal } = new AbortController();
+
+    await queryWith(deps, {
+      workspaceId: testWorkspaceId,
+      configPath: "tailor.config.ts",
+      engine,
+      machineUser: "bot",
+      query: text,
+      signal,
+    });
+
+    expect(mockClient.getApplication).toHaveBeenCalledWith(
+      { workspaceId: testWorkspaceId, applicationName: "sample-app" },
+      { signal },
+    );
+    expect(mockClient.getAuthMachineUser).toHaveBeenCalledWith(
+      { workspaceId: testWorkspaceId, authNamespace: "auth", name: "bot" },
+      { signal },
+    );
+    expect(executeScript).toHaveBeenCalledWith(expect.objectContaining({ signal }));
+  });
+
+  test("rejects with the reason of a signal that aborts while the gql query's token request runs", async () => {
+    const tokenRequests = platformHttpForTest({
+      "POST /oauth2/token": () => new Promise<Response>(() => {}),
+    });
+    const controller = new AbortController();
+    let outcome: unknown = "pending";
+    void queryWith(deps, {
+      workspaceId: testWorkspaceId,
+      configPath: "tailor.config.ts",
+      engine: "gql",
+      machineUser: "bot",
+      query: "{ viewer { id } }",
+      signal: controller.signal,
+    }).then(
+      () => (outcome = "resolved"),
+      (error: unknown) => (outcome = error),
+    );
+    await vi.waitFor(() => expect(tokenRequests).toHaveLength(1));
+
+    controller.abort("stopped");
+
+    await vi.waitFor(() => expect(outcome).toBe("stopped"));
+  });
+
+  test("rejects with the reason of a signal aborted before the call, without loading the config", async () => {
+    const { loadConfigFile } = await import("#/cli/config/config-loader");
+
+    await expect(
+      queryWith(deps, {
+        workspaceId: testWorkspaceId,
+        configPath: "tailor.config.ts",
+        engine: "sql",
+        machineUser: "bot",
+        query: 'select * from "User";',
+        signal: AbortSignal.abort("stopped"),
+      }),
+    ).rejects.toBe("stopped");
+    expect(loadConfigFile).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    { aborted: "the script", request: "executeScript" },
+    { aborted: "the machine user lookup", request: "getAuthMachineUser" },
+  ] as const)(
+    "rejects with the reason of a signal that aborts $aborted, not a request failure",
+    async ({ request }) => {
+      const { executeScript } = await import("#/cli/function/script-executor");
+      const controller = new AbortController();
+      const aborting = () => {
+        controller.abort("stopped");
+        return Promise.reject(new ConnectError("the operation was aborted", Code.Canceled));
+      };
+      if (request === "executeScript") vi.mocked(executeScript).mockImplementation(aborting);
+      else mockClient.getAuthMachineUser.mockImplementationOnce(aborting);
+
+      await expect(
+        queryWith(deps, {
+          workspaceId: testWorkspaceId,
+          configPath: "tailor.config.ts",
+          engine: "sql",
+          machineUser: "bot",
+          query: 'select * from "User";',
+          signal: controller.signal,
+        }),
+      ).rejects.toBe("stopped");
+    },
+  );
+
+  test.each([
+    {
+      source: "--machine-user",
+      args: ["--machine-user", "other"],
+      env: undefined,
+      details: 'This profile fixes the machine user to "pinned" for application-data commands.',
+    },
+    {
+      source: "TAILOR_PLATFORM_MACHINE_USER_NAME",
+      args: [],
+      env: "other",
+      details:
+        'The machine user is being set to "other" via the TAILOR_PLATFORM_MACHINE_USER_NAME environment variable, which conflicts with this profile\'s pinned machine user "pinned".',
+    },
+  ])(
+    "names $source as what overrides the profile's pinned machine user",
+    async ({ args, env, details }) => {
+      platformLoginForTest({
+        profiles: {
+          dev: { workspaceId: testWorkspaceId, machineUser: "pinned", machineUserOverride: "deny" },
+        },
+      });
+      vi.stubEnv("TAILOR_PLATFORM_MACHINE_USER_NAME", env);
+
+      const result = await runCliCommand(
+        queryCommand,
+        ["--engine", "sql", "-q", 'select * from "User";', "--profile", "dev", ...args],
+        { deps },
+      );
+
+      expect(result.error).toMatchObject({
+        code: "PROFILE_MACHINE_USER_OVERRIDE_DENIED",
+        details,
+      });
+    },
+  );
+
+  test("resolves namespace from SQL type names when multiple namespaces exist, passing the signal", async () => {
     const { extractAllNamespaces } = await import("#/cli/config/config");
     const { resolveUniqueTableNamespaces } = await import("#/cli/tailordb/tailordb-namespace");
     const { executeScript } = await import("#/cli/function/script-executor");
+    const { signal } = new AbortController();
 
     vi.mocked(extractAllNamespaces).mockReturnValue(["crm", "sales"]);
     vi.mocked(resolveUniqueTableNamespaces).mockResolvedValue(new Map([["User", "sales"]]));
@@ -170,6 +303,7 @@ describe("query", () => {
       engine: "sql",
       machineUser: "bot",
       query: 'select * from "User";',
+      signal,
     });
 
     expect(resolveUniqueTableNamespaces).toHaveBeenCalledWith({
@@ -177,6 +311,7 @@ describe("query", () => {
       namespaces: ["crm", "sales"],
       tableNames: ["User"],
       client: mockClient,
+      signal,
     });
     expect(executeScript).toHaveBeenCalledWith(
       expect.objectContaining({

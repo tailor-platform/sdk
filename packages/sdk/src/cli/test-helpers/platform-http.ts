@@ -1,5 +1,6 @@
 import { onTestFinished, vi } from "vitest";
 import { internalError } from "#/cli/errors/errors";
+import { assertDefined } from "#/utils/assert";
 
 /** A request {@link platformHttpForTest} received. */
 export type PlatformHttpRequest = {
@@ -25,7 +26,8 @@ export const platformOAuth2Paths = {
  * by stubbing `fetch`. A route is keyed `"<METHOD> <path>"` and matches that path on any host; the
  * OAuth2 discovery document, naming {@link platformOAuth2Paths}, is served unless a route replaces
  * it. Requests to localhost reach the real `fetch`, so a test can call the CLI's own callback
- * server. A request no route matches fails. Call it in a test, a `beforeEach`, or an `aroundEach`.
+ * server. A request no route matches fails, and one whose signal aborts rejects with its reason,
+ * as `fetch` does. Call it in a test, a `beforeEach`, or an `aroundEach`.
  * @param routes - Responses by route
  * @returns The requests the routes received, in order
  */
@@ -49,6 +51,7 @@ export function platformHttpForTest(
     if (url.hostname === "localhost" || url.hostname === "127.0.0.1") {
       return await realFetch(input, init);
     }
+    request.signal.throwIfAborted();
     const route = handlers[`${request.method} ${url.pathname}`];
     if (!route) {
       throw internalError(`platformHttpForTest: no route for ${request.method} ${url.href}`);
@@ -60,12 +63,28 @@ export function platformHttpForTest(
       body: await request.text(),
     };
     requests.push(received);
-    return await route(received);
+    return await untilAborted(route(received), request.signal);
   });
   onTestFinished(() => {
     vi.unstubAllGlobals();
   });
   return requests;
+}
+
+async function untilAborted(
+  response: Response | Promise<Response>,
+  signal: AbortSignal,
+): Promise<Response> {
+  const aborted = Promise.withResolvers<undefined>();
+  const onAbort = () => aborted.resolve(undefined);
+  signal.addEventListener("abort", onAbort, { once: true });
+  try {
+    const settled = await Promise.race([response, aborted.promise]);
+    signal.throwIfAborted();
+    return assertDefined(settled, "route response missing");
+  } finally {
+    signal.removeEventListener("abort", onAbort);
+  }
 }
 
 /**

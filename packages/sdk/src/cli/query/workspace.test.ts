@@ -129,6 +129,7 @@ describe("query with a workspace config", () => {
 
     await expect(sql('SELECT * FROM "Order"', { machineUser: "seeder" })).rejects.toMatchObject({
       code: "TAILORDB_TABLE_NAMESPACE_AMBIGUOUS",
+      suggestion: "Pass `namespace` / `--namespace` to choose the namespace.",
     });
     await expect(
       sql('SELECT * FROM "Order"', { machineUser: "seeder", namespace: "ledger-db" }),

@@ -27,29 +27,36 @@ export type SpinnerOptions = {
 };
 
 const activeSpinners = new Set<Spinner>();
-let exitHookInstalled = false;
-let signalHookInstalled = false;
+let processHooksInstalled = false;
 
-function installExitHook(): void {
-  if (exitHookInstalled) return;
-  exitHookInstalled = true;
-  // Restore the terminal cursor when the process exits even if a spinner is still active
-  // (e.g. on Ctrl+C the SIGINT handler typically calls process.exit which fires this).
-  process.on("exit", () => {
-    for (const s of activeSpinners) {
-      s.cleanupOnExit();
-    }
-  });
+// Restore the terminal cursor when the process exits even if a spinner is still active
+// (e.g. on Ctrl+C the SIGINT handler typically calls process.exit which fires this).
+function restoreCursorsOnExit(): void {
+  for (const s of activeSpinners) {
+    s.cleanupOnExit();
+  }
 }
 
-function installSignalHook(): void {
-  if (signalHookInstalled) return;
-  signalHookInstalled = true;
-  // Clear the spinner's drawn line on Ctrl+C so any subsequent stderr output
-  // (e.g. politty's "✖ Process interrupted") starts at column 0 on its own
-  // line instead of being appended after the spinner frame and the
-  // TTY-echoed "^C".
-  //
+// Clear the spinner's drawn line on Ctrl+C so any subsequent stderr output
+// (e.g. politty's "✖ Process interrupted") starts at column 0 on its own
+// line instead of being appended after the spinner frame and the
+// TTY-echoed "^C".
+function stopSpinnersOnSignal(signal: NodeJS.Signals): void {
+  for (const s of activeSpinners) s.stop();
+  // A listener suppresses the signal's default action, so without another one the process
+  // would no longer end.
+  if (process.listenerCount(signal) === 0) process.kill(process.pid, signal);
+}
+
+const signalHandlers = {
+  SIGINT: () => stopSpinnersOnSignal("SIGINT"),
+  SIGTERM: () => stopSpinnersOnSignal("SIGTERM"),
+} as const;
+
+function installProcessHooks(): void {
+  if (processHooksInstalled) return;
+  processHooksInstalled = true;
+  process.on("exit", restoreCursorsOnExit);
   // We use prependListener so our handler runs before any pre-existing one.
   // In particular, politty registers an async SIGINT handler whose body runs
   // synchronously up to its first `await`, and that prefix calls
@@ -57,11 +64,17 @@ function installSignalHook(): void {
   // error message would already have been written to stderr — appended after
   // the spinner frame on the same line — by the time we got control. Running
   // first lets us tear down the spinner line cleanly first.
-  const handler = (): void => {
-    for (const s of activeSpinners) s.stop();
-  };
-  process.prependListener("SIGINT", handler);
-  process.prependListener("SIGTERM", handler);
+  process.prependListener("SIGINT", signalHandlers.SIGINT);
+  process.prependListener("SIGTERM", signalHandlers.SIGTERM);
+}
+
+function deactivate(spinner: Spinner): void {
+  activeSpinners.delete(spinner);
+  if (activeSpinners.size > 0) return;
+  processHooksInstalled = false;
+  process.off("exit", restoreCursorsOnExit);
+  process.off("SIGINT", signalHandlers.SIGINT);
+  process.off("SIGTERM", signalHandlers.SIGTERM);
 }
 
 export class Spinner {
@@ -94,8 +107,7 @@ export class Spinner {
       return this;
     }
 
-    installExitHook();
-    installSignalHook();
+    installProcessHooks();
     activeSpinners.add(this);
     this.#started = true;
     this.#stream.write(CURSOR_HIDE);
@@ -116,7 +128,7 @@ export class Spinner {
       this.#clearDrawn();
       this.#stream.write(CURSOR_SHOW);
     }
-    activeSpinners.delete(this);
+    deactivate(this);
     return this;
   }
 
@@ -158,7 +170,7 @@ export class Spinner {
         this.#clearDrawn();
         this.#stream.write(CURSOR_SHOW);
       }
-      activeSpinners.delete(this);
+      deactivate(this);
     }
     this.#writeLine(`${symbol} ${this.text}`);
     return this;

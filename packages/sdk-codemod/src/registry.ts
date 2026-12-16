@@ -2756,6 +2756,43 @@ export const allCodemods: CodemodPackage[] = [
       "  since `migration.machineUser` takes only a name.",
     ].join("\n"),
   },
+  {
+    id: "v3/cli-wait-show-progress",
+    name: "showProgress on CLI waits → onProgress",
+    description:
+      "The `showProgress` option of `waitWorkflowExecution()`, `watchExecutorJob()`, and the `wait()` method of the handle that `startWorkflow()` and `resumeWorkflow()` return is removed in v3. Until then, `showProgress: true` prints the progress to stderr and leaving it out prints nothing; pass `onProgress` to receive the progress as events.",
+    since: "0.19.0",
+    until: "3.0.0",
+    // No scriptPath: what a call printed is the caller's to decide, so dropping the
+    // option is left for review.
+    filePatterns: ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"],
+    suspiciousPatterns: ["showProgress"],
+    examples: [
+      {
+        before: "await waitWorkflowExecution({ executionId, showProgress: true });",
+        after:
+          'await waitWorkflowExecution({\n  executionId,\n  onProgress: (event) => {\n    if (event.type === "statusChanged") console.error(`Status: ${event.status}`);\n  },\n});',
+      },
+    ],
+    prompt: [
+      "In Tailor SDK v3, the `showProgress` option of `waitWorkflowExecution()`,",
+      "`watchExecutorJob()`, and the `wait()` method of the handle that `startWorkflow()`",
+      "and `resumeWorkflow()` return is removed. From the release that deprecated it,",
+      "`showProgress: true` printed the progress to stderr and leaving it out printed",
+      "nothing. Earlier releases printed it from `waitWorkflowExecution()` and",
+      "`watchExecutorJob()` unless `showProgress` was `false`, or it was left out and the",
+      "output was JSON, and from `wait()` only when it was `true`. For each `showProgress`",
+      "passed to one of them:",
+      "",
+      "- Delete the option.",
+      "- If it could be `true` and the caller relies on the printed progress, pass",
+      "  `onProgress` and print the events it needs: `WorkflowWaitProgressEvent` for the",
+      "  workflow waits and `ExecutorJobWatchProgressEvent` for `watchExecutorJob()`.",
+      "",
+      "Leave `showProgress` passed to other functions, such as `deployStaticWebsite()`,",
+      "to their own migrations.",
+    ].join("\n"),
+  },
 ];
 
 /**

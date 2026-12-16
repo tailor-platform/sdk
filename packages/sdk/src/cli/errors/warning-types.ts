@@ -53,6 +53,10 @@ export const cliWarningTypes = {
     description:
       "`tailor deploy` or `tailor remove` left a workflow or workflow job in place because something still references it. `context.resourceType` and `context.name` name it.",
   },
+  downstreamExecutionNotTracked: {
+    description:
+      "`watchExecutorJob()`, or `tailor executor jobs --wait` or `tailor executor trigger --wait`, could not follow the workflow or function execution an executor job started, so the result leaves its status out. `context.executor` and `context.jobId` name the job, `context.target` (`workflow` or `function`) and `context.executionId` the execution, and `context.error` holds the failure in the form `--json` prints an error.",
+  },
   envStaticWebsiteUrlPending: {
     description:
       "an `env` value keeps its `name:url` placeholder for now because this deploy creates the static website, and the deploy rebuilds to put the URL in. `context.envKey` names the entry, `context.value` the placeholder, and `context.staticWebsite` the site.",
@@ -257,6 +261,10 @@ export const cliWarningTypes = {
   workflowFileNotParsed: {
     description:
       "a workflow file could not be read or parsed, so `.start()` calls cannot use the workflows and jobs it defines. `context.file` names the file and `context.errors` holds the failures.",
+  },
+  workflowLogsNotFetched: {
+    description:
+      "the logs of a workflow execution, or of the function execution of one of its jobs, could not be read, so the result leaves them out. `context.workflowExecutionId` names the workflow execution, `context.functionExecutionId` the job's function execution when only its logs are missing, and `context.error` holds the failure in the form `--json` prints an error.",
   },
   workspaceFolderNameUnresolved: {
     description:

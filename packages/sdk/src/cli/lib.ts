@@ -293,9 +293,14 @@ export {
   type GetWorkflowExecutionOptions,
   type GetWorkflowExecutionResult,
   type WorkflowExecutionWaitInfo,
+  type WorkflowExecutionWaitOptions,
 } from "./workflow/executions";
 export { waitWorkflowExecution, type WorkflowWaitOutput } from "./commands/workflow/wait";
-export type { WaitWorkflowExecutionOptions, WorkflowWaitResult } from "./workflow/waiter";
+export type {
+  WaitWorkflowExecutionOptions,
+  WorkflowWaitProgressEvent,
+  WorkflowWaitResult,
+} from "./workflow/waiter";
 export {
   resumeWorkflow,
   type ResumeWorkflowOptions,
@@ -326,6 +331,7 @@ export {
   type ExecutorJobDetailInfo,
   type WatchExecutorJobResult,
 } from "./commands/executor/jobs";
+export type { ExecutorJobWatchProgressEvent } from "./commands/executor/watch-events";
 export { listExecutors, type ListExecutorsOptions } from "./commands/executor/list";
 export { getExecutor, type GetExecutorTypedOptions } from "./commands/executor/get";
 export {
@@ -474,6 +480,7 @@ export {
   waitForExecution,
   type ScriptExecutionOptions,
   type ScriptExecutionResult,
+  type WaitForExecutionOptions,
   type ScriptInvoker,
   type ExecutionWaitResult,
 } from "./function/script-executor";

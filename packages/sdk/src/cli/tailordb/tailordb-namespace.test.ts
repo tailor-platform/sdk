@@ -47,7 +47,10 @@ describe("resolveTableNamespaces", () => {
     expect(result.get("User")).toEqual(["main", "analytics"]);
   });
 
-  test("resolves tables listed on every page", async () => {
+  test.each([
+    { given: "without a signal", signal: undefined },
+    { given: "with a signal", signal: new AbortController().signal },
+  ])("resolves tables listed on every page, $given", async ({ signal }) => {
     const client = listingClient();
     client.listTailorDBTypes
       .mockResolvedValueOnce({ tailordbTypes: [{ name: "User" }], nextPageToken: "page-2" })
@@ -58,22 +61,32 @@ describe("resolveTableNamespaces", () => {
       namespaces: ["main"],
       tableNames: ["User", "Order"],
       client,
+      signal,
     });
 
     expect(result.get("User")).toEqual(["main"]);
     expect(result.get("Order")).toEqual(["main"]);
-    expect(client.listTailorDBTypes).toHaveBeenNthCalledWith(1, {
-      workspaceId: "workspace-id",
-      namespaceName: "main",
-      pageToken: "",
-      pageSize: MAX_PAGE_SIZE,
-    });
-    expect(client.listTailorDBTypes).toHaveBeenNthCalledWith(2, {
-      workspaceId: "workspace-id",
-      namespaceName: "main",
-      pageToken: "page-2",
-      pageSize: MAX_PAGE_SIZE,
-    });
+    const callOptions = signal ? [{ signal }] : [];
+    expect(client.listTailorDBTypes.mock.calls).toEqual([
+      [
+        {
+          workspaceId: "workspace-id",
+          namespaceName: "main",
+          pageToken: "",
+          pageSize: MAX_PAGE_SIZE,
+        },
+        ...callOptions,
+      ],
+      [
+        {
+          workspaceId: "workspace-id",
+          namespaceName: "main",
+          pageToken: "page-2",
+          pageSize: MAX_PAGE_SIZE,
+        },
+        ...callOptions,
+      ],
+    ]);
   });
 
   test("propagates a failure to list a namespace's tables", async () => {
