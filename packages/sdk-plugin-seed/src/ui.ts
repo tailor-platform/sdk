@@ -208,11 +208,15 @@ export function createSeedUiHandler(options: SeedUiOptions) {
       args: [
         "apply",
         ...selectionArgs(selection),
+        `--workspace-id=${target.workspaceId}`,
         "--yes",
         `--truncate=${target.truncates}`,
         ...(body.dataset === "base"
           ? ["--no-base=false"]
-          : [`--dataset=${body.dataset.slice(DATASET_PREFIX.length)}`]),
+          : [
+              `--dataset=${body.dataset.slice(DATASET_PREFIX.length)}`,
+              `--no-base=${target.noBase}`,
+            ]),
       ],
       env: selectionEnv(selection),
       signal: stopApply.signal,
