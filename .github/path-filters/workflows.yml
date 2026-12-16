@@ -1,12 +1,8 @@
-# Each workflow reads the filters named after it, and securefix.yml reads
-# `generate`. `generate` lists the paths whose changes make `pnpm generate`
-# output relevant; sharing it between generate.yml (to decide whether to run
-# the checks) and securefix.yml (to decide whether to regenerate and push)
-# keeps the two from drifting apart.
+# Each workflow reads the key named after it; securefix.yml reads `generate`.
 generate:
   - .github/workflows/generate.yml
   - .github/workflows/securefix.yml
-  - .github/path-filters/generate.yml
+  - .github/path-filters/workflows.yml
   - .github/scripts/run-generate-with-log*
   - example/**
   - &build-inputs

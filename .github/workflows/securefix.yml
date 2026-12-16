@@ -46,7 +46,7 @@ jobs:
         id: filter_generate
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
-          filters: .github/path-filters/generate.yml
+          filters: .github/path-filters/workflows.yml
 
       - name: Detect skills and aqua changes
         id: others
