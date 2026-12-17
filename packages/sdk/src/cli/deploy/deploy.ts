@@ -22,7 +22,6 @@ import {
   type AssertUniqueTailorDBTypeNamesWithExternalArgs,
 } from "#/cli/services/tailordb/type-name-validation";
 import { withSpan } from "#/cli/telemetry/index";
-import { logger } from "#/cli/ui/logger";
 import { guardProgressListener } from "#/cli/ui/progress-listener";
 import { reclaimFinishedWorkflowRuns } from "#/cli/workflow/workflow-run";
 import { listEnvOverrides } from "#/parser/app-config/config-export";
@@ -91,6 +90,7 @@ import {
   hasMatchingSdkVersion,
   isOwnedBy,
   labelCountViolation,
+  MAKE_ROOM_FOR_LABELS,
   resourceTrn,
   sdkNameLabelKey,
   sdkVersionLabelKey,
@@ -883,12 +883,6 @@ export function adjustApplicationForMigrationTest(
   };
 }
 
-type WorkspaceSdkVersionNotRecorded = { type: "workspaceSdkVersionNotRecorded"; details: string };
-
-type LabelWriteWarning =
-  | ({ type: "onAppLabelsDropped" } & RemainingApplyResult["droppedOnAppLabels"][number])
-  | WorkspaceSdkVersionNotRecorded;
-
 /** A warning a TailorDB migration's run raised while the deploy applied it. */
 type MigrationNoticeWarning = CLIWarning<"migrationNotice">;
 
@@ -925,10 +919,10 @@ export interface AppliedDeployResult {
   /** What plugins' `onDeployed` hooks returned as `outputs`; left out when none did. */
   deployedHooks?: DeployedHookOutput[];
   /**
-   * The plan's warnings, then the labels the deploy could not write, then the other warnings in
-   * the order the deploy reported them; left out when there are none.
+   * The plan's warnings, then the other warnings in the order the deploy reported them; left out
+   * when there are none.
    */
-  warnings?: Array<DeployPlan["warnings"][number] | LabelWriteWarning | DeployRunWarning>;
+  warnings?: Array<DeployPlan["warnings"][number] | DeployRunWarning>;
   /** Custom domains that produced no change, with the reason; left out when there are none. */
   notes?: DeployPlan["notes"];
   /** The app ids the deploy generated, kept, or moved, in the order it wrote them; left out when none. */
@@ -963,26 +957,33 @@ export type DeployResult = AppliedDeployResult | DryRunDeployResult | BuildOnlyD
  * Record on the workspace the SDK version that applied its resources, keeping its other labels.
  * @param client - Operator client instance
  * @param workspaceId - Workspace ID
- * @returns The warning to report when the Platform rejected the write or the request failed, which leaves the deploy applied
  */
 async function recordWorkspaceSdkVersion(
   client: OperatorClient,
   workspaceId: string,
-): Promise<WorkspaceSdkVersionNotRecorded | undefined> {
+): Promise<void> {
   try {
     await writeMetadataLabelsDirect(client, {
       trn: workspaceTrn(workspaceId),
       labels: { [sdkVersionLabelKey]: await sdkVersionLabelValue() },
     });
-    return undefined;
   } catch (error) {
     if (!isRequestFailure(error)) throw error;
-    logger.warn(
-      labelCountViolation(error) === undefined
-        ? `Could not record the SDK version on workspace "${workspaceId}": ${error.message}. The next deploy tries again.`
-        : `Workspace "${workspaceId}" has no room for more labels, so the SDK version that deployed it is not recorded on it. Remove labels that tailor does not set from it to make room.`,
-    );
-    return { type: "workspaceSdkVersionNotRecorded", details: error.message };
+    const { message } = error;
+    reportWarning({
+      type: "workspaceSdkVersionNotRecorded",
+      ...(labelCountViolation(error) === undefined
+        ? {
+            message: `Could not record the SDK version on workspace "${workspaceId}", so the next deploy tries again: ${message}`,
+          }
+        : {
+            message: `Workspace "${workspaceId}" has no room for more labels, so the SDK version that deployed it is not recorded on it.`,
+            suggestion: MAKE_ROOM_FOR_LABELS,
+          }),
+      context: { workspaceId, error: message },
+      // oxlint-disable-next-line typescript/no-deprecated -- the deprecated field stays filled until v3
+      details: message,
+    });
   }
 }
 
@@ -1308,7 +1309,7 @@ async function deployInternal(
     // can never reference a static website's URL, so applying them first is
     // safe -- and it means a site this same deploy creates already exists by
     // the time env is read again below.
-    const prerequisites = await applyPrerequisiteResources(client, deployments);
+    await applyPrerequisiteResources(client, deployments);
 
     let applied: RemainingApplyResult;
     if (needsUrlResolution) {
@@ -1337,16 +1338,11 @@ async function deployInternal(
     } else {
       applied = await applyRemainingResources(client, deployments);
     }
-    const workspaceSdkVersionWarning = await recordWorkspaceSdkVersion(client, workspaceId);
+    await recordWorkspaceSdkVersion(client, workspaceId);
     const { maintenance: tailordbMaintenance, labelRejections } = applied;
     const warnings = [
       ...reviewedPlan.warnings.filter(({ type }) => type !== "missingDependentApp"),
       ...missingDependentAppWarnings,
-      ...[...prerequisites.droppedOnAppLabels, ...applied.droppedOnAppLabels].map((dropped) => ({
-        type: "onAppLabelsDropped" as const,
-        ...dropped,
-      })),
-      ...(workspaceSdkVersionWarning ? [workspaceSdkVersionWarning] : []),
     ];
     const { notes } = reviewedPlan;
 

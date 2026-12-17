@@ -559,6 +559,9 @@ export interface DroppedOnAppLabels {
 /** Receives the `sdk-on-app-*` labels a write left off. */
 export type DroppedOnAppLabelsSink = (dropped: DroppedOnAppLabels) => void;
 
+/** The suggestion of a warning about a resource that has no room for a label `tailor` sets. */
+export const MAKE_ROOM_FOR_LABELS = "Remove labels that tailor does not set from it to make room.";
+
 const onAppLabelledResourceTypes = {
   tailordb: "tailordb.service",
   pipeline: "pipeline.service",

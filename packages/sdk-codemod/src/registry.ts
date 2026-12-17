@@ -2401,6 +2401,40 @@ export const allCodemods: CodemodPackage[] = [
     ].join("\n"),
   },
   {
+    id: "v3/workspace-sdk-version-warning-details",
+    name: "workspaceSdkVersionNotRecorded warning details → context.error",
+    description:
+      "The `details` field of the `workspaceSdkVersionNotRecorded` warning, which `deploy()` from `@tailor-platform/sdk/cli` lists in its result's `warnings` and in a failure's `context.warnings`, and `tailor deploy --json` prints, is removed in v3. Read the failure's message from `context.error` instead, which holds the same string. Files that name the warning's type, or read `details` in a file that also reads `warnings`, are reported for a manual change.",
+    since: "2.48.0",
+    until: "3.0.0",
+    filePatterns: ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"],
+    suspiciousPatterns: [["warnings", "details"]],
+    sourceStringSuspiciousPatterns: ["workspaceSdkVersionNotRecorded"],
+    examples: [
+      {
+        before: [
+          'if (warning.type === "workspaceSdkVersionNotRecorded") {',
+          "  console.error(warning.details);",
+          "}",
+        ].join("\n"),
+        after: [
+          'if (warning.type === "workspaceSdkVersionNotRecorded") {',
+          "  console.error(warning.context.error);",
+          "}",
+        ].join("\n"),
+      },
+    ],
+    prompt: [
+      "In Tailor SDK v3, the `details` field of a `workspaceSdkVersionNotRecorded` warning",
+      "is removed. `deploy()` from `@tailor-platform/sdk/cli` lists that warning in its",
+      "result's `warnings` and in a failure's `context.warnings`, and `tailor deploy --json`",
+      "prints it. For each flagged file that reads `details` from such a warning, including",
+      "through destructuring or from parsed `tailor deploy --json` output, read",
+      "`context.error` instead: it holds the same message. Leave `details` read from",
+      "other objects, such as an error's `details`, unchanged.",
+    ].join("\n"),
+  },
+  {
     id: "v3/plugin-context-auths",
     name: "Generation hook context auth → auths",
     description:
