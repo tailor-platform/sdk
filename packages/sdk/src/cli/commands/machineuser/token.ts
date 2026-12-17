@@ -120,7 +120,7 @@ async function getMachineUserTokenInternal(
       client,
       workspaceId,
       name,
-      options,
+      configPath: options.configPath,
       signal: call.signal,
     });
   });
@@ -130,15 +130,15 @@ interface RequestMachineUserTokenParams {
   client: OperatorClient;
   workspaceId: string;
   name: string;
-  options: GetMachineUserTokenInternalOptions;
+  configPath: GetMachineUserTokenOptions["configPath"];
   signal: AbortSignal | undefined;
 }
 
 async function requestMachineUserToken(
   params: RequestMachineUserTokenParams,
 ): Promise<MachineUserTokenInfo> {
-  const { client, workspaceId, name, options, signal } = params;
-  const loaded = await loadConfigFile(options.configPath);
+  const { client, workspaceId, name, configPath, signal } = params;
+  const loaded = await loadConfigFile(configPath);
   const { application, invoker } = await resolveTokenTarget({
     client,
     workspaceId,

@@ -29,6 +29,8 @@ export interface ListWorkspacesOfUserOptions {
   signal?: AbortSignal | undefined;
 }
 
+type WorkspaceListingOptions = Omit<ListWorkspacesOptions, "signal">;
+
 /** A listed workspace, plus the prune expiry it records. */
 export type WorkspaceInfoWithExpiry = WorkspaceInfo & { expiresAt: ReportedExpiry };
 
@@ -92,7 +94,7 @@ export async function listWorkspacesOfUser(
  */
 export async function listWorkspacesWithExpiry(
   deps: CliDeps,
-  options?: ListWorkspacesOptions,
+  options?: WorkspaceListingOptions,
 ): Promise<LimitedItems<WorkspaceInfoWithExpiry>> {
   const profile = parseOptions(profileNameSchema.optional(), options?.profile);
   const accessToken = await loadAccessToken({ profile });
@@ -123,14 +125,14 @@ export async function listWorkspacesWithExpiry(
  */
 export async function listWorkspacesWithClient(
   client: Parameters<typeof workspaceInfosWithFolderNames>[0],
-  options?: ListWorkspacesOptions,
+  options?: WorkspaceListingOptions,
 ): Promise<WorkspaceInfo[]> {
   return workspaceInfosWithFolderNames(client, await fetchWorkspaces(client, options));
 }
 
 async function fetchWorkspaces(
   client: Parameters<typeof workspaceInfosWithFolderNames>[0],
-  options?: ListWorkspacesOptions,
+  options?: WorkspaceListingOptions,
 ) {
   const pageDirection = toPageDirection(options?.order);
   return fetchPaged(
