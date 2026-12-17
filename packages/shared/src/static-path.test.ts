@@ -54,3 +54,29 @@ describe("resolveStaticPath", () => {
     expect(resolveStaticPath(root, "/%E0%A4%A")).toBeUndefined();
   });
 });
+
+describe("every combination of path parts", () => {
+  const parts = ["", ".", "..", "a", "%2e%2e", "client-other", "..%2f", "%00", "%"];
+  const separators = ["/", "//", "\\", "%2f", "%5c"];
+  const pathnames = ["", "/"].flatMap((lead) =>
+    parts.flatMap((a) =>
+      separators.flatMap((s1) =>
+        parts.flatMap((b) =>
+          separators.flatMap((s2) => parts.map((c) => `${lead}${a}${s1}${b}${s2}${c}`)),
+        ),
+      ),
+    ),
+  );
+
+  test("a path resolves to the root or a file below it, with no NUL, or to nothing", () => {
+    const leaked = pathnames.filter((pathname) => {
+      const resolved = resolveStaticPath(root, pathname);
+      return (
+        resolved !== undefined &&
+        (resolved.decoded.includes("\0") ||
+          !(resolved.file === root || resolved.file.startsWith(`${root}/`)))
+      );
+    });
+    expect(leaked).toEqual([]);
+  });
+});
