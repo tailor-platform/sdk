@@ -245,7 +245,9 @@ function ApplyControl({
                   {"success" in result
                     ? result.success
                       ? "Applied"
-                      : `Apply failed (exit code ${result.exitCode ?? "none"})`
+                      : result.stage === "validate"
+                        ? "Not applied: the seed data failed validation"
+                        : `Apply failed (exit code ${result.exitCode ?? "none"})`
                     : "Could not apply"}
                 </b>
                 {"message" in result && <p>{result.message}</p>}

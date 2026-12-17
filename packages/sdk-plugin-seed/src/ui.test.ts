@@ -353,11 +353,14 @@ function applyingHandler(
     noBase?: boolean;
     confirmStop?: () => Promise<boolean>;
     listProfiles?: () => Promise<(typeof profiles)[number][]>;
+    runValidate?: Mock<RunApply>;
   } = {},
 ) {
   const runApply =
     options.runApply ??
     vi.fn<RunApply>().mockResolvedValue({ exitCode: 0, output: "Seed data generation completed" });
+  const runValidate =
+    options.runValidate ?? vi.fn<RunApply>().mockResolvedValue({ exitCode: 0, output: "valid" });
   const applying = createSeedUiHandler({
     loadContext: async () =>
       ({
@@ -366,6 +369,7 @@ function applyingHandler(
       }) as SeedContext,
     listProfiles: options.listProfiles ?? (async () => profiles),
     runApply,
+    runValidate,
     confirmStop: options.confirmStop,
     clientDir: path.join(root, "client"),
   });
@@ -382,7 +386,7 @@ function applyingHandler(
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ workspaceId: "ws-dev", ...body }),
     });
-  return { applying, call, post, tokenOf, runApply };
+  return { applying, call, post, tokenOf, runApply, runValidate };
 }
 
 test("describes the profile an apply would go to", async () => {
@@ -690,4 +694,48 @@ test("waits for the stopped apply to exit before it finishes closing", async () 
   exit();
   await closing;
   await request;
+});
+
+test("validates the same data before applying it and applies only when it is valid", async () => {
+  const { applying, post, tokenOf, runApply, runValidate } = applyingHandler({ profile: "dev" });
+  await post({ dataset: "dataset-sample", profile: "dev", token: await tokenOf("dataset-sample") });
+  expect(runValidate).toHaveBeenCalledWith(
+    expect.objectContaining({ args: ["validate", "--dataset=sample", "--no-base=false"] }),
+  );
+  expect(runValidate.mock.invocationCallOrder[0]!).toBeLessThan(
+    runApply.mock.invocationCallOrder[0]!,
+  );
+  await applying.close();
+});
+
+test("does not start the apply when the data fails validation and shows what it reported", async () => {
+  const runValidate = vi
+    .fn<RunApply>()
+    .mockResolvedValue({ exitCode: 1, output: "Item.jsonl:2 name must be a string" });
+  const { applying, post, tokenOf, runApply } = applyingHandler(
+    { profile: "dev" },
+    { runValidate },
+  );
+  const response = await post({ dataset: "base", profile: "dev", token: await tokenOf() });
+  expect(await response.json()).toEqual({
+    success: false,
+    stage: "validate",
+    exitCode: 1,
+    output: "Item.jsonl:2 name must be a string",
+  });
+  expect(runApply).not.toHaveBeenCalled();
+  await applying.close();
+});
+
+test("applies the directories a combination expanded to when it was confirmed, not its name", async () => {
+  const { applying, post, tokenOf, runApply, runValidate } = applyingHandler({ profile: "dev" });
+  await post({
+    dataset: "dataset-combined",
+    profile: "dev",
+    token: await tokenOf("dataset-combined"),
+  });
+  expect(runApply.mock.calls[0]![0].args).toContain("--dataset=sample");
+  expect(runApply.mock.calls[0]![0].args).not.toContain("--dataset=combined");
+  expect(runValidate.mock.calls[0]![0].args).toContain("--dataset=sample");
+  await applying.close();
 });
