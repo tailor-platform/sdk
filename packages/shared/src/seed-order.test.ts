@@ -221,3 +221,39 @@ describe("groupBySelfReference", () => {
     expect(groupBySelfReference([], ["parentId"])).toEqual([]);
   });
 });
+
+describe("sortBySelfReference over every shape of three rows", () => {
+  const ids = ["a", "b", "c"];
+  const parents = [null, "outside", ...ids];
+  const orders = ids.flatMap((x) =>
+    ids.filter((y) => y !== x).map((y) => [x, y, ids.find((z) => z !== x && z !== y)!]),
+  );
+  const shapes = parents.flatMap((a) =>
+    parents.flatMap((b) => parents.map((c) => ({ a, b, c }) as Record<string, string | null>)),
+  );
+  const parentIn = (shape: Record<string, string | null>, id: string) =>
+    ids.includes(shape[id] ?? "") && shape[id] !== id ? shape[id]! : undefined;
+  const isCyclic = (shape: Record<string, string | null>) =>
+    ids.some((id) => {
+      let at: string | undefined = id;
+      for (let step = 0; step < 3; step++) {
+        at = at && parentIn(shape, at);
+        if (at === id) return true;
+      }
+      return false;
+    });
+  const cases = shapes
+    .filter((shape) => !isCyclic(shape))
+    .flatMap((shape) => orders.map((order) => ({ shape, order })));
+
+  test.each(cases)("puts every parent before its children: %j", ({ shape, order }) => {
+    const records = order.map((id) => ({ id, parentId: shape[id] }));
+    const sorted = sortBySelfReference(records, ["parentId"]).map((record) => record.id);
+    expect(sorted.toSorted()).toEqual(ids);
+    const misplaced = ids.filter((id) => {
+      const parent = parentIn(shape, id);
+      return parent !== undefined && sorted.indexOf(parent) > sorted.indexOf(id);
+    });
+    expect(misplaced).toEqual([]);
+  });
+});
