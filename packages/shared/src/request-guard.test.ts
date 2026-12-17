@@ -110,3 +110,45 @@ describe("guardRequest", () => {
     expect(guard(request("HEAD", { host: `127.0.0.1:${PORT}` }))).toBeUndefined();
   });
 });
+
+describe("every combination of request headers", () => {
+  const hosts = {
+    ip: `127.0.0.1:${PORT}`,
+    localhost: `localhost:${PORT}`,
+    portless: "127.0.0.1",
+    foreign: `evil.example:${PORT}`,
+  };
+  const origins = {
+    absent: undefined,
+    ip: `http://127.0.0.1:${PORT}`,
+    localhost: `http://localhost:${PORT}`,
+    foreign: "http://evil.example",
+    portless: "http://localhost",
+    null: "null",
+  };
+  const writes = ["POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
+  const sites = [undefined, "none", "same-origin", "same-site", "cross-site"];
+
+  test("a write passes only from the UI itself on a local Host and Origin", () => {
+    const passedWrongly = [];
+    for (const method of writes) {
+      for (const site of sites) {
+        for (const [host, hostValue] of Object.entries(hosts)) {
+          for (const [origin, originValue] of Object.entries(origins)) {
+            const headers: Record<string, string> = { host: hostValue };
+            if (site) headers["sec-fetch-site"] = site;
+            if (originValue) headers.origin = originValue;
+            const allowed =
+              site === "same-origin" &&
+              ["ip", "localhost"].includes(host) &&
+              ["absent", "ip", "localhost"].includes(origin);
+            if (guard(request(method, headers)) === undefined && !allowed) {
+              passedWrongly.push({ method, site, host, origin });
+            }
+          }
+        }
+      }
+    }
+    expect(passedWrongly).toEqual([]);
+  });
+});
