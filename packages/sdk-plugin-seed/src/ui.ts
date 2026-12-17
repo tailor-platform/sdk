@@ -19,6 +19,7 @@ interface SeedUiOptions {
   loadOnStart?: boolean;
   listProfiles?: () => Promise<SeedProfile[]>;
   runApply?: (input: SeedApplyProcessInput) => Promise<SeedApplyProcessResult>;
+  runValidate?: (input: SeedApplyProcessInput) => Promise<SeedApplyProcessResult>;
   confirmStop?: () => Promise<boolean>;
 }
 
@@ -44,6 +45,7 @@ export interface SeedApplyTarget {
 
 export interface SeedApplyResponse {
   success: boolean;
+  stage?: "validate";
   exitCode: number | null;
   output: string;
 }
@@ -79,6 +81,7 @@ export function createSeedUiHandler(options: SeedUiOptions) {
   const stopApply = new AbortController();
   const listProfiles = options.listProfiles ?? (() => listProfileInfos());
   const runApply = options.runApply ?? runSeedApplyProcess;
+  const runValidate = options.runValidate ?? runSeedApplyProcess;
   const confirmStop = options.confirmStop ?? confirmStopInTerminal;
 
   function loadContext(): Promise<SeedContext> {
@@ -207,28 +210,46 @@ export function createSeedUiHandler(options: SeedUiOptions) {
     }
     if (closed) return refuse(503, "Studio is shutting down.");
     if (running) return refuse(409, "An apply is already running.");
-    const run = runApply({
-      args: [
-        "apply",
-        ...selectionArgs(selection),
-        `--workspace-id=${target.workspaceId}`,
-        "--yes",
-        `--truncate=${target.truncates}`,
-        ...(body.dataset === "base"
-          ? ["--no-base=false"]
-          : [
-              `--dataset=${body.dataset.slice(DATASET_PREFIX.length)}`,
-              `--no-base=${target.noBase}`,
-            ]),
-      ],
-      env: selectionEnv(selection),
-      signal: stopApply.signal,
-    });
+    const scope =
+      body.dataset === "base"
+        ? ["--no-base=false"]
+        : [
+            ...selectDatasets(context, [body.dataset.slice(DATASET_PREFIX.length)]).names.map(
+              (name) => `--dataset=${name}`,
+            ),
+            `--no-base=${target.noBase}`,
+          ];
+    const env = selectionEnv(selection);
+    const run = (async () => {
+      const checked = await runValidate({
+        args: ["validate", ...scope],
+        env,
+        signal: stopApply.signal,
+      });
+      if (checked.exitCode !== 0) return { ...checked, stage: "validate" as const };
+      return runApply({
+        args: [
+          "apply",
+          ...selectionArgs(selection),
+          `--workspace-id=${target.workspaceId}`,
+          "--yes",
+          `--truncate=${target.truncates}`,
+          ...scope,
+        ],
+        env,
+        signal: stopApply.signal,
+      });
+    })();
     running = run;
     try {
       const result = await run;
       return Response.json(
-        { success: result.exitCode === 0, exitCode: result.exitCode, output: result.output },
+        {
+          success: result.exitCode === 0,
+          ...("stage" in result ? { stage: result.stage } : {}),
+          exitCode: result.exitCode,
+          output: result.output,
+        },
         { headers: NO_CACHE },
       );
     } finally {
