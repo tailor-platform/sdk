@@ -51,8 +51,8 @@ function ShowBothValuesFirst() {
 
 type ApplyPhase =
   | { name: "closed" }
-  | { name: "confirm" }
-  | { name: "running" }
+  | { name: "confirm"; pinned: SeedApplyTarget }
+  | { name: "running"; pinned: SeedApplyTarget }
   | { name: "done"; result: SeedApplyResponse | { message: string } };
 
 function ApplyControl({
@@ -74,17 +74,20 @@ function ApplyControl({
 
   const refresh = useCallback(async () => {
     const response = await fetch("./apply");
+    let next: SeedApplyTarget;
     if (response.ok) {
-      setTarget((await response.json()) as SeedApplyTarget);
-      return;
+      next = (await response.json()) as SeedApplyTarget;
+    } else {
+      const { message } = (await response.json()) as { message?: string };
+      next = {
+        canApply: false,
+        truncates: false,
+        noBase: false,
+        reason: message ?? "The selected profile could not be checked.",
+      };
     }
-    const { message } = (await response.json()) as { message?: string };
-    setTarget({
-      canApply: false,
-      truncates: false,
-      noBase: false,
-      reason: message ?? "The selected profile could not be checked.",
-    });
+    setTarget(next);
+    return next;
   }, []);
 
   useEffect(() => {
@@ -112,26 +115,29 @@ function ApplyControl({
         : saving
           ? "Saving…"
           : undefined;
-  const needsTyping = target?.truncates === true;
-  const confirmed = !needsTyping || typed === target?.profile;
+  const pinned = phase.name === "confirm" || phase.name === "running" ? phase.pinned : undefined;
+  const needsTyping = pinned?.truncates === true;
+  const confirmed = !needsTyping || typed === pinned?.profile;
 
   const open = async () => {
-    await refresh();
+    const current = await refresh();
+    if (!current.canApply) return;
     setTyped("");
-    setPhase({ name: "confirm" });
+    setPhase({ name: "confirm", pinned: current });
   };
 
   const apply = async () => {
-    if (!target?.profile) return;
-    setPhase({ name: "running" });
+    if (phase.name !== "confirm" || !phase.pinned.profile) return;
+    const { pinned: confirmedTarget } = phase;
+    setPhase({ name: "running", pinned: confirmedTarget });
     try {
       const response = await fetch("./apply", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           dataset,
-          profile: target.profile,
-          workspaceId: target.workspaceId,
+          profile: confirmedTarget.profile,
+          workspaceId: confirmedTarget.workspaceId,
           token,
         }),
       });
@@ -172,13 +178,13 @@ function ApplyControl({
         {phase.name === "confirm" && (
           <>
             <h2>
-              Apply {datasetTitle} to {target?.profile}?
+              Apply {datasetTitle} to {phase.pinned.profile}?
             </h2>
-            <p className="studio-mono">Workspace {target?.workspaceId}</p>
+            <p className="studio-mono">Workspace {phase.pinned.workspaceId}</p>
             <p>
               {dataset === "base"
                 ? "Applies the saved base seed data."
-                : target?.noBase
+                : phase.pinned.noBase
                   ? `Applies the saved "${datasetTitle}" dataset only.`
                   : `Applies the saved base seed data and the "${datasetTitle}" dataset.`}
             </p>
@@ -188,7 +194,7 @@ function ApplyControl({
                   <b>This apply empties the target tables first</b>
                   <p>
                     The seed configuration sets <code>defaults.truncate</code> to true. Type{" "}
-                    <b>{target?.profile}</b> to confirm.
+                    <b>{phase.pinned.profile}</b> to confirm.
                   </p>
                   <input
                     className="studio-input"
@@ -220,7 +226,7 @@ function ApplyControl({
         )}
         {phase.name === "running" && (
           <div role="status">
-            <h2>Applying to {target?.profile}…</h2>
+            <h2>Applying to {phase.pinned.profile}…</h2>
             <p>This can take a while. Keep this page open.</p>
           </div>
         )}
