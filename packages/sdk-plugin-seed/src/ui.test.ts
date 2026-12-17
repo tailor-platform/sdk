@@ -352,6 +352,7 @@ function applyingHandler(
     truncate?: boolean;
     noBase?: boolean;
     confirmStop?: () => Promise<boolean>;
+    listProfiles?: () => Promise<(typeof profiles)[number][]>;
   } = {},
 ) {
   const runApply =
@@ -363,7 +364,7 @@ function applyingHandler(
         ...context,
         defaults: { truncate: options.truncate, noBase: options.noBase },
       }) as SeedContext,
-    listProfiles: async () => profiles,
+    listProfiles: options.listProfiles ?? (async () => profiles),
     runApply,
     confirmStop: options.confirmStop,
     clientDir: path.join(root, "client"),
@@ -623,4 +624,42 @@ test("passes the base-data scope the confirmation showed when a dataset is appli
   await post({ dataset: "dataset-sample", profile: "dev", token: await tokenOf("dataset-sample") });
   expect(runApply.mock.calls[0]![0].args).toContain("--no-base=true");
   await applying.close();
+});
+
+test("does not start an apply whose check was still running when Studio started closing", async () => {
+  let release: () => void = () => {};
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  const { applying, post, tokenOf, runApply } = applyingHandler(
+    { profile: "dev" },
+    {
+      listProfiles: async () => {
+        await gate;
+        return profiles;
+      },
+    },
+  );
+  const token = await tokenOf();
+  const request = post({ dataset: "base", profile: "dev", token });
+  await applying.close();
+  release();
+  expect((await request).status).toBe(503);
+  expect(runApply).not.toHaveBeenCalled();
+});
+
+test("closes normally when the apply finishes while the stop question is open", async () => {
+  const running = pendingApply();
+  let answer: (stop: boolean) => void = () => {};
+  const confirmStop = vi.fn(() => new Promise<boolean>((resolve) => (answer = resolve)));
+  const { applying, post, tokenOf } = applyingHandler(
+    { profile: "dev" },
+    { runApply: running.runApply, confirmStop },
+  );
+  const request = post({ dataset: "base", profile: "dev", token: await tokenOf() });
+  await vi.waitFor(() => expect(running.runApply).toHaveBeenCalledTimes(1));
+  const closing = applying.close();
+  await vi.waitFor(() => expect(confirmStop).toHaveBeenCalledOnce());
+  running.finish();
+  await request;
+  answer(false);
+  await expect(closing).resolves.toBeUndefined();
 });

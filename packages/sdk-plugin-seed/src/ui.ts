@@ -197,12 +197,15 @@ export function createSeedUiHandler(options: SeedUiOptions) {
       );
     }
     const context = await loadContext();
+    if (closed) return refuse(503, "Studio is shutting down.");
     if (!(await choices(context)).some((choice) => choice.id === body.dataset)) {
       return refuse(404, "Unknown seed dataset.");
     }
+    if (closed) return refuse(503, "Studio is shutting down.");
     if ((await studio(body.dataset, context)).token !== body.token) {
       return refuse(401, "This page holds no token of this run. Reload it to get one.");
     }
+    if (closed) return refuse(503, "Studio is shutting down.");
     if (running) return refuse(409, "An apply is already running.");
     const run = runApply({
       args: [
@@ -314,9 +317,10 @@ export function createSeedUiHandler(options: SeedUiOptions) {
   return Object.assign(handler, {
     close: async () => {
       closed = true;
-      if (running) {
+      const active = running;
+      if (active) {
         if (await confirmStop()) stopApply.abort();
-        else await running.catch(() => {});
+        else await active.catch(() => {});
       }
       await Promise.all(
         [...studios.values()].map(async (pending) => {
