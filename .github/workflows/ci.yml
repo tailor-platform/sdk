@@ -76,13 +76,7 @@ jobs:
           fi
 
       - name: Check format
-        id: format
-        continue-on-error: true
         run: pnpm format:check
-
-      - name: Fail if format failed
-        if: steps.format.outcome == 'failure'
-        run: exit 1
 
       - name: Check actions.lock
         env:
