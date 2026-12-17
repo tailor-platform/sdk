@@ -722,6 +722,7 @@ snapshots:
 				"pathe": "2.0.3",
 			},
 			"devDependencies": {
+				"@toiroakr/chisel": "0.8.5",
 				"open": "11.0.4",
 				"oxlint": "1.97.0",
 				"tsrs": "0.25.0-ts7.1.0-beta",
@@ -3523,6 +3524,30 @@ snapshots:
 			},
 		},
 
+		"@politty/zod@0.8.1": {
+			"integrity": "sha512-L9tapnkUQ0Y2rxQmFvnMLTPPy21j1k/MyijfKqLUimZD7ohe5QbzZPEdCVkDmGW9skqtNEbr9Z+TxSQBoLqflA==",
+			"engines": {"node": ">=20.12.0 <21.0.0 || >=21.7.0"},
+			"hasBin": true,
+			"peerDependencies": {
+				"@clack/prompts": {
+					"specifier": "^0.10.0 || ^0.11.0 || ^1.0.0",
+					"version": "1.9.0",
+					"optional": true,
+				},
+				"@inquirer/prompts": {
+					"specifier": "^8.3.2",
+					"optional": true,
+				},
+				"zod": {
+					"specifier": "^4.2.1",
+					"version": "4.6.7",
+				},
+			},
+			"dependencies": {
+				"yaml": "2.9.1",
+			},
+		},
+
 		"@prettier/sync@0.6.1": {
 			"integrity": "sha512-yF9G8vK/LYUTF3Cijd7VC9La3b20F20/J/fgoR4H0B8JGOWnZVZX6+I6+vODPosjmMcpdlUV+gUqJQZp3kLOcw==",
 			"peerDependencies": {
@@ -4039,6 +4064,31 @@ snapshots:
 				"decimal.js": "10.6.0",
 				"temporal-spec": "1.0.1",
 				"tla-ts": "0.0.10",
+				"tsx": "4.23.16",
+				"zod": "4.6.7",
+			},
+		},
+
+		"@toiroakr/chisel@0.8.5": {
+			"integrity": "sha512-4zIOBozpWTee8XNd7BH0Lgeb0O6lnRV7H4QLnFI96XI0g5VsTbDurPkWqHK0vupSpP+G6HW8HX5dXiW4dnHxqw==",
+			"engines": {"node": "^22.22.0 || ^24.15.0 || >=26.0.0"},
+			"hasBin": true,
+			"peerDependencies": {
+				"@clack/prompts": {
+					"version": "1.9.0",
+					"below": true,
+				},
+				"vitest": {
+					"specifier": ">=5",
+					"version": "5.1.2",
+					"optional": true,
+				},
+			},
+			"dependencies": {
+				"@politty/zod": "0.8.1",
+				"decimal.js": "10.6.0",
+				"temporal-spec": "1.0.1",
+				"tla-ts": "0.0.20",
 				"tsx": "4.23.16",
 				"zod": "4.6.7",
 			},
@@ -7731,6 +7781,14 @@ snapshots:
 			"dependencies": {
 				"@typescript/typescript6": "6.0.2",
 				"fflate": "0.8.3",
+			},
+		},
+
+		"tla-ts@0.0.20": {
+			"integrity": "sha512-5i+64tWVbBMw7i7mK7YK2zrfoQ8AUJtxG2rBAwOr7xmMaI5stMIXBj6V8wM627GNdusP3xiZoc8120iTmDK32Q==",
+			"hasBin": true,
+			"dependencies": {
+				"@typescript/typescript6": "6.0.2",
 			},
 		},
 

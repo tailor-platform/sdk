@@ -10,6 +10,8 @@ minimumReleaseAgeStrict: true
 minimumReleaseAgeIgnoreMissingTime: false
 minimumReleaseAgeExclude:
   - "@tailor-platform/*"
+  # TODO: remove once 0.8.5 is three days old (2026-12-20 07:41 UTC)
+  - "@toiroakr/chisel@0.8.5"
 
 blockExoticSubdeps: true
 trustPolicy: no-downgrade
