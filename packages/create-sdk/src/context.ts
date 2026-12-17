@@ -8,6 +8,11 @@ interface Opts {
   template?: string;
 }
 
+interface Env {
+  /** Whether prompts can be shown. Defaults to whether stdin is a TTY. */
+  interactive?: boolean;
+}
+
 export interface Context {
   projectName: string;
   projectDir: string;
@@ -57,13 +62,17 @@ const validateName = (name: string | undefined) => {
 const validateTemplate = async (template: string) => {
   const availables = await availableTemplates();
   if (!availables.includes(template)) {
-    return `Template "${template}" is not available. Available templates are: ${availables.join(", ")}.`;
+    return (
+      `Template "${template}" is not available. Available templates are: ${availables.join(", ")}.` +
+      " With npm, put `--` before create-sdk options (for example, `npm create @tailor-platform/sdk -- my-app --template hello-world`)."
+    );
   }
   return undefined;
 };
 
-export const collectContext = async (opts: Opts): Promise<Context> => {
+export const collectContext = async (opts: Opts, env: Env = {}): Promise<Context> => {
   let { name, template } = opts;
+  const interactive = env.interactive ?? Boolean(process.stdin.isTTY);
   if (name) {
     const err = validateName(name);
     if (err) {
@@ -78,6 +87,18 @@ export const collectContext = async (opts: Opts): Promise<Context> => {
       log.error(`Invalid template: ${err}`);
       process.exit(1);
     }
+  }
+
+  if (!interactive && (!name || !template)) {
+    const missing = [!name && "project name", !template && "template"]
+      .filter(Boolean)
+      .join(" and ");
+    log.error(
+      `Cannot prompt for the ${missing} because the terminal is not interactive. ` +
+        `Pass ${!name && !template ? "them" : "it"} as arguments, for example: ` +
+        "`npm create @tailor-platform/sdk -- my-app --template hello-world`.",
+    );
+    process.exit(1);
   }
 
   if (!name) {

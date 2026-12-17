@@ -5,20 +5,23 @@
 ## Usage
 
 ```bash
-npm create @tailor-platform/sdk -- [OPTIONS] [NAME]
+npm create @tailor-platform/sdk -- [OPTIONS] [NAME] [TEMPLATE]
 # OR
-yarn create @tailor-platform/sdk [OPTIONS] [NAME]
+yarn create @tailor-platform/sdk [OPTIONS] [NAME] [TEMPLATE]
 # OR
-pnpm create @tailor-platform/sdk [OPTIONS] [NAME]
+pnpm create @tailor-platform/sdk [OPTIONS] [NAME] [TEMPLATE]
 # OR
-bun create @tailor-platform/sdk [OPTIONS] [NAME]
+bun create @tailor-platform/sdk [OPTIONS] [NAME] [TEMPLATE]
 ```
 
-Note: npm 7+ requires `--` before create-sdk options (for example, `--template`).
+Note: npm 7+ requires `--` before create-sdk options (for example, `--template`). If you omit `--`, npm consumes `--template` and forwards only its value; create-sdk then reads that value as the `TEMPLATE` argument.
 
 ### Arguments
 
 - `NAME`: (Optional) The name of your new project. If not provided, you'll be prompted to enter one.
+- `TEMPLATE`: (Optional) The template to use. Same as `--template`.
+
+When the terminal is not interactive (for example, in CI or with stdin redirected), the prompts cannot be shown, so pass both `NAME` and the template. Otherwise create-sdk exits with an error that names the missing value.
 
 ### Options
 
