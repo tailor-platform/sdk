@@ -1,4 +1,4 @@
-import { Code, ConnectError } from "@connectrpc/connect";
+import { type CallOptions, Code, ConnectError } from "@connectrpc/connect";
 import {
   WorkflowExecution_Status,
   WorkflowJobExecution_Status,
@@ -13,6 +13,7 @@ import {
   writeMetadataLabelsDirect,
 } from "#/cli/deploy/label";
 import { collectWarnings } from "#/cli/errors/warnings";
+import { neverAnswers } from "#/cli/test-helpers/deadline-read";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { assertDefined } from "#/utils/assert";
 import { omitUndefined } from "#/utils/omit-undefined";
@@ -592,6 +593,46 @@ describe("withScriptWorkflow", () => {
     },
   );
 
+  type SilentRead = (request: unknown, options?: CallOptions) => Promise<never>;
+  test.each([
+    {
+      read: "the machine user",
+      arrange: (client: ReturnType<typeof createMockClient>["client"], answer: SilentRead) =>
+        client.getAuthMachineUser.mockImplementationOnce(answer),
+    },
+    {
+      read: "the executions of an earlier run",
+      arrange: (client: ReturnType<typeof createMockClient>["client"], answer: SilentRead) =>
+        client.listWorkflowExecutions.mockImplementationOnce(answer),
+    },
+    {
+      read: "the workflow an earlier run left",
+      arrange: (client: ReturnType<typeof createMockClient>["client"], answer: SilentRead) =>
+        client.getWorkflowByName.mockImplementationOnce(answer),
+    },
+  ])(
+    "rejects with the signal's reason, registering nothing, when it aborts while it reads $read",
+    async ({ arrange }) => {
+      const { client } = createMockClient();
+      const controller = new AbortController();
+      const sent = Promise.withResolvers<void>();
+      arrange(client, (_request, options) => {
+        sent.resolve();
+        return neverAnswers(options?.signal);
+      });
+
+      const done = withScriptWorkflow(
+        { ...baseOptions, client, signal: controller.signal },
+        (run) => run({}),
+      );
+      await sent.promise;
+      controller.abort("stopped");
+
+      await expect(done).rejects.toBe("stopped");
+      expect(client.createFunctionRegistry).not.toHaveBeenCalled();
+    },
+  );
+
   test.each([
     {
       when: "fails without telling whether an execution started",
@@ -708,6 +749,28 @@ describe("assertNoActiveScriptWorkflow", () => {
     await expect(
       assertNoActiveScriptWorkflow({ client, workspaceId: "ws", names: ["a"] }),
     ).resolves.toBeUndefined();
+  });
+
+  test("rejects with its signal's reason when the signal aborts while it reads", async () => {
+    const controller = new AbortController();
+    const sent = Promise.withResolvers<void>();
+    const client = mockOperatorClient({
+      listWorkflowExecutions: (_request, options) => {
+        sent.resolve();
+        return neverAnswers(options?.signal);
+      },
+    });
+
+    const check = assertNoActiveScriptWorkflow({
+      client,
+      workspaceId: "ws",
+      names: ["a"],
+      signal: controller.signal,
+    });
+    await sent.promise;
+    controller.abort("stopped");
+
+    await expect(check).rejects.toBe("stopped");
   });
 });
 

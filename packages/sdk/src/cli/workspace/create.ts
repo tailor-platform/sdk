@@ -1,19 +1,19 @@
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { z } from "zod";
-import { parseOptions, uuidOption } from "#/cli/args/parse-options";
+import { parseOptions, signalOption, uuidOption } from "#/cli/args/parse-options";
 import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
 import { CLIError } from "#/cli/errors/errors";
 import { type CLIWarning, withCollectedWarnings } from "#/cli/errors/warnings";
+import { type CallScope, withCallSignal } from "#/cli/platform/call-signal";
 import { type OperatorClient } from "#/cli/platform/client";
 import {
-  loadAccessToken,
-  loadPlatformClientConfig,
   loadUserWorkspaceDefaults,
   readEnvironmentToken,
   type UserWorkspaceDefaults,
 } from "#/cli/platform/context";
 import { type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
+import { loadOperatorClient } from "#/cli/platform/operator-context";
 import { logger } from "#/cli/ui/logger";
 import { profileNameSchema } from "#/cli/workspace/profile-name";
 import { workspaceNameSchema } from "#/cli/workspace/workspace-name";
@@ -38,6 +38,11 @@ const createWorkspaceOptionsSchema = z.object({
   folderId: uuidOption("folderId", "folder-id").optional(),
   ttl: ttlArg.optional(),
   profile: profileNameSchema.optional(),
+  /**
+   * Stops the call before it creates the workspace, rejecting with the signal's reason; once that
+   * request is sent, the call finishes.
+   */
+  signal: signalOption(),
 });
 
 export type CreateWorkspaceOptions = z.input<typeof createWorkspaceOptionsSchema>;
@@ -130,16 +135,18 @@ export async function runWorkspaceCreation(
   options: CreateWorkspaceOptions,
   adapter: WorkspaceCreationAdapter = {},
 ): Promise<CreatedWorkspaceInfo> {
-  return withCollectedWarnings(async () => {
-    const { client, validated, defaults } = await prepareWorkspaceCreation(deps, options);
-    if (defaults) adapter.onUserDefaults?.(defaults);
-    try {
-      return await createValidatedWorkspaceWithClient(client, validated);
-    } catch (error) {
-      if (defaults) adapter.onUserDefaultsFailure?.(error, defaults);
-      throw error;
-    }
-  });
+  return withCollectedWarnings(() =>
+    withCallSignal(options.signal, async (call) => {
+      const { client, validated, defaults } = await prepareWorkspaceCreation(deps, options, call);
+      if (defaults) adapter.onUserDefaults?.(defaults);
+      try {
+        return await createValidatedWorkspaceWithClient(client, validated);
+      } catch (error) {
+        if (defaults) adapter.onUserDefaultsFailure?.(error, defaults);
+        throw error;
+      }
+    }),
+  );
 }
 
 type PreparedWorkspaceCreation = {
@@ -152,18 +159,22 @@ type PreparedWorkspaceCreation = {
  * Validate workspace creation options, resolve the organization and folder, and connect to the Platform.
  * @param deps - Platform access
  * @param options - Workspace creation options as the caller gave them
+ * @param call - Call the client is bound to
  * @returns The client, the validated options, and the user's workspace defaults
  */
 async function prepareWorkspaceCreation(
   deps: CliDeps,
   options: CreateWorkspaceOptions,
+  call: CallScope,
 ): Promise<PreparedWorkspaceCreation> {
   const provided = parseCreateWorkspaceOptions(options);
   const { organizationId, folderId, defaults } = await resolveWorkspaceCreationLocation(provided);
   const validated = validateCreateWorkspaceOptions({ ...provided, organizationId, folderId });
-  const accessToken = await loadAccessToken({ profile: validated.profile });
-  const platformConfig = await loadPlatformClientConfig({ profile: validated.profile });
-  const client = await deps.initOperatorClient(accessToken, platformConfig);
+  const client = await loadOperatorClient(deps, {
+    profile: validated.profile,
+    profilePlatform: true,
+    call,
+  });
   await validateRegion(validated.region, client);
   return { client, validated, defaults };
 }

@@ -5,10 +5,11 @@ import { internalError } from "#/cli/errors/errors";
 /**
  * A request that never answers: it fails as the transport does once its signal aborts.
  * @param signal - Signal the request was sent with
- * @returns A promise rejected when the signal aborts, or at once when the request carries no signal
+ * @returns A promise rejected when the signal aborts, or at once when it already aborted or the request carries no signal
  */
 export function neverAnswers(signal: AbortSignal | undefined): Promise<never> {
   if (!signal) return Promise.reject(internalError("request sent without a signal"));
+  if (signal.aborted) return Promise.reject(ConnectError.from(signal.reason));
   return new Promise((_resolve, reject) => {
     signal.addEventListener("abort", () => reject(ConnectError.from(signal.reason)));
   });

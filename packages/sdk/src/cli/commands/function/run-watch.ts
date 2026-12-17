@@ -27,7 +27,8 @@ export interface RunFunctionWatchOptions {
   allowSchemaDrift?: boolean | undefined;
   /**
    * Closes the watch when it aborts, like the handle's `close()`. Aborted before the watch is set
-   * up, the call rejects with its reason once its current step, such as reading the config, ends.
+   * up, the call rejects with its reason: at once while it waits for the Platform, and otherwise
+   * once its current step, such as reading the config, ends.
    */
   signal?: AbortSignal | undefined;
 }

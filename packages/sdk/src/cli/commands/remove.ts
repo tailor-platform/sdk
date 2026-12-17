@@ -28,7 +28,7 @@ import { MANAGED_RESOURCES, managedResourceRef } from "#/cli/deploy/managed-reso
 import { planPipeline } from "#/cli/deploy/resolver";
 import { assertResourcesNotInUse } from "#/cli/deploy/resources-in-use";
 import { planSecretManager } from "#/cli/deploy/secret-manager";
-import { deploySignal, withDeploySignal } from "#/cli/deploy/signal";
+import { deployCall, deploySignal, withDeploySignal } from "#/cli/deploy/signal";
 import {
   assertStaticWebsiteDeletesNotOffered,
   planStaticWebsite,
@@ -55,9 +55,10 @@ export interface RemoveOptions {
   profile?: string | undefined;
   configPath?: string | undefined;
   /**
-   * Stops the removal before it starts deleting, rejecting with the signal's reason. Once it
-   * deletes, it stops only while it waits for another deploy's secrets state file lock. A wait
-   * for the CLI's config file stops at once; a request in flight finishes first.
+   * Stops the removal before it starts deleting, rejecting with the signal's reason, and stops a
+   * read in flight until then. Once it deletes, it stops only while it waits for another deploy's
+   * secrets state file lock, and a request in flight finishes first. A wait for the CLI's config
+   * file stops at once.
    */
   signal?: AbortSignal | undefined;
 }
@@ -133,7 +134,7 @@ async function loadOptions(deps: CliDeps, options?: RemoveOptions) {
   const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options?.profile,
     workspaceId: options?.workspaceId,
-    signal: options?.signal,
+    call: deployCall(),
   });
   const config = await resolveRemoveConfigId(loaded.config);
   const application = defineApplication({ config });

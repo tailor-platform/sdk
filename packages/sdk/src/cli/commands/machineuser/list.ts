@@ -5,6 +5,7 @@ import { deploymentArgs, type Order, paginationArgs, toPageDirection } from "#/c
 import { defineAppCommand } from "#/cli/args/command";
 import { listAcrossAuthNamespaces, listedAuthNamespaces } from "#/cli/config/auth-applications";
 import { loadConfigFile } from "#/cli/config/config-loader";
+import { withCallSignal } from "#/cli/platform/call-signal";
 import { fetchPaged } from "#/cli/platform/client";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { fetchWithinLimit, reportTruncation } from "#/cli/platform/limit";
@@ -18,6 +19,8 @@ export interface ListMachineUsersOptions {
   configPath?: string | undefined;
   order?: Order | undefined;
   limit?: number | undefined;
+  /** Stops the call, rejecting with the signal's reason. */
+  signal?: AbortSignal | undefined;
 }
 
 export interface MachineUserInfo {
@@ -74,36 +77,39 @@ export async function listMachineUsersWith(
   deps: CliDeps,
   options?: ListMachineUsersOptions,
 ): Promise<MachineUserInfo[]> {
-  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
-    profile: options?.profile,
-    workspaceId: options?.workspaceId,
-  });
-  const loaded = await loadConfigFile(options?.configPath);
-  const authNamespaces = await listedAuthNamespaces({ client, workspaceId, loaded });
+  return await withCallSignal(options?.signal, async (call) => {
+    const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
+      profile: options?.profile,
+      workspaceId: options?.workspaceId,
+      call,
+    });
+    const loaded = await loadConfigFile(options?.configPath);
+    const authNamespaces = await listedAuthNamespaces({ client, workspaceId, loaded });
 
-  const pageDirection = toPageDirection(options?.order);
-  return await listAcrossAuthNamespaces({
-    authNamespaces,
-    order: options?.order,
-    limit: options?.limit,
-    itemLabel: "machine users",
-    fetch: async (authNamespace, limit) => {
-      const machineUsers = await fetchPaged(
-        async (pageToken, pageSize) => {
-          const { machineUsers, nextPageToken } = await client.listAuthMachineUsers({
-            workspaceId,
-            pageToken,
-            pageSize,
-            authNamespace,
-            pageDirection,
-          });
-          return [machineUsers, nextPageToken];
-        },
-        { limit },
-      );
-      return machineUsers.map((user) => machineUserInfo(user, authNamespace));
-    },
-    createdAt: (user) => user.createdAt,
+    const pageDirection = toPageDirection(options?.order);
+    return await listAcrossAuthNamespaces({
+      authNamespaces,
+      order: options?.order,
+      limit: options?.limit,
+      itemLabel: "machine users",
+      fetch: async (authNamespace, limit) => {
+        const machineUsers = await fetchPaged(
+          async (pageToken, pageSize) => {
+            const { machineUsers, nextPageToken } = await client.listAuthMachineUsers({
+              workspaceId,
+              pageToken,
+              pageSize,
+              authNamespace,
+              pageDirection,
+            });
+            return [machineUsers, nextPageToken];
+          },
+          { limit },
+        );
+        return machineUsers.map((user) => machineUserInfo(user, authNamespace));
+      },
+      createdAt: (user) => user.createdAt,
+    });
   });
 }
 

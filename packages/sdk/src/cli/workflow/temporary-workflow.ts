@@ -23,6 +23,7 @@ import {
 import { errorToJson } from "#/cli/errors/error-json";
 import { CLIError, internalError } from "#/cli/errors/errors";
 import { type CLIWarning, reportWarning } from "#/cli/errors/warnings";
+import { withCallSignal } from "#/cli/platform/call-signal";
 import { fetchPaged, getOrNull, isNotFoundError } from "#/cli/platform/client";
 import { readWithinDeadline } from "#/cli/platform/read-within-deadline";
 import { pollOnce, sleep } from "#/cli/platform/wait-error";
@@ -313,7 +314,10 @@ export interface ReclaimTemporaryWorkflowParams extends Omit<
   TeardownTemporaryWorkflowParams,
   "workflowId"
 > {
-  /** Stops the reclaim before it removes anything, rejecting with the signal's reason. */
+  /**
+   * Stops the reclaim before it removes anything, the search for the leftovers included, rejecting
+   * with the signal's reason; a removal that started finishes.
+   */
   signal?: AbortSignal | undefined;
   /** Called once the workflow has been looked up, before anything is removed. */
   onRemoving?: (() => void) | undefined;
@@ -331,10 +335,8 @@ export async function reclaimTemporaryWorkflow(
   params: ReclaimTemporaryWorkflowParams,
 ): Promise<void> {
   const { signal, onRemoving, ...removal } = params;
-  const workflowId = await findTemporaryWorkflowId(
-    removal.client,
-    removal.workspaceId,
-    removal.name,
+  const workflowId = await withCallSignal(signal, (call) =>
+    findTemporaryWorkflowId(call.bind(removal.client), removal.workspaceId, removal.name),
   );
   signal?.throwIfAborted();
   onRemoving?.();

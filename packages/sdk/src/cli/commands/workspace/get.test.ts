@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
+import { neverAnswers } from "#/cli/test-helpers/deadline-read";
 import { mockOperatorClient, type OperatorClientMocks } from "#/cli/test-helpers/operator-client";
 import { platformLoginForTest } from "#/cli/test-helpers/platform-login";
 import { encodeExpiresAt, expiresAtLabelKey } from "#/cli/workspace/expiry";
@@ -44,5 +45,20 @@ describe("getWorkspace", () => {
     await expect(getWorkspaceWith(deps, { workspaceId })).resolves.toMatchObject({
       expiresAt: "unavailable",
     });
+  });
+
+  test("rejects with the signal's reason when it aborts during the expiry read", async () => {
+    const controller = new AbortController();
+    const sent = Promise.withResolvers<void>();
+    const deps = stubDeps((_request, options) => {
+      sent.resolve();
+      return neverAnswers(options?.signal);
+    });
+
+    const call = getWorkspaceWith(deps, { workspaceId, signal: controller.signal });
+    await sent.promise;
+    controller.abort("stopped");
+
+    await expect(call).rejects.toBe("stopped");
   });
 });
