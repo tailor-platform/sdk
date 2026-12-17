@@ -27,21 +27,22 @@ const Outcome = c.enum([
   "untouched",
 ]);
 
-type FactsTerm = c.TermOf<c.Infer<typeof Facts>>;
+const is = c.is<c.Infer<typeof Facts>>;
 
 export const classifyOwnership = c.behavior("classify-resource-ownership", {
   input: c.variants("question", { desired: Facts, remaining: Facts }),
   result: Outcome,
   effects: c.variants("type", { none: c.object({}) }),
   ensures: (clause) => [
-    clause.always("an application never owns a resource tagged with another app id", (i, a) =>
-      c.implies(c.and(i.owner.$eq("application"), i.appId.$eq("other")), a.$ne("own")),
+    clause.never(
+      "an application never owns a resource tagged with another app id",
+      is({ owner: "application", appId: "other" }),
+      "own",
     ),
-    clause.always("an application without an id owns nothing that carries an app id", (i, a) =>
-      c.implies(
-        c.and(i.owner.$eq("application"), i.ownerHasId.$eq(false), i.appId.$ne("absent")),
-        a.$ne("own"),
-      ),
+    clause.never(
+      "an application without an id owns nothing that carries an app id",
+      is({ owner: "application", ownerHasId: false, appId: c.not("absent") }),
+      "own",
     ),
     clause.always("an unlabelled resource is never owned or taken over", (i, a) =>
       c.implies(i.labelled.$eq(false), c.or(a.$eq("unmanaged"), a.$eq("untouched"))),
@@ -62,51 +63,48 @@ export const classifyOwnership = c.behavior("classify-resource-ownership", {
       (i, a) =>
         c.implies(a.$eq("unmanagedByWorkspace"), c.and(i.labelled.$eq(true), i.managed.$eq(true))),
     ),
-    clause.always(
+    clause.never(
       "a resource carrying the workspace mark is never reported as plain unmanaged",
-      (i, a) => c.implies(c.and(i.labelled.$eq(true), i.managed.$eq(true)), a.$ne("unmanaged")),
+      is({ labelled: true, managed: true }),
+      "unmanaged",
     ),
-    clause.always(
+    clause.never(
       "the workspace deletes an application's resource only when it carries an app id",
-      (i, a) => c.implies(a.$eq("takeoverDelete"), i.appId.$ne("absent")),
+      is({ appId: "absent" }),
+      "takeoverDelete",
     ),
   ],
 });
 
-const carriesOwner = (i: FactsTerm) => c.or(i.name.$ne("absent"), i.appId.$ne("absent"));
-
-const ownedByApplication = (i: FactsTerm) =>
-  c.or(
-    c.and(i.appId.$ne("absent"), i.ownerHasId.$eq(true), i.appId.$eq("own")),
-    c.and(i.appId.$eq("absent"), i.name.$eq("own")),
-  );
-
 export const classifyOwnershipImplementation = c.implement(classifyOwnership, {
   cases: {
-    desired: c.model("desired", (i) => ({
+    desired: c.model("desired", () => ({
       result: c.cond(
         [
-          [i.labelled.$eq(false), "unmanaged"],
-          [c.and(i.owner.$eq("workspace"), i.managed.$eq(true)), "own"],
-          [c.and(i.owner.$eq("workspace"), carriesOwner(i)), "takeoverUpdate"],
-          [i.owner.$eq("workspace"), "unmanaged"],
-          [ownedByApplication(i), "own"],
-          [i.name.$ne("absent"), "conflict"],
-          [i.managed.$eq(true), "unmanagedByWorkspace"],
+          [is({ labelled: false }), "unmanaged"],
+          [is({ owner: "workspace", managed: true }), "own"],
+          [is({ owner: "workspace", name: c.not("absent") }), "takeoverUpdate"],
+          [is({ owner: "workspace", appId: c.not("absent") }), "takeoverUpdate"],
+          [is({ owner: "workspace" }), "unmanaged"],
+          [is({ appId: "own", ownerHasId: true }), "own"],
+          [is({ appId: "absent", name: "own" }), "own"],
+          [is({ name: c.not("absent") }), "conflict"],
+          [is({ managed: true }), "unmanagedByWorkspace"],
         ],
         "unmanaged",
       ),
       effects: [],
     })),
-    remaining: c.model("remaining", (i) => ({
+    remaining: c.model("remaining", () => ({
       result: c.cond(
         [
-          [i.labelled.$eq(false), "untouched"],
-          [c.and(i.owner.$eq("workspace"), i.managed.$eq(true)), "own"],
-          [c.and(i.owner.$eq("workspace"), i.appId.$ne("absent")), "takeoverDelete"],
-          [i.owner.$eq("workspace"), "untouched"],
-          [ownedByApplication(i), "own"],
-          [i.name.$ne("absent"), "foreignOwnerNoted"],
+          [is({ labelled: false }), "untouched"],
+          [is({ owner: "workspace", managed: true }), "own"],
+          [is({ owner: "workspace", appId: c.not("absent") }), "takeoverDelete"],
+          [is({ owner: "workspace" }), "untouched"],
+          [is({ appId: "own", ownerHasId: true }), "own"],
+          [is({ appId: "absent", name: "own" }), "own"],
+          [is({ name: c.not("absent") }), "foreignOwnerNoted"],
         ],
         "untouched",
       ),

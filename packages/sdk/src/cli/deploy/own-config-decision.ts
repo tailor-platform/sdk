@@ -14,8 +14,8 @@ const Plan = c.object({
 
 const Verdict = c.enum(["absent", "own", "foreign"]);
 
-type SlotTerm = c.TermOf<c.Infer<typeof Slot>>;
-type PlanTerm = c.TermOf<c.Infer<typeof Plan>>;
+type SlotTerm = c.SchemaTerms<typeof Slot>;
+type PlanTerm = c.SchemaTerms<typeof Plan>;
 type VerdictsTerm = { first: c.TermOf<string>; second: c.TermOf<string> };
 
 const effective = (s: SlotTerm) =>
