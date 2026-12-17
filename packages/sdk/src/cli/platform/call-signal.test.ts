@@ -1,7 +1,8 @@
+import { getEventListeners } from "node:events";
 import { describe, expect, test } from "vitest";
 import { neverAnswers } from "#/cli/test-helpers/deadline-read";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
-import { withCallSignal } from "./call-signal";
+import { withCallSignal, withReadSignal } from "./call-signal";
 
 describe("withCallSignal", () => {
   test("without a signal, binds the client itself and returns what the call returns", async () => {
@@ -185,6 +186,43 @@ describe("withCallSignal", () => {
     expect(client.getWorkspace.mock.calls[0]?.[1]?.timeoutMs).toBe(5);
   });
 
+  test("aborts a read that carries the caller's own signal when the call's signal aborts", async () => {
+    const controller = new AbortController();
+    const sent = Promise.withResolvers<void>();
+    const client = mockOperatorClient({
+      getWorkspace: (_request, options) => {
+        sent.resolve();
+        return neverAnswers(options?.signal);
+      },
+    });
+
+    const call = withCallSignal(controller.signal, async (scope) =>
+      scope.bind(client).getWorkspace({}, { signal: new AbortController().signal }),
+    );
+    await sent.promise;
+    controller.abort("stopped");
+
+    await expect(call).rejects.toBe("stopped");
+  });
+
+  test("rejects with the call's own error when it fails after a change it sent and an abort", async () => {
+    const controller = new AbortController();
+    const failure = new Error("failed");
+    const client = mockOperatorClient({
+      createWorkspace: async () => {
+        controller.abort("stopped");
+        return {};
+      },
+    });
+
+    const call = withCallSignal(controller.signal, async (scope) => {
+      await scope.bind(client).createWorkspace({});
+      throw failure;
+    });
+
+    await expect(call).rejects.toBe(failure);
+  });
+
   test("hands back a streaming read as a stream", async () => {
     const client = mockOperatorClient({
       async *downloadFunctionRegistryScript() {
@@ -201,5 +239,36 @@ describe("withCallSignal", () => {
     });
 
     expect(chunks).toHaveLength(1);
+  });
+});
+
+describe("withReadSignal", () => {
+  test("rejects a change with the signal's reason once it aborted, sending nothing", async () => {
+    const controller = new AbortController();
+    const client = mockOperatorClient({ createWorkspace: {} });
+
+    const call = withReadSignal(controller.signal, async (scope) => {
+      controller.abort("stopped");
+      return await scope
+        .bind(client)
+        .createWorkspace({})
+        .catch((error: unknown) => error);
+    });
+
+    await expect(call).resolves.toBe("stopped");
+    expect(client.createWorkspace).not.toHaveBeenCalled();
+  });
+});
+
+describe.each([
+  ["withCallSignal", withCallSignal],
+  ["withReadSignal", withReadSignal],
+])("%s", (_name, run) => {
+  test("leaves no abort listener on its signal once the call settles", async () => {
+    const controller = new AbortController();
+
+    await run(controller.signal, async () => "done");
+
+    expect(getEventListeners(controller.signal, "abort")).toEqual([]);
   });
 });

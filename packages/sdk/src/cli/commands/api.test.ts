@@ -372,23 +372,26 @@ describe("apiCall signal", () => {
     vi.unstubAllGlobals();
   });
 
-  test("sends a read with the signal and rejects with its reason when it aborts in flight", async () => {
-    const controller = new AbortController();
-    const sent = Promise.withResolvers<void>();
-    fetchMock.mockImplementationOnce(async (_url: string, init: RequestInit) => {
-      sent.resolve();
-      const { signal } = init;
-      if (!signal) throw new Error("sent without a signal");
-      await new Promise((resolve) => signal.addEventListener("abort", resolve));
-      signal.throwIfAborted();
-    });
+  test.each(["ListWorkspaces", "/tailor.v1.OperatorService/ListWorkspaces"])(
+    "sends the read %s with the signal and rejects with its reason when it aborts in flight",
+    async (endpoint) => {
+      const controller = new AbortController();
+      const sent = Promise.withResolvers<void>();
+      fetchMock.mockImplementationOnce(async (_url: string, init: RequestInit) => {
+        sent.resolve();
+        const { signal } = init;
+        if (!signal) throw new Error("sent without a signal");
+        await new Promise((resolve) => signal.addEventListener("abort", resolve));
+        signal.throwIfAborted();
+      });
 
-    const call = apiCall({ endpoint: "ListWorkspaces", signal: controller.signal });
-    await sent.promise;
-    controller.abort("stopped");
+      const call = apiCall({ endpoint, signal: controller.signal });
+      await sent.promise;
+      controller.abort("stopped");
 
-    await expect(call).rejects.toBe("stopped");
-  });
+      await expect(call).rejects.toBe("stopped");
+    },
+  );
 
   test("sends no change once the signal aborted", async () => {
     await expect(
@@ -397,15 +400,19 @@ describe("apiCall signal", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  test("lets a change already sent finish", async () => {
-    const controller = new AbortController();
-    fetchMock.mockImplementationOnce(async (_url: string, init: RequestInit) => {
-      controller.abort("stopped");
-      return { ok: true, status: 200, json: async () => ({ aborted: init.signal?.aborted }) };
-    });
+  test.each(["tailor.v1.OperatorService/DeleteWorkspace", "other.v1.Service/ListWorkspaces"])(
+    "sends %s, which is not an Operator read, without the signal and lets it finish",
+    async (endpoint) => {
+      const controller = new AbortController();
+      fetchMock.mockImplementationOnce(async (_url: string, init: RequestInit) => {
+        controller.abort("stopped");
+        return { ok: true, status: 200, json: async () => ({ aborted: init.signal?.aborted }) };
+      });
 
-    await expect(
-      apiCall({ endpoint: "tailor.v1.OperatorService/DeleteWorkspace", signal: controller.signal }),
-    ).resolves.toEqual({ status: 200, data: {} });
-  });
+      await expect(apiCall({ endpoint, signal: controller.signal })).resolves.toEqual({
+        status: 200,
+        data: {},
+      });
+    },
+  );
 });
