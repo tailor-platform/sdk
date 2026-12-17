@@ -220,31 +220,6 @@ export function isOwnedBy(labels: Record<string, string> | undefined, owner: Dep
 }
 
 /**
- * Determine whether the deploy manages a resource, or, for the workspace, takes it over from the
- * application config that deployed it.
- * @param labels - Labels currently stored on the remote resource
- * @param owner - Owner of the resources the deploy manages
- * @returns True when the deploy plans the resource's contents
- */
-export function ownsOrTakesOver(
-  labels: Record<string, string> | undefined,
-  owner: DeployOwner,
-): boolean {
-  return isOwnedBy(labels, owner) || (owner.kind === "workspace" && deployedByApplication(labels));
-}
-
-/**
- * Determine whether an application config deployed a resource the workspace does not manage yet.
- * @param labels - Labels currently stored on the remote resource
- * @returns True when the resource carries an application's labels and no workspace mark
- */
-function deployedByApplication(labels: Record<string, string> | undefined): boolean {
-  return Boolean(
-    labels && !isWorkspaceManaged(labels) && (labels[sdkNameLabelKey] || labels[sdkAppIdLabelKey]),
-  );
-}
-
-/**
  * Determine whether a resource carries the mark of a workspace config.
  * @param labels - Labels currently stored on the remote resource
  * @returns True when a workspace config manages the resource

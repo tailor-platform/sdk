@@ -21,13 +21,13 @@ import {
   buildMetaRequest,
   isOwnedBy,
   labelRefreshOf,
-  ownsOrTakesOver,
   type MetadataLabelWrite,
   resourceTrn,
   writeLabelRefreshes,
   writeMetadataLabels,
 } from "./label";
 import { createOwnershipTracker, fetchExistingResourcesWithLabels } from "./owned-resource";
+import { ownsOrTakesOver } from "./ownership-decision";
 import { reportDeployProgress } from "./progress";
 import type { ApplyPhase, PlanContext } from "#/cli/deploy/types";
 import type { CustomDomainTransfer } from "@tailor-platform/tailor-proto/staticwebsite_resource_pb";
@@ -340,7 +340,7 @@ export async function planStaticWebsite(context: PlanContext) {
     staticWebsiteServices
       .filter(({ name }) => {
         const existing = existingWebsites[name];
-        return !existing || ownsOrTakesOver(existing.allLabels, owner);
+        return !existing || ownsOrTakesOver({ labels: existing.allLabels, owner });
       })
       .map(({ name }) => name),
   );

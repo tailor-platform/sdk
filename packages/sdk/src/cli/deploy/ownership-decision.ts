@@ -152,3 +152,16 @@ export function classifyExisting(params: ClassifyExistingParams): OwnershipOutco
     managed: isWorkspaceManaged(labels),
   }).result;
 }
+
+type OwnsOrTakesOverParams = Pick<ClassifyExistingParams, "labels" | "owner">;
+
+/**
+ * Determine whether the deploy manages a resource, or, for the workspace, takes it over from the
+ * application config that deployed it.
+ * @param params - Labels currently stored on the remote resource and the owner of the deploy
+ * @returns True when the deploy plans the resource's contents
+ */
+export function ownsOrTakesOver(params: OwnsOrTakesOverParams): boolean {
+  const outcome = classifyExisting({ ...params, question: "desired" });
+  return outcome === "own" || outcome === "takeoverUpdate";
+}

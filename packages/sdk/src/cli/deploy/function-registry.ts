@@ -9,13 +9,13 @@ import {
   buildMetaRequest,
   type DeployOwner,
   labelRefreshOf,
-  ownsOrTakesOver,
   type MetadataLabelWrite,
   resourceTrn,
   type WithLabel,
   writeMetadataLabels,
 } from "./label";
 import { createOwnershipTracker, fetchExistingResourcesWithLabels } from "./owned-resource";
+import { ownsOrTakesOver } from "./ownership-decision";
 import type { ConfigServices } from "#/cli/services/application";
 import type { BundledScripts, FunctionEntry } from "#/cli/services/function-registry-types";
 import type { CollectedJob } from "#/cli/services/workflow/service";
@@ -354,7 +354,7 @@ export async function planFunctionRegistry(
 
       if (
         existing.resource.contentHash === entry.contentHash &&
-        ownsOrTakesOver(existing.allLabels, owner)
+        ownsOrTakesOver({ labels: existing.allLabels, owner })
       ) {
         changeSet.unchanged.push({
           name: entry.name,
