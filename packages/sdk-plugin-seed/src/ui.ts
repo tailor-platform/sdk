@@ -320,7 +320,7 @@ export function createSeedUiHandler(options: SeedUiOptions) {
       const active = running;
       if (active) {
         if (await confirmStop()) stopApply.abort();
-        else await active.catch(() => {});
+        await active.catch(() => {});
       }
       await Promise.all(
         [...studios.values()].map(async (pending) => {

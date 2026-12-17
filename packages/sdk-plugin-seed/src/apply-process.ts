@@ -37,16 +37,15 @@ export function runSeedApplyProcess(input: SeedApplyProcessInput): Promise<SeedA
       signal: input.signal,
     });
     let output = "";
-    const collect = (chunk: Buffer) => {
-      output = (output + chunk.toString("utf8")).slice(-maxOutput);
+    const collect = (chunk: string) => {
+      output = (output + chunk).slice(-maxOutput);
     };
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
     child.stdout.on("data", collect);
     child.stderr.on("data", collect);
     child.on("error", (error) => {
-      if (input.signal?.aborted) {
-        resolve({ exitCode: null, output: stripVTControlCharacters(output) });
-        return;
-      }
+      if (input.signal?.aborted) return;
       reject(error);
     });
     child.on("close", (exitCode) => {
