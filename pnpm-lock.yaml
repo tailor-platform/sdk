@@ -483,7 +483,7 @@ snapshots:
 				"@informalsystems/quint": "0.35.0",
 				"@tailor-platform/shared": "workspace:^",
 				"@tailor-platform/tailor-proto": "workspace:^",
-				"@toiroakr/chisel": "0.5.1",
+				"@toiroakr/chisel": "0.7.1",
 				"@types/mime-types": "3.0.1",
 				"@types/node": "26.6.12",
 				"@types/semver": "7.8.0",
@@ -4020,8 +4020,8 @@ snapshots:
 			"integrity": "sha512-wK/RrUO/UsfxKa/Flhu2583n2Om38w4Ds5uh4nMedIX/+wL1uL9FH8vgK9YDlsO4jNkp5LbjTp5XDnQTd1VYPg==",
 		},
 
-		"@toiroakr/chisel@0.5.1": {
-			"integrity": "sha512-CiQZXm0NadqbuV21B+jk53qHiyKoPFMNEZfClb096MXx4kMgC7H9gJhZmQZBKLqMofMP5/J0sFfjXH8WiALLvw==",
+		"@toiroakr/chisel@0.7.1": {
+			"integrity": "sha512-iEXWXAUFD8mWDNuE4wUxLYiY/2r++0NAld7HXt18kPuzA8o0eSdY93k8UGZig61DtjTc/eriik16fYYpzIk9YA==",
 			"engines": {"node": "^22.22.0 || ^24.15.0 || >=26.0.0"},
 			"hasBin": true,
 			"peerDependencies": {
