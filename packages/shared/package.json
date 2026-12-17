@@ -41,7 +41,6 @@
     "pathe": "2.0.3"
   },
   "devDependencies": {
-    "@toiroakr/chisel": "0.8.5",
     "open": "11.0.4",
     "oxlint": "1.98.0",
     "tsrs": "7.1.0",
