@@ -1,5 +1,9 @@
 import { describe, expect, test } from "vitest";
-import { loggedInValue } from "./permission";
+import {
+  TAILORDB_PERMISSION_OPERATORS,
+  createPermissionNormalizer,
+  loggedInValue,
+} from "./permission";
 
 const loggedIn = { user: "_loggedIn" };
 
@@ -33,5 +37,24 @@ describe("loggedInValue", () => {
     [[null, "eq", true]],
   ])("leaves %j unknown", (condition) => {
     expect(loggedInValue(condition)).toBeNull();
+  });
+});
+
+describe("the permission formats", () => {
+  const { normalizeActionPermission } = createPermissionNormalizer(TAILORDB_PERMISSION_OPERATORS);
+  const operand = { field: "name", value: "x", userId: { user: "id" } };
+  const rules = Object.keys(TAILORDB_PERMISSION_OPERATORS).flatMap((operator) =>
+    (["field", "userId"] as const).flatMap((left) =>
+      (["value", "userId"] as const).flatMap((right) =>
+        [true, false].map((permit) => ({ operator, left, right, permit })),
+      ),
+    ),
+  );
+
+  test.each(rules)("normalize %j the same way in all three formats", (rule) => {
+    const condition = [operand[rule.left], rule.operator, operand[rule.right]];
+    const object = normalizeActionPermission({ conditions: [condition], permit: rule.permit });
+    expect(normalizeActionPermission([...condition, rule.permit])).toEqual(object);
+    expect(normalizeActionPermission([condition, rule.permit])).toEqual(object);
   });
 });
