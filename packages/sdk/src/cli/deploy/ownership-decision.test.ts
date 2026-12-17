@@ -8,18 +8,14 @@ test("the ownership model keeps every invariant for every input", () => {
 
 test("an application without an id taking over a resource with an app id is caught", () => {
   const broken = c.implement(classifyOwnership, {
-    cases: {
-      desired: c.model("desired", (i) => ({
-        result: c.cond(
-          [
-            [i.labelled.$eq(false), "unmanaged" as const],
-            [c.and(i.owner.$eq("application"), i.appId.$ne("absent")), "own" as const],
-          ],
-          "unmanaged" as const,
-        ),
-      })),
-      remaining: c.model("remaining", () => ({ result: "untouched" as const })),
-    },
+    model: (i) =>
+      c.cond(
+        [
+          [i.labelled.$eq(false), "unmanaged" as const],
+          [c.and(i.owner.$eq("application"), i.appId.$ne("absent")), "own" as const],
+        ],
+        "unmanaged" as const,
+      ),
   });
   expect(c.verify(broken).status).toBe("refuted");
 });
