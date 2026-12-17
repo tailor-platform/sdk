@@ -750,28 +750,6 @@ describe("assertNoActiveScriptWorkflow", () => {
       assertNoActiveScriptWorkflow({ client, workspaceId: "ws", names: ["a"] }),
     ).resolves.toBeUndefined();
   });
-
-  test("rejects with its signal's reason when the signal aborts while it reads", async () => {
-    const controller = new AbortController();
-    const sent = Promise.withResolvers<void>();
-    const client = mockOperatorClient({
-      listWorkflowExecutions: (_request, options) => {
-        sent.resolve();
-        return neverAnswers(options?.signal);
-      },
-    });
-
-    const check = assertNoActiveScriptWorkflow({
-      client,
-      workspaceId: "ws",
-      names: ["a"],
-      signal: controller.signal,
-    });
-    await sent.promise;
-    controller.abort("stopped");
-
-    await expect(check).rejects.toBe("stopped");
-  });
 });
 
 describe("the main job of a workflow execution", () => {

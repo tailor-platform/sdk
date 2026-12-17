@@ -35,7 +35,7 @@ describe("withCallSignal", () => {
     await expect(call).rejects.toBe("stopped");
   });
 
-  test("aborts the reads of a call whose signal aborted while the call started", async () => {
+  test("rejects without running when the signal aborts while the call starts", async () => {
     const controller = new AbortController();
     const client = mockOperatorClient({
       getWorkspace: (_request, options) => neverAnswers(options?.signal),
@@ -47,6 +47,7 @@ describe("withCallSignal", () => {
     controller.abort("stopped");
 
     await expect(call).rejects.toBe("stopped");
+    expect(client.getWorkspace).not.toHaveBeenCalled();
   });
 
   test("rejects with the reason without running when the signal already aborted", async () => {
