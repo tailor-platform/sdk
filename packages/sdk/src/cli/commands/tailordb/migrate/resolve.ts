@@ -55,7 +55,7 @@ import {
   getLatestMigrationNumber,
   reconstructSnapshotFromMigrations,
 } from "#/cli/tailordb/migrate/snapshot";
-import { handleOptionalToRequiredError } from "#/cli/tailordb/migrate/types";
+import { handlePreconditionViolation } from "#/cli/tailordb/migrate/types";
 import { logBetaWarning } from "#/cli/ui/beta";
 import { logger, styles } from "#/cli/ui/logger";
 import { printMutationResult } from "#/cli/ui/mutation-result";
@@ -327,15 +327,7 @@ async function releaseMaintenanceMode(
   );
 
   await assertMigrationStateUnchanged({ client, workspaceId, namespace, before: state });
-  try {
-    await applySnapshotPlan({ client, workspaceId, namespace, snapshot, manifestOptions, plan });
-  } catch (error) {
-    handleOptionalToRequiredError(
-      error,
-      "The schema of the checkpoint marks a field as required, but records still have no value for it. " +
-        "Fill in those records first (for example with `tailor query`), then run the command again.",
-    );
-  }
+  await applySnapshotPlan({ client, workspaceId, namespace, snapshot, manifestOptions, plan });
   await assertMigrationStateUnchanged({ client, workspaceId, namespace, before: state });
   await clearMaintenanceModeRecord(client, workspaceId, namespace);
 
@@ -539,11 +531,15 @@ async function resolve(deps: CliDeps, options: ResolveOptions): Promise<ResolveR
   try {
     await applySnapshotPlan({ client, workspaceId, namespace, snapshot, manifestOptions, plan });
   } catch (error) {
-    handleOptionalToRequiredError(
-      error,
-      `The schema of migration ${migrationLabel} marks a field as required, but records still have no value for it. ` +
-        `Fill in those records first (for example with \`tailor query\`), then run the command again${interrupted ? "." : "; the migration stays in progress until the update goes through."}`,
-    );
+    const runAgain = `run the command again${interrupted ? "." : "; the migration stays in progress until the update goes through."}`;
+    handlePreconditionViolation(error, {
+      requiredFieldHasNullValues:
+        `The schema of migration ${migrationLabel} marks a field as required, but records still have no value for it. ` +
+        `Fill in those records first (for example with \`tailor query --engine sql\`), then ${runAgain}`,
+      enumValueInUse:
+        "The schema the command applies removes enum values that records still hold. " +
+        `Change those records to a value the field keeps first (for example with \`tailor query --engine sql\`), then ${runAgain}`,
+    });
   }
 
   if (state.maintenanceModeCheckpoint !== null) {
@@ -598,7 +594,7 @@ export const resolveCommand = defineAppCommand({
   notes: `Use this after a deploy failed partway through a migration whose \`migrate.ts\` exports \`steps\`, or after a deploy could not confirm whether the script of a migration ran (\`MIGRATION_OUTCOME_UNKNOWN\`). The migration stays in progress: when \`maintenanceMode\` is on in your config, the tables of its namespace stay in maintenance mode, and the other migration commands that move the checkpoint are refused. A deploy stops before changing anything while a run it could not confirm is not settled.
 
 - \`--rollback\` sends the schema of the migration before the failed one. The next deploy runs the failed migration again, from its first step for a script that exports \`steps\`. Data changes the script already made are not undone.
-- \`--complete\` sends the schema of the failed migration itself and records it as completed, without running its \`migrate.ts\` again. Fix the data first (for example with \`tailor query\`), and make sure no record lacks a value for a field that becomes required.
+- \`--complete\` sends the schema of the failed migration itself and records it as completed, without running its \`migrate.ts\` again. Fix the data first (for example with \`tailor query --engine sql\`), and make sure no record lacks a value for a field that becomes required or holds an enum value that the migration removes.
 
 For a run that a deploy could not confirm, the command reads how the run ended and shows it before asking for confirmation: use \`--complete\` when it succeeded, and \`--rollback\` when it failed, was canceled, or did not start. It refuses while the run is still running, and warns when the option you chose does not fit how the run ended.
 

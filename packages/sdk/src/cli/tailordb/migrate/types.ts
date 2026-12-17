@@ -228,6 +228,25 @@ export function createMigrationHistoryId(): string {
  * @returns {boolean} True for that refusal
  */
 export function isRequiredFieldNullValuesError(error: unknown): error is ConnectError {
+  return hasPreconditionViolation(error, "REQUIRED_FIELD_HAS_NULL_VALUES");
+}
+
+/**
+ * Whether the platform refused to remove enum values from a field because records hold them.
+ * @param {unknown} error - Error to check
+ * @returns {boolean} True for that refusal
+ */
+export function isEnumValueInUseError(error: unknown): error is ConnectError {
+  return hasPreconditionViolation(error, "ENUM_VALUE_IN_USE");
+}
+
+/**
+ * Whether the platform refused a request with a precondition violation of the given type.
+ * @param {unknown} error - Error to check
+ * @param {string} violationType - `google.rpc.PreconditionFailure` violation type
+ * @returns {boolean} True for that refusal
+ */
+function hasPreconditionViolation(error: unknown, violationType: string): error is ConnectError {
   return (
     error instanceof ConnectError &&
     error.code === Code.FailedPrecondition &&
@@ -235,7 +254,7 @@ export function isRequiredFieldNullValuesError(error: unknown): error is Connect
       (detail) =>
         "type" in detail &&
         detail.type === "google.rpc.PreconditionFailure" &&
-        preconditionViolationTypes(detail.value).includes("REQUIRED_FIELD_HAS_NULL_VALUES"),
+        preconditionViolationTypes(detail.value).includes(violationType),
     )
   );
 }
@@ -269,15 +288,34 @@ function lengthDelimitedFields(message: Uint8Array, fieldNo: number): Uint8Array
   return values;
 }
 
+/** How to proceed after each precondition violation of a table write that the CLI recognizes. */
+export interface PreconditionViolationSuggestions {
+  /** Records have no value for a field the write makes required. */
+  requiredFieldHasNullValues: string;
+  /** Records hold enum values the write removes. */
+  enumValueInUse: string;
+}
+
 /**
- * Rethrow a failed table write. When it is the refusal of a newly required field, the error
- * gets a code and how to proceed.
+ * Rethrow a failed table write. When the Platform refused it with a precondition violation that
+ * `suggestions` covers, the error gets a code and how to proceed.
  * @param {unknown} error - Failure of the table write
- * @param {string} suggestion - How to proceed after that refusal
+ * @param {PreconditionViolationSuggestions} suggestions - How to proceed after each refusal
  */
-export function handleOptionalToRequiredError(error: unknown, suggestion: string): never {
+export function handlePreconditionViolation(
+  error: unknown,
+  suggestions: PreconditionViolationSuggestions,
+): never {
   if (isRequiredFieldNullValuesError(error)) {
-    withErrorDiagnostics(error, { code: "TAILORDB_REQUIRED_FIELD_HAS_NULL_VALUES", suggestion });
+    withErrorDiagnostics(error, {
+      code: "TAILORDB_REQUIRED_FIELD_HAS_NULL_VALUES",
+      suggestion: suggestions.requiredFieldHasNullValues,
+    });
+  } else if (isEnumValueInUseError(error)) {
+    withErrorDiagnostics(error, {
+      code: "TAILORDB_ENUM_VALUE_IN_USE",
+      suggestion: suggestions.enumValueInUse,
+    });
   }
   throw error;
 }
