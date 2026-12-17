@@ -1,5 +1,10 @@
+import * as c from "@toiroakr/chisel/full";
 import { describe, expect, test } from "vitest";
-import { loggedInValue } from "./permission";
+import {
+  TAILORDB_PERMISSION_OPERATORS,
+  createPermissionNormalizer,
+  loggedInValue,
+} from "./permission";
 
 const loggedIn = { user: "_loggedIn" };
 
@@ -33,5 +38,53 @@ describe("loggedInValue", () => {
     [[null, "eq", true]],
   ])("leaves %j unknown", (condition) => {
     expect(loggedInValue(condition)).toBeNull();
+  });
+});
+
+describe("the permission formats", () => {
+  type Operator = keyof typeof TAILORDB_PERMISSION_OPERATORS;
+  const { normalizeActionPermission } = createPermissionNormalizer<Operator, unknown>(
+    TAILORDB_PERMISSION_OPERATORS,
+  );
+  const normalize = (raw: unknown) => JSON.stringify(normalizeActionPermission(raw));
+  const operand = { field: "name", value: "x", userId: { user: "id" } };
+
+  const Formats = c.behavior("permission formats", {
+    input: c.object({
+      left: c.enum(["field", "userId"]),
+      operator: c.enum(Object.keys(TAILORDB_PERMISSION_OPERATORS) as [Operator, ...Operator[]]),
+      right: c.enum(["value", "userId"]),
+      permit: c.boolean(),
+    }),
+    result: c.object({ object: c.string(), single: c.string(), array: c.string() }),
+    ensures: (clause) => [
+      clause.always("an allowing rule normalizes alike in all three formats", (rule, v) =>
+        c.implies(rule.permit.$eq(true), c.and(v.single.$eq(v.object), v.array.$eq(v.object))),
+      ),
+      clause.always("a denying rule normalizes alike in all three formats", (rule, v) =>
+        c.implies(rule.permit.$eq(false), c.and(v.single.$eq(v.object), v.array.$eq(v.object))),
+      ),
+    ],
+  });
+
+  test("normalize a rule the same way in all three formats", () => {
+    const formats = c.implement(Formats, {
+      model: {
+        kind: "callback",
+        id: "permission formats",
+        run: (rule) => {
+          const condition = [operand[rule.left], rule.operator, operand[rule.right]];
+          return {
+            result: {
+              object: normalize({ conditions: [condition], permit: rule.permit }),
+              single: normalize([...condition, rule.permit]),
+              array: normalize([condition, rule.permit]),
+            },
+            effects: [],
+          };
+        },
+      },
+    });
+    expect(c.verify(formats)).toMatchObject({ status: "verified" });
   });
 });
