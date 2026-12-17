@@ -13,6 +13,7 @@ import {
   mockConfig,
   snapshotAt,
 } from "./test-helpers/migration-apply";
+import { simulateMachineTraces } from "./test-helpers/migration-machine-traces";
 import {
   compareTables,
   countModelCases,
@@ -22,8 +23,6 @@ import {
   type ModelTrace,
   modelTable,
   observeTables,
-  SIMULATION_TIMEOUT_MS,
-  simulateModelTraces,
 } from "./test-helpers/migration-model";
 import { applyTailorDB, type MaintenanceModeRelease, planTailorDB } from "./index";
 import type { Application } from "#/cli/services/application";
@@ -94,6 +93,7 @@ const MIN_CASE_COUNT = 10;
 const TRACE_COUNT = 3000;
 const MIN_DISTINCT_TRACES = TRACE_COUNT * 0.95;
 const MODEL_SEED = process.env.MODEL_SEED || "1";
+const SIMULATION_TIMEOUT_MS = 120_000;
 
 function modelApplication(): Application {
   return {
@@ -219,7 +219,7 @@ async function replay(trace: ModelTrace): Promise<string[]> {
 describe(`migration deploy model, MODEL_SEED=${MODEL_SEED}`, () => {
   let traces: ModelTrace[] = [];
   beforeAll(() => {
-    traces = simulateModelTraces(TRACE_COUNT, MODEL_SEED);
+    traces = simulateMachineTraces(TRACE_COUNT, MODEL_SEED);
   }, SIMULATION_TIMEOUT_MS);
 
   test("the simulated deploys reach each case often enough", () => {
@@ -233,7 +233,7 @@ describe(`migration deploy model, MODEL_SEED=${MODEL_SEED}`, () => {
   });
 
   test(
-    "each simulated deploy holds what migration-deploy.qnt expects at every step",
+    "each simulated deploy holds what the deploy machine expects at every step",
     { timeout: 180_000 },
     async () => {
       const failed: string[] = [];
