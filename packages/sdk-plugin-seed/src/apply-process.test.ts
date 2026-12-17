@@ -1,5 +1,6 @@
-import { execFileSync } from "node:child_process";
-import { existsSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { expect, test } from "vitest";
@@ -111,4 +112,38 @@ setInterval(() => {}, 1000);
   controller.abort();
   const result = await running;
   expect(result.output).toContain("cleaned up");
+});
+
+test("stops the process when the parent exits, so it does not keep writing with nobody reading", async () => {
+  const dir = tempDirForTest("seed-apply-parent-exit-");
+  const pidFile = path.join(dir, "child.pid");
+  const entry = entryPrinting(`
+import { writeFileSync } from "node:fs";
+writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
+setInterval(() => {}, 1000);
+`);
+  const parent = path.join(dir, "parent.mjs");
+  writeFileSync(
+    parent,
+    `
+import { existsSync } from "node:fs";
+import { runSeedApplyProcess } from ${JSON.stringify(fileURLToPath(new URL("./apply-process.ts", import.meta.url)))};
+void runSeedApplyProcess({ entry: ${JSON.stringify(entry)}, args: [], env: {} });
+while (!existsSync(${JSON.stringify(pidFile)})) await new Promise((resolve) => setTimeout(resolve, 20));
+process.exit(130);
+`,
+  );
+  const exited = spawnSync(process.execPath, [parent], { encoding: "utf8" });
+  expect(exited.status).toBe(130);
+  const pid = Number(readFileSync(pidFile, "utf8"));
+  const alive = () => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  for (let i = 0; i < 40 && alive(); i++) await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(alive()).toBe(false);
 });
