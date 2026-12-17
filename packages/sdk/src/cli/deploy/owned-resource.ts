@@ -1,15 +1,13 @@
 import { fetchAllTolerant, type OperatorClient } from "#/cli/platform/client";
 import {
   type DeployOwner,
-  deployedByApplication,
-  isOwnedBy,
-  isWorkspaceManaged,
   appIdOfLabelValue,
   sdkAppIdLabelKey,
   sdkNameLabelKey,
   type WithLabel,
 } from "./label";
 import { MANAGED_RESOURCE_LABELS } from "./managed-resource-type";
+import { classifyExisting } from "./ownership-decision";
 import type { OwnerConflict, UnmanagedResource, WorkspaceTakeover } from "./confirm";
 
 /** The kind and name of a resource whose ownership a planner checks. */
@@ -122,30 +120,30 @@ export function createOwnershipTracker(owner: DeployOwner): OwnershipTracker {
   return {
     result,
     ownsDesired(labels, resource) {
-      if (isOwnedBy(labels, owner)) return true;
-      const currentOwner = labels?.[sdkNameLabelKey];
-      if (owner.kind === "workspace" && labels && deployedByApplication(labels)) {
-        takeover(labels, resource, "update");
-      } else if (owner.kind === "application" && currentOwner) {
-        result.conflicts.push({ ...describe(resource), currentOwner });
+      const outcome = classifyExisting({ question: "desired", labels, owner });
+      const present = labels ?? {};
+      if (outcome === "own") return true;
+      if (outcome === "takeoverUpdate") takeover(present, resource, "update");
+      else if (outcome === "conflict") {
+        result.conflicts.push({
+          ...describe(resource),
+          currentOwner: present[sdkNameLabelKey] ?? "",
+        });
       } else {
         result.unmanaged.push({
           ...describe(resource),
-          ...(isWorkspaceManaged(labels) && { managedBy: "workspace" as const }),
+          ...(outcome === "unmanagedByWorkspace" && { managedBy: "workspace" as const }),
         });
       }
       return false;
     },
     ownsRemaining(labels, resource) {
-      if (isOwnedBy(labels, owner)) return true;
-      if (owner.kind === "workspace") {
-        if (!labels || !deployedByApplication(labels) || !labels[sdkAppIdLabelKey]) return false;
-        takeover(labels, resource, "delete");
-        return true;
-      }
-      const currentOwner = labels?.[sdkNameLabelKey];
-      if (currentOwner) result.resourceOwners.add(currentOwner);
-      return false;
+      const outcome = classifyExisting({ question: "remaining", labels, owner });
+      const present = labels ?? {};
+      if (outcome === "takeoverDelete") takeover(present, resource, "delete");
+      else if (outcome === "foreignOwnerNoted")
+        result.resourceOwners.add(present[sdkNameLabelKey] ?? "");
+      return outcome === "own" || outcome === "takeoverDelete";
     },
   };
 }

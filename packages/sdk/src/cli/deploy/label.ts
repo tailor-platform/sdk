@@ -238,7 +238,7 @@ export function ownsOrTakesOver(
  * @param labels - Labels currently stored on the remote resource
  * @returns True when the resource carries an application's labels and no workspace mark
  */
-export function deployedByApplication(labels: Record<string, string> | undefined): boolean {
+function deployedByApplication(labels: Record<string, string> | undefined): boolean {
   return Boolean(
     labels && !isWorkspaceManaged(labels) && (labels[sdkNameLabelKey] || labels[sdkAppIdLabelKey]),
   );
