@@ -1,4 +1,3 @@
-import * as c from "@toiroakr/chisel/full";
 import { describe, expect, test } from "vitest";
 import { guardRequest } from "./request-guard";
 
@@ -112,7 +111,7 @@ describe("guardRequest", () => {
   });
 });
 
-describe("the requests that pass the guard", () => {
+describe("every combination of request headers", () => {
   const hosts = {
     ip: `127.0.0.1:${PORT}`,
     localhost: `localhost:${PORT}`,
@@ -120,51 +119,36 @@ describe("the requests that pass the guard", () => {
     foreign: `evil.example:${PORT}`,
   };
   const origins = {
+    absent: undefined,
     ip: `http://127.0.0.1:${PORT}`,
     localhost: `http://localhost:${PORT}`,
     foreign: "http://evil.example",
     portless: "http://localhost",
     null: "null",
   };
+  const writes = ["POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
+  const sites = [undefined, "none", "same-origin", "same-site", "cross-site"];
 
-  const Guard = c.behavior("request guard", {
-    input: c.object({
-      method: c.enum(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]),
-      site: c.enum(["absent", "none", "same-origin", "same-site", "cross-site"]),
-      host: c.enum(["ip", "localhost", "portless", "foreign"]),
-      origin: c.enum(["absent", "ip", "localhost", "foreign", "portless", "null"]),
-    }),
-    result: c.object({ passed: c.boolean() }),
-    ensures: (clause) => [
-      clause.always("a write passes only from the UI itself on a local Host and Origin", (req, v) =>
-        c.implies(
-          req.method.$ne("GET").$and(req.method.$ne("HEAD")).$and(v.passed.$eq(true)),
-          c.and(
-            req.site.$eq("same-origin"),
-            req.host.$eq("ip").$or(req.host.$eq("localhost")),
-            req.origin.$eq("absent").$or(req.origin.$eq("ip")).$or(req.origin.$eq("localhost")),
-          ),
-        ),
-      ),
-    ],
-  });
-
-  test("a write passes only from the UI itself", () => {
-    const guarded = c.implement(Guard, {
-      model: {
-        kind: "callback",
-        id: "request guard",
-        run: (req) => {
-          const headers: Record<string, string> = { host: hosts[req.host] };
-          if (req.site !== "absent") headers["sec-fetch-site"] = req.site;
-          if (req.origin !== "absent") headers.origin = origins[req.origin];
-          return {
-            result: { passed: guard(request(req.method, headers)) === undefined },
-            effects: [],
-          };
-        },
-      },
-    });
-    expect(c.verify(guarded)).toMatchObject({ status: "verified" });
+  test("a write passes only from the UI itself on a local Host and Origin", () => {
+    const passedWrongly = [];
+    for (const method of writes) {
+      for (const site of sites) {
+        for (const [host, hostValue] of Object.entries(hosts)) {
+          for (const [origin, originValue] of Object.entries(origins)) {
+            const headers: Record<string, string> = { host: hostValue };
+            if (site) headers["sec-fetch-site"] = site;
+            if (originValue) headers.origin = originValue;
+            const allowed =
+              site === "same-origin" &&
+              ["ip", "localhost"].includes(host) &&
+              ["absent", "ip", "localhost"].includes(origin);
+            if (guard(request(method, headers)) === undefined && !allowed) {
+              passedWrongly.push({ method, site, host, origin });
+            }
+          }
+        }
+      }
+    }
+    expect(passedWrongly).toEqual([]);
   });
 });
