@@ -2,7 +2,7 @@ import * as c from "@toiroakr/chisel/full";
 
 const Kind = c.enum(["none", "own", "other"]);
 
-export const classifyTakenOverApplication = c.behavior("classify-taken-over-application", {
+const classifyTakenOverApplication = c.behavior("classify-taken-over-application", {
   input: c.variants("kind", {
     check: c.object({
       lockRecordsId: c.boolean(),

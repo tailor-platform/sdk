@@ -18,7 +18,6 @@ type SlotTerm = c.TermOf<c.Infer<typeof Slot>>;
 type PlanTerm = c.TermOf<c.Infer<typeof Plan>>;
 type VerdictsTerm = { first: c.TermOf<string>; second: c.TermOf<string> };
 
-// A takeover that names neither an id nor an owner is not an application at all.
 const effective = (s: SlotTerm) =>
   c.and(s.present.$eq(true), c.or(s.idKind.$ne("none"), s.nameKind.$ne("none")));
 const hasId = (s: SlotTerm) => c.and(effective(s), s.idKind.$ne("none"));

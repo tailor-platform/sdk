@@ -1,14 +1,10 @@
 import * as c from "@toiroakr/chisel/full";
 import { expect, test } from "vitest";
-import {
-  classifyTakenOverApplicationImplementation,
-  classifyTakenOverApplication,
-} from "./own-app-decision";
+import { classifyTakenOverApplicationImplementation } from "./own-app-decision";
 import { classifyOwnConfigImplementation } from "./own-config-decision";
 
 test("verify the per-application model", () => {
   expect(c.verify(classifyTakenOverApplicationImplementation).status).toBe("verified");
-  void classifyTakenOverApplication;
 });
 
 test("the per-application model agrees with the two-slot model", () => {
