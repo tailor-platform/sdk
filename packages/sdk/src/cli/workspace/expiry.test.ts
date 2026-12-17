@@ -138,10 +138,9 @@ describe("reportedExpiry", () => {
 
 describe("readWorkspaceExpiry examples", () => {
   test("answers as every example row says", async () => {
-    const outcome = await c.test(readWorkspaceExpiryExamples, (input) => ({
-      result: readWorkspaceExpiry(input.labels === "absent" ? undefined : input.values),
-      effects: [],
-    }));
+    const outcome = await c.test(readWorkspaceExpiryExamples, (input) =>
+      readWorkspaceExpiry(input.labels === "absent" ? undefined : input.values),
+    );
 
     expect(outcome).toStrictEqual({ failures: [], skipped: [] });
   });
