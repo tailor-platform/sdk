@@ -27,7 +27,7 @@ import {
 import { listWorkspacesWithClient } from "../workspace/list";
 import { workspaceInfo, type WorkspaceInfo } from "../workspace/transform";
 import { reportDeployProgress } from "./progress";
-import { deploySignal } from "./signal";
+import { deployCall, deploySignal } from "./signal";
 import {
   loadWorkspaceContext,
   saveWorkspaceContext,
@@ -579,9 +579,10 @@ export async function resolveDeployWorkspace(
     allowMissingProfile: explicitWorkspaceId !== undefined,
   });
   const platformUrl = getPlatformBaseUrl(platformConfig);
-  const client = await deps.initOperatorClient(accessToken, platformConfig, {
+  const created = await deps.initOperatorClient(accessToken, platformConfig, {
     createsPlannedResources: true,
   });
+  const client = deployCall()?.bind(created) ?? created;
 
   if (explicitWorkspaceId) {
     const workspaceNotFoundError = () => {

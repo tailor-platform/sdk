@@ -18,6 +18,7 @@ import { applicationOwner, type DeployOwner } from "#/cli/deploy/label";
 import { CLIError, formatCommandHint } from "#/cli/errors/errors";
 import { reportWarning } from "#/cli/errors/warnings";
 import { joinFunctionLogMessages } from "#/cli/function/function-execution";
+import { withCallSignal } from "#/cli/platform/call-signal";
 import { readWithinDeadline } from "#/cli/platform/read-within-deadline";
 import { isRetryableWaitError, sendUntilAborted, sleep } from "#/cli/platform/wait-error";
 import {
@@ -78,10 +79,10 @@ export interface ScriptWorkflowOptions {
   /** Poll interval in milliseconds (default: 3000ms) */
   pollIntervalMs?: number | undefined;
   /**
-   * Stops the call when it aborts: setup stops before the next step, and a run stops waiting.
-   * Each rejects with its reason, which the call rejects with unless `use` catches a run's
-   * rejection. An execution the Platform already accepted keeps running, and its resources are
-   * left for the next call to remove.
+   * Stops the call when it aborts: a setup read stops at once, the rest of the setup before its
+   * next step, and a run stops waiting. Each rejects with its reason, which the call rejects with
+   * unless `use` catches a run's rejection. An execution the Platform already accepted keeps
+   * running, and its resources are left for the next call to remove.
    */
   signal?: AbortSignal | undefined;
 }
@@ -115,16 +116,15 @@ export async function withScriptWorkflow<T>(
   const pollInterval = options.pollIntervalMs ?? POLL_INTERVAL_MS;
 
   signal?.throwIfAborted();
-  await assertMachineUserExists({ client, workspaceId, invoker });
-  signal?.throwIfAborted();
-  await assertNoActiveScriptWorkflow({ client, workspaceId, names: [name], profile });
-  signal?.throwIfAborted();
+  await assertMachineUserExists({ client, workspaceId, invoker, signal });
+  await assertNoActiveScriptWorkflow({ client, workspaceId, names: [name], profile, signal });
   await reclaimTemporaryWorkflow({
     client,
     workspaceId,
     name,
     subject: SUBJECT,
     leftoverNote,
+    signal,
   });
   signal?.throwIfAborted();
 
@@ -235,6 +235,8 @@ export interface AssertMachineUserExistsParams {
   client: OperatorClient;
   workspaceId: string;
   invoker: ScriptInvoker;
+  /** Stops the check, rejecting with the signal's reason. */
+  signal?: AbortSignal | undefined;
 }
 
 /**
@@ -245,20 +247,23 @@ export interface AssertMachineUserExistsParams {
 export async function assertMachineUserExists(
   params: AssertMachineUserExistsParams,
 ): Promise<void> {
-  const { client, workspaceId, invoker } = params;
-  const machineUser = await client
-    .getAuthMachineUser(
-      omitUndefined({
-        workspaceId,
-        authNamespace: invoker.namespace,
-        name: invoker.machineUserName,
+  const { workspaceId, invoker } = params;
+  const machineUser = await withCallSignal(params.signal, (call) =>
+    call
+      .bind(params.client)
+      .getAuthMachineUser(
+        omitUndefined({
+          workspaceId,
+          authNamespace: invoker.namespace,
+          name: invoker.machineUserName,
+        }),
+      )
+      .then((response) => response.machineUser)
+      .catch((error: unknown) => {
+        if (error instanceof ConnectError && error.code === Code.NotFound) return undefined;
+        throw error;
       }),
-    )
-    .then((response) => response.machineUser)
-    .catch((error: unknown) => {
-      if (error instanceof ConnectError && error.code === Code.NotFound) return undefined;
-      throw error;
-    });
+  );
   if (!machineUser) {
     throw CLIError({
       code: "MACHINE_USER_NOT_FOUND",
@@ -279,6 +284,8 @@ export interface AssertNoActiveScriptWorkflowOptions {
   names: readonly string[];
   /** Profile the run uses, carried into the hint so the hinted command selects it too */
   profile?: string | undefined;
+  /** Stops the check, rejecting with the signal's reason. */
+  signal?: AbortSignal | undefined;
 }
 
 /**
@@ -291,29 +298,32 @@ export interface AssertNoActiveScriptWorkflowOptions {
 export async function assertNoActiveScriptWorkflow(
   options: AssertNoActiveScriptWorkflowOptions,
 ): Promise<void> {
-  const { client, workspaceId, names, profile } = options;
-  for (const name of names) {
-    const executions = await listTemporaryWorkflowExecutions(client, workspaceId, name);
-    const active = executions.find(isExecutionActive);
-    if (!active) continue;
+  await withCallSignal(options.signal, async (call) => {
+    const { workspaceId, names, profile } = options;
+    const client = call.bind(options.client);
+    for (const name of names) {
+      const executions = await listTemporaryWorkflowExecutions(client, workspaceId, name);
+      const active = executions.find(isExecutionActive);
+      if (!active) continue;
 
-    throw CLIError({
-      code: "SCRIPT_WORKFLOW_EXECUTION_ACTIVE",
-      message: `The temporary workflow '${name}' still has an execution that is running (${active.id}).`,
-      suggestion:
-        "An earlier run that was interrupted or stopped can still be executing. " +
-        `Wait for the execution to finish (${formatCommandHint({
-          command: "tailor",
-          args: [
-            "workflow",
-            "executions",
-            active.id,
-            ...recoveryContextArgs({ workspaceId, profile }),
-          ],
-        })}), then run the command again.`,
-      context: { workflowName: name, executionId: active.id },
-    });
-  }
+      throw CLIError({
+        code: "SCRIPT_WORKFLOW_EXECUTION_ACTIVE",
+        message: `The temporary workflow '${name}' still has an execution that is running (${active.id}).`,
+        suggestion:
+          "An earlier run that was interrupted or stopped can still be executing. " +
+          `Wait for the execution to finish (${formatCommandHint({
+            command: "tailor",
+            args: [
+              "workflow",
+              "executions",
+              active.id,
+              ...recoveryContextArgs({ workspaceId, profile }),
+            ],
+          })}), then run the command again.`,
+        context: { workflowName: name, executionId: active.id },
+      });
+    }
+  });
 }
 
 /**

@@ -23,6 +23,7 @@ import {
 import { errorToJson } from "#/cli/errors/error-json";
 import { CLIError, internalError } from "#/cli/errors/errors";
 import { type CLIWarning, reportWarning } from "#/cli/errors/warnings";
+import { withCallSignal } from "#/cli/platform/call-signal";
 import { fetchPaged, getOrNull, isNotFoundError } from "#/cli/platform/client";
 import { readWithinDeadline } from "#/cli/platform/read-within-deadline";
 import { pollOnce, sleep } from "#/cli/platform/wait-error";
@@ -308,6 +309,14 @@ export async function listAllTemporaryWorkflowExecutions(
   });
 }
 
+export interface ReclaimTemporaryWorkflowParams extends Omit<
+  TeardownTemporaryWorkflowParams,
+  "workflowId"
+> {
+  /** Stops the search for the leftovers, rejecting with the signal's reason; their removal finishes. */
+  signal?: AbortSignal | undefined;
+}
+
 /**
  * Remove any leftovers from an earlier interrupted run under the same name.
  *
@@ -317,11 +326,14 @@ export async function listAllTemporaryWorkflowExecutions(
  * @param params - Resources to remove
  */
 export async function reclaimTemporaryWorkflow(
-  params: Omit<TeardownTemporaryWorkflowParams, "workflowId">,
+  params: ReclaimTemporaryWorkflowParams,
 ): Promise<void> {
-  const workflowId = await findTemporaryWorkflowId(params.client, params.workspaceId, params.name);
+  const { signal, ...removal } = params;
+  const workflowId = await withCallSignal(signal, (call) =>
+    findTemporaryWorkflowId(call.bind(removal.client), removal.workspaceId, removal.name),
+  );
   // A removal given up on can still land after the create that follows and remove the new resource.
-  await removeTemporaryResources({ ...params, workflowId }, "waitForAnswer");
+  await removeTemporaryResources({ ...removal, workflowId }, "waitForAnswer");
 }
 
 export interface CreateTemporaryWorkflowParams extends TemporaryResourceOwner {

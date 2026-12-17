@@ -8,6 +8,7 @@ import {
 } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { formatCommandHint } from "#/cli/errors/errors";
+import { withCallSignal } from "#/cli/platform/call-signal";
 import { fetchPaged } from "#/cli/platform/client";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { fetchWithinLimit, reportTruncation } from "#/cli/platform/limit";
@@ -21,6 +22,8 @@ export interface ListExecutorsOptions {
   profile?: string | undefined;
   order?: Order | undefined;
   limit?: number | undefined;
+  /** Stops the call, rejecting with the signal's reason. */
+  signal?: AbortSignal | undefined;
 }
 
 /**
@@ -36,28 +39,31 @@ async function listExecutorsWith(
   deps: CliDeps,
   options?: ListExecutorsOptions,
 ): Promise<ExecutorListInfo[]> {
-  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
-    profile: options?.profile,
-    workspaceId: options?.workspaceId,
+  return await withCallSignal(options?.signal, async (call) => {
+    const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
+      profile: options?.profile,
+      workspaceId: options?.workspaceId,
+      call,
+    });
+
+    const pageDirection = toPageDirection(options?.order);
+    const executors = await fetchPaged(
+      async (pageToken, pageSize) => {
+        const { executors, nextPageToken } = await client.listExecutorExecutors(
+          omitUndefined({
+            workspaceId,
+            pageToken,
+            pageSize,
+            pageDirection,
+          }),
+        );
+        return [executors, nextPageToken];
+      },
+      { limit: options?.limit },
+    );
+
+    return executors.map((e) => toExecutorListInfo(e));
   });
-
-  const pageDirection = toPageDirection(options?.order);
-  const executors = await fetchPaged(
-    async (pageToken, pageSize) => {
-      const { executors, nextPageToken } = await client.listExecutorExecutors(
-        omitUndefined({
-          workspaceId,
-          pageToken,
-          pageSize,
-          pageDirection,
-        }),
-      );
-      return [executors, nextPageToken];
-    },
-    { limit: options?.limit },
-  );
-
-  return executors.map((e) => toExecutorListInfo(e));
 }
 
 export const listCommand = defineAppCommand({

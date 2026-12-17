@@ -186,4 +186,19 @@ describe("rotateMachineUserSecret", () => {
     expect(result.warnings).toEqual([warning]);
     expect(JSON.parse(stdout.output)).toEqual(expect.objectContaining({ warnings: [warning] }));
   });
+
+  test("rejects with its signal's reason, rotating nothing, when the signal aborts before the rotation", async () => {
+    const client = mockContextClient();
+    const controller = new AbortController();
+    const reason = new Error("stopped");
+    deps.initOperatorClient.mockImplementation(async () => {
+      controller.abort(reason);
+      return client;
+    });
+
+    await expect(
+      rotateMachineUserSecretWith(deps, { name: "my-auth/bot", signal: controller.signal }),
+    ).rejects.toBe(reason);
+    expect(client.rotateAuthMachineUserClientSecret).not.toHaveBeenCalled();
+  });
 });

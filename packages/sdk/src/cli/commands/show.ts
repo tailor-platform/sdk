@@ -17,6 +17,7 @@ import {
 import { loadConfigFile } from "#/cli/config/config-loader";
 import { formatCommandHint } from "#/cli/errors/errors";
 import { reportWarning } from "#/cli/errors/warnings";
+import { type CallScope, withCallSignal } from "#/cli/platform/call-signal";
 import { fetchAllTolerant, getOrNull, type OperatorClient } from "#/cli/platform/client";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
@@ -34,6 +35,8 @@ export interface ShowOptions {
   configPath?: string | undefined;
   /** Application to show when the config defines several. Defaults to the only application. */
   app?: string | undefined;
+  /** Stops the call, rejecting with the signal's reason. */
+  signal?: AbortSignal | undefined;
 }
 
 interface WorkspaceInfo {
@@ -228,10 +231,15 @@ interface ShowTarget {
   options: ShowOptions | undefined;
 }
 
-async function loadShowTarget(deps: CliDeps, options?: ShowOptions): Promise<ShowTarget> {
+async function loadShowTarget(
+  deps: CliDeps,
+  options?: ShowOptions,
+  call?: CallScope,
+): Promise<ShowTarget> {
   const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options?.profile,
     workspaceId: options?.workspaceId,
+    call,
   });
   const config = configApplications(await loadConfigFile(options?.configPath));
   return { client, workspaceId, config, options };
@@ -375,11 +383,13 @@ export async function show(options?: ShowOptions): Promise<ShowInfo> {
  * @returns Deployed application with its subgraphs, workspace, AI Gateway, static website, and OAuth2 client information
  */
 export async function showWith(deps: CliDeps, options?: ShowOptions): Promise<ShowInfo> {
-  const target = await loadShowTarget(deps, options);
-  return showApplication(
-    target,
-    requireApplication({ config: target.config, name: options?.app, option: "the app option" }),
-  );
+  return await withCallSignal(options?.signal, async (call) => {
+    const target = await loadShowTarget(deps, options, call);
+    return showApplication(
+      target,
+      requireApplication({ config: target.config, name: options?.app, option: "the app option" }),
+    );
+  });
 }
 
 const showWorkspaceNameTransformer = createWorkspaceNameTransformer(

@@ -2,8 +2,9 @@ import { arg } from "@politty/zod";
 import { z } from "zod";
 import { workspaceArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
-import { parseOptions, uuidOption } from "#/cli/args/parse-options";
+import { parseOptions, signalOption, uuidOption } from "#/cli/args/parse-options";
 import { assertWritable } from "#/cli/args/readonly-guard";
+import { type CallScope, withCallSignal } from "#/cli/platform/call-signal";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { logger } from "#/cli/ui/logger";
@@ -16,6 +17,11 @@ const updateUserOptionsSchema = z.object({
   profile: z.string().optional(),
   email: z.email({ message: "email must be a valid email address" }),
   role: z.enum(validRoles, { message: `role must be one of: ${validRoles.join(", ")}` }),
+  /**
+   * Stops the call before it changes the user's role, rejecting with the signal's reason; once that
+   * request is sent, the call finishes.
+   */
+  signal: signalOption(),
 });
 
 export type UpdateUserOptions = z.input<typeof updateUserOptionsSchema>;
@@ -28,12 +34,13 @@ export type UpdateUserResult = {
   role: UpdateUserOptions["role"];
 };
 
-async function loadOptions(deps: CliDeps, options: UpdateUserOptions) {
+async function loadOptions(deps: CliDeps, options: UpdateUserOptions, call: CallScope) {
   const validated = parseOptions(updateUserOptionsSchema, options);
 
   const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: validated.profile,
     workspaceId: validated.workspaceId,
+    call,
   });
 
   return {
@@ -63,14 +70,16 @@ async function updateUserWith(
   deps: CliDeps,
   options: UpdateUserOptions,
 ): Promise<UpdateUserResult> {
-  const { client, workspaceId, email, role } = await loadOptions(deps, options);
+  return await withCallSignal(options.signal, async (call) => {
+    const { client, workspaceId, email, role } = await loadOptions(deps, options, call);
 
-  await client.updateWorkspacePlatformUser({
-    workspaceId,
-    email,
-    role: stringToRole(role),
+    await client.updateWorkspacePlatformUser({
+      workspaceId,
+      email,
+      role: stringToRole(role),
+    });
+    return { changed: true, workspaceId, email, role };
   });
-  return { changed: true, workspaceId, email, role };
 }
 
 export const updateCommand = defineAppCommand({

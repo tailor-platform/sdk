@@ -363,3 +363,49 @@ describe("api command body auto-injection", () => {
     });
   });
 });
+
+describe("apiCall signal", () => {
+  aroundEach(async (runTest) => {
+    vi.stubGlobal("fetch", fetchMock);
+    platformLoginForTest({ workspaceId: testWorkspaceId });
+    await runTest();
+    vi.unstubAllGlobals();
+  });
+
+  test("sends a read with the signal and rejects with its reason when it aborts in flight", async () => {
+    const controller = new AbortController();
+    const sent = Promise.withResolvers<void>();
+    fetchMock.mockImplementationOnce(async (_url: string, init: RequestInit) => {
+      sent.resolve();
+      const { signal } = init;
+      if (!signal) throw new Error("sent without a signal");
+      await new Promise((resolve) => signal.addEventListener("abort", resolve));
+      signal.throwIfAborted();
+    });
+
+    const call = apiCall({ endpoint: "ListWorkspaces", signal: controller.signal });
+    await sent.promise;
+    controller.abort("stopped");
+
+    await expect(call).rejects.toBe("stopped");
+  });
+
+  test("sends no change once the signal aborted", async () => {
+    await expect(
+      apiCall({ endpoint: "DeleteWorkspace", signal: AbortSignal.abort("stopped") }),
+    ).rejects.toBe("stopped");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test("lets a change already sent finish", async () => {
+    const controller = new AbortController();
+    fetchMock.mockImplementationOnce(async (_url: string, init: RequestInit) => {
+      controller.abort("stopped");
+      return { ok: true, status: 200, json: async () => ({ aborted: init.signal?.aborted }) };
+    });
+
+    await expect(
+      apiCall({ endpoint: "tailor.v1.OperatorService/DeleteWorkspace", signal: controller.signal }),
+    ).resolves.toEqual({ status: 200, data: {} });
+  });
+});

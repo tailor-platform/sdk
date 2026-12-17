@@ -1,8 +1,9 @@
 import { z } from "zod";
 import { workspaceArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
-import { parseOptions, uuidOption } from "#/cli/args/parse-options";
+import { parseOptions, signalOption, uuidOption } from "#/cli/args/parse-options";
 import { CLIError } from "#/cli/errors/errors";
+import { type CallScope, withCallSignal } from "#/cli/platform/call-signal";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { logger } from "#/cli/ui/logger";
@@ -17,16 +18,19 @@ import {
 const getWorkspaceOptionsSchema = z.object({
   workspaceId: uuidOption("workspaceId", "workspace-id").optional(),
   profile: z.string().optional(),
+  /** Stops the call, rejecting with the signal's reason. */
+  signal: signalOption(),
 });
 
 export type GetWorkspaceOptions = z.input<typeof getWorkspaceOptionsSchema>;
 
-async function loadOptions(deps: CliDeps, options: GetWorkspaceOptions) {
+async function loadOptions(deps: CliDeps, options: GetWorkspaceOptions, call: CallScope) {
   const validated = parseOptions(getWorkspaceOptionsSchema, options);
 
   const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: validated.profile,
     workspaceId: validated.workspaceId,
+    call,
   });
 
   return {
@@ -59,25 +63,27 @@ export async function getWorkspaceWith(
   deps: CliDeps,
   options: GetWorkspaceOptions,
 ): Promise<WorkspaceDetailsWithExpiry> {
-  const { client, workspaceId } = await loadOptions(deps, options);
+  return await withCallSignal(options.signal, async (call) => {
+    const { client, workspaceId } = await loadOptions(deps, options, call);
 
-  const response = await client.getWorkspace({
-    workspaceId,
-  });
-
-  if (!response.workspace) {
-    throw CLIError({
-      code: "WORKSPACE_NOT_FOUND",
-      message: `Workspace "${workspaceId}" not found.`,
+    const response = await client.getWorkspace({
+      workspaceId,
     });
-  }
 
-  const [details, expiry] = await Promise.all([
-    workspaceDetailsWithFolderName(client, response.workspace),
-    fetchWorkspaceExpiry(client, workspaceId),
-  ]);
+    if (!response.workspace) {
+      throw CLIError({
+        code: "WORKSPACE_NOT_FOUND",
+        message: `Workspace "${workspaceId}" not found.`,
+      });
+    }
 
-  return { ...details, expiresAt: reportedExpiry(expiry) };
+    const [details, expiry] = await Promise.all([
+      workspaceDetailsWithFolderName(client, response.workspace),
+      fetchWorkspaceExpiry(client, workspaceId),
+    ]);
+
+    return { ...details, expiresAt: reportedExpiry(expiry) };
+  });
 }
 
 export const getCommand = defineAppCommand({

@@ -198,7 +198,12 @@ export {
   type CreateWorkspaceOptions,
   type CreatedWorkspaceInfo,
 } from "./workspace/create";
-export { listWorkspaces, listWorkspacesOfUser, type ListWorkspacesOptions } from "./workspace/list";
+export {
+  listWorkspaces,
+  listWorkspacesOfUser,
+  type ListWorkspacesOfUserOptions,
+  type ListWorkspacesOptions,
+} from "./workspace/list";
 export {
   deleteWorkspace,
   type DeleteWorkspaceOptions,
