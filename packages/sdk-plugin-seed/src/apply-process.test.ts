@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { expect, test } from "vitest";
@@ -93,18 +93,22 @@ setTimeout(() => process.stdout.write(bytes.subarray(1)), 100);
 });
 
 test("waits for the process to exit after the signal aborts and keeps what it printed on the way out", async () => {
+  const ready = path.join(tempDirForTest("seed-apply-ready-"), "ready");
   const entry = entryPrinting(`
+import { writeFileSync } from "node:fs";
 process.on("SIGTERM", () => {
   setTimeout(() => {
     console.log("cleaned up");
     process.exit(0);
   }, 300);
 });
+writeFileSync(${JSON.stringify(ready)}, "");
 setInterval(() => {}, 1000);
 `);
   const controller = new AbortController();
   const running = runSeedApplyProcess({ entry, args: [], env: {}, signal: controller.signal });
-  setTimeout(() => controller.abort(), 700);
+  while (!existsSync(ready)) await new Promise((resolve) => setTimeout(resolve, 20));
+  controller.abort();
   const result = await running;
   expect(result.output).toContain("cleaned up");
 });

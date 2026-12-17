@@ -282,6 +282,16 @@ body,
   }
 }
 
+.seed-header-actions .icon-button {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  flex: none;
+}
+.seed-header-actions .icon-button svg {
+  width: 16px;
+  height: 16px;
+}
 .seed-header-actions {
   display: flex;
   align-items: center;

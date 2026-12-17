@@ -55,6 +55,10 @@ type ApplyPhase =
   | { name: "running"; pinned: SeedApplyTarget }
   | { name: "done"; result: SeedApplyResponse | { message: string } };
 
+function HeaderReload({ slot }: { slot: HTMLElement | null }) {
+  return slot && createPortal(<StudioReloadButton className="studio-button icon-button" />, slot);
+}
+
 function ApplyControl({
   slot,
   dataset,
@@ -366,6 +370,7 @@ function SeedFrame() {
                 token={session.token}
                 loading={loading}
               />
+              <HeaderReload slot={actionSlot} />
               <aside className="seed-tables" aria-label="Seed tables">
                 <StudioTableSearch className="seed-table-search" />
                 <StudioTableList />
@@ -404,7 +409,6 @@ function SeedFrame() {
                 <div className="seed-body">
                   <div className="seed-content">
                     <div className="seed-toolbar" role="group" aria-label="Row controls">
-                      <StudioReloadButton />
                       <StudioRowFilter className="seed-row-filter" />
                       <StudioDeleteSelectedButton />
                       <span className="seed-spacer" />
