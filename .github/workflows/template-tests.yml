@@ -19,14 +19,8 @@ permissions: {}
 
 jobs:
   template-tests:
-    # Skip re-runs triggered by tailor-pr-trigger bot (changeset/generate commits)
-    if: github.event.action != 'synchronize' || github.event.sender.login != 'tailor-pr-trigger[bot]'
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
-    name: Template tests (${{ matrix.os }})
+    runs-on: windows-latest
+    name: Template tests (Windows)
     timeout-minutes: 15
     permissions:
       contents: read
