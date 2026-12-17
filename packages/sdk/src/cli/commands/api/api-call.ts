@@ -60,7 +60,7 @@ export async function apiCall(options: ApiCallOptions): Promise<ApiCallResult> {
       "User-Agent": await userAgent(),
     },
     body: options.body ?? "{}",
-    ...(read && options.signal && { signal: options.signal }),
+    ...(read && { signal: options.signal }),
   });
 
   const data: unknown = await response.json();

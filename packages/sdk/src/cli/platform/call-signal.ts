@@ -57,7 +57,7 @@ async function openCall(signal: AbortSignal): Promise<OpenedCall> {
   const stopReads = (): void => {
     if (!changeSent) reads.abort(signal.reason);
   };
-  signal.addEventListener("abort", stopReads, { once: true });
+  signal.addEventListener("abort", stopReads);
   const readFailure = (error: unknown): never => {
     throw reads.signal.aborted ? signal.reason : error;
   };
