@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
@@ -65,3 +66,18 @@ console.log("started");
   const result = await running;
   expect(result.exitCode).not.toBe(0);
 });
+
+test.skipIf(process.platform === "win32")(
+  "runs the process outside the terminal's process group so Ctrl+C does not reach it",
+  async () => {
+    const entry = entryPrinting(`
+import { execFileSync } from "node:child_process";
+console.log(execFileSync("ps", ["-o", "pgid=", "-p", String(process.pid)], { encoding: "utf8" }).trim());
+`);
+    const own = execFileSync("ps", ["-o", "pgid=", "-p", String(process.pid)], {
+      encoding: "utf8",
+    }).trim();
+    const result = await runSeedApplyProcess({ entry, args: [], env: process.env });
+    expect(result.output.trim()).not.toBe(own);
+  },
+);

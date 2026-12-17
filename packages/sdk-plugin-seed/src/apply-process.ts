@@ -32,6 +32,7 @@ export function runSeedApplyProcess(input: SeedApplyProcessInput): Promise<SeedA
       cwd: input.cwd ?? process.cwd(),
       env: { ...input.env, NO_COLOR: "1", FORCE_COLOR: "0" },
       stdio: ["ignore", "pipe", "pipe"],
+      detached: process.platform !== "win32",
       signal: input.signal,
     });
     let output = "";
