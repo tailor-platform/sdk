@@ -23,7 +23,7 @@ test("the per-application model agrees with the two-slot model", () => {
         second: input.onlyIdAmongApplications
           ? absent
           : { present: true, idKind: "other", nameKind: "other" },
-      }).result.first,
+      }).first,
   });
   expect(report.compared).toBeGreaterThan(0);
   expect(report.mismatches).toStrictEqual([]);

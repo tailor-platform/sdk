@@ -32,7 +32,6 @@ const is = c.is<c.Infer<typeof Facts>>;
 export const classifyOwnership = c.behavior("classify-resource-ownership", {
   input: c.variants("question", { desired: Facts, remaining: Facts }),
   result: Outcome,
-  effects: c.variants("type", { none: c.object({}) }),
   ensures: (clause) => [
     clause.never(
       "an application never owns a resource tagged with another app id",
@@ -93,7 +92,6 @@ export const classifyOwnershipImplementation = c.implement(classifyOwnership, {
         ],
         "unmanaged",
       ),
-      effects: [],
     })),
     remaining: c.model("remaining", () => ({
       result: c.cond(
@@ -108,10 +106,8 @@ export const classifyOwnershipImplementation = c.implement(classifyOwnership, {
         ],
         "untouched",
       ),
-      effects: [],
     })),
   },
-  controls: {},
 });
 
 type OwnershipQuestion = "desired" | "remaining";
@@ -148,7 +144,7 @@ export function classifyExisting(params: ClassifyExistingParams): OwnershipOutco
         ? "own"
         : "other",
     managed: isWorkspaceManaged(labels),
-  }).result;
+  });
 }
 
 type OwnsOrTakesOverParams = Pick<ClassifyExistingParams, "labels" | "owner">;

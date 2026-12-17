@@ -483,7 +483,7 @@ snapshots:
 				"@informalsystems/quint": "0.35.0",
 				"@tailor-platform/shared": "workspace:^",
 				"@tailor-platform/tailor-proto": "workspace:^",
-				"@toiroakr/chisel": "0.8.0",
+				"@toiroakr/chisel": "0.8.1",
 				"@types/mime-types": "3.0.1",
 				"@types/node": "26.6.12",
 				"@types/semver": "7.8.0",
@@ -3498,8 +3498,8 @@ snapshots:
 			},
 		},
 
-		"@politty/zod@0.7.10": {
-			"integrity": "sha512-Lb9PAVRvtBxqCPF3ytZ2W9/ab50H79PQH1rPTeMjNSVVtrdKCkGIm4ZtfxVp+sAqrRDS4trFDLBljhqEJhL03Q==",
+		"@politty/zod@0.8.1": {
+			"integrity": "sha512-L9tapnkUQ0Y2rxQmFvnMLTPPy21j1k/MyijfKqLUimZD7ohe5QbzZPEdCVkDmGW9skqtNEbr9Z+TxSQBoLqflA==",
 			"engines": {"node": ">=20.12.0 <21.0.0 || >=21.7.0"},
 			"hasBin": true,
 			"peerDependencies": {
@@ -4020,8 +4020,8 @@ snapshots:
 			"integrity": "sha512-wK/RrUO/UsfxKa/Flhu2583n2Om38w4Ds5uh4nMedIX/+wL1uL9FH8vgK9YDlsO4jNkp5LbjTp5XDnQTd1VYPg==",
 		},
 
-		"@toiroakr/chisel@0.8.0": {
-			"integrity": "sha512-P3mZCROp84HDcO8+nq5wsNE8iZjPgrcgttyx9nO9ZzyekhxcqZDveE03P5FOhY7Czu1kuLCRsZ4D0sxHF6hJuw==",
+		"@toiroakr/chisel@0.8.1": {
+			"integrity": "sha512-8gfroXcSIUbTrDuAb+E4RZ5CJ1UYfzEJonRSfxGcWE00dmKf/itw8ATvbhPdE6n73JievtJWGiCV8QtJE/tiuw==",
 			"engines": {"node": "^22.22.0 || ^24.15.0 || >=26.0.0"},
 			"hasBin": true,
 			"peerDependencies": {
@@ -4040,10 +4040,10 @@ snapshots:
 				},
 			},
 			"dependencies": {
-				"@politty/zod": "0.7.10",
+				"@politty/zod": "0.8.1",
 				"decimal.js": "10.6.0",
 				"temporal-spec": "1.0.1",
-				"tla-ts": "0.0.10",
+				"tla-ts": "0.0.20",
 				"tsx": "4.23.16",
 				"zod": "4.6.7",
 			},
@@ -5589,10 +5589,6 @@ snapshots:
 					"optional": true,
 				},
 			},
-		},
-
-		"fflate@0.8.3": {
-			"integrity": "sha512-tbZNuJrLwGUp3zshBtdy4W+ORxZuIh8a5ilyIEQDC5rY1f3U20JMry0Ll3WBzU58EZKsEuJFXhb5gwv8CsPvgA==",
 		},
 
 		"figures@6.1.0": {
@@ -7730,12 +7726,11 @@ snapshots:
 			"engines": {"node": ">=14.0.0"},
 		},
 
-		"tla-ts@0.0.10": {
-			"integrity": "sha512-Ki4mbMjn3Gq8BjxlRVUISDQJCwZlPUsj3cSgg365eckHpoZMbqi3v0vRZ1ZPNcWfcRMzvC8S9lERtOQlNTD30A==",
+		"tla-ts@0.0.20": {
+			"integrity": "sha512-5i+64tWVbBMw7i7mK7YK2zrfoQ8AUJtxG2rBAwOr7xmMaI5stMIXBj6V8wM627GNdusP3xiZoc8120iTmDK32Q==",
 			"hasBin": true,
 			"dependencies": {
 				"@typescript/typescript6": "6.0.2",
-				"fflate": "0.8.3",
 			},
 		},
 

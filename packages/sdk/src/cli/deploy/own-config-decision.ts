@@ -36,7 +36,6 @@ const merged = (i: PlanTerm) =>
 const classifyOwnConfig = c.behavior("classify-own-config-resources", {
   input: c.variants("kind", { check: Plan }),
   result: c.object({ first: Verdict, second: Verdict, deletes: c.enum(["none", "foreign"]) }),
-  effects: c.variants("type", { none: c.object({}) }),
   ensures: (clause) => {
     const eachSlot =
       (rule: (slot: SlotTerm, verdict: c.TermOf<string>, i: PlanTerm) => c.Rule) =>
@@ -119,8 +118,6 @@ export const classifyOwnConfigImplementation = c.implement(classifyOwnConfig, {
           "none" as const,
         ),
       },
-      effects: [],
     })),
   },
-  controls: {},
 });

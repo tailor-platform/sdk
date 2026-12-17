@@ -17,11 +17,9 @@ test("an application without an id taking over a resource with an app id is caug
           ],
           "unmanaged" as const,
         ),
-        effects: [],
       })),
-      remaining: c.model("remaining", () => ({ result: "untouched" as const, effects: [] })),
+      remaining: c.model("remaining", () => ({ result: "untouched" as const })),
     },
-    controls: {},
   });
   expect(c.verify(broken).status).toBe("refuted");
 });
