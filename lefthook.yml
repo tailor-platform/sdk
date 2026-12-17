@@ -7,28 +7,7 @@ pre-commit:
   jobs:
     - name: format
       glob: "*.{ts,js,json,md,yml,yaml}"
-      exclude:
-        - "node_modules/**"
-        - "pnpm-lock.yaml"
-        - "dist/**"
-        - "build/**"
-        - "out/**"
-        - "*.tsbuildinfo"
-        - "logs/**"
-        - "*.log"
-        - "npm-debug.log*"
-        - "yarn-debug.log*"
-        - "yarn-error.log*"
-        - "pnpm-debug.log*"
-        - "lerna-debug.log*"
-        - "coverage/**"
-        - ".tailor/**"
-        - "example/tests/fixtures/**"
-        - "example/generated/**"
-        - "example/seed/**"
-        - "packages/tailor-proto/**"
-        - "packages/sdk-codemod/codemods/**/tests/**"
-      run: pnpm oxfmt --check {staged_files}
+      run: pnpm oxfmt --check --no-error-on-unmatched-pattern {staged_files}
 
     - name: checks
       glob: "*.{ts,js}"
