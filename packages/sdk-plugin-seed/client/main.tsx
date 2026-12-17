@@ -60,11 +60,13 @@ function ApplyControl({
   dataset,
   datasetTitle,
   token,
+  loading,
 }: {
   slot: HTMLElement | null;
   dataset: string;
   datasetTitle: string;
   token: string;
+  loading: boolean;
 }) {
   const { dirty, saving } = useStudioState();
   const [target, setTarget] = useState<SeedApplyTarget>();
@@ -110,11 +112,13 @@ function ApplyControl({
     ? "Checking the selected profile…"
     : !target.canApply
       ? target.reason
-      : dirty
-        ? "Save your changes first: Apply sends what is saved."
-        : saving
-          ? "Saving…"
-          : undefined;
+      : loading
+        ? "Loading seed data…"
+        : dirty
+          ? "Save your changes first: Apply sends what is saved."
+          : saving
+            ? "Saving…"
+            : undefined;
   const pinned = phase.name === "confirm" || phase.name === "running" ? phase.pinned : undefined;
   const needsTyping = pinned?.truncates === true;
   const confirmed = !needsTyping || typed === pinned?.profile;
@@ -216,7 +220,7 @@ function ApplyControl({
               <button
                 type="button"
                 className="studio-button studio-button--primary"
-                disabled={!confirmed}
+                disabled={!confirmed || loading || dirty || saving}
                 onClick={() => void apply()}
               >
                 Apply
@@ -358,6 +362,7 @@ function SeedFrame() {
                   session.dataset
                 }
                 token={session.token}
+                loading={loading}
               />
               <aside className="seed-tables" aria-label="Seed tables">
                 <StudioTableSearch className="seed-table-search" />

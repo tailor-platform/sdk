@@ -81,3 +81,30 @@ console.log(execFileSync("ps", ["-o", "pgid=", "-p", String(process.pid)], { enc
     expect(result.output.trim()).not.toBe(own);
   },
 );
+
+test("keeps a character that arrives split across two chunks", async () => {
+  const entry = entryPrinting(`
+const bytes = Buffer.from("✓ done");
+process.stdout.write(bytes.subarray(0, 1));
+setTimeout(() => process.stdout.write(bytes.subarray(1)), 100);
+`);
+  const result = await runSeedApplyProcess({ entry, args: [], env: {} });
+  expect(result.output).toBe("✓ done");
+});
+
+test("waits for the process to exit after the signal aborts and keeps what it printed on the way out", async () => {
+  const entry = entryPrinting(`
+process.on("SIGTERM", () => {
+  setTimeout(() => {
+    console.log("cleaned up");
+    process.exit(0);
+  }, 300);
+});
+setInterval(() => {}, 1000);
+`);
+  const controller = new AbortController();
+  const running = runSeedApplyProcess({ entry, args: [], env: {}, signal: controller.signal });
+  setTimeout(() => controller.abort(), 700);
+  const result = await running;
+  expect(result.output).toContain("cleaned up");
+});

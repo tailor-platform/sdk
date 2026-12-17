@@ -663,3 +663,31 @@ test("closes normally when the apply finishes while the stop question is open", 
   answer(false);
   await expect(closing).resolves.toBeUndefined();
 });
+
+test("waits for the stopped apply to exit before it finishes closing", async () => {
+  let exit: () => void = () => {};
+  let aborted = false;
+  const runApply = vi.fn<RunApply>().mockImplementation(
+    (input) =>
+      new Promise<SeedApplyProcessResult>((resolve) => {
+        input.signal?.addEventListener("abort", () => {
+          aborted = true;
+          exit = () => resolve({ exitCode: null, output: "" });
+        });
+      }),
+  );
+  const { applying, post, tokenOf } = applyingHandler(
+    { profile: "dev" },
+    { runApply, confirmStop: async () => true },
+  );
+  const request = post({ dataset: "base", profile: "dev", token: await tokenOf() });
+  await vi.waitFor(() => expect(runApply).toHaveBeenCalledTimes(1));
+  let closed = false;
+  const closing = applying.close().then(() => (closed = true));
+  await vi.waitFor(() => expect(aborted).toBe(true));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(closed).toBe(false);
+  exit();
+  await closing;
+  await request;
+});
