@@ -136,22 +136,14 @@ describe("the requests that pass the guard", () => {
     }),
     result: c.object({ passed: c.boolean() }),
     ensures: (clause) => [
-      clause.always("a write passes only when the browser says same-origin", (req, v) =>
+      clause.always("a write passes only from the UI itself on a local Host and Origin", (req, v) =>
         c.implies(
           req.method.$ne("GET").$and(req.method.$ne("HEAD")).$and(v.passed.$eq(true)),
-          req.site.$eq("same-origin"),
-        ),
-      ),
-      clause.always("a write passes only on the local Host", (req, v) =>
-        c.implies(
-          req.method.$ne("GET").$and(req.method.$ne("HEAD")).$and(v.passed.$eq(true)),
-          req.host.$eq("ip").$or(req.host.$eq("localhost")),
-        ),
-      ),
-      clause.always("a write passes only without an Origin or from a local one", (req, v) =>
-        c.implies(
-          req.method.$ne("GET").$and(req.method.$ne("HEAD")).$and(v.passed.$eq(true)),
-          req.origin.$eq("absent").$or(req.origin.$eq("ip")).$or(req.origin.$eq("localhost")),
+          c.and(
+            req.site.$eq("same-origin"),
+            req.host.$eq("ip").$or(req.host.$eq("localhost")),
+            req.origin.$eq("absent").$or(req.origin.$eq("ip")).$or(req.origin.$eq("localhost")),
+          ),
         ),
       ),
     ],
