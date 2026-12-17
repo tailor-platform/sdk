@@ -47,6 +47,8 @@ export type FunctionRunWatchEvent =
   /** The run could not complete: the same error envelope `--json` writes to stderr */
   | { type: "failed"; error: unknown };
 
+type RunState = "idle" | "running" | "queued" | "closing";
+
 /**
  * One run's result as `--json` writes it.
  *
@@ -228,7 +230,9 @@ export async function startFunctionRunWatch(
 
   let preparationFailed = false;
   let startedJobsWarned = false;
-  let closing = false;
+  let runState: RunState = "idle";
+  const isClosing = () => runState === "closing";
+  const isQueued = () => runState === "queued";
   const runs = new AbortController();
   const { onEvent } = options;
   const runOnce = async () => {
@@ -257,7 +261,7 @@ export async function startFunctionRunWatch(
         },
         signal: runs.signal,
       });
-      if (closing) return;
+      if (isClosing()) return;
       if (onEvent)
         onEvent({
           type: "finished",
@@ -265,31 +269,28 @@ export async function startFunctionRunWatch(
         });
       else printFinished(prepared, result, executionId);
     } catch (error) {
-      if (closing) return;
+      if (isClosing()) return;
       if (onEvent)
         onEvent({ type: "failed", error: errorToJson(error, { includeStack: logger.verbose }) });
       else printFailure(error);
     }
   };
 
-  let running = false;
-  let pending = false;
   const cycle = async (): Promise<void> => {
-    if (closing) return;
-    if (running) {
-      if (!pending) onEvent?.({ type: "queued" });
-      pending = true;
+    if (isClosing()) return;
+    if (runState !== "idle") {
+      const first = runState === "running";
+      runState = "queued";
+      if (first) onEvent?.({ type: "queued" });
       return;
     }
-    running = true;
+    runState = "running";
     try {
       await runOnce();
     } finally {
-      running = false;
-      if (pending) {
-        pending = false;
-        void cycle();
-      }
+      const queued = isQueued();
+      if (!isClosing()) runState = "idle";
+      if (queued) void cycle();
     }
   };
 
@@ -302,7 +303,7 @@ export async function startFunctionRunWatch(
     return held;
   };
   const schedule = () => {
-    if (closing) return;
+    if (isClosing()) return;
     if (paused) {
       changedWhilePaused = true;
       return;
@@ -326,8 +327,8 @@ export async function startFunctionRunWatch(
   });
   const onAbort = () => void close();
   const close = async () => {
-    if (closing) return await closed;
-    closing = true;
+    if (isClosing()) return await closed;
+    runState = "closing";
     runs.abort();
     options.signal?.removeEventListener("abort", onAbort);
     clearTimeout(debounceTimer);
