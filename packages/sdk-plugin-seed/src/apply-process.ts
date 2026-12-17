@@ -48,7 +48,12 @@ export function runSeedApplyProcess(input: SeedApplyProcessInput): Promise<SeedA
       if (input.signal?.aborted) return;
       reject(error);
     });
+    const stopWithParent = () => {
+      child.kill();
+    };
+    process.once("exit", stopWithParent);
     child.on("close", (exitCode) => {
+      process.off("exit", stopWithParent);
       resolve({ exitCode, output: stripVTControlCharacters(output) });
     });
   });
