@@ -217,7 +217,7 @@ export const cliWarningTypes = {
   },
   onAppLabelsDropped: {
     description:
-      "`tailor deploy` could not label a resource for the applications that use it, because the resource has no room for more labels. The warning has `resourceType`, `name`, and `applications` instead of a `message`.",
+      "`tailor deploy` could not label a resource for the applications that use it, because the resource has no room for more labels. `context.resourceType` and `context.name` name the resource, and `context.applications` the applications whose labels were left off.",
     beta: true,
   },
   preMigrationSchemaNotRestored: {
@@ -312,7 +312,7 @@ export const cliWarningTypes = {
   },
   workspaceSdkVersionNotRecorded: {
     description:
-      "`tailor deploy` applied the resources but could not record on the workspace the SDK version that applied them. The warning has `details` instead of a `message`.",
+      "`tailor deploy` applied the resources but could not record on the workspace the SDK version that applied them. `context.workspaceId` names the workspace and `context.error` holds the failure's message, which the deprecated `details` also holds until v3.",
   },
   workspaceSelectionNotSaved: {
     description:

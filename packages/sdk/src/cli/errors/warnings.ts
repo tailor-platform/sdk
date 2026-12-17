@@ -7,13 +7,8 @@ import { isCLIError } from "./errors";
 import type { CLIWarningType } from "./warning-types";
 import type { Jsonifiable } from "type-fest";
 
-/** The types whose warnings carry their facts as fields of their own, which a deploy result lists. */
-type FieldWarningType =
-  | "missingDependentApp"
-  | "onAppLabelsDropped"
-  | "skippedSecret"
-  | "unmanaged"
-  | "workspaceSdkVersionNotRecorded";
+/** The types whose warnings carry their facts as fields of their own, which a deploy plan lists. */
+type FieldWarningType = "missingDependentApp" | "skippedSecret" | "unmanaged";
 
 type MessageWarningType = Exclude<CLIWarningType, FieldWarningType>;
 
@@ -132,6 +127,7 @@ type WarningContexts = CheckedWarningContexts<{
     latestMinSdkVersion: string;
   };
   oauth2ClientsNotListed: { namespace: string };
+  onAppLabelsDropped: { resourceType: string; name: string; applications: string[] };
   preMigrationSchemaNotRestored: MigrationContext & { error: WarningError };
   replicationDestinationNotWritable: {
     name: string;
@@ -177,12 +173,24 @@ type WarningContexts = CheckedWarningContexts<{
     error: WarningError;
   };
   workspaceFolderNameUnresolved: { organizationId: string; folderId: string; error: string };
+  workspaceSdkVersionNotRecorded: { workspaceId: string; error: string };
   workspaceSelectionNotSaved: {
     workspaceId: string;
     configPaths?: string[] | undefined;
     error: string;
   };
 }>;
+
+/** The fields the warnings of a type keep beside `context` from the shape they had before it. */
+interface FieldsKeptBesideContext {
+  workspaceSdkVersionNotRecorded: {
+    /**
+     * The failure's message.
+     * @deprecated since NEXT_RELEASE — read `context.error` instead. codemod: v3/workspace-sdk-version-warning-details
+     */
+    details: string;
+  };
+}
 
 /**
  * Something a call went on despite, which the caller may want to act on.
@@ -200,7 +208,7 @@ export type CLIWarning<T extends MessageWarningType = MessageWarningType> = T ex
       suggestion?: string | undefined;
       /** The facts behind it, such as the names of the resources it is about. */
       context: WarningContexts[T];
-    }
+    } & (T extends keyof FieldsKeptBesideContext ? FieldsKeptBesideContext[T] : unknown)
   : never;
 
 /** How {@link reportWarning} reports a warning. */
