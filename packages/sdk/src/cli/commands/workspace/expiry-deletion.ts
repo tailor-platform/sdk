@@ -1,7 +1,6 @@
 import * as c from "@toiroakr/chisel";
 import { internalError } from "#/cli/errors/errors";
 import type { WorkspaceExpiryRead } from "#/cli/workspace/expiry";
-import type { Rule } from "@toiroakr/chisel";
 
 const ExpiryRead = c.variants("state", {
   readFailed: c.object({}),
@@ -18,16 +17,12 @@ const Verdict = c.variants("verdict", {
 const decideExpiryDeletion = c.behavior("decide-expiry-deletion", {
   input: ExpiryRead,
   result: Verdict,
-  effects: c.variants("type", { none: c.object({}) }),
   ensures: (clause) => [
-    clause.always(
-      "a candidate exactly when the expiry has passed",
-      (read, answer) =>
-        // c.iff is typed boolean | Rule even when both sides are rules, which always() rejects
-        c.iff(
-          c.eq(answer.verdict, "candidate"),
-          c.and(c.eq(read.state, "recorded"), c.lte(read.expiresAt, read.now)),
-        ) as Rule,
+    clause.always("a candidate exactly when the expiry has passed", (read, answer) =>
+      c.iff(
+        c.eq(answer.verdict, "candidate"),
+        c.and(c.eq(read.state, "recorded"), c.lte(read.expiresAt, read.now)),
+      ),
     ),
   ],
 });
@@ -36,26 +31,17 @@ export const decideExpiryDeletionImplementation = c.implement(decideExpiryDeleti
   cases: {
     readFailed: c.model("keep-after-failed-read", () => ({
       result: { verdict: "keep", reason: "readFailed" },
-      effects: [],
     })),
-    unset: c.model("keep-unset", () => ({
-      result: { verdict: "keep", reason: "unset" },
-      effects: [],
-    })),
-    invalid: c.model("keep-invalid", () => ({
-      result: { verdict: "keep", reason: "invalid" },
-      effects: [],
-    })),
+    unset: c.model("keep-unset", () => ({ result: { verdict: "keep", reason: "unset" } })),
+    invalid: c.model("keep-invalid", () => ({ result: { verdict: "keep", reason: "invalid" } })),
     recorded: c.model("compare-expiry", (read) => ({
       result: c.choose(
         c.lte(read.expiresAt, read.now),
         { verdict: "candidate" as const },
         { verdict: "keep" as const, reason: "notExpired" as const },
       ),
-      effects: [],
     })),
   },
-  controls: {},
 });
 
 /** Whether a workspace becomes a deletion candidate, and if not, why it is kept. */
@@ -81,7 +67,7 @@ export function decidePruneVerdict(read: WorkspaceExpiryRead, now: Date): PruneV
         ? ({ state: "recorded", expiresAt: read.expiry.expiresAt, now } as const)
         : read.expiry;
   try {
-    return c.performSync(decideExpiryDeletionImplementation, input).result;
+    return c.performSync(decideExpiryDeletionImplementation, input);
   } catch (error) {
     throw internalError(
       `The prune decision model rejected the expiry read: ${error instanceof Error ? error.message : String(error)}`,
