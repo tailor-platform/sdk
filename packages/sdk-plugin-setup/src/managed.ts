@@ -28,6 +28,8 @@ export const ENVIRONMENT_EDITABLE_JOBS: readonly string[] = [
   "tailor-erd-preview-matrix",
   "tailor-erd-preview",
   "tailor-erd-preview-comment",
+  "tailor-architecture-preview",
+  "tailor-architecture-preview-publish",
   "tailor-result",
   "tailor-preview-result",
   "tailor-autofix",

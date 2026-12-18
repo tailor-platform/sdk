@@ -99,6 +99,17 @@ export function renderedTemplates(): RenderedTemplate[] {
   );
   add(
     "branch",
+    "pr-artifacts",
+    renderBranchWorkflow({
+      ...full,
+      branch: "main",
+      erdPreview: { namespaces: ["main", "analytics"] },
+      prArtifacts: true,
+      architecturePreview: true,
+    }),
+  );
+  add(
+    "branch",
     "ghes",
     renderBranchWorkflow({
       ...full,
@@ -235,6 +246,7 @@ export function renderedTemplates(): RenderedTemplate[] {
       apps,
       extraPaths,
       erdPreview: { namespaces: ["main", "analytics"] },
+      architecturePreview: true,
       restrictDispatch: true,
     }),
   );

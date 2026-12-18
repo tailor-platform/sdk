@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { followHostThemeScript, studioThemeCss } from "@tailor-platform/shared/studio-theme";
+import { viewerScriptElements } from "@tailor-platform/shared/viewer-scripts";
 import * as path from "pathe";
 import { GRAPH_ELEMENT_ID, OPTIONS_ELEMENT_ID } from "../viewer/embedded-ids";
 import type { AppGraph } from "@tailor-platform/sdk/cli";
@@ -14,9 +15,16 @@ function blockPattern(id: string): RegExp {
 
 /** Settings the host passes to the viewer. */
 export interface ViewerOptions {
-  /** Show the data flow of one table at a time instead of the overview. */
-  view?: "dataFlow";
-  /** URL of the Data flow tab that overview cards link to; without it, cards are not links. */
+  /**
+   * `dataFlow`: show the data flow of one table at a time instead of the overview. `both`: show
+   * the overview, and the data flow when the URL hash holds its state, with links between them,
+   * for a page with no host that has a Data flow tab.
+   */
+  view?: "dataFlow" | "both";
+  /**
+   * URL of the Data flow tab that overview cards link to; without it, cards are not links. Ignored
+   * with `view: "both"`, where cards open the data flow in the same page.
+   */
   dataFlowHref?: string;
   /** URL of the ERD tab that a table links to; without it, tables have no ERD link. */
   erdHref?: string;
@@ -51,7 +59,8 @@ function readBuiltAssets(): ViewerAssets {
 
 /**
  * Build the self-contained architecture viewer HTML document. CSS and JS are
- * inlined, and the graph is embedded as a JSON data block that
+ * inlined, the JS also runs where a page inserts the document without running
+ * its `<script>` elements, and the graph is embedded as a JSON data block that
  * {@link extractEmbeddedGraph} reads back.
  * @param graph - Graph to embed; when undefined, the viewer fetches `/graph.json` instead.
  * @param assets - Viewer assets; defaults to the ones built into the package.
@@ -70,16 +79,14 @@ export function renderViewerHtml(
   const blocks =
     (graph === undefined ? "" : dataBlock(GRAPH_ELEMENT_ID, graph)) +
     (Object.keys(options).length === 0 ? "" : dataBlock(OPTIONS_ELEMENT_ID, options));
-  // "<\/script" is equivalent JS (\/ === /).
-  const safeJs = assets.js.replace(/<\/script/gi, "<\\/script");
+  const scripts = viewerScriptElements({ classic: followHostThemeScript, module: assets.js });
 
   return assets.html
     .replace(
       STYLES_LINK,
-      () =>
-        `<style>\n${studioThemeCss}\n${assets.css}\n</style>\n    <script>${followHostThemeScript}</script>`,
+      () => `<style>\n${studioThemeCss}\n${assets.css}\n</style>\n    ${scripts.head}`,
     )
-    .replace(VIEWER_SCRIPT, () => `${blocks}<script type="module">\n${safeJs}\n</script>`);
+    .replace(VIEWER_SCRIPT, () => `${blocks}${scripts.body}`);
 }
 
 /**

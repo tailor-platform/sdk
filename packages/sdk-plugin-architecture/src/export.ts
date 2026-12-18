@@ -27,7 +27,9 @@ export const architectureExportCommand = defineAppCommand({
   }),
   run: async (args) => {
     const graph = await analyzeApplication({ configPath: args.config });
-    const content = args.html ? renderViewerHtml(graph) : `${JSON.stringify(graph, null, 2)}\n`;
+    const content = args.html
+      ? renderViewerHtml(graph, undefined, { view: "both" })
+      : `${JSON.stringify(graph, null, 2)}\n`;
 
     if (args.output) {
       const outputPath = path.resolve(process.cwd(), args.output);

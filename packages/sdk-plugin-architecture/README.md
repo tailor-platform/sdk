@@ -47,9 +47,9 @@ Click a card to keep only it and what it connects to; the rest fades, and each o
 
 In `tailor studio`, the analysis starts when Studio starts, and the Architecture tab shows its result. Studio does not watch files, so edits appear after `Analyze again` (the button at the top right). If the analysis at start fails, the tab analyzes again when you open it.
 
-In `tailor studio`, a chosen resolver, executor, workflow or TailorDB card links to the Data flow tab, which lists the tables they use. The Data flow tab shows one table at a time:
+In `tailor studio`, a chosen resolver, executor, workflow or TailorDB card links to the Data flow tab, which lists the tables they use. The file `export --html` writes holds both views: a chosen card opens Data flow in the same page, and the links at the top switch between the two. The Data flow tab shows one table at a time:
 
-- the table, with a link to it in the ERD tab;
+- the table, with a link to it in the ERD tab (in Studio);
 - the functions that write it and read it (with the file and line where the access was found) and the Auth service that uses it as its user profile;
 - the executors that run when it changes, by event (create, update, delete), each with what it writes or starts in turn;
 - under them, a notice when GraphQL clients can create, update or delete the table directly, since those writes run the same executors.

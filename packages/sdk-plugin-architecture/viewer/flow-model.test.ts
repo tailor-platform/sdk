@@ -1,9 +1,13 @@
 import { describe, expect, test } from "vitest";
 import {
+  ARCHITECTURE_HASH,
   buildFlowView,
   buildFunctionsView,
+  DATA_FLOW_HASH,
   flowHash,
+  inPageFlowHash,
   parseFlowHash,
+  screenOfHash,
   tableKey,
   usageSummary,
   type FlowState,
@@ -401,6 +405,21 @@ describe("flow hash", () => {
   test("the default state is an empty hash", () => {
     expect(flowHash({ showAll: false })).toBe("");
     expect(parseFlowHash("")).toEqual({ showAll: false });
+  });
+});
+
+describe("a page showing both Architecture and Data flow", () => {
+  test("an empty hash or #architecture shows Architecture, any other hash Data flow", () => {
+    expect(screenOfHash("")).toBe("architecture");
+    expect(screenOfHash(ARCHITECTURE_HASH)).toBe("architecture");
+    expect(screenOfHash(DATA_FLOW_HASH)).toBe("dataFlow");
+    expect(screenOfHash(flowHash({ table: "main/Order", showAll: false }))).toBe("dataFlow");
+  });
+
+  test("Data flow's default state keeps a hash that shows Data flow", () => {
+    expect(inPageFlowHash({ showAll: false })).toBe(DATA_FLOW_HASH);
+    expect(parseFlowHash(DATA_FLOW_HASH)).toEqual({ showAll: false });
+    expect(inPageFlowHash({ table: "main/Order", showAll: false })).toBe("#table=main%2FOrder");
   });
 });
 

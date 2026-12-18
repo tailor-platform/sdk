@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { describe, expect, test } from "vitest";
-import { extractEmbeddedGraph } from "./viewer";
+import { extractEmbeddedGraph, extractViewerOptions } from "./viewer";
 
 const packageRoot = fileURLToPath(new URL("../", import.meta.url));
 const cliEntry = path.join(packageRoot, "bin/cli.mjs");
@@ -48,6 +48,7 @@ describe("tailor-architecture export", () => {
       expect(result.status).toBe(0);
       expect(result.stdout).toMatch(/^<!doctype html>/i);
       expect(extractEmbeddedGraph(result.stdout)?.version).toBe(1);
+      expect(extractViewerOptions(result.stdout)).toEqual({ view: "both" });
     },
     CLI_TEST_TIMEOUT_MS,
   );
