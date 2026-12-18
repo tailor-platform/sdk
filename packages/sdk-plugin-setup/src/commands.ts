@@ -115,6 +115,10 @@ const branchCommand = defineAppCommand({
       description:
         "Also publish each ERD viewer and a summary of its changes to the pull request's Artifacts tab, a GitHub.com preview feature (requires --erd-preview, not with --ghes)",
     }),
+    "architecture-preview": arg(z.boolean().default(false), {
+      description:
+        "Publish each app's architecture viewer to the pull request's Artifacts tab, a GitHub.com preview feature (requires @tailor-platform/sdk-plugin-architecture in the project, not with --ghes)",
+    }),
     "restrict-dispatch": arg(z.boolean().default(false), {
       description:
         "Deploy on manual dispatch only from the target branch; dry runs stay unrestricted",
@@ -156,6 +160,7 @@ const branchCommand = defineAppCommand({
       erdPreview: args["erd-preview"],
       ghes: args.ghes,
       prArtifacts: args["pr-artifacts"],
+      architecturePreview: args["architecture-preview"],
       restrictDispatch: args["restrict-dispatch"],
       migrationTest: args["migration-test"],
       migrationTestLabel: args["migration-test-label"],

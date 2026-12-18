@@ -56,6 +56,7 @@ describe("planUpdate", () => {
       erdPreview: true,
       ghes: false,
       prArtifacts: false,
+      architecturePreview: false,
     });
   });
 
@@ -304,7 +305,7 @@ describe("setupUpdate", () => {
   });
 
   // Every value differs from what setup uses when the option is left out, except that the two
-  // branch rows split --ghes and --pr-artifacts, which exclude each other.
+  // branch rows split --ghes from --pr-artifacts and --architecture-preview, which it excludes.
   const autofixWithEveryOption = {
     provider: "securefix",
     securefixServerRepository: "securefix-server",
@@ -326,6 +327,7 @@ describe("setupUpdate", () => {
       erdPreview: true,
       ghes: true,
       prArtifacts: false,
+      architecturePreview: false,
       restrictDispatch: true,
       migrationTest: true,
       migrationTestLabel: "run-migration-test",
@@ -344,6 +346,7 @@ describe("setupUpdate", () => {
       erdPreview: true,
       ghes: false,
       prArtifacts: true,
+      architecturePreview: true,
       restrictDispatch: true,
       migrationTest: true,
       migrationTestLabel: "run-migration-test",

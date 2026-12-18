@@ -156,6 +156,43 @@ artifacts and the comment:
 - On a self-hosted runner, the comment job needs `timeout` (GNU coreutils) and
   jq 1.6 or later on `PATH`.
 
+#### Architecture preview on the pull request's Artifacts tab
+
+Pass `--architecture-preview` on a branch target to publish each app's
+architecture viewer, with its Architecture and Data flow views, to the pull
+request's **Artifacts** tab:
+
+```bash
+tailor setup ci branch --name my-app-stg --architecture-preview
+```
+
+The generated workflow runs `tailor architecture export --html`, which is
+provided by the `@tailor-platform/sdk-plugin-architecture` CLI plugin — install
+it as a dev-dependency in your project; without it, the export job fails:
+
+```bash
+npm install -D @tailor-platform/sdk-plugin-architecture
+```
+
+The export job builds the viewer from the pull request merged into its base
+branch and hands it to the publish job as an Actions artifact kept for one day.
+The publish job publishes it as `architecture <workspace>`, or, when
+[several apps deploy together](#deploying-several-apps-together), one viewer
+per app as `architecture <app> <workspace>`, named after the app directory.
+Each push that runs the export publishes new versions for the head commit.
+No PR comment links the viewers, so only people who see the **Artifacts** tab
+see them. `setup update` keeps `--architecture-preview`; pass it again whenever
+you re-run `setup ci branch`, or the workflow stops publishing.
+
+The notes on [pull request artifacts](#publishing-to-the-pull-requests-artifacts-tab)
+above apply here too: the tab needs the feature preview, `--architecture-preview`
+cannot be combined with `--ghes`, fork pull requests skip the export and
+publish nothing, a failed publish logs a warning instead of failing the job, and
+on a self-hosted runner the publish job needs `timeout` (GNU coreutils) and jq
+1.6 or later. With an older
+`@tailor-platform/sdk-plugin-architecture`, the preview does not draw the
+viewer: update the plugin.
+
 #### Migration test on a labeled pull request
 
 Pass `--migration-test` on a branch target to add a job that runs
@@ -180,8 +217,8 @@ each run creates and deletes a workspace. Runs for one pull request never
 cancel each other.
 
 The generated workflow also lists `labeled` in its `pull_request` types. The
-plan and ERD preview jobs skip label events, so adding an unrelated label does
-not re-run them.
+plan, ERD preview, and architecture preview jobs skip label events, so adding
+an unrelated label does not re-run them.
 
 Runs started by a label report their result job as `tailor-result (<name>) [label]`
 instead of `tailor-result (<name>)`. A label event therefore never replaces the
@@ -1240,13 +1277,13 @@ The `working-directory` for SDK commands is set accordingly, and the workflow
 only plans and deploys when that subdirectory or the generated workflow file
 changes. The workflow itself starts on every pull request and push: a
 `tailor-changes` job checks whether the change touches `apps/backend/**` or the
-generated workflow file itself, and the plan, deploy, and ERD preview jobs are
-skipped when it does not. A skipped job reports success, so you can require the
+generated workflow file itself, and the plan, deploy, ERD preview, and
+architecture preview jobs are skipped when it does not. A skipped job reports success, so you can require the
 workflow's [result check](#requiring-the-workflow-in-branch-protection) in
 branch protection; a workflow that a `paths` trigger filter never started would
 leave it pending instead. If the `tailor-changes` job
-itself fails (for example, on a GitHub API error), the plan, deploy, and ERD
-preview jobs fail too instead of being skipped, so a required check blocks
+itself fails (for example, on a GitHub API error), the plan, deploy, ERD
+preview, and architecture preview jobs fail too instead of being skipped, so a required check blocks
 merging and nothing is deployed. Re-run the failed jobs once the cause is gone.
 
 ### Deploying several apps together
@@ -1290,8 +1327,9 @@ to its application name. The workflow runs the generate check, seed validation,
 the migration drift check, the plan, and the deploy once for the whole
 workspace, and `.github/tailor.lock` records the config's path under
 `workspaces` instead of an app id. Moving from repeated `--dir`, use the same
-`--name` so the existing workflow is regenerated. `--erd-preview` is not
-available for a workspace config yet, and `--migration-test` needs a config
+`--name` so the existing workflow is regenerated. `--erd-preview` and
+`--architecture-preview` are not available for a workspace config yet, and
+`--migration-test` needs a config
 that deploys one application listing every TailorDB namespace with migrations,
 since the migration test copies that application's data.
 
@@ -1437,7 +1475,8 @@ server and its runners first:
   [Command-line utilities](https://docs.github.com/en/enterprise-server@latest/admin/administering-your-instance/administering-your-instance-from-the-command-line/command-line-utilities#ghe-actions-cache-enable)).
   Without it, the jobs still succeed but rebuild every bundle on each run.
 - **Autofix workflow:** `tailor setup ci autofix` is not supported.
-- **Pull request artifacts:** `--pr-artifacts` is not supported.
+- **Pull request artifacts:** `--pr-artifacts` and `--architecture-preview`
+  are not supported.
 - **Environment settings:** sign `gh` in to the server
   (`gh auth login --hostname <host>`) before you run `tailor setup ci env` in a
   clone of the repository, so that the `gh` commands it prints and its Terraform

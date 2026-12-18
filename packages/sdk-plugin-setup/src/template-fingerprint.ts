@@ -105,6 +105,7 @@ export function renderedTemplates(): RenderedTemplate[] {
       branch: "main",
       erdPreview: { namespaces: ["main", "analytics"] },
       prArtifacts: true,
+      architecturePreview: true,
     }),
   );
   add(
@@ -245,6 +246,7 @@ export function renderedTemplates(): RenderedTemplate[] {
       apps,
       extraPaths,
       erdPreview: { namespaces: ["main", "analytics"] },
+      architecturePreview: true,
       restrictDispatch: true,
     }),
   );
