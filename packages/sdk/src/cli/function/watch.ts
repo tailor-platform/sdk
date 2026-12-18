@@ -1,9 +1,9 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
-import { watch } from "chokidar";
 import { format } from "date-fns";
 import { isEmptyObject } from "es-toolkit";
 import * as path from "pathe";
+import { watch } from "zygiella";
 import { getDistDir } from "#/cli/bundler/dist-dir";
 import { beginUserModuleRun } from "#/cli/config/user-modules";
 import { errorToJson, serializeError } from "#/cli/errors/error-json";
@@ -311,13 +311,14 @@ export async function startFunctionRunWatch(
     clearTimeout(debounceTimer);
     debounceTimer = setTimeout(() => void cycle(), DEBOUNCE_MS);
   };
-  for (const event of ["add", "change", "unlink"] as const) {
-    watcher.on(event, (file) => {
-      // JSON only when added: a failed run changes the JSON file its output is redirected into.
-      const mayFixLoad = SOURCE_FILE.test(file) || (event === "add" && file.endsWith(".json"));
-      if (watched.has(file) || (preparationFailed && mayFixLoad)) schedule();
-    });
-  }
+  const onFileEvent = (event: "add" | "change" | "unlink", file: string) => {
+    // JSON only when added: a failed run changes the JSON file its output is redirected into.
+    const mayFixLoad = SOURCE_FILE.test(file) || (event === "add" && file.endsWith(".json"));
+    if (watched.has(file) || (preparationFailed && mayFixLoad)) schedule();
+  };
+  watcher.on("add", (file) => onFileEvent("add", file));
+  watcher.on("change", (file) => onFileEvent("change", file));
+  watcher.on("unlink", (file) => onFileEvent("unlink", file));
   watcher.on("error", printFailure);
 
   let resolveClosed: () => void = () => {};

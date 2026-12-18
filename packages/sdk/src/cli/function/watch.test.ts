@@ -2,9 +2,9 @@ import { EventEmitter, getEventListeners } from "node:events";
 import * as fs from "node:fs";
 import { stripVTControlCharacters } from "node:util";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { watch } from "chokidar";
 import * as path from "pathe";
 import { aroundEach, describe, expect, onTestFinished, test, vi } from "vitest";
+import { watch } from "zygiella";
 import { beginUserModuleRun } from "#/cli/config/user-modules";
 import { CLIError } from "#/cli/errors/errors";
 import { syntaxInvalidError } from "#/cli/errors/validation-errors";
@@ -24,7 +24,7 @@ import {
 } from "./watch";
 import type { FunctionRunTarget } from "./run-function";
 
-vi.mock("chokidar", () => ({ watch: vi.fn() }));
+vi.mock("zygiella", () => ({ watch: vi.fn() }));
 vi.mock("#/cli/function/script-executor", () => ({ executeScriptReportingStart: vi.fn() }));
 vi.mock("#/cli/config/user-modules", () => ({ beginUserModuleRun: vi.fn() }));
 vi.mock("./detect", () => ({ detectFunctionType: vi.fn() }));

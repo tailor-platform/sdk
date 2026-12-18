@@ -3,9 +3,9 @@ import * as http from "node:http";
 import { arg, configArg, defineAppCommand, loadConfig, logger } from "@tailor-platform/sdk/cli";
 import { openBrowser } from "@tailor-platform/shared/open-browser";
 import { guardRequest } from "@tailor-platform/shared/request-guard";
-import { watch, type FSWatcher } from "chokidar";
 import * as path from "pathe";
 import { z } from "zod";
+import { watch, type FSWatcher } from "zygiella";
 import { analyzeInChildProcess } from "./fresh-analysis";
 import { createArchitectureUiHandler } from "./ui-handler";
 import type { AppGraph } from "@tailor-platform/sdk/cli";
@@ -143,7 +143,7 @@ export function outsideSourceFiles(graph: AppGraph, projectDir: string): string[
  * the build output, where the analysis itself writes its bundle cache.
  * @param projectDir - Directory being watched
  * @param buildOutputDir - Build output directory to skip in addition to `.tailor`
- * @returns Predicate for chokidar's `ignored`
+ * @returns Predicate for zygiella's `ignored`
  */
 export function watchIgnored(
   projectDir: string,
