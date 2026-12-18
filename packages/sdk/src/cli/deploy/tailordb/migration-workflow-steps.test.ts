@@ -906,6 +906,60 @@ describe("executeMigrationStepsAsWorkflow", () => {
       },
     );
 
+    test.each([
+      {
+        stop: "the signal aborts",
+        poll: (controller: AbortController) => async () => {
+          controller.abort(new Error("stop"));
+          return {
+            execution: {
+              id: "exec-old",
+              status: WorkflowExecution_Status.RUNNING,
+              jobExecutions: [],
+            },
+          };
+        },
+      },
+      {
+        stop: "polling it fails",
+        poll: () => async () => {
+          throw new ConnectError("lost", Code.Internal);
+        },
+      },
+    ])(
+      "starts no other run when $stop while it waits for an earlier active run whose steps changed",
+      async ({ poll }) => {
+        const { client, calls } = createStepsClient({
+          existingWorkflow: { id: "wf-old", plan: migrationPlanFingerprint(["backfillUser"]) },
+          listed: [{ id: "exec-old", status: WorkflowExecution_Status.SUCCESS }],
+          run: { statuses: [WorkflowExecution_Status.SUCCESS], jobs: ALL_STEPS_SUCCEEDED },
+        });
+        const controller = new AbortController();
+        client.getWorkflowExecution.mockImplementationOnce(async () => ({
+          execution: {
+            id: "exec-old",
+            status: WorkflowExecution_Status.RUNNING,
+            jobExecutions: [],
+          },
+        }));
+        client.getWorkflowExecution.mockImplementationOnce(poll(controller));
+
+        const result = await run(client, {
+          inProgress: { executionId: "exec-old" },
+          signal: controller.signal,
+        });
+
+        expect(result).toMatchObject({
+          success: false,
+          runEnded: false,
+          stepsMayHaveCommitted: true,
+          executionId: "exec-old",
+        });
+        expect(client.startWorkflow).not.toHaveBeenCalled();
+        expect(calls).not.toContain("deleteWorkflow");
+      },
+    );
+
     describe("when every step has to run again", () => {
       const succeededThenFailed = (status: WorkflowExecution_Status): ExecutionSpec => ({
         id: "exec-old",
