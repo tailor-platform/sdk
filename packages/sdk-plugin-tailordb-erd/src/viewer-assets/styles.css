@@ -111,6 +111,10 @@ button:hover {
   height: 16px;
 }
 
+.icon-button .reload-icon {
+  stroke-width: 2;
+}
+
 .main {
   display: grid;
   min-height: 0;
@@ -708,8 +712,14 @@ button:hover {
 
 .empty-state {
   top: 45%;
+  max-width: min(560px, calc(100% - 32px));
   padding: 16px 20px;
   color: var(--muted-foreground);
+  white-space: pre-wrap;
+}
+
+.empty-state.load-error {
+  color: var(--studio-error);
 }
 
 .status {
