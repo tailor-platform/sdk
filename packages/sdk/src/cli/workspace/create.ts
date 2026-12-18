@@ -1,7 +1,7 @@
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { z } from "zod";
-import { parseOptions } from "#/cli/args/parse-options";
+import { parseOptions, uuidOption } from "#/cli/args/parse-options";
 import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
 import { CLIError } from "#/cli/errors/errors";
 import { type CLIWarning, withCollectedWarnings } from "#/cli/errors/warnings";
@@ -34,8 +34,8 @@ const createWorkspaceOptionsSchema = z.object({
   name: workspaceNameSchema,
   region: z.string(),
   deleteProtection: z.boolean().optional(),
-  organizationId: z.uuid().optional(),
-  folderId: z.uuid().optional(),
+  organizationId: uuidOption("organizationId", "organization-id").optional(),
+  folderId: uuidOption("folderId", "folder-id").optional(),
   ttl: ttlArg.optional(),
   profile: profileNameSchema.optional(),
 });
