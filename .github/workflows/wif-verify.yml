@@ -19,9 +19,10 @@ jobs:
       ANTHROPIC_FEDERATION_RULE_ID: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID }}
       ANTHROPIC_ORGANIZATION_ID: ${{ vars.ANTHROPIC_ORGANIZATION_ID }}
       ANTHROPIC_SERVICE_ACCOUNT_ID: ${{ vars.ANTHROPIC_SERVICE_ACCOUNT_ID }}
-      ANTHROPIC_IDENTITY_TOKEN_FILE: ${{ runner.temp }}/identity-token
     steps:
       - name: Fetch the GitHub OIDC token
+        env:
+          ANTHROPIC_IDENTITY_TOKEN_FILE: ${{ runner.temp }}/identity-token
         run: |
           node -e '
             const fs = require("fs");
@@ -37,5 +38,7 @@ jobs:
           '
 
       - name: Ask Claude through the federation
+        env:
+          ANTHROPIC_IDENTITY_TOKEN_FILE: ${{ runner.temp }}/identity-token
         run: |
           npx --yes @anthropic-ai/claude-code@latest -p "Reply with the single word: ok" --model claude-haiku-5-5
