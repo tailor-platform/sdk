@@ -10,6 +10,7 @@ import { defineAppCommand } from "#/cli/args/command";
 import { assertWritable } from "#/cli/args/readonly-guard";
 import { CLIError, isCLIError } from "#/cli/errors/errors";
 import { type CLIWarning, reportWarning, withCollectedWarnings } from "#/cli/errors/warnings";
+import { type CallScope, withCallSignal } from "#/cli/platform/call-signal";
 import { type OperatorClient } from "#/cli/platform/client";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
@@ -52,6 +53,11 @@ export interface RotateIdPClientSecretOptions {
    * Must be the vault `tailor deploy` creates for the client.
    */
   vaultName?: string | undefined;
+  /**
+   * Stops the call before it rotates the secret, rejecting with the signal's reason; once the
+   * rotation is sent, the call finishes.
+   */
+  signal?: AbortSignal | undefined;
 }
 
 interface RotationTarget {
@@ -104,11 +110,13 @@ interface RotationHooks {
 async function prepareRotation(
   deps: CliDeps,
   options: RotateIdPClientSecretOptions,
+  call: CallScope,
   hooks: RotationHooks = {},
 ): Promise<RotationTarget> {
   const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options.profile,
     workspaceId: options.workspaceId,
+    call,
   });
   const target = await resolveIdPClientTarget(options.name, options.configPath);
   await assertVaultNotShared({ client, workspaceId, target });
@@ -271,11 +279,13 @@ async function runRotation(
   options: RotateIdPClientSecretOptions,
   hooks: RotationHooks = {},
 ): Promise<RotatedIdPClientSecret> {
-  return withCollectedWarnings(async () => {
-    const prepared = await prepareRotation(deps, options, hooks);
-    await hooks.confirm?.();
-    return await performRotation(prepared, hooks);
-  });
+  return withCollectedWarnings(() =>
+    withCallSignal(options.signal, async (call) => {
+      const prepared = await prepareRotation(deps, options, call, hooks);
+      await hooks.confirm?.();
+      return await performRotation(prepared, hooks);
+    }),
+  );
 }
 
 export const rotateSecretCommand = defineAppCommand({

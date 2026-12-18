@@ -1,4 +1,5 @@
 import { ScalarType } from "@bufbuild/protobuf";
+import { MethodOptions_IdempotencyLevel } from "@bufbuild/protobuf/wkt";
 import { OperatorService } from "@tailor-platform/tailor-proto/service_pb";
 import type { DescField, DescMessage, DescMethodUnary } from "@bufbuild/protobuf";
 
@@ -29,6 +30,19 @@ export function listMethodChoices(): string[] {
 
 export function getMethodDescriptor(methodName: string): DescMethodUnary | undefined {
   return UNARY_METHODS.find((m) => m.name === methodName);
+}
+
+/**
+ * Whether an endpoint names an Operator method that only reads.
+ * @param endpointPath - `<service>/<method>`, with or without a leading slash
+ * @returns True for a read
+ */
+export function isReadEndpoint(endpointPath: string): boolean {
+  const [service, method] = endpointPath.replace(/^\//, "").split("/");
+  if (service !== OperatorService.typeName || method === undefined) return false;
+  return (
+    getMethodDescriptor(method)?.idempotency === MethodOptions_IdempotencyLevel.NO_SIDE_EFFECTS
+  );
 }
 
 export function extractMethodName(endpoint: string): string {

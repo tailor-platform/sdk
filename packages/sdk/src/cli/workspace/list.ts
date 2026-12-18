@@ -1,5 +1,6 @@
 import { type Order, toPageDirection } from "#/cli/args/args";
 import { parseOptions } from "#/cli/args/parse-options";
+import { withCallSignal } from "#/cli/platform/call-signal";
 import { fetchPaged, type PlatformClientConfig } from "#/cli/platform/client";
 import {
   fetchLatestToken,
@@ -9,6 +10,7 @@ import {
 } from "#/cli/platform/context";
 import { type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { fetchWithinLimit, type LimitedItems } from "#/cli/platform/limit";
+import { loadOperatorClient } from "#/cli/platform/operator-context";
 import { profileNameSchema } from "#/cli/workspace/profile-name";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { fetchReportedExpiries, type ReportedExpiry } from "./expiry";
@@ -18,7 +20,16 @@ export interface ListWorkspacesOptions {
   order?: Order | undefined;
   limit?: number | undefined;
   profile?: string | undefined;
+  /** Stops the call, rejecting with the signal's reason. */
+  signal?: AbortSignal | undefined;
 }
+
+export interface ListWorkspacesOfUserOptions {
+  /** Stops the call, rejecting with the signal's reason. */
+  signal?: AbortSignal | undefined;
+}
+
+type WorkspaceListingOptions = Omit<ListWorkspacesOptions, "signal">;
 
 /** A listed workspace, plus the prune expiry it records. */
 export type WorkspaceInfoWithExpiry = WorkspaceInfo & { expiresAt: ReportedExpiry };
@@ -43,28 +54,33 @@ export async function listWorkspacesWith(
   options?: ListWorkspacesOptions,
 ): Promise<WorkspaceInfo[]> {
   const profile = parseOptions(profileNameSchema.optional(), options?.profile);
-  const accessToken = await loadAccessToken({ profile });
-  const platformConfig = await loadPlatformClientConfig({ profile });
-  const client = await deps.initOperatorClient(accessToken, platformConfig);
-  return listWorkspacesWithClient(client, options);
+  return await withCallSignal(options?.signal, async (call) => {
+    const client = await loadOperatorClient(deps, { profile, profilePlatform: true, call });
+    return await listWorkspacesWithClient(client, options);
+  });
 }
 
 /**
  * List the workspaces a logged-in user can see, before any profile exists for them.
  * @param user - User name or email registered by `tailor login`
  * @param platformConfig - Platform to ask; defaults to `TAILOR_PLATFORM_URL`, then the default platform
+ * @param options - The signal that stops the call
  * @returns Workspaces of the platform
  */
 export async function listWorkspacesOfUser(
   user: string,
   platformConfig?: PlatformClientConfig,
+  options?: ListWorkspacesOfUserOptions,
 ): Promise<WorkspaceInfo[]> {
-  const { accessToken } = await fetchLatestToken(await readPlatformConfig(), user, {
-    platformConfig,
+  return await withCallSignal(options?.signal, async (call) => {
+    const { accessToken } = await fetchLatestToken(await readPlatformConfig(), user, {
+      platformConfig,
+      signal: call.signal,
+    });
+    return await listWorkspacesWithClient(
+      call.bind(await defaultCliDeps.initOperatorClient(accessToken, platformConfig)),
+    );
   });
-  return listWorkspacesWithClient(
-    await defaultCliDeps.initOperatorClient(accessToken, platformConfig),
-  );
 }
 
 /**
@@ -78,7 +94,7 @@ export async function listWorkspacesOfUser(
  */
 export async function listWorkspacesWithExpiry(
   deps: CliDeps,
-  options?: ListWorkspacesOptions,
+  options?: WorkspaceListingOptions,
 ): Promise<LimitedItems<WorkspaceInfoWithExpiry>> {
   const profile = parseOptions(profileNameSchema.optional(), options?.profile);
   const accessToken = await loadAccessToken({ profile });
@@ -109,14 +125,14 @@ export async function listWorkspacesWithExpiry(
  */
 export async function listWorkspacesWithClient(
   client: Parameters<typeof workspaceInfosWithFolderNames>[0],
-  options?: ListWorkspacesOptions,
+  options?: WorkspaceListingOptions,
 ): Promise<WorkspaceInfo[]> {
   return workspaceInfosWithFolderNames(client, await fetchWorkspaces(client, options));
 }
 
 async function fetchWorkspaces(
   client: Parameters<typeof workspaceInfosWithFolderNames>[0],
-  options?: ListWorkspacesOptions,
+  options?: WorkspaceListingOptions,
 ) {
   const pageDirection = toPageDirection(options?.order);
   return fetchPaged(

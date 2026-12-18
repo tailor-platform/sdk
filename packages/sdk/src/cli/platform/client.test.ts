@@ -16,6 +16,7 @@ import { errorToJson } from "#/cli/errors/error-json";
 import { CLIError } from "#/cli/errors/errors";
 import { listSourceFiles } from "#/cli/test-helpers/source-files";
 import { logger } from "#/cli/ui/logger";
+import { sendGate } from "./call-signal";
 import {
   alreadyExistsExpected,
   closeConnectionPool,
@@ -629,6 +630,7 @@ describe("requests through the operator client", () => {
     method?: (typeof OperatorService.method)[keyof typeof OperatorService.method];
     clientOptions?: OperatorClientOptions | undefined;
     signal?: AbortSignal | undefined;
+    contextValues?: ContextValues | undefined;
   };
 
   aroundEach(async (runTest) => {
@@ -655,7 +657,7 @@ describe("requests through the operator client", () => {
       method: options.method ?? OperatorService.method.getWorkflowExecution,
       header: new Headers(),
       message: {},
-      contextValues: createContextValues(),
+      contextValues: options.contextValues ?? createContextValues(),
       signal: options.signal ?? new AbortController().signal,
     } as unknown as UnaryRequest);
   }
@@ -696,6 +698,43 @@ describe("requests through the operator client", () => {
     const calling = callThroughClient("issued-7", server, { signal: controller.signal });
     controller.abort(reason);
     setTimeout(() => renew("renewed-7"), 100);
+
+    await expect(calling).rejects.toBe(reason);
+    expect(server).not.toHaveBeenCalled();
+  });
+
+  test("checks the request's send gate after its token lookup, right before sending", async () => {
+    const order: string[] = [];
+    registerAccessTokenSource("issued-9", {
+      current: async () => {
+        order.push("token");
+        return "renewed-9";
+      },
+      replaceRejected: async () => undefined,
+    });
+    const server = vi.fn<Next>(async () => {
+      order.push("server");
+      return { message: {} };
+    });
+
+    await callThroughClient("issued-9", server, {
+      contextValues: createContextValues().set(sendGate, () => {
+        order.push("gate");
+      }),
+    });
+
+    expect(order).toEqual(["token", "gate", "server"]);
+  });
+
+  test("sends nothing when the request's send gate refuses", async () => {
+    const server = vi.fn<Next>().mockResolvedValue({ message: {} });
+    const reason = new Error("stopped");
+
+    const calling = callThroughClient("plain-token-gate", server, {
+      contextValues: createContextValues().set(sendGate, () => {
+        throw reason;
+      }),
+    });
 
     await expect(calling).rejects.toBe(reason);
     expect(server).not.toHaveBeenCalled();

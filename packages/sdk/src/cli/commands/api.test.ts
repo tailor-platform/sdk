@@ -1,13 +1,20 @@
 import { runCommand } from "@politty/zod";
 import { aroundAll, aroundEach, describe, expect, test, vi } from "vitest";
 import { loadConfigFile } from "#/cli/config/config-loader";
+import { userAgent } from "#/cli/platform/user-agent";
 import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { logger } from "#/cli/ui/logger";
 import { apiCall, apiCommand } from "./api";
+import type * as userAgentModule from "#/cli/platform/user-agent";
 
 vi.mock("#/cli/config/config-loader", () => ({
   loadConfigFile: vi.fn(),
 }));
+
+vi.mock("#/cli/platform/user-agent", async (importOriginal) => {
+  const actual = await importOriginal<typeof userAgentModule>();
+  return { ...actual, userAgent: vi.fn(actual.userAgent) };
+});
 
 const fetchMock = vi.fn();
 
@@ -362,4 +369,70 @@ describe("api command body auto-injection", () => {
       expect(({} as { polluted?: unknown }).polluted).toBeUndefined();
     });
   });
+});
+
+describe("apiCall signal", () => {
+  aroundEach(async (runTest) => {
+    vi.stubGlobal("fetch", fetchMock);
+    platformLoginForTest({ workspaceId: testWorkspaceId });
+    await runTest();
+    vi.unstubAllGlobals();
+  });
+
+  test.each(["ListWorkspaces", "/tailor.v1.OperatorService/ListWorkspaces"])(
+    "sends the read %s with the signal and rejects with its reason when it aborts in flight",
+    async (endpoint) => {
+      const controller = new AbortController();
+      const sent = Promise.withResolvers<void>();
+      fetchMock.mockImplementationOnce(async (_url: string, init: RequestInit) => {
+        sent.resolve();
+        const { signal } = init;
+        if (!signal) throw new Error("sent without a signal");
+        await new Promise((resolve) => signal.addEventListener("abort", resolve));
+        signal.throwIfAborted();
+      });
+
+      const call = apiCall({ endpoint, signal: controller.signal });
+      await sent.promise;
+      controller.abort("stopped");
+
+      await expect(call).rejects.toBe("stopped");
+    },
+  );
+
+  test("sends no change once the signal aborted", async () => {
+    await expect(
+      apiCall({ endpoint: "DeleteWorkspace", signal: AbortSignal.abort("stopped") }),
+    ).rejects.toBe("stopped");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test("sends no change when the signal aborts while the request is prepared", async () => {
+    const controller = new AbortController();
+    vi.mocked(userAgent).mockImplementationOnce(async () => {
+      controller.abort("stopped");
+      return "tailor/test";
+    });
+
+    await expect(apiCall({ endpoint: "DeleteWorkspace", signal: controller.signal })).rejects.toBe(
+      "stopped",
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test.each(["tailor.v1.OperatorService/DeleteWorkspace", "other.v1.Service/ListWorkspaces"])(
+    "sends %s, which is not an Operator read, without the signal and lets it finish",
+    async (endpoint) => {
+      const controller = new AbortController();
+      fetchMock.mockImplementationOnce(async (_url: string, init: RequestInit) => {
+        controller.abort("stopped");
+        return { ok: true, status: 200, json: async () => ({ aborted: init.signal?.aborted }) };
+      });
+
+      await expect(apiCall({ endpoint, signal: controller.signal })).resolves.toEqual({
+        status: 200,
+        data: {},
+      });
+    },
+  );
 });

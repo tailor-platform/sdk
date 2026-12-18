@@ -11,6 +11,7 @@ import { configApplications } from "#/cli/config/config-applications";
 import { machineUserAuths } from "#/cli/config/config-file";
 import { loadConfigFile, type LoadedConfigFile } from "#/cli/config/config-loader";
 import { CLIError } from "#/cli/errors/errors";
+import { withCallSignal } from "#/cli/platform/call-signal";
 import { fetchMachineUserToken, type OperatorClient } from "#/cli/platform/client";
 import { loadMachineUserName } from "#/cli/platform/context";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
@@ -25,6 +26,8 @@ export interface GetMachineUserTokenOptions {
   workspaceId?: string | undefined;
   profile?: string | undefined;
   configPath?: string | undefined;
+  /** Stops the call, rejecting with the signal's reason. */
+  signal?: AbortSignal | undefined;
 }
 
 type GetMachineUserTokenInternalOptions = GetMachineUserTokenOptions & {
@@ -107,11 +110,35 @@ async function getMachineUserTokenInternal(
     });
   }
 
-  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
-    profile: options.profile,
-    workspaceId: options.workspaceId,
+  return await withCallSignal(options.signal, async (call) => {
+    const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
+      profile: options.profile,
+      workspaceId: options.workspaceId,
+      call,
+    });
+    return await requestMachineUserToken({
+      client,
+      workspaceId,
+      name,
+      configPath: options.configPath,
+      signal: call.signal,
+    });
   });
-  const loaded = await loadConfigFile(options.configPath);
+}
+
+interface RequestMachineUserTokenParams {
+  client: OperatorClient;
+  workspaceId: string;
+  name: string;
+  configPath: GetMachineUserTokenOptions["configPath"];
+  signal: AbortSignal | undefined;
+}
+
+async function requestMachineUserToken(
+  params: RequestMachineUserTokenParams,
+): Promise<MachineUserTokenInfo> {
+  const { client, workspaceId, name, configPath, signal } = params;
+  const loaded = await loadConfigFile(configPath);
   const { application, invoker } = await resolveTokenTarget({
     client,
     workspaceId,
@@ -137,6 +164,7 @@ async function getMachineUserTokenInternal(
     application.url,
     machineUser.clientId,
     machineUser.clientSecret,
+    signal,
   );
   const expiresAt = new Date();
   expiresAt.setSeconds(expiresAt.getSeconds() + resp.expires_in);

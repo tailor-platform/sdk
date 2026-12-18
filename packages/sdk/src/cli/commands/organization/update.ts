@@ -2,11 +2,12 @@ import { arg } from "@politty/zod";
 import { z } from "zod";
 import { organizationArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
-import { parseOptions, uuidOption } from "#/cli/args/parse-options";
+import { parseOptions, signalOption, uuidOption } from "#/cli/args/parse-options";
 import { assertWritable } from "#/cli/args/readonly-guard";
 import { internalError } from "#/cli/errors/errors";
-import { loadAccessToken } from "#/cli/platform/context";
+import { withCallSignal } from "#/cli/platform/call-signal";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
+import { loadOperatorClient } from "#/cli/platform/operator-context";
 import { logger } from "#/cli/ui/logger";
 import { organizationInfo, type OrganizationInfo } from "./transform";
 
@@ -14,6 +15,11 @@ import { organizationInfo, type OrganizationInfo } from "./transform";
 const updateOrganizationOptionsSchema = z.object({
   organizationId: uuidOption("organizationId", "organization-id"),
   name: z.string().min(1, "Name must not be empty"),
+  /**
+   * Stops the call before it renames the organization, rejecting with the signal's reason; once
+   * that request is sent, the call finishes.
+   */
+  signal: signalOption(),
 });
 
 export type UpdateOrganizationOptions = z.input<typeof updateOrganizationOptionsSchema>;
@@ -35,19 +41,20 @@ async function updateOrganizationWith(
 ): Promise<OrganizationInfo> {
   const validated = parseOptions(updateOrganizationOptionsSchema, options);
 
-  const accessToken = await loadAccessToken();
-  const client = await deps.initOperatorClient(accessToken);
+  return await withCallSignal(validated.signal, async (call) => {
+    const client = await loadOperatorClient(deps, { call });
 
-  const response = await client.updateOrganization({
-    organizationId: validated.organizationId,
-    organizationName: validated.name,
+    const response = await client.updateOrganization({
+      organizationId: validated.organizationId,
+      organizationName: validated.name,
+    });
+
+    if (!response.organization) {
+      throw internalError(`Failed to update organization "${validated.organizationId}".`);
+    }
+
+    return organizationInfo(response.organization);
   });
-
-  if (!response.organization) {
-    throw internalError(`Failed to update organization "${validated.organizationId}".`);
-  }
-
-  return organizationInfo(response.organization);
 }
 
 export const updateCommand = defineAppCommand({

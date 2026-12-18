@@ -10,7 +10,7 @@ import { describe, expect, test, vi } from "vitest";
 import { errorToJson } from "#/cli/errors/error-json";
 import { CLIError } from "#/cli/errors/errors";
 import { createConcurrencyProbe } from "#/cli/test-helpers/concurrency-probe";
-import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { mockOperatorClient, withSendGate } from "#/cli/test-helpers/operator-client";
 import { listSourceFiles } from "#/cli/test-helpers/source-files";
 import { AppConfigSchema } from "#/parser/app-config/schema";
 import {
@@ -30,6 +30,7 @@ import {
   writeMetadataLabelsDirect,
   writeMetadataLabelsDroppingOnAppLabels,
 } from "./label";
+import { deployCall, deployStep, withDeploySignal } from "./signal";
 import { bulkLabelCountRejection, labelCountRejection } from "./test-helpers/label-count-rejection";
 import type { DeployOwner, MetadataLabelClient } from "./label";
 
@@ -599,6 +600,34 @@ describe("withMetadataWriteBatch", () => {
       ),
     );
   }
+
+  test("rejects with the deploy's abort reason, recovering nothing, when the abort keeps a step's first change and the queued writes from being sent", async () => {
+    const controller = new AbortController();
+    const reason = new Error("stopped");
+    const client = mockOperatorClient({
+      createWorkspace: {},
+      deleteWorkspace: {},
+      getMetadata: { metadata: { labels: {} } },
+      bulkSetMetadata: { results: [] },
+    });
+    const sending = withSendGate(client, (method) => {
+      if (method === "deleteWorkspace") controller.abort(reason);
+    });
+
+    const deployed = withDeploySignal(controller.signal, async () => {
+      const bound = deployCall()?.bind(sending) ?? sending;
+      await bound.createWorkspace({});
+      await deployStep(() =>
+        withMetadataWriteBatch(bound, async (batchClient) => {
+          await writeMetadataLabels(batchClient, { trn: "trn:x", labels: { mine: "value" } });
+          await batchClient.deleteWorkspace({});
+        }),
+      );
+    });
+
+    await expect(deployed).rejects.toBe(reason);
+    expect(client.bulkSetMetadata).not.toHaveBeenCalled();
+  });
 
   test("folds queued changes for one TRN into one bulk request", async () => {
     const client = createClient({ keep: "yes" });

@@ -15,6 +15,7 @@ import {
   formatFunctionLogLines,
   type FunctionLogEntryInfo,
 } from "#/cli/function/function-execution";
+import { withCallSignal } from "#/cli/platform/call-signal";
 import { fetchAll, fetchPaged, getOrNull, isRequestFailure } from "#/cli/platform/client";
 import { type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
@@ -49,6 +50,8 @@ export type ListWorkflowExecutionsTypedOptions<W extends WorkflowLike = Workflow
   profile?: string | undefined;
   order?: Order | undefined;
   limit?: number | undefined;
+  /** Stops the call, rejecting with the signal's reason. */
+  signal?: AbortSignal | undefined;
 };
 
 export interface GetWorkflowExecutionOptions {
@@ -59,9 +62,7 @@ export interface GetWorkflowExecutionOptions {
   timeout?: number | undefined;
   until?: WorkflowWaitUntil | undefined;
   logs?: boolean | undefined;
-}
-
-interface GetWorkflowExecutionWithOptions extends GetWorkflowExecutionOptions {
+  /** Stops the call, rejecting with the signal's reason. The returned `wait()` takes its own. */
   signal?: AbortSignal | undefined;
 }
 
@@ -175,74 +176,77 @@ export async function listWorkflowExecutionsWith<W extends WorkflowLike>(
   deps: CliDeps,
   options?: ListWorkflowExecutionsTypedOptions<W>,
 ): Promise<WorkflowExecutionInfo[]> {
-  const workflowName = options?.workflow?.name;
-  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
-    profile: options?.profile,
-    workspaceId: options?.workspaceId,
-  });
-
-  const filters: ReturnType<typeof create<typeof FilterSchema>>[] = [];
-
-  if (options?.status) {
-    const statusValue = parseStatus(options.status);
-    filters.push(
-      create(FilterSchema, {
-        condition: create(ConditionSchema, {
-          field: "status",
-          operator: Condition_Operator.EQ,
-          value: { kind: { case: "numberValue", value: statusValue } },
-        }),
-      }),
-    );
-  }
-
-  const filter =
-    filters.length > 0
-      ? create(FilterSchema, {
-          and: filters,
-        })
-      : undefined;
-
-  const order = options?.order ?? "desc";
-  const pageDirection = toPageDirection(order);
-  const listExecutionsOf = async (name: string) => {
-    const executions = await fetchPaged(
-      async (pageToken, pageSize) => {
-        const { executions, nextPageToken } = await client.listWorkflowExecutions(
-          omitUndefined({
-            workspaceId,
-            workflowName: name,
-            pageToken,
-            pageSize,
-            pageDirection,
-            filter,
-          }),
-        );
-        return [executions, nextPageToken];
-      },
-      { limit: options?.limit },
-    );
-    return executions.map(toWorkflowExecutionInfo);
-  };
-
-  if (workflowName !== undefined) {
-    return await listExecutionsOf(workflowName);
-  }
-
-  const workflows = await fetchAll(async (pageToken, pageSize) => {
-    const { workflows, nextPageToken } = await client.listWorkflows({
-      workspaceId,
-      pageToken,
-      pageSize,
+  return await withCallSignal(options?.signal, async (call) => {
+    const workflowName = options?.workflow?.name;
+    const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
+      profile: options?.profile,
+      workspaceId: options?.workspaceId,
+      call,
     });
-    return [workflows, nextPageToken];
+
+    const filters: ReturnType<typeof create<typeof FilterSchema>>[] = [];
+
+    if (options?.status) {
+      const statusValue = parseStatus(options.status);
+      filters.push(
+        create(FilterSchema, {
+          condition: create(ConditionSchema, {
+            field: "status",
+            operator: Condition_Operator.EQ,
+            value: { kind: { case: "numberValue", value: statusValue } },
+          }),
+        }),
+      );
+    }
+
+    const filter =
+      filters.length > 0
+        ? create(FilterSchema, {
+            and: filters,
+          })
+        : undefined;
+
+    const order = options?.order ?? "desc";
+    const pageDirection = toPageDirection(order);
+    const listExecutionsOf = async (name: string) => {
+      const executions = await fetchPaged(
+        async (pageToken, pageSize) => {
+          const { executions, nextPageToken } = await client.listWorkflowExecutions(
+            omitUndefined({
+              workspaceId,
+              workflowName: name,
+              pageToken,
+              pageSize,
+              pageDirection,
+              filter,
+            }),
+          );
+          return [executions, nextPageToken];
+        },
+        { limit: options?.limit },
+      );
+      return executions.map(toWorkflowExecutionInfo);
+    };
+
+    if (workflowName !== undefined) {
+      return await listExecutionsOf(workflowName);
+    }
+
+    const workflows = await fetchAll(async (pageToken, pageSize) => {
+      const { workflows, nextPageToken } = await client.listWorkflows({
+        workspaceId,
+        pageToken,
+        pageSize,
+      });
+      return [workflows, nextPageToken];
+    });
+    const lists = await Promise.all(
+      workflows.map(
+        async (workflow) => (await getOrNull(() => listExecutionsOf(workflow.name))) ?? [],
+      ),
+    );
+    return mergeByStartOrFinishTime(lists, order, options?.limit);
   });
-  const lists = await Promise.all(
-    workflows.map(
-      async (workflow) => (await getOrNull(() => listExecutionsOf(workflow.name))) ?? [],
-    ),
-  );
-  return mergeByStartOrFinishTime(lists, order, options?.limit);
 }
 
 /**
@@ -264,7 +268,7 @@ export async function getWorkflowExecution(
  */
 export async function getWorkflowExecutionWith(
   deps: CliDeps,
-  options: GetWorkflowExecutionWithOptions,
+  options: GetWorkflowExecutionOptions,
 ): Promise<GetWorkflowExecutionResult> {
   const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options.profile,

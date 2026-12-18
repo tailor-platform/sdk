@@ -8,7 +8,7 @@ import { createPrompt } from "@toiroakr/read-multiline";
 import * as path from "pathe";
 import { parse as parseSql, type Statement } from "pgsql-ast-parser";
 import { z } from "zod";
-import { parseOptions } from "#/cli/args/parse-options";
+import { parseOptions, signalOption } from "#/cli/args/parse-options";
 import { loadAuthApplication } from "#/cli/config/auth-applications";
 import { configApplications, requireApplication } from "#/cli/config/config-applications";
 import {
@@ -107,7 +107,7 @@ const queryOptionsSchema = z
     ...queryBaseFields,
     query: z.string(),
     /** Stops waiting for the query when it aborts; the call then rejects with its reason. A statement the Platform already started keeps running. */
-    signal: z.custom<AbortSignal>((value) => value instanceof AbortSignal).optional(),
+    signal: signalOption(),
   })
   .superRefine(checkEngineOptions);
 

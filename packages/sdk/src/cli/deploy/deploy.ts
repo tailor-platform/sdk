@@ -114,7 +114,7 @@ import { planPipeline } from "./resolver";
 import { assertResourcesNotInUse } from "./resources-in-use";
 import { type ConfirmDeployPlan, confirmationReview, type ReviewDeployPlan } from "./review";
 import { planSecretManager } from "./secret-manager";
-import { deploySignal, withDeploySignal } from "./signal";
+import { deploySignal, deployStep, withDeploySignal } from "./signal";
 import { planStaticWebsite } from "./staticwebsite";
 import { planTailorDB } from "./tailordb";
 import { planTailorDBReplication } from "./tailordb-replication";
@@ -215,17 +215,18 @@ export interface DeployOptions {
   /**
    * Stops the deploy at its next step, rejecting with the signal's reason: before it applies the
    * plan, each pending migration, the start or resume of a migration's run, and each `onDeployed`
-   * hook. A wait stops at once: for another deploy's secrets state file lock, for the CLI's config
-   * file, and for a TailorDB migration run. That run goes on, and the next deploy stops until it is
-   * settled, or, for a `migrate.ts` that exports two or more `steps`, waits for it and goes on from
-   * its outcome. A request in flight and a running hook finish first, apart from the static website
-   * uploads of a hook's `publish()`, which stop at once and make `publish()` reject with the reason;
-   * the deploy then stops when the hook lets that rejection through. An abort after the last step,
-   * such as during the last `onDeployed` hook, lets the deploy return its result, without
-   * `reclaimedWorkflowRuns`. When the step it stopped at ends with another error, such as
-   * the one for that migration run, the reason's `--json` form (see `errorToJson`) lists that error
-   * under `context.warnings` as `deployAborted` when the reason is an `Error`; it is printed either
-   * way.
+   * hook. A read in flight before the deploy sends its first change stops at once, and so does a
+   * wait: for another deploy's secrets state file lock, for the CLI's config file, and for a
+   * TailorDB migration run. That run goes on, and the next deploy stops until it is settled, or,
+   * for a `migrate.ts` that exports two or more `steps`, waits for it and goes on from its
+   * outcome. Any other request in flight and a running hook finish first, apart from the static
+   * website uploads of a hook's `publish()`, which stop at once and make `publish()` reject with
+   * the reason; the deploy then stops when the hook lets that rejection through. An abort after
+   * the last step, such as during the last `onDeployed` hook, lets the deploy return its result,
+   * without `reclaimedWorkflowRuns`. When the step it stopped at ends with another error, such as
+   * the one for that migration run, the reason's `--json` form (see `errorToJson`) lists that
+   * error under `context.warnings` as `deployAborted` when the reason is an `Error`; it is printed
+   * either way.
    */
   signal?: AbortSignal | undefined;
 }
@@ -1303,16 +1304,15 @@ async function deployInternal(
     // mutated -- not after the prerequisite resources below are already
     // created or updated.
     await preflightAllTailorDB(client, deployments);
-    deploySignal()?.throwIfAborted();
 
-    // secretManager/staticWebsite/aiGateway/idp/auth's prerequisite resources
-    // can never reference a static website's URL, so applying them first is
-    // safe -- and it means a site this same deploy creates already exists by
-    // the time env is read again below.
-    await applyPrerequisiteResources(client, deployments);
+    const applied = await deployStep(async (): Promise<RemainingApplyResult> => {
+      // secretManager/staticWebsite/aiGateway/idp/auth's prerequisite resources
+      // can never reference a static website's URL, so applying them first is
+      // safe -- and it means a site this same deploy creates already exists by
+      // the time env is read again below.
+      await applyPrerequisiteResources(client, deployments);
+      if (!needsUrlResolution) return await applyRemainingResources(client, deployments);
 
-    let applied: RemainingApplyResult;
-    if (needsUrlResolution) {
       reportDeployProgress({ type: "rebuildingForStaticWebsiteUrls" });
       // Reuses everything from the first build except `env` resolution and
       // the workflow-job/auth-hook bundles it feeds -- see `loadApplication`'s
@@ -1333,11 +1333,8 @@ async function deployInternal(
         deployments: rebuilt.deployments,
         confirmedDeployments: deployments,
       });
-      deploySignal()?.throwIfAborted();
-      applied = await applyRemainingResources(client, rebuilt.deployments);
-    } else {
-      applied = await applyRemainingResources(client, deployments);
-    }
+      return await deployStep(() => applyRemainingResources(client, rebuilt.deployments));
+    });
     await recordWorkspaceSdkVersion(client, workspaceId);
     const { maintenance: tailordbMaintenance, labelRejections } = applied;
     const warnings = [

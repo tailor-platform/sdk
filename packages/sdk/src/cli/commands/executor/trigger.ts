@@ -6,6 +6,7 @@ import { durationArg, parseDuration, workspaceArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { assertWritable } from "#/cli/args/readonly-guard";
 import { CLIError } from "#/cli/errors/errors";
+import { withCallSignal } from "#/cli/platform/call-signal";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { logger, styles } from "#/cli/ui/logger";
@@ -88,6 +89,11 @@ type TriggerExecutorBaseOptions<E extends ManualTriggerExecutor> = {
   executor: E;
   workspaceId?: string | undefined;
   profile?: string | undefined;
+  /**
+   * Stops the call before it triggers the executor, rejecting with the signal's reason; once that
+   * request is sent, the call finishes.
+   */
+  signal?: AbortSignal | undefined;
 };
 
 interface TriggerExecutorByNameOptions {
@@ -96,6 +102,7 @@ interface TriggerExecutorByNameOptions {
   headers?: TriggerHeaders | undefined;
   workspaceId?: string | undefined;
   profile?: string | undefined;
+  signal?: AbortSignal | undefined;
 }
 
 export type TriggerExecutorTypedOptions<E extends ManualTriggerExecutor = ManualTriggerExecutor> =
@@ -120,37 +127,40 @@ async function triggerExecutorByName(
   deps: CliDeps,
   options: TriggerExecutorByNameOptions,
 ): Promise<TriggerExecutorResult> {
-  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
-    profile: options.profile,
-    workspaceId: options.workspaceId,
-  });
-
-  try {
-    const response = await client.triggerExecutor({
-      workspaceId,
-      executorName: options.executorName,
-      ...(options.payload !== undefined && { payload: options.payload }),
-      ...(options.headers !== undefined && { headers: options.headers }),
+  return await withCallSignal(options.signal, async (call) => {
+    const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
+      profile: options.profile,
+      workspaceId: options.workspaceId,
+      call,
     });
 
-    return { jobId: response.jobId };
-  } catch (error) {
-    if (error instanceof ConnectError && error.code === Code.NotFound) {
-      throw CLIError({
-        code: "EXECUTOR_NOT_FOUND",
-        message: `Executor '${options.executorName}' not found.`,
-        cause: error,
+    try {
+      const response = await client.triggerExecutor({
+        workspaceId,
+        executorName: options.executorName,
+        ...(options.payload !== undefined && { payload: options.payload }),
+        ...(options.headers !== undefined && { headers: options.headers }),
       });
+
+      return { jobId: response.jobId };
+    } catch (error) {
+      if (error instanceof ConnectError && error.code === Code.NotFound) {
+        throw CLIError({
+          code: "EXECUTOR_NOT_FOUND",
+          message: `Executor '${options.executorName}' not found.`,
+          cause: error,
+        });
+      }
+      if (error instanceof ConnectError && error.code === Code.InvalidArgument) {
+        throw CLIError({
+          code: "EXECUTOR_ARGUMENT_INVALID",
+          message: `Invalid argument: ${error.message}`,
+          cause: error,
+        });
+      }
+      throw error;
     }
-    if (error instanceof ConnectError && error.code === Code.InvalidArgument) {
-      throw CLIError({
-        code: "EXECUTOR_ARGUMENT_INVALID",
-        message: `Invalid argument: ${error.message}`,
-        cause: error,
-      });
-    }
-    throw error;
-  }
+  });
 }
 
 /**
@@ -193,6 +203,7 @@ export async function triggerExecutorWith<E extends ManualTriggerExecutor>(
     headers: options.headers,
     workspaceId: options.workspaceId,
     profile: options.profile,
+    signal: options.signal,
   });
 }
 

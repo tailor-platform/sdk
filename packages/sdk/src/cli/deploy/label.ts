@@ -13,6 +13,7 @@ import { readPackageJson } from "#/cli/process/package-json";
 import { plainRedacted } from "#/cli/ui/logger";
 import { assertDefined } from "#/utils/assert";
 import { MANAGED_RESOURCE_LABELS, type ManagedResourceType } from "./managed-resource-type";
+import { isDeployAbortReason } from "./signal";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type {
   BulkSetMetadataRequestSchema,
@@ -901,6 +902,8 @@ export async function withMetadataWriteBatch<TClient extends MetadataLabelBulkCl
     try {
       await batch.flush();
     } catch (flushError) {
+      // The deploy's signal refuses a flush only when the step it ran in sent nothing.
+      if (isDeployAbortReason(flushError)) throw applyError;
       throw metadataRecoveryError(applyError, flushError);
     }
     throw applyError;

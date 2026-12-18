@@ -3,9 +3,11 @@ import { z } from "zod";
 import { positiveIntArg } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { CLIError } from "#/cli/errors/errors";
+import { withCallSignal } from "#/cli/platform/call-signal";
 import { fetchAll, type OperatorClient } from "#/cli/platform/client";
 import { loadAccessToken } from "#/cli/platform/context";
 import { cliDeps, defaultCliDeps } from "#/cli/platform/deps";
+import { loadOperatorClient } from "#/cli/platform/operator-context";
 import { logger } from "#/cli/ui/logger";
 import { listOrganizations, listOrganizationsWith } from "./list";
 import type { UserOrganizationInfo } from "./transform";
@@ -18,6 +20,8 @@ interface TreeNode {
 export interface OrganizationTreeOptions {
   organizationId?: string | undefined;
   depth?: number | undefined;
+  /** Stops the call, rejecting with the signal's reason. */
+  signal?: AbortSignal | undefined;
 }
 
 /** An organization and its folder tree, as {@link organizationTree} returns it. */
@@ -129,41 +133,44 @@ async function buildOrgTree(
 export async function organizationTree(
   options?: OrganizationTreeOptions,
 ): Promise<OrganizationTreeInfo[]> {
-  const accessToken = await loadAccessToken();
-  const client = await defaultCliDeps.initOperatorClient(accessToken);
+  return await withCallSignal(options?.signal, async (call) => {
+    const client = await loadOperatorClient(defaultCliDeps, { call });
 
-  let orgs: UserOrganizationInfo[];
-  if (options?.organizationId) {
-    orgs = (await listOrganizations()).filter((o) => o.organizationId === options.organizationId);
-    if (orgs.length === 0) {
-      throw CLIError({
-        code: "ORGANIZATION_NOT_FOUND",
-        message: `Organization "${options.organizationId}" not found.`,
+    let orgs: UserOrganizationInfo[];
+    if (options?.organizationId) {
+      orgs = (await listOrganizations({ signal: call.signal })).filter(
+        (o) => o.organizationId === options.organizationId,
+      );
+      if (orgs.length === 0) {
+        throw CLIError({
+          code: "ORGANIZATION_NOT_FOUND",
+          message: `Organization "${options.organizationId}" not found.`,
+        });
+      }
+    } else {
+      orgs = await listOrganizations({ signal: call.signal });
+    }
+
+    const depth = options?.depth;
+
+    const jsonResult: OrganizationTreeInfo[] = [];
+    for (const org of orgs) {
+      const folders = await buildFolderTreeJson(
+        client,
+        org.organizationId,
+        org.rootFolderId,
+        0,
+        depth,
+      );
+      jsonResult.push({
+        organizationId: org.organizationId,
+        organizationName: org.organizationName,
+        folders,
       });
     }
-  } else {
-    orgs = await listOrganizations();
-  }
 
-  const depth = options?.depth;
-
-  const jsonResult: OrganizationTreeInfo[] = [];
-  for (const org of orgs) {
-    const folders = await buildFolderTreeJson(
-      client,
-      org.organizationId,
-      org.rootFolderId,
-      0,
-      depth,
-    );
-    jsonResult.push({
-      organizationId: org.organizationId,
-      organizationName: org.organizationName,
-      folders,
-    });
-  }
-
-  return jsonResult;
+    return jsonResult;
+  });
 }
 
 export const treeCommand = defineAppCommand({

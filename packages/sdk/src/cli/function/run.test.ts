@@ -14,6 +14,7 @@ import { loadConfigFile } from "#/cli/config/config-loader";
 import { executeScriptReportingStart } from "#/cli/function/script-executor";
 import { captureStderr, captureStdout } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
+import { neverAnswers } from "#/cli/test-helpers/deadline-read";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
@@ -201,6 +202,26 @@ describe("function run --json", () => {
       suggestion:
         "Provide `machineUser` / `--machine-user`, set TAILOR_PLATFORM_MACHINE_USER_NAME, or set a profile default with 'tailor profile update <profile> --machine-user <name>', or ensure tailor.config.ts has machine users configured.",
     });
+  });
+
+  test("resolveFunctionRunTarget rejects with its signal's reason when the signal aborts while it reads the machine user", async () => {
+    const controller = new AbortController();
+    const sent = Promise.withResolvers<void>();
+    client.getAuthMachineUser.mockImplementationOnce((_request, options) => {
+      sent.resolve();
+      return neverAnswers(options?.signal);
+    });
+
+    const resolving = resolveFunctionRunTarget(deps, {
+      file: scriptPath,
+      machineUser: "admin",
+      allowSchemaDrift: false,
+      signal: controller.signal,
+    });
+    await sent.promise;
+    controller.abort("stopped");
+
+    await expect(resolving).rejects.toBe("stopped");
   });
 
   test("loads the config path from TAILOR_CONFIG_PATH when --config is absent", async () => {

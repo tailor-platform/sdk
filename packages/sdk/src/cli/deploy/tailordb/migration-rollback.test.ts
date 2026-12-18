@@ -8,9 +8,11 @@ import { describe, test, expect, vi, aroundEach } from "vitest";
 import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
 import { errorToJson } from "#/cli/errors/error-json";
 import { type CLIWarning, collectWarnings } from "#/cli/errors/warnings";
+import { withSendGate } from "#/cli/test-helpers/operator-client";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { logger } from "#/cli/ui/logger";
 import { withDeployProgress } from "../progress";
+import { deployCall, withDeploySignal } from "../signal";
 import { RESTRICTION_EFFECT, warnTablesLeftRestricted } from "./migration-execution";
 import { applyTailorDB, preflightTailorDB } from "./index";
 import type { LoadedConfig } from "#/cli/config/config-loader";
@@ -464,6 +466,53 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
       delete: true,
       read: false,
     });
+  });
+
+  test("lifts the restrictions when the signal aborts while the migration's first change waits to be sent", async () => {
+    const client = createMockClient();
+    const planResult = withInputs(createMockPlanResult());
+    planResult.context.pendingMigrations = setPendingMigrations([
+      mkAddTypeMigration(1, "StockReservation"),
+    ]);
+    const controller = new AbortController();
+    const reason = new Error("stopped");
+    const sending = withSendGate(client, (method) => {
+      if (method === "createTailorDBType") controller.abort(reason);
+    });
+
+    const { value: error, warnings } = await collectWarnings(() =>
+      withDeploySignal(controller.signal, () =>
+        applyTailorDB(deployCall()?.bind(sending) ?? sending, planResult, "create-update"),
+      ).catch((rejection: unknown) => rejection),
+    );
+
+    expect(error).toBe(reason);
+    expect(warnings).toEqual([]);
+    expect(client.createTailorDBType).not.toHaveBeenCalled();
+    expect(client.deleteTailorDBType).not.toHaveBeenCalled();
+    expect(lastGoodsReceiptSettings(client)?.disableGqlOperations).toBeUndefined();
+  });
+
+  test("rolls back the Pre-phase when the signal stops the migration's script after the Pre-phase wrote", async () => {
+    const client = createMockClient();
+    const planResult = createMockPlanResult();
+    planResult.context.pendingMigrations = setPendingMigrations([
+      mkAddTypeMigration(1, "StockReservation"),
+    ]);
+    const controller = new AbortController();
+    const reason = new Error("stopped");
+    vi.mocked(migrationModule.executeMigrations).mockImplementationOnce(async () => {
+      controller.abort(reason);
+      throw reason;
+    });
+
+    const error = await withDeploySignal(controller.signal, () =>
+      applyTailorDB(deployCall()?.bind(client) ?? client, planResult, "create-update"),
+    ).catch((rejection: unknown) => rejection);
+
+    expect(error).toBe(reason);
+    expect(client.createTailorDBType).toHaveBeenCalledTimes(1);
+    expect(deletedTableNames(client)).toContain("StockReservation");
   });
 
   test("deletes the new table's GQL permission before dropping the table on rollback", async () => {

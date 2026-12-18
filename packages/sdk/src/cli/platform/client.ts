@@ -19,6 +19,7 @@ import { CLIError, internalError, isCLIError, toError } from "#/cli/errors/error
 import { invalidDataError } from "#/cli/errors/validation-errors";
 import { logger } from "#/cli/ui/logger";
 import { createApplyLimiter } from "./apply-concurrency";
+import { markGated, sendGateInterceptor } from "./call-signal";
 import { userAgent } from "./user-agent";
 import { sleep, untilAborted } from "./wait-error";
 import type { OperatorService } from "@tailor-platform/tailor-proto/service_pb";
@@ -241,9 +242,9 @@ export async function initOperatorClient(
     retryInterceptor(options),
     errorHandlingInterceptor(),
     createTracingInterceptor(),
-    // Innermost: gates the actual network attempt so each retry re-acquires a
-    // slot and backoff waits happen outside the cap.
+    // Gates each network attempt, so a retry re-acquires a slot and backoff waits happen outside the cap.
     concurrencyLimitInterceptor(),
+    sendGateInterceptor(),
   ];
 
   const baseUrl = getPlatformBaseUrl(platformConfig);
@@ -253,7 +254,7 @@ export async function initOperatorClient(
     () => createTransport(baseUrl, interceptors),
     UPLOAD_POOL_MAX_CONNECTIONS,
   );
-  return createClient(OperatorService, transport);
+  return markGated(createClient(OperatorService, transport));
 }
 
 /**

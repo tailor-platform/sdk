@@ -29,6 +29,7 @@ import {
   type FunctionLogEntryInfo,
   isFunctionExecutionTerminalStatus,
 } from "#/cli/function/function-execution";
+import { withCallSignal } from "#/cli/platform/call-signal";
 import { fetchAll, fetchPaged, isRequestFailure } from "#/cli/platform/client";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { fetchWithinLimit, reportTruncation } from "#/cli/platform/limit";
@@ -76,6 +77,8 @@ export type ListExecutorJobsTypedOptions<E extends ExecutorLike = ExecutorLike> 
   limit?: number | undefined;
   workspaceId?: string | undefined;
   profile?: string | undefined;
+  /** Stops the call, rejecting with the signal's reason. */
+  signal?: AbortSignal | undefined;
 };
 
 export type GetExecutorJobTypedOptions<E extends ExecutorLike = ExecutorLike> = {
@@ -84,6 +87,8 @@ export type GetExecutorJobTypedOptions<E extends ExecutorLike = ExecutorLike> = 
   attempts?: boolean | undefined;
   workspaceId?: string | undefined;
   profile?: string | undefined;
+  /** Stops the call, rejecting with the signal's reason. */
+  signal?: AbortSignal | undefined;
 };
 
 export type WatchExecutorJobTypedOptions<E extends ExecutorLike = ExecutorLike> = {
@@ -169,60 +174,63 @@ async function listExecutorJobsWith<E extends ExecutorLike>(
   deps: CliDeps,
   options: ListExecutorJobsTypedOptions<E>,
 ): Promise<ExecutorJobListInfo[]> {
-  const executorName = options.executor.name;
-  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
-    profile: options.profile,
-    workspaceId: options.workspaceId,
-  });
+  return await withCallSignal(options.signal, async (call) => {
+    const executorName = options.executor.name;
+    const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
+      profile: options.profile,
+      workspaceId: options.workspaceId,
+      call,
+    });
 
-  const filters: ReturnType<typeof create<typeof FilterSchema>>[] = [];
+    const filters: ReturnType<typeof create<typeof FilterSchema>>[] = [];
 
-  if (options.status) {
-    const statusValue = parseExecutorJobStatus(options.status);
-    filters.push(
-      create(FilterSchema, {
-        condition: create(ConditionSchema, {
-          field: "status",
-          operator: Condition_Operator.EQ,
-          value: { kind: { case: "numberValue", value: statusValue } },
-        }),
-      }),
-    );
-  }
-
-  const filter = filters.length > 0 ? create(FilterSchema, { and: filters }) : undefined;
-
-  const pageDirection = toPageDirection(options.order ?? "desc");
-
-  try {
-    const jobs = await fetchPaged(
-      async (pageToken, pageSize) => {
-        const { jobs, nextPageToken } = await client.listExecutorJobs(
-          omitUndefined({
-            workspaceId,
-            executorName,
-            pageToken,
-            pageSize,
-            pageDirection,
-            filter,
+    if (options.status) {
+      const statusValue = parseExecutorJobStatus(options.status);
+      filters.push(
+        create(FilterSchema, {
+          condition: create(ConditionSchema, {
+            field: "status",
+            operator: Condition_Operator.EQ,
+            value: { kind: { case: "numberValue", value: statusValue } },
           }),
-        );
-        return [jobs, nextPageToken];
-      },
-      { limit: options.limit },
-    );
-
-    return jobs.map(toExecutorJobListInfo);
-  } catch (error) {
-    if (error instanceof ConnectError && error.code === Code.NotFound) {
-      throw CLIError({
-        code: "EXECUTOR_NOT_FOUND",
-        message: `Executor '${executorName}' not found.`,
-        cause: error,
-      });
+        }),
+      );
     }
-    throw error;
-  }
+
+    const filter = filters.length > 0 ? create(FilterSchema, { and: filters }) : undefined;
+
+    const pageDirection = toPageDirection(options.order ?? "desc");
+
+    try {
+      const jobs = await fetchPaged(
+        async (pageToken, pageSize) => {
+          const { jobs, nextPageToken } = await client.listExecutorJobs(
+            omitUndefined({
+              workspaceId,
+              executorName,
+              pageToken,
+              pageSize,
+              pageDirection,
+              filter,
+            }),
+          );
+          return [jobs, nextPageToken];
+        },
+        { limit: options.limit },
+      );
+
+      return jobs.map(toExecutorJobListInfo);
+    } catch (error) {
+      if (error instanceof ConnectError && error.code === Code.NotFound) {
+        throw CLIError({
+          code: "EXECUTOR_NOT_FOUND",
+          message: `Executor '${executorName}' not found.`,
+          cause: error,
+        });
+      }
+      throw error;
+    }
+  });
 }
 
 /**
@@ -240,57 +248,60 @@ async function getExecutorJobWith<E extends ExecutorLike>(
   deps: CliDeps,
   options: GetExecutorJobTypedOptions<E>,
 ): Promise<ExecutorJobDetailInfo> {
-  const executorName = options.executor.name;
-  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
-    profile: options.profile,
-    workspaceId: options.workspaceId,
-  });
-
-  try {
-    const { job } = await client.getExecutorJob({
-      workspaceId,
-      executorName,
-      jobId: options.jobId,
+  return await withCallSignal(options.signal, async (call) => {
+    const executorName = options.executor.name;
+    const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
+      profile: options.profile,
+      workspaceId: options.workspaceId,
+      call,
     });
 
-    if (!job) {
-      throw CLIError({
-        code: "EXECUTOR_JOB_NOT_FOUND",
-        message: `Job '${options.jobId}' not found.`,
+    try {
+      const { job } = await client.getExecutorJob({
+        workspaceId,
+        executorName,
+        jobId: options.jobId,
       });
-    }
 
-    const jobInfo = toExecutorJobInfo(job);
-
-    if (options.attempts) {
-      const attempts = await fetchAll(async (pageToken, maxPageSize) => {
-        const { attempts, nextPageToken } = await client.listExecutorJobAttempts({
-          workspaceId,
-          jobId: options.jobId,
-          pageToken,
-          pageSize: maxPageSize,
-          pageDirection: PageDirection.DESC,
+      if (!job) {
+        throw CLIError({
+          code: "EXECUTOR_JOB_NOT_FOUND",
+          message: `Job '${options.jobId}' not found.`,
         });
-        return [attempts, nextPageToken];
-      });
+      }
 
-      return {
-        ...jobInfo,
-        attempts: attempts.map(toExecutorJobAttemptInfo),
-      };
-    }
+      const jobInfo = toExecutorJobInfo(job);
 
-    return jobInfo;
-  } catch (error) {
-    if (error instanceof ConnectError && error.code === Code.NotFound) {
-      throw CLIError({
-        code: "EXECUTOR_JOB_NOT_FOUND",
-        message: `Job '${options.jobId}' not found for executor '${executorName}'.`,
-        cause: error,
-      });
+      if (options.attempts) {
+        const attempts = await fetchAll(async (pageToken, maxPageSize) => {
+          const { attempts, nextPageToken } = await client.listExecutorJobAttempts({
+            workspaceId,
+            jobId: options.jobId,
+            pageToken,
+            pageSize: maxPageSize,
+            pageDirection: PageDirection.DESC,
+          });
+          return [attempts, nextPageToken];
+        });
+
+        return {
+          ...jobInfo,
+          attempts: attempts.map(toExecutorJobAttemptInfo),
+        };
+      }
+
+      return jobInfo;
+    } catch (error) {
+      if (error instanceof ConnectError && error.code === Code.NotFound) {
+        throw CLIError({
+          code: "EXECUTOR_JOB_NOT_FOUND",
+          message: `Job '${options.jobId}' not found for executor '${executorName}'.`,
+          cause: error,
+        });
+      }
+      throw error;
     }
-    throw error;
-  }
+  });
 }
 
 /**

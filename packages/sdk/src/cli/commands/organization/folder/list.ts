@@ -2,11 +2,12 @@ import { arg } from "@politty/zod";
 import { z } from "zod";
 import { orderArg, organizationArgs, paginationArgs, toPageDirection } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
-import { parseOptions, uuidOption } from "#/cli/args/parse-options";
+import { parseOptions, signalOption, uuidOption } from "#/cli/args/parse-options";
+import { withCallSignal } from "#/cli/platform/call-signal";
 import { fetchPaged } from "#/cli/platform/client";
-import { loadAccessToken } from "#/cli/platform/context";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { fetchWithinLimit, reportTruncation } from "#/cli/platform/limit";
+import { loadOperatorClient } from "#/cli/platform/operator-context";
 import { logger } from "#/cli/ui/logger";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { folderListInfo, type FolderListInfo } from "../transform";
@@ -17,6 +18,8 @@ const listFoldersOptionsSchema = z.object({
   parentFolderId: z.string().optional(),
   order: orderArg.optional(),
   limit: z.number().int().nonnegative().optional(),
+  /** Stops the call, rejecting with the signal's reason. */
+  signal: signalOption(),
 });
 
 export type ListFoldersOptions = z.input<typeof listFoldersOptionsSchema>;
@@ -38,27 +41,28 @@ async function listFoldersWith(
 
   const { organizationId, parentFolderId, order, limit } = validated;
 
-  const accessToken = await loadAccessToken();
-  const client = await deps.initOperatorClient(accessToken);
+  return await withCallSignal(validated.signal, async (call) => {
+    const client = await loadOperatorClient(deps, { call });
 
-  const pageDirection = toPageDirection(order);
-  const folders = await fetchPaged(
-    async (pageToken, pageSize) => {
-      const response = await client.listOrganizationFolders(
-        omitUndefined({
-          organizationId,
-          ...(parentFolderId ? { parentFolderId } : {}),
-          pageToken,
-          pageSize,
-          pageDirection,
-        }),
-      );
-      return [response.folders, response.nextPageToken];
-    },
-    { limit },
-  );
+    const pageDirection = toPageDirection(order);
+    const folders = await fetchPaged(
+      async (pageToken, pageSize) => {
+        const response = await client.listOrganizationFolders(
+          omitUndefined({
+            organizationId,
+            ...(parentFolderId ? { parentFolderId } : {}),
+            pageToken,
+            pageSize,
+            pageDirection,
+          }),
+        );
+        return [response.folders, response.nextPageToken];
+      },
+      { limit },
+    );
 
-  return folders.map(folderListInfo);
+    return folders.map(folderListInfo);
+  });
 }
 
 export const listCommand = defineAppCommand({
