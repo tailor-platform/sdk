@@ -1,0 +1,54 @@
+# Each workflow reads the key named after it; securefix.yml reads `generate`.
+generate:
+  - .github/workflows/generate.yml
+  - .github/workflows/securefix.yml
+  - .github/path-filters/workflows.yml
+  - .github/scripts/run-generate-with-log*
+  - example/**
+  - &build-inputs
+    - .github/actions/**
+    - packages/**
+    - package.json
+    - tsconfig.json
+    - pnpm-workspace.yaml
+    - pnpm-lock.yaml
+deploy:
+  - .github/workflows/deploy.yml
+  - example/**
+  - *build-inputs
+migration:
+  - .github/workflows/migration.yml
+  - example/**
+  - *build-inputs
+sdk-e2e:
+  - .github/workflows/sdk-e2e.yml
+  - *build-inputs
+deploy-drift-check:
+  - .github/workflows/deploy-drift-check.yml
+  - *build-inputs
+test-metrics: &test-metrics
+  - .github/workflows/test.yml
+  - .github/actions/install-deps/**
+  - .github/scripts/complexity-report*.mjs
+  - packages/**
+  - example/**
+  - scripts/measure-bundle-size-sonda.js
+  - cccc.toml
+  - package.json
+  - tsconfig.json
+  - pnpm-lock.yaml
+# The coverage in the metrics report comes from the test job, so `test` includes `test-metrics`.
+test:
+  - *test-metrics
+  - *build-inputs
+  - .agents/rules.json
+  - .github/scripts/neutralize-mentions.mjs
+  - .github/workflows/changeset-check.yml
+  - .github/workflows/pkg-pr-new.yml
+  - .github/workflows/securefix.yml
+  - .github/workflows/migration-model-seeds.yml
+  - docs/architecture.md
+  - docs/telemetry.md
+  - llm-challenge/**
+  - scripts/**
+  - renovate.json
