@@ -506,6 +506,13 @@ export type InUseCheckedResourceType = {
     : never;
 }[ManagedResourceType];
 
+/** The resource types whose names are workspace-global. */
+export type GloballyNamedResourceType = {
+  [T in ManagedResourceType]: (typeof MANAGED_RESOURCES)[T]["globalNames"] extends false
+    ? never
+    : T;
+}[ManagedResourceType];
+
 /**
  * Get the change set of one resource type, with its items' own types.
  * @param results - Plan results of one deployment
