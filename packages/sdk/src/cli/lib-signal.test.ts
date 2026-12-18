@@ -51,7 +51,8 @@ const organizationId = "22222222-3333-4444-8555-666666666666";
 const folderId = "33333333-4444-4555-8666-777777777777";
 const email = "user@example.com";
 
-type Row = [name: string, call: (signal: AbortSignal) => Promise<unknown>];
+type Export = keyof typeof lib;
+type Row = [name: Export, call: (signal: AbortSignal) => Promise<unknown>];
 
 const rows: Row[] = [
   ["createFolder", (signal) => lib.createFolder({ organizationId, name: "f", signal })],
@@ -140,6 +141,91 @@ const rows: Row[] = [
   ],
 ];
 
+const exportsWithOwnSignalTests = new Set<Export>([
+  "apiCall",
+  "apply",
+  "assertNoActiveScriptWorkflow",
+  "createProfile",
+  "deploy",
+  "deployStaticWebsite",
+  "executeScript",
+  "loadAccessToken",
+  "query",
+  "remove",
+  "runFunctionWatch",
+  "waitForExecution",
+  "waitWorkflowExecution",
+  "watchExecutorJob",
+  "withScriptWorkflow",
+]);
+
+const exportsSendingNoPlatformRequest = new Set<Export>([
+  "analyzeApplication",
+  "annotateTerminalError",
+  "appIdLockKey",
+  "arg",
+  "assertWritable",
+  "buildOptionsOf",
+  "bundleMigrationScript",
+  "bundleSeedDumpScript",
+  "bundleSeedScript",
+  "canPrompt",
+  "chunkSeedData",
+  "collectWarnings",
+  "compareLocalTypesWithSnapshot",
+  "compareSnapshots",
+  "createCommonArgs",
+  "createSnapshotFromLocalTypes",
+  "defineAppCommand",
+  "defineCommand",
+  "ensureConfigId",
+  "errorToJson",
+  "extractOwnedNamespaces",
+  "findAppIdLock",
+  "formatDiffSummary",
+  "formatMigrationDiff",
+  "generate",
+  "generateUserTypes",
+  "generateWorkspaceUserTypes",
+  "getExecutorWaitFailureMessage",
+  "getLatestMigrationNumber",
+  "getMigrationDirPath",
+  "getMigrationFilePath",
+  "getMigrationFiles",
+  "getNamespacesWithMigrations",
+  "getNextMigrationNumber",
+  "hasChanges",
+  "initOperatorClient",
+  "isPluginGeneratedTable",
+  "listLoggedInUsers",
+  "listProfileInfos",
+  "loadConfig",
+  "loadConfigFile",
+  "loadEnvFiles",
+  "loadEnvFilesFromArgv",
+  "loadSeedContext",
+  "loadTailorDBNamespaces",
+  "loadWorkspaceId",
+  "lockVersionFor",
+  "logBetaWarning",
+  "migrateGenerate",
+  "parseAppIds",
+  "parseLockWorkspaces",
+  "planAppIds",
+  "platformConfigFromEnv",
+  "printTruncateProgress",
+  "printTypeDefinitions",
+  "reconstructSnapshotFromMigrations",
+  "removeAdoptedConfigIds",
+  "renderUploadProgress",
+  "resolveAppId",
+  "runCommand",
+  "runMain",
+  "serializeError",
+  "settleCredentialRefreshes",
+  "withSourceLocation",
+]);
+
 describe("programmatic API functions that call the Platform", () => {
   beforeEach(() => {
     vi.spyOn(defaultCliDeps, "initOperatorClient").mockImplementation(async () => {
@@ -168,4 +254,16 @@ describe("programmatic API functions that call the Platform", () => {
       ).toEqual([]);
     },
   );
+});
+
+test("every function export of lib is a row, has signal tests of its own, or sends no Platform request", () => {
+  const listed = new Set<string>([
+    ...rows.map(([name]) => name),
+    ...exportsWithOwnSignalTests,
+    ...exportsSendingNoPlatformRequest,
+  ]);
+  const unlisted = Object.entries(lib)
+    .filter(([name, value]) => typeof value === "function" && !listed.has(name))
+    .map(([name]) => name);
+  expect(unlisted).toEqual([]);
 });
