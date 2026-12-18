@@ -158,6 +158,26 @@ describe("loadConfigDefaultsFromConfig: date default", { timeout: 60_000 }, () =
     expect(run(configPath)).toEqual({ value: "temporal", warnings: [] });
   });
 
+  test("evaluates TypeScript that needs runtime code in imported config modules", () => {
+    const configPath = fixture("runtime-syntax", {
+      "settings.mts": `export enum Mode { Date = "temporal" }
+        export namespace Settings { export class Options { constructor(public mode: Mode) {} } }`,
+      "tailor.config.ts": `import { Mode, Settings } from "./settings.mts";
+        export default { name: "app", defaultDateRepresentation: new Settings.Options(Mode.Date).mode };`,
+    });
+    expect(run(configPath)).toEqual({ value: "temporal", warnings: [] });
+  });
+
+  test("keeps a value import that initializes the config even when only used as a type", () => {
+    const configPath = fixture("import-initializer", {
+      "init.ts": `globalThis.dateMode = "temporal"; export class Settings {}`,
+      "tailor.config.ts": `import { Settings } from "./init";
+        type Options = Settings;
+        export default { name: "app", defaultDateRepresentation: globalThis.dateMode };`,
+    });
+    expect(run(configPath)).toEqual({ value: "temporal", warnings: [] });
+  });
+
   test("a config without the setting reads as the legacy representation", () => {
     const configPath = fixture("unset", {
       "tailor.config.ts": `export default { name: "app" };\n`,
@@ -175,7 +195,7 @@ describe("loadConfigDefaultsFromConfig: date default", { timeout: 60_000 }, () =
       "tailor.config.ts": `export default { name: "app", defaultDateRepresentation: "temporal"\n`,
     });
     expect(run(configPath).error).toMatch(
-      /could not parse .*[/\\]syntax[/\\]tailor\.config\.ts:1: Expected ','/,
+      /could not parse .*[/\\]syntax[/\\]tailor\.config\.ts:2: Expected/,
     );
   });
 
@@ -203,7 +223,7 @@ describe("loadConfigDefaultsFromConfig: date default", { timeout: 60_000 }, () =
       "tailor.config.ts": `import { setting } from "./broken";\nexport default { name: "app", setting };\n`,
     });
     const { error } = run(configPath);
-    expect(error).toMatch(/could not parse .*[/\\]broken\.ts:3: Expression expected/);
+    expect(error).toMatch(/could not parse .*[/\\]broken\.ts:4: Unexpected token/);
     expect(error).not.toContain("tailor.config.ts");
   });
 

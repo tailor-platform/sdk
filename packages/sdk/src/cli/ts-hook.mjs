@@ -1,11 +1,8 @@
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve as resolvePath } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-// Node.js module hook: TypeScript resolver + type stripper via amaro.
-// Registered programmatically so the CLI can import user .ts files without
-// requiring --experimental-strip-types at process startup.
-import { transformSync } from "amaro";
 import { parseJSON5 } from "confbox/json5";
+import { transformSync } from "rolldown/utils";
 
 export const TS_EXTENSIONS = [".ts", ".mts"];
 export const JS_TO_TS = new Map([
@@ -273,7 +270,21 @@ export function loadSync(url, context, nextLoad) {
       parsedUrl.hash = "";
       const filePath = fileURLToPath(parsedUrl);
       const source = readFileSync(filePath, { encoding: "utf-8" });
-      const { code } = transformSync(source, { mode: "transform", filename: filePath });
+      const { code, errors } = transformSync(filePath, source, {
+        tsconfig: false,
+        // A value import can run module initialization even if only used in a type.
+        typescript: { onlyRemoveTypeImports: true },
+      });
+      const error = errors.at(0);
+      if (error) {
+        // oxlint-disable-next-line typescript/only-throw-error -- The CLI and Vitest recognize plain diagnostics and handle user-thrown Errors separately.
+        throw {
+          code: "InvalidSyntax",
+          filename: filePath,
+          startLine: error.loc?.line,
+          message: error.message.split("\n", 1)[0].replace(/^\[\w+\] /, ""),
+        };
+      }
       return { format: "module", shortCircuit: true, source: `${code}\n//# sourceURL=${url}` };
     }
   }
