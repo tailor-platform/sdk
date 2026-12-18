@@ -406,9 +406,9 @@ function cardDetail(screen: Screen, card: CardView): HTMLElement {
       card.href !== undefined &&
         h(
           "a",
-          { class: "studio-button", href: card.href, target: "_top" },
+          { class: "studio-button", href: card.href, target: card.target },
           "Open in Data flow",
-          glyph(ExternalLink, "ext"),
+          card.target && glyph(ExternalLink, "ext"),
         ),
     ),
     card.untraced.length > 0 && untracedList(card),

@@ -2,11 +2,7 @@ import * as fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { relationKindByType } from "@tailor-platform/sdk/cli";
 import { followHostThemeScript, studioThemeCss } from "@tailor-platform/shared/studio-theme";
-import {
-  viewerScriptFallback,
-  viewerScriptMarker,
-  viewerScriptTag,
-} from "@tailor-platform/shared/viewer-scripts";
+import { viewerScriptElements } from "@tailor-platform/shared/viewer-scripts";
 import * as path from "pathe";
 import type { TailorDbErdSchema } from "./types";
 
@@ -90,22 +86,15 @@ export function buildViewerHtml(options: BuildViewerHtmlOptions): string {
       : [jsonDataBlock("erd-current-schema", options.currentSchema)]),
     ...(options.diff === undefined ? [] : [jsonDataBlock("erd-diff", options.diff)]),
   ].join("\n    ");
-  // Escape any "</script" in the inlined module so it cannot terminate the
-  // <script> element early. "<\/script" is equivalent JS (\/ === /).
-  const safeAppJs = appJs.replace(/<\/script/gi, "<\\/script");
-  const inlineScript = `${viewerScriptTag("module")}\n${safeAppJs}\n</script>`;
+  const scripts = viewerScriptElements({ classic: followHostThemeScript, module: appJs });
 
   return html
     .replace(
       "<title>TailorDB ERD</title>",
       () => `<title>${escapeHtml(options.title ?? "TailorDB ERD")}</title>`,
     )
-    .replace(
-      STYLES_LINK,
-      () =>
-        `<style>\n${studioThemeCss}\n${css}\n</style>\n    ${viewerScriptTag()}${viewerScriptMarker}${followHostThemeScript}</script>`,
-    )
-    .replace(APP_SCRIPT, () => `${dataBlocks}\n    ${inlineScript}\n    ${viewerScriptFallback}`);
+    .replace(STYLES_LINK, () => `<style>\n${studioThemeCss}\n${css}\n</style>\n    ${scripts.head}`)
+    .replace(APP_SCRIPT, () => `${dataBlocks}\n    ${scripts.body}`);
 }
 
 /**

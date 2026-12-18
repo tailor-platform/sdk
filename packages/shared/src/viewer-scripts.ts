@@ -27,3 +27,24 @@ export const viewerScriptFallback =
   "document.body.appendChild(script);" +
   "}}" +
   '">';
+
+/**
+ * The script elements of a self-contained viewer page, which run whether or not the page that
+ * shows it runs `<script>` elements.
+ * @param scripts - Script sources
+ * @param scripts.classic - Classic script for `<head>`, such as one that applies the host theme
+ * @param scripts.module - The viewer's module
+ * @returns `head`, the classic script, which also marks the scripts as run; `body`, for the end of
+ * `<body>`: the module, then {@link viewerScriptFallback}
+ */
+export function viewerScriptElements(scripts: { classic: string; module: string }): {
+  head: string;
+  body: string;
+} {
+  // "<\/script" is equivalent JS (\/ === /) that cannot end the element early.
+  const module = scripts.module.replace(/<\/(script)/gi, "<\\/$1");
+  return {
+    head: `${viewerScriptTag()}${viewerScriptMarker}${scripts.classic}</script>`,
+    body: `${viewerScriptTag("module")}\n${module}\n</script>\n    ${viewerScriptFallback}`,
+  };
+}

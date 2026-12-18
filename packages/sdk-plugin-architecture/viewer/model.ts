@@ -37,8 +37,10 @@ export interface CardView {
   undeclared: string[];
   /** Lines in the card's code whose reference the analysis could not follow. */
   untraced: Untraced[];
-  /** Data flow of the tables the card's functions use, when the host has a Data flow tab. */
+  /** Data flow of the tables the card's functions use, when the page can show it. */
   href?: string;
+  /** Set when `href` opens another tab of the host rather than a screen of this page. */
+  target?: "_top";
 }
 /** One relation behind a line: who uses what, and where that was found. */
 export interface EdgeLine {
@@ -287,14 +289,19 @@ function edgeViews(g: GraphIndex, cards: ReadonlySet<string>): EdgeView[] {
 
 function withFlowLink(card: CardView, dataFlowHref: string | undefined): CardView {
   if (dataFlowHref === undefined || !FLOW_CARD_KINDS.has(card.kind)) return card;
-  return { ...card, href: `${dataFlowHref}#${new URLSearchParams({ scope: card.id }).toString()}` };
+  return {
+    ...card,
+    href: `${dataFlowHref}#${new URLSearchParams({ scope: card.id }).toString()}`,
+    ...(dataFlowHref !== "" && { target: "_top" }),
+  };
 }
 
 /**
  * Derive the architecture overview from a graph: one card per service, executors and
  * workflows as one card each, and the lines between them.
  * @param graph - Application graph
- * @param dataFlowHref - Data flow tab that resolver, executor, workflow and TailorDB cards link to
+ * @param dataFlowHref - Data flow tab that resolver, executor, workflow and TailorDB cards link to;
+ * an empty string links to the Data flow screen of the same page
  * @returns The view to render
  */
 export function buildView(graph: AppGraph, dataFlowHref?: string): View {

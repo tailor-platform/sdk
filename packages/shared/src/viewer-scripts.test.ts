@@ -1,6 +1,11 @@
 import * as vm from "node:vm";
 import { describe, expect, test } from "vitest";
-import { viewerScriptFallback, viewerScriptMarker, viewerScriptTag } from "./viewer-scripts";
+import {
+  viewerScriptElements,
+  viewerScriptFallback,
+  viewerScriptMarker,
+  viewerScriptTag,
+} from "./viewer-scripts";
 
 interface FakeScript {
   tag: string;
@@ -51,6 +56,20 @@ describe("viewerScriptFallback", () => {
 
   test("does nothing once the viewer's scripts ran", () => {
     expect(runFallback({ scripts, marked: true })).toEqual([]);
+  });
+
+  test("viewerScriptElements tags both scripts, marks the classic one, and ends with the fallback", () => {
+    const { head, body } = viewerScriptElements({ classic: "theme()", module: "app()" });
+    expect(head).toBe(`${viewerScriptTag()}${viewerScriptMarker}theme()</script>`);
+    expect(body).toBe(
+      `${viewerScriptTag("module")}\napp()\n</script>\n    ${viewerScriptFallback}`,
+    );
+  });
+
+  test("viewerScriptElements keeps a </script> in the module from ending its element", () => {
+    const { body } = viewerScriptElements({ classic: "", module: 'const s = "</SCRIPT>";' });
+    expect(body.match(/<\/script>/gi)).toHaveLength(1);
+    expect(body).toContain('const s = "<\\/SCRIPT>";');
   });
 
   test("marks the scripts as run from the first viewer script", () => {
