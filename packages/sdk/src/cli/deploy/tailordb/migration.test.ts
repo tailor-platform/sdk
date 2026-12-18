@@ -1412,13 +1412,15 @@ describe("migration", () => {
         },
       );
 
-      const error = await withDeploySignal(AbortSignal.abort(reason), () =>
-        executeMigrations(
+      const controller = new AbortController();
+      const error = await withDeploySignal(controller.signal, () => {
+        controller.abort(reason);
+        return executeMigrations(
           { ...createMockContext(), client: store.client },
           [migration],
           checkpoints,
-        ),
-      ).catch((rejection: unknown) => rejection);
+        );
+      }).catch((rejection: unknown) => rejection);
 
       expect(error).toMatchObject({
         code: "MIGRATION_PARTIALLY_APPLIED",
@@ -1528,11 +1530,13 @@ describe("migration", () => {
         const migration = createMockMigration({ scriptForm: stepsForm });
         executeMigrationStepsAsWorkflowMock.mockRejectedValueOnce(thrown);
 
-        const error = await withDeploySignal(AbortSignal.abort(stopReason), () =>
-          executeMigrations(stepsContext(), [migration], checkpoints, {
+        const controller = new AbortController();
+        const error = await withDeploySignal(controller.signal, () => {
+          controller.abort(stopReason);
+          return executeMigrations(stepsContext(), [migration], checkpoints, {
             tailordb: { number: 1, kind: "steps" },
-          }),
-        ).catch((rejection: unknown) => rejection);
+          });
+        }).catch((rejection: unknown) => rejection);
 
         expect(error).toMatchObject({ code: "MIGRATION_PARTIALLY_APPLIED", cause: thrown });
         expect((error as { suggestion?: string }).suggestion).toMatch(suggestion);
