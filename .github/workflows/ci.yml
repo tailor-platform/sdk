@@ -25,6 +25,10 @@ jobs:
         with:
           persist-credentials: false
 
+      # Before Install deps: some workflows run these scripts without installing dependencies.
+      - name: Test GitHub scripts
+        run: node --test '.github/scripts/*.test.mjs'
+
       - name: Install deps
         uses: $/.github/actions/install-deps
 
@@ -86,9 +90,6 @@ jobs:
             echo "::error file=.github/workflows/actions.lock::actions.lock check failed. If it is out of date, run 'pnpm actions:lock:update' and commit the result."
             exit 1
           }
-
-      - name: Check gh api output
-        run: node --test .github/scripts/gh-api-output.test.mjs
 
       - name: Generate code
         run: pnpm -r run generate
