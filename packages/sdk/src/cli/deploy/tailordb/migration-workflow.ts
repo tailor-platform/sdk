@@ -1252,7 +1252,7 @@ export async function executeMigrationStepsAsWorkflow(
       );
       const earlier = await waitForSteps(options, execution.id);
       waited = true;
-      if (planUnchanged) return earlier;
+      if (planUnchanged || earlier.runEnded === false) return earlier;
     } else if (execution?.status === WorkflowExecution_Status.SUCCESS && planUnchanged) {
       return {
         ...(await summarizeSteps(client, workspaceId, execution, runnerName, order)),
