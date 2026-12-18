@@ -1,0 +1,41 @@
+name: WIF verify (throwaway)
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - ".github/workflows/wif-verify.yml"
+
+permissions: {}
+
+jobs:
+  verify:
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      ANTHROPIC_FEDERATION_RULE_ID: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID }}
+      ANTHROPIC_ORGANIZATION_ID: ${{ vars.ANTHROPIC_ORGANIZATION_ID }}
+      ANTHROPIC_SERVICE_ACCOUNT_ID: ${{ vars.ANTHROPIC_SERVICE_ACCOUNT_ID }}
+      ANTHROPIC_IDENTITY_TOKEN_FILE: ${{ runner.temp }}/identity-token
+    steps:
+      - name: Fetch the GitHub OIDC token
+        run: |
+          node -e '
+            const fs = require("fs");
+            (async () => {
+              const url = process.env.ACTIONS_ID_TOKEN_REQUEST_URL + "&audience=https://api.anthropic.com";
+              const res = await fetch(url, { headers: { Authorization: "bearer " + process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN } });
+              const jwt = (await res.json()).value;
+              console.log("::add-mask::" + jwt);
+              fs.writeFileSync(process.env.ANTHROPIC_IDENTITY_TOKEN_FILE, jwt, { mode: 0o600 });
+              const claims = JSON.parse(Buffer.from(jwt.split(".")[1], "base64url").toString());
+              console.log("sub:", claims.sub, "| aud:", claims.aud);
+            })();
+          '
+
+      - name: Ask Claude through the federation
+        run: |
+          npx --yes @anthropic-ai/claude-code@latest -p "Reply with the single word: ok" --model claude-haiku-5-5
