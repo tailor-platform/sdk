@@ -24,7 +24,7 @@ export interface ApiCallResult {
 /**
  * Call Tailor Platform API endpoints directly.
  * If the endpoint doesn't contain "/", it defaults to `tailor.v1.OperatorService/{endpoint}`.
- * @param options - API call options (profile, endpoint, body)
+ * @param options - API call options (profile, endpoint, body, signal)
  * @returns Response status and data
  */
 export async function apiCall(options: ApiCallOptions): Promise<ApiCallResult> {

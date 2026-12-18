@@ -79,10 +79,10 @@ export interface ScriptWorkflowOptions {
   /** Poll interval in milliseconds (default: 3000ms) */
   pollIntervalMs?: number | undefined;
   /**
-   * Stops the call when it aborts: a setup read stops at once, the rest of the setup before its
-   * next step, and a run stops waiting. Each rejects with its reason, which the call rejects with
-   * unless `use` catches a run's rejection. An execution the Platform already accepted keeps
-   * running, and its resources are left for the next call to remove.
+   * Stops the call when it aborts: a setup read before it registers the script stops at once, the
+   * rest of the setup before its next step, and a run stops waiting. Each rejects with its reason,
+   * which the call rejects with unless `use` catches a run's rejection. An execution the Platform
+   * already accepted keeps running, and its resources are left for the next call to remove.
    */
   signal?: AbortSignal | undefined;
 }
