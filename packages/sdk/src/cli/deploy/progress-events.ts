@@ -246,7 +246,8 @@ export type TailorDBMigrationProgressEvent =
  * - `migrationRunEnded`: the deploy stopped running or waiting for a migration's script;
  *   `migrationSucceeded`, `migrationFailed`, or `migrationOutcomeUnknown` follows.
  * - `migrationSucceeded`: a migration's script completed.
- * - `migrationFailed`: a migration's script failed or did not start; the deploy throws its error.
+ * - `migrationFailed`: a migration's script failed or did not start; the deploy throws its error,
+ *   or, when its `signal` aborted, the signal's reason.
  * - `migrationOutcomeUnknown`: whether a migration's script completed could not be confirmed.
  * - `dataMigrationsCompleted`: every migration script of the deploy completed.
  * - `localDefinitionsApplied`: with `schemaCheck: false`, the deploy applied local table
