@@ -42,7 +42,34 @@ function extractJsonBlock(html: string, id: string): unknown {
   return JSON.parse(text);
 }
 
-function loadViewer(html: string): vm.Context {
+interface ServedPage {
+  ok: boolean;
+  status: number;
+  text: () => Promise<string>;
+}
+
+function servedPage(html: string, status = 200) {
+  const requests: string[] = [];
+  return {
+    requests,
+    fetch: async (url: string): Promise<ServedPage> => {
+      requests.push(url);
+      return { ok: status < 400, status, text: async () => html };
+    },
+  };
+}
+
+function inStudio(html: string, links: Record<string, string>): string {
+  return html.replace(
+    "</body>",
+    `<script type="application/json" id="erd-studio-links">${JSON.stringify(links)}</script></body>`,
+  );
+}
+
+function loadViewer(
+  html: string,
+  fetch: (url: string) => Promise<ServedPage> = () => Promise.reject(new Error("offline")),
+): vm.Context {
   const script = html.match(/<script type="module">\n([\s\S]*)\n<\/script>/)?.[1];
   if (script === undefined) throw new Error("viewer module not found");
   const stub: object = new Proxy(function () {}, {
@@ -69,7 +96,7 @@ function loadViewer(html: string): vm.Context {
     location: stub,
     history: stub,
     navigator: stub,
-    fetch: () => Promise.reject(new Error("offline")),
+    fetch,
     setTimeout: () => 0,
     clearTimeout: () => {},
     setInterval: () => 0,
@@ -133,11 +160,9 @@ describe("buildViewerHtml", () => {
   });
 
   test("links a table to its data flow when Studio gives the Data flow tab", () => {
-    const html = buildViewerHtml({ schema: buildSchema() }).replace(
-      "</body>",
-      '<script type="application/json" id="erd-studio-links">{"dataFlow":"/data-flow"}</script></body>',
+    const viewer = loadViewer(
+      inStudio(buildViewerHtml({ schema: buildSchema() }), { dataFlow: "/data-flow" }),
     );
-    const viewer = loadViewer(html);
 
     const href = vm.runInContext(
       `schema = { namespace: "main" }; dataFlowHref({ name: "Order" })`,
@@ -153,6 +178,53 @@ describe("buildViewerHtml", () => {
     expect(
       vm.runInContext(`schema = { namespace: "main" }; dataFlowHref({ name: "Order" })`, viewer),
     ).toBeUndefined();
+  });
+
+  test("Reload schema loads the page Studio names and shows its schema", async () => {
+    const served = servedPage(buildViewerHtml({ schema: buildSchema({ revision: "next" }) }));
+    const viewer = loadViewer(
+      inStudio(buildViewerHtml({ schema: buildSchema() }), { reload: "./?fresh=1" }),
+      served.fetch,
+    );
+
+    await vm.runInContext("reloadSchema()", viewer);
+
+    expect([served.requests, vm.runInContext("schema.revision", viewer)]).toEqual([
+      ["./?fresh=1"],
+      "next",
+    ]);
+  });
+
+  test("shows a load error without loading the page again, and Reload schema then shows the schema", async () => {
+    const served = servedPage(buildViewerHtml({ schema: buildSchema({ revision: "next" }) }));
+    const viewer = loadViewer(
+      inStudio(buildViewerHtml({ loadError: "export failed" }), { reload: "./?fresh=1" }),
+      served.fetch,
+    );
+    const requestsOnLoad = served.requests.length;
+
+    await vm.runInContext("reloadSchema()", viewer);
+
+    expect([requestsOnLoad, vm.runInContext("schema.revision", viewer)]).toEqual([0, "next"]);
+  });
+
+  test("reports the message of a page that failed to load", async () => {
+    const served = servedPage(buildViewerHtml({ loadError: "Fresh ERD export failed: boom" }), 500);
+    const viewer = loadViewer(buildViewerHtml({ schema: buildSchema() }), served.fetch);
+
+    const message = await vm.runInContext(
+      `fetchServedSchema("./?fresh=1").then(() => "", (error) => error.message)`,
+      viewer,
+    );
+
+    expect(message).toBe("Fresh ERD export failed: boom");
+  });
+
+  test("embeds a load error in place of the schema", () => {
+    const html = buildViewerHtml({ loadError: "Export failed: </script>" });
+
+    expect(extractJsonBlock(html, "erd-load-error")).toBe("Export failed: </script>");
+    expect(jsonBlockText(html, "erd-schema")).toBeUndefined();
   });
 
   test("escapes < so embedded schema content cannot break out of the script tag", () => {
