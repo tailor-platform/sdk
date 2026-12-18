@@ -167,3 +167,5 @@ This tool will:
 ## Documentation
 
 For complete SDK documentation, see the [SDK documentation](https://github.com/tailor-platform/sdk/blob/main/packages/sdk/docs/quickstart.md).
+
+<!-- wif verification -->
