@@ -88,10 +88,15 @@ const legacyStaticWebsite = (action: "update" | "delete") => ({
 });
 
 describe("shouldForceApplyAll", () => {
-  type App = Parameters<typeof shouldForceApplyAll>[3];
+  type Target = Parameters<typeof shouldForceApplyAll>[3];
   const appOwner: DeployOwner = { kind: "application", name: "test-app", id: "test-app-id" };
 
-  function minimalApplication(): App {
+  function minimalTarget(
+    applications: ReadonlyArray<{ name: string; subgraphs: unknown[] }> = [
+      { name: "test-app", subgraphs: [] },
+    ],
+    services: Record<string, unknown> = {},
+  ): Target {
     return {
       application: {
         staticWebsiteServices: [],
@@ -105,9 +110,10 @@ describe("shouldForceApplyAll", () => {
         workflowService: undefined,
         tailorDBServices: [],
         secrets: [],
-      } as unknown as App["application"],
-      applications: [{ name: "test-app", subgraphs: [] }],
-    };
+        ...services,
+      },
+      applications,
+    } as unknown as Target;
   }
 
   test("fetches candidate metadata concurrently", async () => {
@@ -119,13 +125,11 @@ describe("shouldForceApplyAll", () => {
       },
     });
 
-    const result = await shouldForceApplyAll(
-      client,
-      "test-workspace",
-      appOwner,
-      minimalApplication(),
-      [{ name: "fn-a" }, { name: "fn-b" }, { name: "fn-c" }],
-    );
+    const result = await shouldForceApplyAll(client, "test-workspace", appOwner, minimalTarget(), [
+      { name: "fn-a" },
+      { name: "fn-b" },
+      { name: "fn-c" },
+    ]);
 
     expect(result).toBe(false);
     expect(client.getMetadata).toHaveBeenCalledTimes(3);
@@ -139,13 +143,9 @@ describe("shouldForceApplyAll", () => {
       },
     });
 
-    const result = await shouldForceApplyAll(
-      client,
-      "test-workspace",
-      appOwner,
-      minimalApplication(),
-      [{ name: "fn-a" }],
-    );
+    const result = await shouldForceApplyAll(client, "test-workspace", appOwner, minimalTarget(), [
+      { name: "fn-a" },
+    ]);
 
     expect(result).toBe(true);
   });
@@ -161,14 +161,14 @@ describe("shouldForceApplyAll", () => {
       client,
       "test-workspace",
       { kind: "workspace" },
-      minimalApplication(),
+      minimalTarget(),
       [{ name: "fn-a" }],
     );
     const application = await shouldForceApplyAll(
       client,
       "test-workspace",
       appOwner,
-      minimalApplication(),
+      minimalTarget(),
       [{ name: "fn-a" }],
     );
 
@@ -185,38 +185,59 @@ describe("shouldForceApplyAll", () => {
         metadata: { labels: { "sdk-name": "test-app", "sdk-version": "v0-0-0-other" } },
       });
 
-    const result = await shouldForceApplyAll(
-      client,
-      "test-workspace",
-      appOwner,
-      minimalApplication(),
-      [{ name: "fn-a" }, { name: "fn-b" }],
-    );
+    const result = await shouldForceApplyAll(client, "test-workspace", appOwner, minimalTarget(), [
+      { name: "fn-a" },
+      { name: "fn-b" },
+    ]);
 
     expect(result).toBe(true);
   });
 
-  test("checks the application of every app the config deploys with subgraphs", async () => {
+  test("checks each top-level service and each app with subgraphs, in a fixed order", async () => {
     const client = mockOperatorClient({ getMetadata: { metadata: { labels: {} } } });
 
     await shouldForceApplyAll(
       client,
       "test-workspace",
       { kind: "workspace" },
-      {
-        ...minimalApplication(),
-        applications: [
+      minimalTarget(
+        [
           { name: "shop", subgraphs: [{ Type: "tailordb", Name: "main" }] },
           { name: "backoffice", subgraphs: [{ Type: "pipeline", Name: "api" }] },
           { name: "landing", subgraphs: [] },
         ],
-      },
-      [],
+        {
+          staticWebsiteServices: [{ name: "site" }],
+          aiGatewayServices: [{ name: "gateway" }],
+          dbReplicationDestinations: [{ name: "destination" }],
+          dbReplications: [{ name: "replication" }],
+          resolverServices: [{ namespace: "api" }],
+          idpServices: [{ name: "idp" }],
+          authServices: [{ config: { name: "auth" }, connections: { connection: {} } }],
+          executorService: { executors: { notify: { name: "executor" } } },
+          workflowService: { workflows: { sync: { name: "workflow" } } },
+          tailorDBServices: [{ namespace: "db" }],
+          secrets: [{ vaultName: "vault" }],
+        },
+      ),
+      [{ name: "function" }],
     );
 
     expect(client.getMetadata.mock.calls.map(([request]) => request.trn)).toEqual([
       resourceTrn("test-workspace", "application", "shop"),
       resourceTrn("test-workspace", "application", "backoffice"),
+      resourceTrn("test-workspace", "staticwebsite", "site"),
+      resourceTrn("test-workspace", "aigateway", "gateway"),
+      resourceTrn("test-workspace", "tailordb_replication_destination", "destination"),
+      resourceTrn("test-workspace", "tailordb_replication", "replication"),
+      resourceTrn("test-workspace", "pipeline", "api"),
+      resourceTrn("test-workspace", "idp", "idp"),
+      resourceTrn("test-workspace", "auth", "auth"),
+      resourceTrn("test-workspace", "executor", "executor"),
+      resourceTrn("test-workspace", "workflow", "workflow"),
+      resourceTrn("test-workspace", "tailordb", "db"),
+      resourceTrn("test-workspace", "vault", "vault"),
+      resourceTrn("test-workspace", "function_registry", "function"),
     ]);
   });
 
@@ -226,9 +247,7 @@ describe("shouldForceApplyAll", () => {
     });
 
     await expect(
-      shouldForceApplyAll(client, "test-workspace", appOwner, minimalApplication(), [
-        { name: "fn-a" },
-      ]),
+      shouldForceApplyAll(client, "test-workspace", appOwner, minimalTarget(), [{ name: "fn-a" }]),
     ).rejects.toThrow("unavailable");
   });
 });

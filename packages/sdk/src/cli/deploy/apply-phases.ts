@@ -66,7 +66,7 @@ export type PlannedDeployment = {
    * Whether every resource is force-reapplied because an owned resource's
    * `sdk-version` label mismatches the running SDK. Computed once per deploy
    * and reused as-is on a conditional rebuild's replan (see
-   * {@link ReusablePlanKind}'s doc comment): recomputing it there could flip
+   * {@link REUSABLE_PLAN_KINDS}'s doc comment): recomputing it there could flip
    * it to `false` if the prerequisite-resource apply already refreshed the
    * one stale label that made it `true`, silently dropping a force-reapply
    * the user already confirmed.
@@ -101,15 +101,18 @@ export type PlanResults = Omit<
  * rebuilt bundle content, so the rebuild reuses each one's already-confirmed
  * plan result instead of re-querying the platform and re-diffing it.
  */
-export type ReusablePlanKind =
-  | "tailorDB"
-  | "secretManager"
-  | "aiGateway"
-  | "tailorDBReplication"
-  | "staticWebsite"
-  | "workflowExecutionPolicy"
-  | "idp"
-  | "auth";
+export const REUSABLE_PLAN_KINDS = [
+  "tailorDB",
+  "secretManager",
+  "aiGateway",
+  "tailorDBReplication",
+  "staticWebsite",
+  "workflowExecutionPolicy",
+  "idp",
+  "auth",
+] as const satisfies ReadonlyArray<keyof PlanResults>;
+
+export type ReusablePlanKind = (typeof REUSABLE_PLAN_KINDS)[number];
 
 export function deploymentPlanResults(deployment: PlannedDeployment): PlanResults {
   const {
