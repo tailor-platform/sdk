@@ -516,6 +516,23 @@ describe("executeMigrationStepsAsWorkflow", () => {
     expect(calls.slice(calls.indexOf("startWorkflow"))).not.toContain("deleteWorkflow");
   });
 
+  test("starts no run when the signal aborts while it creates the workflow, removing what it created", async () => {
+    const { client, calls } = createStepsClient({
+      run: { statuses: [WorkflowExecution_Status.SUCCESS], jobs: ALL_STEPS_SUCCEEDED },
+    });
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    const create = assertDefined(client.createWorkflow.getMockImplementation(), "create mock");
+    client.createWorkflow.mockImplementation(async (...args) => {
+      controller.abort(reason);
+      return await create(...args);
+    });
+
+    await expect(run(client, { signal: controller.signal })).rejects.toBe(reason);
+    expect(client.startWorkflow).not.toHaveBeenCalled();
+    expect(calls.slice(calls.indexOf("createWorkflow"))).toContain("deleteWorkflow");
+  });
+
   test("keeps waiting while the run reports no status yet", async () => {
     const { client } = createStepsClient({
       run: {
@@ -749,6 +766,29 @@ describe("executeMigrationStepsAsWorkflow", () => {
       vm.runInNewContext(content, { console: { log: (message: string) => logged.push(message) } });
       expect(content.endsWith("\n// bundled steps")).toBe(true);
       expect(logged).toEqual([MIGRATION_SCRIPT_STARTED_LOG]);
+    });
+
+    test("resumes nothing when the signal aborts while it uploads the script", async () => {
+      const { client } = createStepsClient({
+        existingWorkflow: { id: "wf-old", plan: migrationPlanFingerprint(ORDER) },
+        listed: [failedRun],
+        run: { statuses: [WorkflowExecution_Status.SUCCESS], jobs: ALL_STEPS_SUCCEEDED },
+      });
+      const controller = new AbortController();
+      const reason = new Error("stop");
+      const upload = assertDefined(
+        client.updateFunctionRegistry.getMockImplementation(),
+        "upload mock",
+      );
+      client.updateFunctionRegistry.mockImplementation(async (...args) => {
+        controller.abort(reason);
+        return await upload(...args);
+      });
+
+      await expect(
+        run(client, { inProgress: { executionId: "exec-old" }, signal: controller.signal }),
+      ).rejects.toBe(reason);
+      expect(client.resumeWorkflowExecution).not.toHaveBeenCalled();
     });
 
     test("finds the run by name when its execution id was never recorded", async () => {

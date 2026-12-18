@@ -196,6 +196,23 @@ function run(
   });
 }
 
+function runWithSignal(client: OperatorClient, signal: AbortSignal) {
+  return executeMigrationAsWorkflow({
+    client,
+    workspaceId: "ws-1",
+    code: "// bundled",
+    namespace: "tailordb",
+    migrationNumber: 3,
+    invoker,
+    owner: { kind: "application", name: "my-app", id: "app-1" },
+    maintenanceMode: true,
+    pollIntervalMs: 0,
+    commandContext: {},
+    ...recordsNothing,
+    signal,
+  });
+}
+
 const deployContext: MigrationCommandContext = {
   configPath: "custom.config.ts",
   contextArgs: ["--workspace-id=ws-1", "--profile=staging"],
@@ -392,20 +409,9 @@ describe("executeMigrationAsWorkflow", () => {
       return await poll(...args);
     });
 
-    const error: unknown = await executeMigrationAsWorkflow({
-      client,
-      workspaceId: "ws-1",
-      code: "// bundled",
-      namespace: "tailordb",
-      migrationNumber: 3,
-      invoker,
-      owner: { kind: "application", name: "my-app", id: "app-1" },
-      maintenanceMode: true,
-      pollIntervalMs: 0,
-      commandContext: {},
-      ...recordsNothing,
-      signal: controller.signal,
-    }).catch((rejection: unknown) => rejection);
+    const error: unknown = await runWithSignal(client, controller.signal).catch(
+      (rejection: unknown) => rejection,
+    );
 
     expect(error).toMatchObject({
       code: "MIGRATION_OUTCOME_UNKNOWN",
@@ -414,6 +420,21 @@ describe("executeMigrationAsWorkflow", () => {
     });
     expect(client.getWorkflowExecution).toHaveBeenCalledTimes(1);
     expect(deletesAfter(calls, "startWorkflow")).toEqual([]);
+  });
+
+  test("starts no run when the signal aborts while it creates the workflow, removing what it created", async () => {
+    const { client, calls } = createMockClient();
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    const create = assertDefined(client.createWorkflow.getMockImplementation(), "create mock");
+    client.createWorkflow.mockImplementation(async (...args) => {
+      controller.abort(reason);
+      return await create(...args);
+    });
+
+    await expect(runWithSignal(client, controller.signal)).rejects.toBe(reason);
+    expect(client.startWorkflow).not.toHaveBeenCalled();
+    expect(deletesAfter(calls, "createWorkflow")).toContain("deleteWorkflow");
   });
 
   test("reports failure with the logs of the failed execution", async () => {
