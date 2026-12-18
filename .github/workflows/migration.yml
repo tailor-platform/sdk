@@ -12,8 +12,6 @@ permissions: {}
 jobs:
   changes:
     name: Detect changes
-    # Skip re-runs triggered by tailor-pr-trigger bot (changeset/generate commits)
-    if: github.event.action != 'synchronize' || github.event.sender.login != 'tailor-pr-trigger[bot]'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -89,9 +87,7 @@ jobs:
   migration-result:
     name: Migration result
     needs: [changes, migration]
-    if: >-
-      always() &&
-      (github.event.action != 'synchronize' || github.event.sender.login != 'tailor-pr-trigger[bot]')
+    if: always()
     runs-on: ubuntu-latest
     permissions: {}
     timeout-minutes: 5
