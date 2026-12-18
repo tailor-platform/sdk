@@ -107,7 +107,10 @@ export interface LongRunningMigrationOptions {
    * when the run finished, with whether any job was seen running the script.
    */
   onRunEvent?: ((event: MigrationRunEvent) => void) | undefined;
-  /** Stops the waits for the run; the run goes on, so its outcome is then unknown. */
+  /**
+   * Keeps a run from starting or resuming, and stops the waits for one that has; that run goes
+   * on, so its outcome is then unknown.
+   */
   signal?: AbortSignal | undefined;
 }
 

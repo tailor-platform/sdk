@@ -840,7 +840,7 @@ export const cliErrorCodes = {
   },
   MIGRATION_PARTIALLY_APPLIED: {
     description:
-      "a migration stopped partway and stays in progress, so `tailor deploy` did not roll its schema back: a migration whose `migrate.ts` exports `steps` failed after some of its steps may have been applied, could not be confirmed to have started, or found an earlier run of itself still running; the deploy lost track of such a migration's run while it waited, as when `deploy()`'s `signal` aborts; or the deploy could not clear the in-progress record of a failed migration. `error.context.namespace` and `error.context.migrationNumber` name the migration, unless the error carries `error.context.restoration`.",
+      "a migration stopped partway and stays in progress, so `tailor deploy` did not roll its schema back: a migration whose `migrate.ts` exports `steps` failed after some of its steps may have been applied, could not be confirmed to have started, or found an earlier run of itself still running; the deploy lost track of such a migration's run while it waited, as when `deploy()`'s `signal` aborts; `deploy()`'s `signal` aborted before the deploy started or resumed the run of such a migration that an earlier deploy left in progress; or the deploy could not clear the in-progress record of a failed migration. `error.context.namespace` and `error.context.migrationNumber` name the migration, unless the error carries `error.context.restoration`.",
     beta: true,
   },
   MIGRATION_PGLITE_SCHEMA_UNSUPPORTED: {
