@@ -840,7 +840,7 @@ export const cliErrorCodes = {
   },
   MIGRATION_PARTIALLY_APPLIED: {
     description:
-      "a migration stopped partway and stays in progress, so `tailor deploy` did not roll its schema back: a migration whose `migrate.ts` exports `steps` failed after some of its steps may have been applied, could not be confirmed to have started, or found an earlier run of itself still running, or the deploy could not clear the in-progress record of a failed migration. `error.context.namespace` and `error.context.migrationNumber` name the migration, unless the error carries `error.context.restoration`.",
+      "a migration stopped partway and stays in progress, so `tailor deploy` did not roll its schema back: a migration whose `migrate.ts` exports `steps` failed after some of its steps may have been applied, could not be confirmed to have started, or found an earlier run of itself still running; the deploy lost track of such a migration's run while it waited, as when `deploy()`'s `signal` aborts; or the deploy could not clear the in-progress record of a failed migration. `error.context.namespace` and `error.context.migrationNumber` name the migration, unless the error carries `error.context.restoration`.",
     beta: true,
   },
   MIGRATION_PGLITE_SCHEMA_UNSUPPORTED: {
@@ -860,7 +860,7 @@ export const cliErrorCodes = {
   },
   MIGRATION_RENAME_FLAG_INVALID: {
     description:
-      "a `--rename` value of `tailor tailordb migration generate` is not in the form `OldTable:NewTable`, `Table.oldField:newField`, or `Table.field.oldMember:newMember`, or its old and new names are the same. `migrateGenerate()` takes `renames` as objects and reports a malformed one as `OPTIONS_INVALID`.",
+      "a `--rename` value of `tailor tailordb migration generate` is not in the form `OldTable:NewTable`, `Table.oldField:newField`, or `Table.field.oldMember:newMember`, or its old and new names are the same. `migrateGenerate()` takes `renames` as objects: one in none of their shapes, or with an empty name or path, gets `OPTIONS_INVALID`, and one whose old and new names are the same matches no change (`MIGRATION_FLAG_UNMATCHED`).",
     beta: true,
   },
   MIGRATION_RENAME_INVALID: {
