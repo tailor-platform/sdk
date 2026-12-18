@@ -57,6 +57,13 @@ import { registerTsHook } from "./process/register-ts-hook";
 import { annotateTerminalError } from "./ui/github-actions";
 import { logger, setJsonDefaultAgent, styles } from "./ui/logger";
 
+if (
+  process.sourceMapsEnabled === false &&
+  !process.execArgv.includes("--no-enable-source-maps") &&
+  !process.env.NODE_OPTIONS?.split(/\s+/).includes("--no-enable-source-maps")
+) {
+  process.setSourceMapsEnabled(true);
+}
 await registerTsHook(new URL("./ts-hook.mjs", import.meta.url));
 
 // Runs before `setup` loads --env-file, so env-file TAILOR_CRASH_REPORTS_* values miss startup failures.
