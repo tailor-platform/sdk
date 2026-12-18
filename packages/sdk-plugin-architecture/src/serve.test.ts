@@ -384,12 +384,9 @@ describe("keepWatching", () => {
     fs.mkdirSync(path.dirname(file));
     fs.writeFileSync(file, "export const a = 1;");
     let changes = 0;
-    // macOS reports directory changes through FSEvents, which lags by seconds under load.
-    vi.stubEnv("CHOKIDAR_USEPOLLING", "true");
     const watcher = watchProject(projectDir, () => {
       changes += 1;
     });
-    vi.unstubAllEnvs();
     try {
       await new Promise<void>((resolve) => watcher.once("ready", () => resolve()));
       watcher.add(file);
