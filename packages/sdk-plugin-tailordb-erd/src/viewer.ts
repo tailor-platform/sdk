@@ -16,7 +16,12 @@ export interface WriteViewerDistOptions {
 
 /** The schema to show, or the error that kept it from loading. */
 export type BuildViewerHtmlOptions = { title?: string } & (
-  | { schema: TailorDbErdSchema; currentSchema?: TailorDbErdSchema; diff?: unknown }
+  | {
+      schema: TailorDbErdSchema;
+      currentSchema?: TailorDbErdSchema;
+      diff?: unknown;
+      loadError?: never;
+    }
   | { loadError: string; currentSchema?: never; diff?: never }
 );
 
