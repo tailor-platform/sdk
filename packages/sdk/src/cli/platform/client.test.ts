@@ -701,6 +701,31 @@ describe("requests through the operator client", () => {
     expect(server).not.toHaveBeenCalled();
   });
 
+  test("leaves no unhandled rejection when a renewal it did not wait for fails", async () => {
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    try {
+      const renewal = Promise.withResolvers<string>();
+      registerAccessTokenSource("issued-8", {
+        current: () => renewal.promise,
+        replaceRejected: async () => undefined,
+      });
+      const server = vi.fn<Next>().mockResolvedValue({ message: {} });
+      const reason = new Error("stop");
+
+      await expect(
+        callThroughClient("issued-8", server, { signal: AbortSignal.abort(reason) }),
+      ).rejects.toBe(reason);
+      renewal.reject(new Error("refresh failed"));
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(unhandled).not.toHaveBeenCalled();
+      expect(server).not.toHaveBeenCalled();
+    } finally {
+      process.off("unhandledRejection", unhandled);
+    }
+  });
+
   test("retries a rejected request once with the replacement token", async () => {
     const source = sourceOf("renewed-2", "replacement-2");
     registerAccessTokenSource("issued-2", source);
