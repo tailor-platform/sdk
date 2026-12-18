@@ -16,7 +16,7 @@ type UiHandler = (request: Request, context: UiHandlerContext) => Promise<Respon
 export type ErdUiHandler = UiHandler & { close: () => void };
 
 interface ErdUiHandlerOptions {
-  exportViewer: (outputDir: string, signal?: AbortSignal) => Promise<ErdBuildResult[]>;
+  exportViewer: (outputDir: string, signal: AbortSignal) => Promise<ErdBuildResult[]>;
 }
 
 // Studio serves a tab at `/<id>` and its UI at `/plugins/<id>/`.
@@ -58,7 +58,7 @@ export function createErdUiHandler(options: ErdUiHandlerOptions): ErdUiHandler {
   const shutdown = new AbortController();
   let latest: Promise<string> | undefined;
 
-  function exportAgain(): Promise<string> {
+  function startExport(): Promise<string> {
     const page = exportPage(options.exportViewer, shutdown.signal);
     latest = page;
     page.catch(() => {
@@ -67,7 +67,7 @@ export function createErdUiHandler(options: ErdUiHandlerOptions): ErdUiHandler {
     return page;
   }
 
-  void exportAgain();
+  void startExport();
 
   const handler: UiHandler = async (request, { basePath }) => {
     if (request.method !== "GET" && request.method !== "HEAD") {
@@ -85,8 +85,8 @@ export function createErdUiHandler(options: ErdUiHandlerOptions): ErdUiHandler {
 
     try {
       const html = await (searchParams.get("fresh") === "1"
-        ? exportAgain()
-        : (latest ?? exportAgain()));
+        ? startExport()
+        : (latest ?? startExport()));
       return new Response(withStudioLinks(html, basePath), { status: 200, headers });
     } catch (error) {
       const loadError = error instanceof Error ? error.message : String(error);

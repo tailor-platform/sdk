@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "pathe";
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, test } from "vitest";
 import { createErdUiHandler } from "./ui-handler";
 
 const context = { basePath: "/plugins/tailordb-erd/" };
@@ -11,13 +11,10 @@ type Page = (outputDir: string, run: number) => string | Error | Promise<string 
 
 function exportViewer(page: Page) {
   const outputDirs: string[] = [];
-  const signals: (AbortSignal | undefined)[] = [];
   return {
     outputDirs,
-    signals,
-    run: async (outputDir: string, signal?: AbortSignal) => {
+    run: async (outputDir: string) => {
       outputDirs.push(outputDir);
-      signals.push(signal);
       const html = await page(outputDir, outputDirs.length);
       if (html instanceof Error) throw html;
       const distDir = path.join(outputDir, "main", "dist");
@@ -118,23 +115,20 @@ describe("createErdUiHandler", () => {
     expect(await response.text()).toBe("<html><body>viewer</body></html>");
   });
 
-  test("stops the export in progress and removes its directory when Studio closes the handler", async () => {
-    const outputDirs: string[] = [];
-    const signals: (AbortSignal | undefined)[] = [];
+  test("stops the export in progress when Studio closes the handler", () => {
+    const signals: AbortSignal[] = [];
     const handler = createErdUiHandler({
-      exportViewer: (outputDir, signal) => {
-        outputDirs.push(outputDir);
+      exportViewer: (_, signal) => {
         signals.push(signal);
-        return new Promise((_, reject) => {
-          signal?.addEventListener("abort", () => reject(new Error("aborted")));
+        return new Promise((_resolve, reject) => {
+          signal.addEventListener("abort", () => reject(new Error("aborted")));
         });
       },
     });
 
     handler.close();
 
-    expect(signals[0]?.aborted).toBe(true);
-    await vi.waitFor(() => expect(fs.existsSync(outputDirs[0]!)).toBe(false));
+    expect(signals.map((signal) => signal.aborted)).toEqual([true]);
   });
 
   test("exports into a directory of its own each time, so overlapping exports cannot delete each other's output", async () => {

@@ -324,7 +324,7 @@ function externalIcon() {
 }
 
 // Re-fetch the served HTML and extract its embedded schema. Used by watch mode
-// to pick up rebuilds without a separate schema.json, and by Reload schema.
+// to pick up rebuilds without a separate schema.json.
 async function fetchServedSchema(url = `./?t=${Date.now()}`) {
   const response = await fetch(url, { cache: "no-store" });
   const html = await response.text();
@@ -1264,6 +1264,7 @@ function applyInitialView() {
 }
 
 function renderAll(options = {}) {
+  if (!schema) return;
   layout = computeLayout(schema);
   applyManualNodePositions();
   elements.emptyState.textContent =
