@@ -192,7 +192,7 @@ jobs:
             - If unsure whether something is an issue, mention it with a note that it may be intentional
 
           claude_args: |
-            --model claude-sonnet-4-5-20250929
+            --model claude-sonnet-5-5
             --allowedTools "Bash(gh pr view:*),Bash(gh pr diff:*),Read,Glob,Grep,Write"
 
       - name: Post docs consistency review

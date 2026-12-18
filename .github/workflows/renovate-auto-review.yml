@@ -348,7 +348,7 @@ jobs:
             - If multiple libraries are being updated, investigate each one
 
           claude_args: |
-            --model claude-sonnet-4-5-20250929
+            --model claude-sonnet-5-5
             --allowedTools "Bash(gh pr view:*),Bash(gh pr diff:*),Bash(pnpm view:*),WebSearch,WebFetch,Read,Glob,Grep,Write"
 
       - name: Post dependency review comment
