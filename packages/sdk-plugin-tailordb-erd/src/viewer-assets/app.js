@@ -1527,7 +1527,7 @@ async function reloadSchema() {
       showStatus("No changes");
     }
   } catch (error) {
-    showStatus(error instanceof Error ? error.message : String(error), true, { keep: true });
+    showStatus(error.message, true, { keep: true });
   } finally {
     elements.reload.disabled = false;
     elements.reload.removeAttribute("aria-busy");

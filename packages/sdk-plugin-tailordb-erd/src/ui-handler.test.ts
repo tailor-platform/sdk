@@ -7,7 +7,7 @@ const context = { basePath: "/plugins/tailordb-erd/" };
 const root = "http://127.0.0.1:7777/";
 const fresh = `${root}?fresh=1`;
 
-type Page = (outputDir: string, run: number) => string | Error;
+type Page = (outputDir: string, run: number) => string | Error | Promise<string | Error>;
 
 function exportViewer(page: Page) {
   const outputDirs: string[] = [];
@@ -18,7 +18,7 @@ function exportViewer(page: Page) {
     run: async (outputDir: string, signal?: AbortSignal) => {
       outputDirs.push(outputDir);
       signals.push(signal);
-      const html = page(outputDir, outputDirs.length);
+      const html = await page(outputDir, outputDirs.length);
       if (html instanceof Error) throw html;
       const distDir = path.join(outputDir, "main", "dist");
       fs.mkdirSync(distDir, { recursive: true });
@@ -54,11 +54,20 @@ describe("createErdUiHandler", () => {
     ]);
   });
 
-  test("exports again for ?fresh=1 and answers later page loads with that export", async () => {
-    const exporter = exportViewer((_, run) => `<html>v${run}</html>`);
+  test("exports again for ?fresh=1 and answers later page loads with that export, even when the start export fails after it", async () => {
+    let failStartExport = () => {};
+    const exporter = exportViewer((_, run) =>
+      run === 1
+        ? new Promise<Error>((resolve) => {
+            failStartExport = () => resolve(new Error("start export failed"));
+          })
+        : `<html>v${run}</html>`,
+    );
     const handler = createErdUiHandler({ exportViewer: exporter.run });
 
     const reloaded = await handler(new Request(fresh), context);
+    failStartExport();
+    await new Promise((resolve) => setTimeout(resolve, 0));
     const later = await handler(new Request(root), context);
 
     expect([await reloaded.text(), await later.text(), exporter.outputDirs.length]).toEqual([
