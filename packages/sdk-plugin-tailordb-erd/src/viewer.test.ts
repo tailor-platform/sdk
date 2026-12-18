@@ -6,7 +6,7 @@ import {
   viewerScriptMarker,
   viewerScriptTag,
 } from "@tailor-platform/shared/viewer-scripts";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { buildViewerHtml } from "./viewer";
 import type { TailorDbErdSchema } from "./types";
 
@@ -55,10 +55,16 @@ interface ServedPage {
 
 function servedPage(html: string, status = 200) {
   const requests: string[] = [];
+  let respond = () => {};
+  const responded = new Promise<void>((resolve) => {
+    respond = resolve;
+  });
   return {
     requests,
+    respond,
     fetch: async (url: string): Promise<ServedPage> => {
       requests.push(url);
+      await responded;
       return { ok: status < 400, status, text: async () => html };
     },
   };
@@ -69,6 +75,25 @@ function inStudio(html: string, links: Record<string, string>): string {
     "</body>",
     `<script type="application/json" id="erd-studio-links">${JSON.stringify(links)}</script></body>`,
   );
+}
+
+interface ElementState {
+  props: Record<string, unknown>;
+  classes: Set<string>;
+  attributes: Map<string, string>;
+  listeners: Map<string, () => void>;
+}
+
+interface Viewer {
+  context: vm.Context;
+  element: (id: string) => ElementState;
+  runTimers: () => void;
+}
+
+const viewers = new WeakMap<vm.Context, Viewer>();
+
+function viewerOf(context: vm.Context): Viewer {
+  return viewers.get(context)!;
 }
 
 function loadViewer(
@@ -85,6 +110,46 @@ function loadViewer(
     apply: () => stub,
     construct: () => stub,
   });
+  const states = new Map<string, ElementState>();
+  const elementState = (id: string): ElementState => {
+    let state = states.get(id);
+    if (!state) {
+      state = { props: {}, classes: new Set(), attributes: new Map(), listeners: new Map() };
+      states.set(id, state);
+    }
+    return state;
+  };
+  const element = (state: ElementState): object => {
+    const methods: Record<string, unknown> = {
+      classList: {
+        add: (name: string) => state.classes.add(name),
+        remove: (name: string) => state.classes.delete(name),
+        contains: (name: string) => state.classes.has(name),
+        toggle: (name: string, force?: boolean) =>
+          (force ?? !state.classes.has(name))
+            ? state.classes.add(name) && true
+            : !state.classes.delete(name),
+      },
+      setAttribute: (name: string, value: string) => state.attributes.set(name, value),
+      removeAttribute: (name: string) => state.attributes.delete(name),
+      addEventListener: (type: string, listener: () => void) => state.listeners.set(type, listener),
+    };
+    return new Proxy(
+      {},
+      {
+        get: (_target, key) =>
+          typeof key === "string" && key in state.props
+            ? state.props[key]
+            : typeof key === "string" && key in methods
+              ? methods[key]
+              : stub,
+        set: (_target, key, value) => {
+          if (typeof key === "string") state.props[key] = value;
+          return true;
+        },
+      },
+    );
+  };
   const document = new Proxy(
     {},
     {
@@ -92,11 +157,13 @@ function loadViewer(
         key === "getElementById"
           ? (id: string) => {
               const textContent = jsonBlockText(html, id);
-              return textContent === undefined ? stub : { textContent };
+              return textContent === undefined ? element(elementState(id)) : { textContent };
             }
           : stub,
     },
   );
+  const timers = new Map<number, () => void>();
+  let nextTimer = 0;
   const context = vm.createContext({
     document,
     window: stub,
@@ -104,8 +171,12 @@ function loadViewer(
     history: stub,
     navigator: stub,
     fetch,
-    setTimeout: () => 0,
-    clearTimeout: () => {},
+    setTimeout: (callback: () => void) => {
+      nextTimer += 1;
+      timers.set(nextTimer, callback);
+      return nextTimer;
+    },
+    clearTimeout: (id: number) => timers.delete(id),
     setInterval: () => 0,
     requestAnimationFrame: () => 0,
     cancelAnimationFrame: () => {},
@@ -113,6 +184,16 @@ function loadViewer(
     URLSearchParams,
   });
   vm.runInContext(script, context);
+  viewers.set(context, {
+    context,
+    element: elementState,
+    runTimers: () => {
+      for (const [id, callback] of timers) {
+        timers.delete(id);
+        callback();
+      }
+    },
+  });
   return context;
 }
 
@@ -183,28 +264,55 @@ describe("buildViewerHtml", () => {
     expect(href).toBe("/data-flow#table=main%2FOrder");
   });
 
-  test("shows no data flow link outside Studio", () => {
+  test("shows no data flow link or Reload schema button outside Studio", () => {
     const viewer = loadViewer(buildViewerHtml({ schema: buildSchema() }));
 
+    expect(viewerOf(viewer).element("reload").props.hidden).toBe(true);
     expect(
       vm.runInContext(`schema = { namespace: "main" }; dataFlowHref({ name: "Order" })`, viewer),
     ).toBeUndefined();
   });
 
-  test("Reload schema loads the page Studio names and shows its schema", async () => {
-    const served = servedPage(buildViewerHtml({ schema: buildSchema({ revision: "next" }) }));
-    const viewer = loadViewer(
-      inStudio(buildViewerHtml({ schema: buildSchema() }), { reload: "./?fresh=1" }),
-      served.fetch,
-    );
+  test.each([
+    { revision: "next", status: "Schema updated" },
+    { revision: "test-revision", status: "No changes" },
+  ])(
+    "Reload schema loads the page Studio names, shows its schema and says $status",
+    async ({ revision, status }) => {
+      const served = servedPage(buildViewerHtml({ schema: buildSchema({ revision }) }));
+      const viewer = loadViewer(
+        inStudio(buildViewerHtml({ schema: buildSchema() }), { reload: "./?fresh=1" }),
+        served.fetch,
+      );
+      const { element, runTimers } = viewerOf(viewer);
+      const reload = element("reload");
+      const onLoad = { shown: vm.runInContext("schema.revision", viewer), ...reload.props };
 
-    await vm.runInContext("reloadSchema()", viewer);
+      reload.listeners.get("click")?.();
+      const whileLoading = { ...reload.props, busy: reload.attributes.get("aria-busy") };
+      served.respond();
+      await vi.waitFor(() => expect(element("status").props.textContent).toBe(status));
+      runTimers();
 
-    expect([served.requests, vm.runInContext("schema.revision", viewer)]).toEqual([
-      ["./?fresh=1"],
-      "next",
-    ]);
-  });
+      expect({ onLoad, whileLoading }).toEqual({
+        onLoad: { shown: "test-revision", hidden: false },
+        whileLoading: { hidden: false, disabled: true, busy: "true" },
+      });
+      expect({
+        requests: served.requests,
+        shown: vm.runInContext("schema.revision", viewer),
+        disabled: reload.props.disabled,
+        busy: reload.attributes.has("aria-busy"),
+        statusHidden: element("status").props.hidden,
+      }).toEqual({
+        requests: ["./?fresh=1"],
+        shown: revision,
+        disabled: false,
+        busy: false,
+        statusHidden: true,
+      });
+    },
+  );
 
   test("shows a load error without loading the page again, and Reload schema then shows the schema", async () => {
     const served = servedPage(buildViewerHtml({ schema: buildSchema({ revision: "next" }) }));
@@ -212,24 +320,64 @@ describe("buildViewerHtml", () => {
       inStudio(buildViewerHtml({ loadError: "export failed" }), { reload: "./?fresh=1" }),
       served.fetch,
     );
-    const requestsOnLoad = served.requests.length;
+    const { element } = viewerOf(viewer);
+    const message = element("empty-state");
+    const onLoad = {
+      requests: served.requests.length,
+      title: element("erd-title").props.textContent,
+      meta: element("revision").props.textContent,
+      message: message.props.textContent,
+      messageHidden: message.props.hidden,
+      failed: message.classes.has("load-error"),
+    };
 
+    served.respond();
     await vm.runInContext("reloadSchema()", viewer);
 
-    expect([requestsOnLoad, vm.runInContext("schema.revision", viewer)]).toEqual([0, "next"]);
+    expect(onLoad).toEqual({
+      requests: 0,
+      title: "ERD",
+      meta: "Schema load failed",
+      message: "export failed",
+      messageHidden: false,
+      failed: true,
+    });
+    expect({
+      shown: vm.runInContext("schema.revision", viewer),
+      failed: message.classes.has("load-error"),
+      status: element("status").props.textContent,
+    }).toEqual({ shown: "next", failed: false, status: "Schema loaded" });
   });
 
-  test("reports the message of a page that failed to load", async () => {
-    const served = servedPage(buildViewerHtml({ loadError: "Fresh ERD export failed: boom" }), 500);
-    const viewer = loadViewer(buildViewerHtml({ schema: buildSchema() }), served.fetch);
+  test.each([
+    {
+      page: buildViewerHtml({ loadError: "Fresh ERD export failed: boom" }),
+      message: "Fresh ERD export failed: boom",
+    },
+    { page: "Plugin handler failed\n", message: "Failed to load ERD (500)" },
+  ])(
+    "a failed Reload schema keeps the diagram and shows why until the next message: $message",
+    async ({ page, message }) => {
+      const served = servedPage(page, 500);
+      const viewer = loadViewer(
+        inStudio(buildViewerHtml({ schema: buildSchema() }), { reload: "./?fresh=1" }),
+        served.fetch,
+      );
+      const { element, runTimers } = viewerOf(viewer);
+      const status = element("status");
 
-    const message = await vm.runInContext(
-      `fetchServedSchema("./?fresh=1").then(() => "", (error) => error.message)`,
-      viewer,
-    );
+      served.respond();
+      await vm.runInContext("reloadSchema()", viewer);
+      runTimers();
 
-    expect(message).toBe("Fresh ERD export failed: boom");
-  });
+      expect({
+        shown: vm.runInContext("schema.revision", viewer),
+        status: status.props.textContent,
+        statusHidden: status.props.hidden,
+        disabled: element("reload").props.disabled,
+      }).toEqual({ shown: "test-revision", status: message, statusHidden: false, disabled: false });
+    },
+  );
 
   test("embeds a load error in place of the schema", () => {
     const html = buildViewerHtml({ loadError: "Export failed: </script>" });
