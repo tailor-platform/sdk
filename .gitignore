@@ -56,8 +56,6 @@ tailor.d.ts
 AGENTS.local.md
 CLAUDE.local.md
 
-.claude/tmp/
-
 # llm-challenge artifacts
 llm-challenge/results/
 llm-challenge/.cache/

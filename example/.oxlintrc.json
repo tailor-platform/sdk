@@ -3,7 +3,6 @@
   "extends": ["../oxlint.shared.json"],
   "plugins": [],
   "ignorePatterns": [
-    ".tailor/",
     "generated/",
     "migrations",
     "seed",
