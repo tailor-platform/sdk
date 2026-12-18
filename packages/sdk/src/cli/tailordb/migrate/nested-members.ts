@@ -9,6 +9,7 @@
  */
 
 import { assertDefined } from "#/utils/assert";
+import { sameScriptExpression } from "#/utils/script-expr";
 import { SNAPSHOT_FIELD_BOOLEAN_PROPS, type SnapshotFieldConfig } from "./snapshot-types";
 
 /**
@@ -126,8 +127,10 @@ export function areOwnFieldConfigsDifferent(
   const newHooks = newField.hooks;
   if (Boolean(oldHooks) !== Boolean(newHooks)) return true;
   if (oldHooks && newHooks) {
-    if ((oldHooks.create?.expr ?? "") !== (newHooks.create?.expr ?? "")) return true;
-    if ((oldHooks.update?.expr ?? "") !== (newHooks.update?.expr ?? "")) return true;
+    if (!sameScriptExpression(oldHooks.create?.expr ?? "", newHooks.create?.expr ?? ""))
+      return true;
+    if (!sameScriptExpression(oldHooks.update?.expr ?? "", newHooks.update?.expr ?? ""))
+      return true;
   }
 
   const oldValidate = oldField.validate ?? [];
@@ -136,7 +139,7 @@ export function areOwnFieldConfigsDifferent(
   for (let i = 0; i < oldValidate.length; i++) {
     const oldV = assertDefined(oldValidate[i], `oldValidate missing index ${i}`);
     const newV = assertDefined(newValidate[i], `newValidate missing index ${i}`);
-    if ((oldV.script?.expr ?? "") !== (newV.script?.expr ?? "")) return true;
+    if (!sameScriptExpression(oldV.script?.expr ?? "", newV.script?.expr ?? "")) return true;
     if (oldV.errorMessage !== newV.errorMessage) return true;
   }
 
