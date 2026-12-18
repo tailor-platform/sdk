@@ -4,7 +4,7 @@ import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { describe, expect, test } from "vitest";
 import { captureStderr, captureStdoutStream } from "#/cli/test-helpers/capture-output";
-import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { mockOperatorClient, withSendGate } from "#/cli/test-helpers/operator-client";
 import { assertDefined } from "#/utils/assert";
 import { deployStaticWebsite, type StaticWebsiteDeployProgressEvent } from "./deploy";
 
@@ -225,6 +225,22 @@ describe("deployStaticWebsite", () => {
       expect(client.publishDeployment).not.toHaveBeenCalled();
     },
   );
+
+  test("publishes nothing when the signal aborts while the publish waits to be sent", async () => {
+    using tmp = tempDir("static-website-deploy-");
+    fs.writeFileSync(path.join(tmp.dir, "index.html"), "<html></html>");
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    const client = siteClient();
+    const gated = withSendGate(client, (method) => {
+      if (method === "publishDeployment") controller.abort(reason);
+    });
+
+    await expect(
+      deployStaticWebsite(gated, "ws-1", "site", tmp.dir, { signal: controller.signal }),
+    ).rejects.toBe(reason);
+    expect(client.publishDeployment).not.toHaveBeenCalled();
+  });
 
   test.each([
     { when: "is missing", target: (dir: string) => path.join(dir, "missing") },

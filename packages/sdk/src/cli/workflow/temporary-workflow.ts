@@ -531,8 +531,11 @@ const START_REFUSED_CODES: ReadonlySet<Code> = new Set([
 /**
  * Whether a failed start was refused before the platform created an execution.
  * @param error - Error thrown by the start call
+ * @param signal - Signal of the call that sent the start, which rejects with its reason only when
+ *   the start was not sent
  * @returns True when no execution can exist
  */
-export function isStartRefused(error: unknown): boolean {
+export function isStartRefused(error: unknown, signal?: AbortSignal): boolean {
+  if (signal?.aborted && error === signal.reason) return true;
   return error instanceof ConnectError && START_REFUSED_CODES.has(error.code);
 }

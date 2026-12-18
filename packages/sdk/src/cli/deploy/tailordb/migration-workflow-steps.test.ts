@@ -5,7 +5,7 @@ import {
   WorkflowJobExecution_Status,
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { mockOperatorClient, withSendGate } from "#/cli/test-helpers/operator-client";
 import { assertDefined } from "#/utils/assert";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { writeMetadataLabelsDirect } from "../label";
@@ -533,6 +533,21 @@ describe("executeMigrationStepsAsWorkflow", () => {
     expect(calls.slice(calls.indexOf("createWorkflow"))).toContain("deleteWorkflow");
   });
 
+  test("starts no run when the signal aborts while the start waits to be sent, removing what it created", async () => {
+    const { client, calls } = createStepsClient({
+      run: { statuses: [WorkflowExecution_Status.SUCCESS], jobs: ALL_STEPS_SUCCEEDED },
+    });
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    const sending = withSendGate(client, (method) => {
+      if (method === "startWorkflow") controller.abort(reason);
+    });
+
+    await expect(run(sending, { signal: controller.signal })).rejects.toBe(reason);
+    expect(client.startWorkflow).not.toHaveBeenCalled();
+    expect(calls.slice(calls.indexOf("createWorkflow"))).toContain("deleteWorkflow");
+  });
+
   test("keeps waiting while the run reports no status yet", async () => {
     const { client } = createStepsClient({
       run: {
@@ -787,6 +802,24 @@ describe("executeMigrationStepsAsWorkflow", () => {
 
       await expect(
         run(client, { inProgress: { executionId: "exec-old" }, signal: controller.signal }),
+      ).rejects.toBe(reason);
+      expect(client.resumeWorkflowExecution).not.toHaveBeenCalled();
+    });
+
+    test("resumes nothing when the signal aborts while the resume waits to be sent", async () => {
+      const { client } = createStepsClient({
+        existingWorkflow: { id: "wf-old", plan: migrationPlanFingerprint(ORDER) },
+        listed: [failedRun],
+        run: { statuses: [WorkflowExecution_Status.SUCCESS], jobs: ALL_STEPS_SUCCEEDED },
+      });
+      const controller = new AbortController();
+      const reason = new Error("stop");
+      const sending = withSendGate(client, (method) => {
+        if (method === "resumeWorkflowExecution") controller.abort(reason);
+      });
+
+      await expect(
+        run(sending, { inProgress: { executionId: "exec-old" }, signal: controller.signal }),
       ).rejects.toBe(reason);
       expect(client.resumeWorkflowExecution).not.toHaveBeenCalled();
     });

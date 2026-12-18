@@ -3,7 +3,11 @@ import { beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { captureStderr, captureStdoutStream } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
-import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import {
+  mockOperatorClient,
+  withOperatorClientMocks,
+  withSendGate,
+} from "#/cli/test-helpers/operator-client";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { logger } from "#/cli/ui/logger";
 import { prompt } from "#/cli/ui/prompt";
@@ -13,6 +17,7 @@ import {
   labelCountRejection,
 } from "./test-helpers/label-count-rejection";
 import { emptyPlanResults } from "./test-helpers/plan-results";
+import type { OperatorClient } from "#/cli/platform/client";
 import type { Plugin } from "#/plugin/types";
 import type {
   applyPrerequisiteResources,
@@ -170,6 +175,7 @@ import {
 } from "./cli-deploy";
 import { deploy } from "./deploy";
 import { reportDeployProgress } from "./progress";
+import { deployCall } from "./signal";
 import type { DeployPlan } from "./plan-report";
 import type { DeployProgressEvent } from "./progress-events";
 beforeEach(() => {
@@ -485,19 +491,21 @@ test("deploy() returns the applied changes and the deployed applications in huma
   expect(logger.out).not.toHaveBeenCalled();
 });
 
-function referenceWebsiteUrlFromEnv(onPrerequisite?: () => void) {
+function referenceWebsiteUrlFromEnv(
+  onPrerequisite?: (client: OperatorClient) => Promise<void> | void,
+) {
   mocks.target.config = {
     ...mocks.target.config,
     staticWebsites: [defineStaticWebSite("web", {})],
   };
   mocks.target.application = { ...mocks.target.application, env: { website: "web:url" } };
-  mocks.prerequisite.mockImplementationOnce(async () => {
+  mocks.prerequisite.mockImplementationOnce(async (bound) => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     mocks.target = {
       ...mocks.target,
       application: { ...mocks.target.application, env: { website: "https://web" } },
     };
-    onPrerequisite?.();
+    await onPrerequisite?.(bound);
   });
 }
 
@@ -839,6 +847,58 @@ describe("deploy() for API callers", () => {
     expect(mocks.prerequisite).not.toHaveBeenCalled();
     expect(mocks.apply).not.toHaveBeenCalled();
   });
+
+  test.each([
+    {
+      step: "the prerequisite resources",
+      arrange: (send: (client: OperatorClient) => Promise<void>) =>
+        mocks.prerequisite.mockImplementationOnce(async (bound) => await send(bound)),
+    },
+    {
+      step: "the remaining resources",
+      arrange: (send: (client: OperatorClient) => Promise<void>) =>
+        mocks.apply.mockImplementationOnce(async (bound) => {
+          await send(bound);
+          return { maintenance: [], labelRejections: [] };
+        }),
+    },
+    {
+      step: "the remaining resources after the URL rebuild",
+      arrange: (send: (client: OperatorClient) => Promise<void>) => {
+        referenceWebsiteUrlFromEnv(async (bound) => {
+          await bound.createWorkspace({});
+        });
+        mocks.apply.mockImplementationOnce(async (bound) => {
+          await send(bound);
+          return { maintenance: [], labelRejections: [] };
+        });
+      },
+    },
+  ])(
+    "sends no change of $step when the signal aborts while it waits to be sent, though the deploy sent one before",
+    async ({ arrange }) => {
+      const controller = new AbortController();
+      const reason = new Error("stop");
+      const changes = withOperatorClientMocks(client, { createWorkspace: {}, deleteWorkspace: {} });
+      const sending = withSendGate(changes, (method) => {
+        if (method === "deleteWorkspace") controller.abort(reason);
+      });
+      mocks.resolveDeployWorkspace.mockImplementationOnce(async () => {
+        const bound = deployCall()?.bind(sending) ?? sending;
+        await bound.createWorkspace({});
+        return { workspaceId: "ws", client: bound };
+      });
+      arrange(async (bound) => {
+        await bound.deleteWorkspace({});
+      });
+
+      await expect(
+        deploy({ confirm: () => true, validate: false, signal: controller.signal }),
+      ).rejects.toBe(reason);
+      expect(changes.createWorkspace).toHaveBeenCalledWith({}, expect.anything());
+      expect(changes.deleteWorkspace).not.toHaveBeenCalled();
+    },
+  );
 
   test.each([
     { when: "aborts during its last hook", aborts: true, reclaims: 0 },

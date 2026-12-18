@@ -34,6 +34,16 @@ export function deployCall(): CallScope | undefined {
 }
 
 /**
+ * Run a step of the enclosing {@link withDeploySignal}, as {@link CallScope.step} does.
+ * @param run - The step
+ * @returns What the step returns
+ */
+export async function deployStep<T>(run: () => Promise<T>): Promise<T> {
+  const call = deployCall();
+  return call ? await call.step(run) : await run();
+}
+
+/**
  * Whether an error is the reason the signal of the enclosing {@link withDeploySignal} aborted with.
  * @param error - Error to check
  * @returns True when the signal aborted with this error as its reason
