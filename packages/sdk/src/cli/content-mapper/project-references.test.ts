@@ -8,6 +8,50 @@ import { linkSdk } from "#/cli/test-helpers/consumer-project";
 
 const compiler = fileURLToPath(new URL("./bin/tsrs", import.meta.resolve("tsrs/package.json")));
 
+const success = { status: 0, stdout: "" };
+
+function compile(dir: string, ...args: string[]) {
+  return spawnSync(process.execPath, [compiler, ...args], {
+    cwd: dir,
+    encoding: "utf8",
+  });
+}
+
+test("checks a named Env without TailorDB runtime globals", { timeout: 30_000 }, () => {
+  using project = tempDir("sdk-mapper-env-");
+  const { dir } = project;
+  linkSdk(dir);
+  writeFileSync(
+    join(dir, "tsconfig.json"),
+    JSON.stringify({
+      compilerOptions: { strict: true, module: "NodeNext", skipLibCheck: false, types: [] },
+      files: ["index.mts"],
+      contentMappers: [
+        {
+          package: "@tailor-platform/sdk",
+          extensions: [".tailor"],
+          options: { exportName: "Orders" },
+        },
+      ],
+    }),
+  );
+  writeFileSync(
+    join(dir, "tailor.config.ts"),
+    `import { defineConfig } from "@tailor-platform/sdk";
+    export default defineConfig({ name: "orders", env: { shared: "example" } });`,
+  );
+  writeFileSync(
+    join(dir, "index.mts"),
+    `import type { Env, GetDB } from "@tailor-platform/sdk/content-mapper";
+    const shared: Env<"Orders">["shared"] = "ok";
+    // @ts-expect-error the field retains its declared type
+    const invalid: Env<"Orders">["shared"] = 1;
+    // @ts-expect-error the project has no Kysely plugin
+    type NoDB = GetDB<"Orders">;`,
+  );
+  expect(compile(dir, "--noEmit", "--runExternalCode")).toMatchObject(success);
+});
+
 function writeProject(root: string, name: "orders" | "shop", source: string) {
   const dir = join(root, name);
   const publishing = name === "orders";
@@ -72,13 +116,18 @@ test(
       dir,
       "orders",
       `
-    import type { Env, GetDB, Scoped } from "@tailor-platform/sdk/content-mapper";
+    import type { DB, Env, GetDB, Scoped } from "@tailor-platform/sdk/content-mapper";
     import { getDB as local, createScopedGetDB } from "@tailor-platform/sdk/plugin/kysely-type/db";
     // @ts-expect-error project names are checked at the source
     type Typo = Env<"Order">;
     export type AppEnv = Env<"Orders">;
     export type Shared = Env<"Orders">["shared"];
     export const getDB: GetDB<"Orders"> = local;
+    const roundTrip: typeof local = getDB;
+    const main: DB<"Orders", "main"> = getDB("main", { log: ["query"] });
+    declare const dialect: import("@tailor-platform/sdk/kysely").KyselyConfig["dialect"];
+    // @ts-expect-error the SDK supplies the dialect
+    getDB("main", { dialect });
     export const scoped: Scoped<"Orders", "main"> = createScopedGetDB<"main">();
   `,
     );
@@ -105,14 +154,7 @@ test(
     import type { Orders } from "@tailor-platform/sdk";
   `,
     );
-    const check = (...args: string[]) => {
-      const result = spawnSync(process.execPath, [compiler, ...args], {
-        cwd: dir,
-        encoding: "utf8",
-      });
-      expect(result).toMatchObject({ status: 0, stdout: "" });
-    };
-    check("-b", "shop", "--runExternalCode");
+    expect(compile(dir, "-b", "shop", "--runExternalCode")).toMatchObject(success);
     const declarations = readFileSync(join(dir, "orders/dist/index.d.ts"), "utf8");
     expect(declarations).toContain('from "@tailor-platform/sdk/content-mapper"');
     expect(declarations).toContain('getDB: GetDB<"Orders">');
@@ -152,10 +194,10 @@ test(
     const consumer = JSON.parse(readFileSync(config, "utf8"));
     delete consumer.references;
     writeFileSync(config, JSON.stringify(consumer));
-    check("-p", "shop", "--noEmit", "--runExternalCode");
+    expect(compile(dir, "-p", "shop", "--noEmit", "--runExternalCode")).toMatchObject(success);
     delete consumer.contentMappers;
     consumer.include = ["src/index.ts"];
     writeFileSync(config, JSON.stringify(consumer));
-    check("-p", "shop", "--noEmit");
+    expect(compile(dir, "-p", "shop", "--noEmit")).toMatchObject(success);
   },
 );
