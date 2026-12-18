@@ -270,7 +270,8 @@ export function loadSync(url, context, nextLoad) {
       parsedUrl.hash = "";
       const filePath = fileURLToPath(parsedUrl);
       const source = readFileSync(filePath, { encoding: "utf-8" });
-      const { code, errors } = transformSync(filePath, source, {
+      const { code, errors, map } = transformSync(filePath, source, {
+        sourcemap: process.sourceMapsEnabled,
         tsconfig: false,
         // A value import can run module initialization even if only used in a type.
         typescript: { onlyRemoveTypeImports: true },
@@ -285,7 +286,17 @@ export function loadSync(url, context, nextLoad) {
           message: error.message.split("\n", 1)[0].replace(/^\[\w+\] /, ""),
         };
       }
-      return { format: "module", shortCircuit: true, source: `${code}\n//# sourceURL=${url}` };
+      let output = `${code}\n//# sourceURL=${url}`;
+      if (map) {
+        const data = JSON.stringify({
+          ...map,
+          sources: [parsedUrl.href],
+          sourcesContent: undefined,
+        });
+        const dataUrl = `data:application/json;base64,${Buffer.from(data).toString("base64")}`;
+        output += `\n//# sourceMappingURL=${dataUrl}`;
+      }
+      return { format: "module", shortCircuit: true, source: output };
     }
   }
   return nextLoad(url, context);
