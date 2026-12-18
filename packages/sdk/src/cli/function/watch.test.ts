@@ -212,6 +212,21 @@ describe("startFunctionRunWatch", () => {
     );
   });
 
+  test("runs again when a dependency is stored and reported with backslashes, as on Windows", async () => {
+    const dependency = path.join(cwd, "lib", "dep.ts").replaceAll("/", "\\");
+    vi.mocked(bundleForRun).mockResolvedValue({
+      bundledCode: "code",
+      scriptName: "test-run--fn.js",
+      sourceFiles: [fnPath, dependency],
+    });
+    await start();
+    await vi.waitFor(() => expect(executeScriptReportingStart).toHaveBeenCalledTimes(1));
+
+    watcher.emit("change", dependency);
+
+    await vi.waitFor(() => expect(executeScriptReportingStart).toHaveBeenCalledTimes(2));
+  });
+
   test("reports invalid JSON in the argument file without running, and runs once it is fixed", async () => {
     using stderr = captureStderr();
     await start();

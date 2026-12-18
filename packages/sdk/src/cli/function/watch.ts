@@ -96,9 +96,9 @@ function timestamp(): string {
 
 function realpathOrSelf(filePath: string): string {
   try {
-    return fs.realpathSync(filePath);
+    return path.normalize(fs.realpathSync(filePath));
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return filePath;
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return path.normalize(filePath);
     throw error;
   }
 }
