@@ -1,5 +1,15 @@
 # @tailor-platform/sdk-plugin-seed
 
+## 0.14.1
+
+### Patch Changes
+
+- [#3650](https://github.com/tailor-platform/sdk/pull/3650) [`f467c52`](https://github.com/tailor-platform/sdk/commit/f467c52bfed9d18f8008bc244e94e548434f2848) Thanks [@dqn](https://github.com/dqn)! - Update `@politty/zod` to 0.10.0. CLI plugins that import `defineCommand`, `runMain`, or `runCommand` from `@tailor-platform/sdk/cli` get the command changes in `@politty/zod` 0.8.0 and 0.8.1 ([release notes](https://github.com/toiroakr/politty/releases)), such as `--help` describing subcommands registered as loader functions.
+
+- [#3641](https://github.com/tailor-platform/sdk/pull/3641) [`aca25bd`](https://github.com/tailor-platform/sdk/commit/aca25bd2d073c43948b990d50b0cdebbf204c3e2) Thanks [@renovate](https://github.com/apps/renovate)! - fix(deps): update dependency lines-db to v0.19.6
+- Updated dependencies [[`4a6ccea`](https://github.com/tailor-platform/sdk/commit/4a6cceafec6107465dfc75a04289977e29ab2bac), [`4a6ccea`](https://github.com/tailor-platform/sdk/commit/4a6cceafec6107465dfc75a04289977e29ab2bac), [`0e7b7dc`](https://github.com/tailor-platform/sdk/commit/0e7b7dc02a5ade9a6f3601ffbde07218dfa325be), [`51af017`](https://github.com/tailor-platform/sdk/commit/51af017230598c732a0f923d505223c20ce25706), [`bf754b5`](https://github.com/tailor-platform/sdk/commit/bf754b556c2720b854b1c6d0b888d9b762d116c0), [`f467c52`](https://github.com/tailor-platform/sdk/commit/f467c52bfed9d18f8008bc244e94e548434f2848), [`aca25bd`](https://github.com/tailor-platform/sdk/commit/aca25bd2d073c43948b990d50b0cdebbf204c3e2), [`f41c0af`](https://github.com/tailor-platform/sdk/commit/f41c0af64be7feccbc1614e85bb6313bb3bf0289), [`5fe3413`](https://github.com/tailor-platform/sdk/commit/5fe34131ddadbb93bce3b18c39d3c984becce02d), [`8217603`](https://github.com/tailor-platform/sdk/commit/8217603e6278beca212932d8463687ef0a7dbd04), [`4642562`](https://github.com/tailor-platform/sdk/commit/4642562b17622fc8358d0f71dc804e9e12a82068), [`0a04ca6`](https://github.com/tailor-platform/sdk/commit/0a04ca615fe0130d1f75668838191d0f1b92fba1), [`e963877`](https://github.com/tailor-platform/sdk/commit/e96387716e3bbb4fc1ffae3ed606cd7a923efe2a), [`52342b0`](https://github.com/tailor-platform/sdk/commit/52342b075e2052d94a8f40f66c37ad05987e1514), [`1dc359f`](https://github.com/tailor-platform/sdk/commit/1dc359f06099792e7f50c38ef83e4202dfdcdd0c)]:
+  - @tailor-platform/sdk@2.58.0
+
 ## 0.14.0
 
 ### Minor Changes
