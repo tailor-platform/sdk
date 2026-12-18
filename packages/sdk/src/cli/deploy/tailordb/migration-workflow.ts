@@ -22,6 +22,7 @@ import {
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 import { CLIError, formatCommandHint } from "#/cli/errors/errors";
 import { joinFunctionLogMessages } from "#/cli/function/function-execution";
+import { withCallSignal } from "#/cli/platform/call-signal";
 import { getOrNull } from "#/cli/platform/client";
 import { formatWaitError, sleep } from "#/cli/platform/wait-error";
 import {
@@ -315,7 +316,6 @@ export async function executeMigrationAsWorkflow(
         (execution) => execution.id,
       ),
     );
-    options.signal?.throwIfAborted();
   } catch (error) {
     await teardown(client, workspaceId, name, created.workflowId);
     throw error;
@@ -323,13 +323,11 @@ export async function executeMigrationAsWorkflow(
 
   let executionId: string;
   try {
-    ({ executionId } = await client.startWorkflow({
-      workspaceId,
-      workflowId,
-      authInvoker: invoker,
-    }));
+    ({ executionId } = await withCallSignal(options.signal, (call) =>
+      call.bind(client).startWorkflow({ workspaceId, workflowId, authInvoker: invoker }),
+    ));
   } catch (error) {
-    if (isStartRefused(error)) {
+    if (isStartRefused(error, options.signal)) {
       await teardown(client, workspaceId, name, workflowId);
       throw error;
     }
@@ -1299,8 +1297,9 @@ export async function executeMigrationStepsAsWorkflow(
     }
     if (execution?.status === WorkflowExecution_Status.FAILED && planUnchanged) {
       await uploadMigrationFunction(client, workspaceId, name, code, owner, "update");
-      options.signal?.throwIfAborted();
-      await client.resumeWorkflowExecution({ workspaceId, executionId: execution.id });
+      await withCallSignal(options.signal, (call) =>
+        call.bind(client).resumeWorkflowExecution({ workspaceId, executionId: execution.id }),
+      );
       notify(
         "info",
         `Resuming migration ${migrationLabel} from the steps that have not completed.`,
@@ -1354,7 +1353,6 @@ export async function executeMigrationStepsAsWorkflow(
       },
       created,
     );
-    options.signal?.throwIfAborted();
   } catch (error) {
     await teardown(client, workspaceId, name, created.workflowId, jobFunctionNames);
     throw error;
@@ -1362,13 +1360,11 @@ export async function executeMigrationStepsAsWorkflow(
 
   let executionId: string;
   try {
-    ({ executionId } = await client.startWorkflow({
-      workspaceId,
-      workflowId,
-      authInvoker: invoker,
-    }));
+    ({ executionId } = await withCallSignal(options.signal, (call) =>
+      call.bind(client).startWorkflow({ workspaceId, workflowId, authInvoker: invoker }),
+    ));
   } catch (error) {
-    if (!isStartRefused(error)) {
+    if (!isStartRefused(error, options.signal)) {
       throw CLIError({
         code: "MIGRATION_START_UNCONFIRMED",
         message: `Could not confirm whether migration ${migrationLabel} started: ${

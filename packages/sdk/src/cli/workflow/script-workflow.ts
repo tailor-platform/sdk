@@ -131,25 +131,28 @@ export async function withScriptWorkflow<T>(
   const created: CreatedTemporaryWorkflow = {};
   let workflowId: string;
   try {
-    await uploadTemporaryFunction({
-      client,
-      workspaceId,
-      name,
-      code: options.code,
-      description: options.description,
-      owner,
-    });
-    signal?.throwIfAborted();
-    workflowId = await createTemporaryWorkflow(
-      {
-        client,
+    await withCallSignal(signal, (call) =>
+      uploadTemporaryFunction({
+        client: call.bind(client),
         workspaceId,
         name,
-        jobFunctionNames: [name],
+        code: options.code,
+        description: options.description,
         owner,
-        subject: SUBJECT,
-      },
-      created,
+      }),
+    );
+    workflowId = await withCallSignal(signal, (call) =>
+      createTemporaryWorkflow(
+        {
+          client: call.bind(client),
+          workspaceId,
+          name,
+          jobFunctionNames: [name],
+          owner,
+          subject: SUBJECT,
+        },
+        created,
+      ),
     );
   } catch (error) {
     await teardownTemporaryWorkflow({
@@ -170,14 +173,16 @@ export async function withScriptWorkflow<T>(
     runsThatMayExecute += 1;
     let executionId: string;
     try {
-      ({ executionId } = await client.startWorkflow({
-        workspaceId,
-        workflowId,
-        authInvoker: invoker,
-        arg: serializedArg,
-      }));
+      ({ executionId } = await withCallSignal(signal, (call) =>
+        call.bind(client).startWorkflow({
+          workspaceId,
+          workflowId,
+          authInvoker: invoker,
+          arg: serializedArg,
+        }),
+      ));
     } catch (error) {
-      if (isStartRefused(error)) runsThatMayExecute -= 1;
+      if (isStartRefused(error, signal)) runsThatMayExecute -= 1;
       throw error;
     }
     const execution = await pollUntilTerminal({

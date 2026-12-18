@@ -5,6 +5,7 @@ import pLimit from "p-limit";
 import * as path from "pathe";
 import { CLIError, internalError } from "#/cli/errors/errors";
 import { type CLIWarning, reportWarning, withCollectedWarnings } from "#/cli/errors/warnings";
+import { withCallSignal } from "#/cli/platform/call-signal";
 import { type OperatorClient } from "#/cli/platform/client";
 import { sendUntilAborted } from "#/cli/platform/wait-error";
 import { createProgress, withTimeout } from "#/cli/ui/progress";
@@ -156,12 +157,9 @@ async function deployWebsite(
     onProgress: listener,
     signal,
   });
-  signal?.throwIfAborted();
-
-  const { url } = await client.publishDeployment({
-    workspaceId,
-    deploymentId,
-  });
+  const { url } = await withCallSignal(signal, (call) =>
+    call.bind(client).publishDeployment({ workspaceId, deploymentId }),
+  );
 
   if (!url) {
     throw internalError("publishDeployment returned empty url");

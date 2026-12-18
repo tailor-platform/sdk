@@ -1,8 +1,14 @@
 import { getEventListeners } from "node:events";
 import * as http2 from "node:http2";
+import {
+  createContextKey,
+  createContextValues,
+  type CallOptions,
+  type ContextKey,
+} from "@connectrpc/connect";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { neverAnswers } from "#/cli/test-helpers/deadline-read";
-import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { mockOperatorClient, withSendGate } from "#/cli/test-helpers/operator-client";
 import { withCallSignal, withReadSignal } from "./call-signal";
 import { initOperatorClient, registerAccessTokenSource } from "./client";
 import type { AddressInfo } from "node:net";
@@ -247,20 +253,22 @@ describe("withCallSignal", () => {
 });
 
 describe("withReadSignal", () => {
-  test("stops at a checkpoint once the signal aborted, though a change was sent", async () => {
+  test("stops before a step once the signal aborted, though a change was sent", async () => {
     const controller = new AbortController();
     const client = mockOperatorClient({ createWorkspace: {} });
+    const run = vi.fn(async () => {});
 
     const call = withReadSignal(controller.signal, async (scope) => {
       await scope.bind(client).createWorkspace({});
       controller.abort("stopped");
-      scope.checkpoint();
+      await scope.step(run);
     });
 
     await expect(call).rejects.toBe("stopped");
+    expect(run).not.toHaveBeenCalled();
   });
 
-  test("lets a read in flight after a checkpoint finish once a change was sent", async () => {
+  test("lets a read in flight in a step finish once a change was sent", async () => {
     const controller = new AbortController();
     const read = Promise.withResolvers<{ workspaces: [] }>();
     const client = mockOperatorClient({
@@ -271,26 +279,66 @@ describe("withReadSignal", () => {
     const call = withReadSignal(controller.signal, async (scope) => {
       const bound = scope.bind(client);
       await bound.createWorkspace({});
-      scope.checkpoint();
-      const listed = bound.listWorkspaces({});
-      controller.abort("stopped");
-      read.resolve({ workspaces: [] });
-      return await listed;
+      return await scope.step(async () => {
+        const listed = bound.listWorkspaces({});
+        controller.abort("stopped");
+        read.resolve({ workspaces: [] });
+        return await listed;
+      });
     });
 
     await expect(call).resolves.toEqual({ workspaces: [] });
   });
 
-  test("keeps a change after a checkpoint from being sent once the signal aborted", async () => {
+  test("keeps a step's change from being sent once the signal aborted, and sends the call's changes after the step", async () => {
+    const controller = new AbortController();
+    const client = mockOperatorClient({
+      createWorkspace: {},
+      deleteWorkspace: {},
+      updateWorkspace: {},
+    });
+
+    const call = withReadSignal(controller.signal, async (scope) => {
+      const bound = scope.bind(client);
+      await bound.createWorkspace({});
+      const step = scope.step(async () => {
+        controller.abort("stopped");
+        return await bound.deleteWorkspace({});
+      });
+      await expect(step).rejects.toBe("stopped");
+      return await bound.updateWorkspace({});
+    });
+
+    await expect(call).resolves.toEqual({});
+    expect(client.deleteWorkspace).not.toHaveBeenCalled();
+  });
+
+  test("sends the call's changes after a step that sent one, though the signal aborted", async () => {
+    const controller = new AbortController();
+    const client = mockOperatorClient({ createWorkspace: {}, deleteWorkspace: {} });
+
+    const call = withReadSignal(controller.signal, async (scope) => {
+      const bound = scope.bind(client);
+      await scope.step(() => bound.createWorkspace({}));
+      controller.abort("stopped");
+      return await bound.deleteWorkspace({});
+    });
+
+    await expect(call).resolves.toEqual({});
+  });
+
+  test("keeps the change of a step inside another from being sent once the signal aborted, when the outer step sent none", async () => {
     const controller = new AbortController();
     const client = mockOperatorClient({ createWorkspace: {}, deleteWorkspace: {} });
 
     const call = withReadSignal(controller.signal, async (scope) => {
       const bound = scope.bind(client);
       await bound.createWorkspace({});
-      scope.checkpoint();
-      controller.abort("stopped");
-      return await bound.deleteWorkspace({});
+      return await scope.step(async () => {
+        await scope.step(async () => {});
+        controller.abort("stopped");
+        return await bound.deleteWorkspace({});
+      });
     });
 
     await expect(call).rejects.toBe("stopped");
@@ -324,6 +372,168 @@ describe.each([
     await run(controller.signal, async () => "done");
 
     expect(getEventListeners(controller.signal, "abort")).toEqual([]);
+  });
+});
+
+describe("changes through a client that checks them as they are sent", () => {
+  function finishUnlessCutOff(options: CallOptions | undefined, release: Promise<void>) {
+    return new Promise<object>((resolve, reject) => {
+      if (options?.signal?.aborted) reject(new Error("cut off"));
+      options?.signal?.addEventListener("abort", () => reject(new Error("cut off")));
+      void release.then(() => resolve({}));
+    });
+  }
+
+  test.each([
+    { when: "before", abortFirst: true, settled: { rejected: "stopped" } },
+    { when: "after", abortFirst: false, settled: { resolved: {} } },
+  ])(
+    "checks a change through a client another copy of the SDK built right before it is sent, when the signal aborts $when",
+    async ({ abortFirst, settled }) => {
+      const controller = new AbortController();
+      const sendGateOfOtherCopy: ContextKey<(() => void) | undefined> = {
+        id: Symbol.for("@tailor-platform/sdk/send-gate"),
+        defaultValue: undefined,
+      };
+      const client = mockOperatorClient({
+        deleteWorkspace: async (_request, options) => {
+          if (abortFirst) controller.abort("stopped");
+          const gate = options?.contextValues?.get(sendGateOfOtherCopy);
+          gate?.();
+          controller.abort("stopped");
+          return {};
+        },
+      });
+      Object.defineProperty(client, Symbol.for("@tailor-platform/sdk/gated-client"), {
+        value: true,
+      });
+
+      const call = withCallSignal(controller.signal, async (scope) =>
+        scope.bind(client).deleteWorkspace({}),
+      );
+
+      await expect(
+        call.then(
+          (resolved) => ({ resolved }),
+          (rejected: unknown) => ({ rejected }),
+        ),
+      ).resolves.toEqual(settled);
+    },
+  );
+
+  test("passes on the options of the change it checks", async () => {
+    const own = createContextKey("none");
+    const client = mockOperatorClient({ deleteWorkspace: {} });
+
+    await withCallSignal(new AbortController().signal, async (scope) =>
+      scope
+        .bind(withSendGate(client))
+        .deleteWorkspace(
+          {},
+          { timeoutMs: 1234, contextValues: createContextValues().set(own, "given") },
+        ),
+    );
+
+    const options = client.deleteWorkspace.mock.calls[0]?.[1];
+    expect({
+      timeoutMs: options?.timeoutMs,
+      own: options?.contextValues?.get(own),
+    }).toEqual({ timeoutMs: 1234, own: "given" });
+  });
+
+  test("finishes a change in flight once it was sent, though the signal aborts", async () => {
+    const controller = new AbortController();
+    const client = mockOperatorClient({
+      deleteWorkspace: (_request, options) => {
+        const pending = finishUnlessCutOff(options, Promise.resolve());
+        controller.abort("stopped");
+        return pending;
+      },
+    });
+
+    const call = withCallSignal(controller.signal, async (scope) =>
+      scope.bind(withSendGate(client)).deleteWorkspace({}),
+    );
+
+    await expect(call).resolves.toEqual({});
+  });
+
+  test("sends the changes after one it sent, though the signal aborted", async () => {
+    const controller = new AbortController();
+    const client = mockOperatorClient({ createWorkspace: {}, deleteWorkspace: {} });
+
+    const call = withCallSignal(controller.signal, async (scope) => {
+      const bound = scope.bind(withSendGate(client));
+      await bound.createWorkspace({});
+      controller.abort("stopped");
+      return await bound.deleteWorkspace({});
+    });
+
+    await expect(call).resolves.toEqual({});
+    expect(client.deleteWorkspace).toHaveBeenCalledOnce();
+  });
+
+  test("finishes a call inside another once its change was sent, though the signal aborts", async () => {
+    const controller = new AbortController();
+    const client = mockOperatorClient({ deleteWorkspace: {} });
+
+    const call = withCallSignal(controller.signal, async (outer) => {
+      const bound = outer.bind(withSendGate(client));
+      return await withCallSignal(controller.signal, async (inner) => {
+        const deleted = await inner.bind(bound).deleteWorkspace({});
+        controller.abort("stopped");
+        return deleted;
+      });
+    });
+
+    await expect(call).resolves.toEqual({});
+  });
+
+  test("finishes a change in flight before a step, though the signal aborts during the step", async () => {
+    const controller = new AbortController();
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const client = mockOperatorClient({
+      deleteWorkspace: (_request, options) => {
+        started.resolve();
+        return finishUnlessCutOff(options, release.promise);
+      },
+    });
+
+    const call = withReadSignal(controller.signal, async (scope) => {
+      const deleted = scope.bind(withSendGate(client)).deleteWorkspace({});
+      await started.promise;
+      await scope.step(async () => {
+        controller.abort("stopped");
+        release.resolve();
+      });
+      return await deleted;
+    });
+
+    await expect(call).resolves.toEqual({});
+  });
+
+  test("sends the call's changes after a step that refused one, though the signal aborted", async () => {
+    const controller = new AbortController();
+    const client = mockOperatorClient({
+      createWorkspace: {},
+      deleteWorkspace: {},
+      updateWorkspace: (_request, options) => finishUnlessCutOff(options, Promise.resolve()),
+    });
+
+    const call = withReadSignal(controller.signal, async (scope) => {
+      const bound = scope.bind(withSendGate(client));
+      await bound.createWorkspace({});
+      const step = scope.step(async () => {
+        controller.abort("stopped");
+        return await bound.deleteWorkspace({});
+      });
+      await expect(step).rejects.toBe("stopped");
+      return await bound.updateWorkspace({});
+    });
+
+    await expect(call).resolves.toEqual({});
+    expect(client.deleteWorkspace).not.toHaveBeenCalled();
   });
 });
 
@@ -372,10 +582,9 @@ describe("changes through a client initOperatorClient builds", () => {
   test("keeps a change from being sent when the signal aborts while its access token renews", async () => {
     const controller = new AbortController();
     registerAccessTokenSource("gate-renewing", {
-      current: async () => {
+      current: () => {
         controller.abort("stopped");
-        await new Promise((resolve) => setTimeout(resolve, 20));
-        return "gate-renewing";
+        return new Promise<string>(() => {});
       },
       replaceRejected: async () => undefined,
     });
@@ -411,24 +620,23 @@ describe("changes through a client initOperatorClient builds", () => {
     expect(received).toEqual(["GetWorkspace"]);
   });
 
-  test("keeps a change after a checkpoint from being sent when the signal aborts while its token renews", async () => {
+  test("keeps a step's change from being sent when the signal aborts while its token renews", async () => {
     const controller = new AbortController();
     let lookups = 0;
-    registerAccessTokenSource("gate-checkpoint", {
+    registerAccessTokenSource("gate-step", {
       current: async () => {
         lookups += 1;
         if (lookups === 2) controller.abort("stopped");
-        return "gate-checkpoint";
+        return "gate-step";
       },
       replaceRejected: async () => undefined,
     });
-    const client = await gatedClient("gate-checkpoint");
+    const client = await gatedClient("gate-step");
 
     const call = withReadSignal(controller.signal, async (scope) => {
       const bound = scope.bind(client);
       await bound.createWorkspace({ workspaceName: "w", workspaceRegion: "us-west" });
-      scope.checkpoint();
-      return await bound.deleteWorkspace({ workspaceId });
+      return await scope.step(() => bound.deleteWorkspace({ workspaceId }));
     });
 
     await expect(call).rejects.toBe("stopped");

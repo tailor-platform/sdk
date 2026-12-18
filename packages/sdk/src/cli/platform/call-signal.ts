@@ -14,10 +14,12 @@ export type CallScope = {
   /** Bind an Operator client to the call's signal. */
   bind<C extends object>(client: C): C;
   /**
-   * Stop the call here when its signal aborted, and otherwise keep its next change from being sent
-   * once the signal aborts, though it sent changes before.
+   * Run a step of the call, which stops before it when the signal aborted. Until the step sends a
+   * change, an abort keeps its changes from being sent, though the call sent changes before. Once
+   * the step settles, the call sends its changes as before the step, or as after a sent change when
+   * the step sent one. The steps of one call run one at a time, nested or one after another.
    */
-  checkpoint(): void;
+  step<T>(run: () => Promise<T>): Promise<T>;
 };
 
 /** Check a request passes right before each attempt to send it, which throws to refuse it. */
@@ -110,25 +112,28 @@ type OpenedCall = {
   close: () => void;
 };
 
+type Step = { changeSent: boolean; unsentChanges: AbortController };
+
+const newStep = (): Step => ({ changeSent: false, unsentChanges: new AbortController() });
+
 async function openCall(signal: AbortSignal): Promise<OpenedCall> {
   const methods = await loadOperatorMethods();
   signal.throwIfAborted();
   const reads = new AbortController();
-  let unsentChanges = new AbortController();
   let changeSent = false;
-  let changeSentSinceCheckpoint = false;
+  let current = newStep();
   let settled = false;
   const stopUnsent = (): void => {
     if (!changeSent) reads.abort(signal.reason);
-    if (!changeSentSinceCheckpoint) unsentChanges.abort(signal.reason);
+    if (!current.changeSent) current.unsentChanges.abort(signal.reason);
   };
   signal.addEventListener("abort", stopUnsent);
   const markSent = (): void => {
     changeSent = true;
-    changeSentSinceCheckpoint = true;
+    current.changeSent = true;
   };
   const gate = (): void => {
-    if (changeSentSinceCheckpoint) return;
+    if (current.changeSent) return;
     signal.throwIfAborted();
     markSent();
   };
@@ -142,7 +147,7 @@ async function openCall(signal: AbortSignal): Promise<OpenedCall> {
     const response = method(request, readOptions(options, stop, signal));
     if (!(response instanceof Promise)) return response;
     return response.catch((error: unknown) => {
-      throw stop.aborted || (signal.aborted && !changeSentSinceCheckpoint) ? signal.reason : error;
+      throw stop.aborted ? signal.reason : error;
     });
   };
 
@@ -150,10 +155,10 @@ async function openCall(signal: AbortSignal): Promise<OpenedCall> {
     return (request, options) => {
       if (settled) return method(request, options);
       if (read) return stoppable(method, request, options ?? {}, reads.signal);
-      if (!changeSentSinceCheckpoint && signal.aborted) return rejectWithReason(signal);
+      if (!current.changeSent && signal.aborted) return rejectWithReason(signal);
       if (gated) {
         const gatedOptions = { ...options, contextValues: withGate(options?.contextValues, gate) };
-        return stoppable(method, request, gatedOptions, unsentChanges.signal);
+        return stoppable(method, request, gatedOptions, current.unsentChanges.signal);
       }
       markSent();
       return method(request, options);
@@ -172,14 +177,21 @@ async function openCall(signal: AbortSignal): Promise<OpenedCall> {
     });
   };
 
-  const checkpoint = (): void => {
+  const step = async <T>(run: () => Promise<T>): Promise<T> => {
     signal.throwIfAborted();
-    changeSentSinceCheckpoint = false;
-    unsentChanges = new AbortController();
+    const outer = current;
+    const own = newStep();
+    current = own;
+    try {
+      return await run();
+    } finally {
+      if (own.changeSent) outer.changeSent = true;
+      current = outer;
+    }
   };
 
   return {
-    call: { signal, bind, checkpoint },
+    call: { signal, bind, step },
     changeSent: () => changeSent,
     close: () => {
       settled = true;
@@ -191,15 +203,16 @@ async function openCall(signal: AbortSignal): Promise<OpenedCall> {
 const unstoppable: CallScope = {
   signal: undefined,
   bind: (client) => client,
-  checkpoint: () => {},
+  step: async (run) => await run(),
 };
 
 /**
  * Run a call that a signal stops. Until the call sends a request that changes something, an
  * abort aborts its reads in flight, keeps its changes from being sent, and makes the call reject
  * with the signal's reason, however the run settles. Once a change is sent, the call finishes:
- * neither that change nor any request after it is cut off. Clients bound to the call pass every
- * request through unchanged once it settles.
+ * neither that change nor any request after it is cut off, apart from the first change of a later
+ * {@link CallScope.step}. Clients bound to the call pass every request through unchanged once it
+ * settles.
  * @param signal - Signal of the call, or undefined when it cannot be stopped
  * @param run - The call, which binds each Operator client it creates
  * @returns What the call returns
@@ -224,8 +237,8 @@ export async function withCallSignal<T>(
 
 /**
  * {@link withCallSignal} for a call that settles by its own rules once its signal aborts: the
- * signal stops its reads and its first change as there, and a read it stops rejects with the
- * signal's reason, but the call settles as its run does.
+ * signal stops its reads, its first change, and the first change of each step as there, and a read
+ * it stops rejects with the signal's reason, but the call settles as its run does.
  * @param signal - Signal of the call, or undefined when it cannot be stopped
  * @param run - The call, which binds each Operator client it creates
  * @returns What the call returns

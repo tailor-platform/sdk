@@ -118,7 +118,7 @@ import { planPipeline } from "./resolver";
 import { assertResourcesNotInUse } from "./resources-in-use";
 import { type ConfirmDeployPlan, confirmationReview, type ReviewDeployPlan } from "./review";
 import { planSecretManager } from "./secret-manager";
-import { deploySignal, withDeploySignal } from "./signal";
+import { deploySignal, deployStep, withDeploySignal } from "./signal";
 import { planStaticWebsite } from "./staticwebsite";
 import { planTailorDB } from "./tailordb";
 import { planTailorDBReplication } from "./tailordb-replication";
@@ -1283,16 +1283,15 @@ async function deployInternal(
     // mutated -- not after the prerequisite resources below are already
     // created or updated.
     await preflightAllTailorDB(client, deployments);
-    deploySignal()?.throwIfAborted();
 
-    // secretManager/staticWebsite/aiGateway/idp/auth's prerequisite resources
-    // can never reference a static website's URL, so applying them first is
-    // safe -- and it means a site this same deploy creates already exists by
-    // the time env is read again below.
-    await applyPrerequisiteResources(client, deployments);
+    const applied = await deployStep(async (): Promise<RemainingApplyResult> => {
+      // secretManager/staticWebsite/aiGateway/idp/auth's prerequisite resources
+      // can never reference a static website's URL, so applying them first is
+      // safe -- and it means a site this same deploy creates already exists by
+      // the time env is read again below.
+      await applyPrerequisiteResources(client, deployments);
+      if (!needsUrlResolution) return await applyRemainingResources(client, deployments);
 
-    let applied: RemainingApplyResult;
-    if (needsUrlResolution) {
       reportDeployProgress({ type: "rebuildingForStaticWebsiteUrls" });
       // Reuses everything from the first build except `env` resolution and
       // the workflow-job/auth-hook bundles it feeds -- see `loadApplication`'s
@@ -1313,11 +1312,8 @@ async function deployInternal(
         deployments: rebuilt.deployments,
         confirmedDeployments: deployments,
       });
-      deploySignal()?.throwIfAborted();
-      applied = await applyRemainingResources(client, rebuilt.deployments);
-    } else {
-      applied = await applyRemainingResources(client, deployments);
-    }
+      return await deployStep(() => applyRemainingResources(client, rebuilt.deployments));
+    });
     await recordWorkspaceSdkVersion(client, workspaceId);
     const { maintenance: tailordbMaintenance, labelRejections } = applied;
     const warnings = [
