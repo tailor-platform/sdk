@@ -1490,6 +1490,9 @@ async function refreshStoredToken(
 
   request.signal?.throwIfAborted();
   const client = initOAuth2Client(platformConfig);
+  // The client keeps a failed lookup, which refreshToken() then reports.
+  await client.getEndpoint("tokenEndpoint").catch(() => undefined);
+  request.signal?.throwIfAborted();
   let resp;
   try {
     resp = await client.refreshToken({

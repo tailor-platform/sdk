@@ -91,6 +91,7 @@ const KeyringEntry = vi.hoisted(
 
 const clientMocks = vi.hoisted(() => ({
   fetchUserInfo: vi.fn(),
+  getEndpoint: vi.fn(),
   refreshToken: vi.fn(),
 }));
 
@@ -100,6 +101,7 @@ vi.mock("./client", async (importOriginal) => {
     ...actual,
     fetchUserInfo: clientMocks.fetchUserInfo,
     initOAuth2Client: () => ({
+      getEndpoint: clientMocks.getEndpoint,
       refreshToken: clientMocks.refreshToken,
     }),
   };
@@ -142,6 +144,8 @@ const unknownProfileError = {
 
 beforeEach(() => {
   clientMocks.fetchUserInfo.mockReset();
+  clientMocks.getEndpoint.mockReset();
+  clientMocks.getEndpoint.mockResolvedValue("https://api.example/oauth2/token");
   clientMocks.refreshToken.mockReset();
   keyringPasswords.clear();
   keyringSetPasswordFailure.error = undefined;
@@ -1541,6 +1545,40 @@ describe("loadAccessToken", () => {
       expect(clientMocks.refreshToken).not.toHaveBeenCalled();
     });
 
+    test("sends no refresh when the signal aborts while the token endpoint is looked up", async () => {
+      writeFileUser({
+        access_token: "expired-access",
+        refresh_token: "refresh-0",
+        token_expires_at: pastDate,
+      });
+      rotateRefreshTokens("refresh-0");
+      const controller = new AbortController();
+      const reason = new Error("stop");
+      clientMocks.getEndpoint.mockImplementationOnce(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        controller.abort(reason);
+        return "https://api.example/oauth2/token";
+      });
+
+      await expect(loadAccessToken({ signal: controller.signal })).rejects.toBe(reason);
+      await settleCredentialRefreshes();
+      expect(clientMocks.getEndpoint).toHaveBeenCalledWith("tokenEndpoint");
+      expect(clientMocks.refreshToken).not.toHaveBeenCalled();
+    });
+
+    test("reports a failed token endpoint lookup as a failed refresh", async () => {
+      writeFileUser({
+        access_token: "expired-access",
+        refresh_token: "refresh-0",
+        token_expires_at: pastDate,
+      });
+      const lookupFailure = new Error("fetch failed");
+      clientMocks.getEndpoint.mockRejectedValueOnce(lookupFailure);
+      clientMocks.refreshToken.mockRejectedValueOnce(lookupFailure);
+
+      await expect(loadAccessToken()).rejects.toMatchObject({ code: "AUTH_TOKEN_REFRESH_FAILED" });
+    });
+
     test("sends no refresh for a signal that already aborted, when no process holds the config lock", async () => {
       writeFileUser({
         access_token: "expired-access",
@@ -1552,6 +1590,7 @@ describe("loadAccessToken", () => {
 
       await expect(loadAccessToken({ signal: AbortSignal.abort(reason) })).rejects.toBe(reason);
       await settleCredentialRefreshes();
+      expect(clientMocks.getEndpoint).not.toHaveBeenCalled();
       expect(clientMocks.refreshToken).not.toHaveBeenCalled();
     });
 

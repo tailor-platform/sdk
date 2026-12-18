@@ -1,13 +1,20 @@
 import { runCommand } from "@politty/zod";
 import { aroundAll, aroundEach, describe, expect, test, vi } from "vitest";
 import { loadConfigFile } from "#/cli/config/config-loader";
+import { userAgent } from "#/cli/platform/user-agent";
 import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { logger } from "#/cli/ui/logger";
 import { apiCall, apiCommand } from "./api";
+import type * as userAgentModule from "#/cli/platform/user-agent";
 
 vi.mock("#/cli/config/config-loader", () => ({
   loadConfigFile: vi.fn(),
 }));
+
+vi.mock("#/cli/platform/user-agent", async (importOriginal) => {
+  const actual = await importOriginal<typeof userAgentModule>();
+  return { ...actual, userAgent: vi.fn(actual.userAgent) };
+});
 
 const fetchMock = vi.fn();
 
@@ -397,6 +404,19 @@ describe("apiCall signal", () => {
     await expect(
       apiCall({ endpoint: "DeleteWorkspace", signal: AbortSignal.abort("stopped") }),
     ).rejects.toBe("stopped");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test("sends no change when the signal aborts while the request is prepared", async () => {
+    const controller = new AbortController();
+    vi.mocked(userAgent).mockImplementationOnce(async () => {
+      controller.abort("stopped");
+      return "tailor/test";
+    });
+
+    await expect(apiCall({ endpoint: "DeleteWorkspace", signal: controller.signal })).rejects.toBe(
+      "stopped",
+    );
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
