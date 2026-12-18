@@ -31,7 +31,9 @@ jobs:
       - name: Review dependencies with Claude
         uses: anthropics/claude-code-action@be7b93b1907a4abad570368f3c74b6fe3807510b # v1.0.183
         with:
-          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          anthropic_federation_rule_id: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID }}
+          anthropic_organization_id: ${{ vars.ANTHROPIC_ORGANIZATION_ID }}
+          anthropic_service_account_id: ${{ vars.ANTHROPIC_SERVICE_ACCOUNT_ID }}
           allowed_bots: "renovate[bot]"
           prompt: |
             # Automated Dependency Update Review
@@ -346,7 +348,7 @@ jobs:
             - If multiple libraries are being updated, investigate each one
 
           claude_args: |
-            --model claude-sonnet-4-5-20250929
+            --model claude-sonnet-5-5
             --allowedTools "Bash(gh pr view:*),Bash(gh pr diff:*),Bash(pnpm view:*),WebSearch,WebFetch,Read,Glob,Grep,Write"
 
       - name: Post dependency review comment
