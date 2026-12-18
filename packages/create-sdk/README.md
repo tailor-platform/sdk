@@ -14,7 +14,7 @@ pnpm create @tailor-platform/sdk [OPTIONS] [NAME] [TEMPLATE]
 bun create @tailor-platform/sdk [OPTIONS] [NAME] [TEMPLATE]
 ```
 
-Note: npm 7+ requires `--` before create-sdk options (for example, `--template`). If you omit `--`, npm consumes `--template` and forwards only its value; create-sdk then reads that value as the `TEMPLATE` argument.
+Note: npm 7+ requires `--` before create-sdk options (for example, `--template`). If you omit `--`, npm consumes `--template` and forwards only its value; create-sdk then reads that value as the `TEMPLATE` argument. Without `--`, write `NAME TEMPLATE` and do not put `--template` before the name, because npm also leaves the `--template` value in the positional arguments and the name and template would be swapped.
 
 ### Arguments
 

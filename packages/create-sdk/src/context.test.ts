@@ -67,4 +67,16 @@ describe("collectContext", () => {
     expect(logError.mock.calls[0]?.[0]).toContain('Template "no-such-template" is not available');
     expect(logError.mock.calls[0]?.[0]).toContain("`--`");
   });
+
+  test("defaults to process.stdin.isTTY when env is omitted", async () => {
+    const original = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+    Object.defineProperty(process.stdin, "isTTY", { value: false, configurable: true });
+    try {
+      await expect(collectContext({ name: projectName })).rejects.toEqual(new ExitError(1));
+      expect(logError.mock.calls[0]?.[0]).toContain("it as an argument");
+    } finally {
+      if (original) Object.defineProperty(process.stdin, "isTTY", original);
+      else delete (process.stdin as { isTTY?: boolean }).isTTY;
+    }
+  });
 });

@@ -95,7 +95,7 @@ export const collectContext = async (opts: Opts, env: Env = {}): Promise<Context
       .join(" and ");
     log.error(
       `Cannot prompt for the ${missing} because the terminal is not interactive. ` +
-        `Pass ${!name && !template ? "them" : "it"} as arguments, for example: ` +
+        `Pass ${!name && !template ? "them as arguments" : "it as an argument"}, for example: ` +
         "`npm create @tailor-platform/sdk -- my-app --template hello-world`.",
     );
     process.exit(1);
