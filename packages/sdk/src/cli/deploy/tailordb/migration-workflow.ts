@@ -23,7 +23,7 @@ import {
 import { CLIError, formatCommandHint } from "#/cli/errors/errors";
 import { joinFunctionLogMessages } from "#/cli/function/function-execution";
 import { getOrNull } from "#/cli/platform/client";
-import { formatWaitError } from "#/cli/platform/wait-error";
+import { formatWaitError, sleep } from "#/cli/platform/wait-error";
 import {
   formatNamespaceMigrationHint,
   migrationSelectionArgs,
@@ -107,6 +107,11 @@ export interface LongRunningMigrationOptions {
    * when the run finished, with whether any job was seen running the script.
    */
   onRunEvent?: ((event: MigrationRunEvent) => void) | undefined;
+  /**
+   * Keeps a run from starting or resuming, and stops the waits for one that has; that run goes
+   * on, so its outcome is then unknown.
+   */
+  signal?: AbortSignal | undefined;
 }
 
 export interface MainMigrationWorkflowOptions extends LongRunningMigrationOptions {
@@ -237,6 +242,7 @@ async function pollUntilTerminal(
   workspaceId: string,
   executionId: string,
   pollInterval: number,
+  signal: AbortSignal | undefined,
   options: PollExecutionOptions = {},
 ): Promise<WorkflowExecution> {
   return await pollTemporaryWorkflowExecution({
@@ -245,7 +251,7 @@ async function pollUntilTerminal(
     executionId,
     pollInterval,
     subject: "Migration",
-    signal: undefined,
+    signal,
     options,
   });
 }
@@ -306,6 +312,7 @@ export async function executeMigrationAsWorkflow(
         (execution) => execution.id,
       ),
     );
+    options.signal?.throwIfAborted();
   } catch (error) {
     await teardown(client, workspaceId, name, created.workflowId);
     throw error;
@@ -332,6 +339,7 @@ export async function executeMigrationAsWorkflow(
         name,
         executionIdsBeforeStart,
         pollInterval,
+        options.signal,
       );
     } catch (lookupError) {
       lookupFailure = `\nListing its executions failed: ${formatWaitError(lookupError)}`;
@@ -381,6 +389,7 @@ const START_LOOKUP_ATTEMPTS = 5;
  * @param name - Shared resource name
  * @param executionIdsBeforeStart - Executions listed before the start, which it did not create
  * @param pollInterval - Wait between lookups in milliseconds
+ * @param signal - Stops the lookups
  * @returns The newest execution that was not listed before the start, if one is listed
  */
 async function findStartedExecution(
@@ -389,9 +398,10 @@ async function findStartedExecution(
   name: string,
   executionIdsBeforeStart: ReadonlySet<string>,
   pollInterval: number,
+  signal: AbortSignal | undefined,
 ): Promise<WorkflowExecution | undefined> {
   for (let attempt = 1; attempt <= START_LOOKUP_ATTEMPTS; attempt++) {
-    if (attempt > 1) await new Promise((resolve) => setTimeout(resolve, pollInterval));
+    if (attempt > 1) await sleep(pollInterval, signal);
     try {
       const started = (await listTemporaryWorkflowExecutions(client, workspaceId, name)).find(
         (execution) => !executionIdsBeforeStart.has(execution.id),
@@ -514,28 +524,36 @@ async function observeRun(
   };
   onRunEvent?.({ type: "waiting", at: performance.now() });
 
-  const execution = await pollUntilTerminal(client, workspaceId, executionId, pollInterval, {
-    onPollFailed: () => report("unknown"),
-    onActive: async (active) => {
-      let next: RunState = "waiting";
-      for (const job of active.jobExecutions) {
-        if (job.status !== WorkflowJobExecution_Status.RUNNING || !params.runsScript(job)) continue;
-        const id = job.executionId;
-        if (!started.has(id)) {
-          const logged = id ? await hasLoggedScriptStart(client, workspaceId, id) : undefined;
-          if (logged) started.add(id);
-          else if (logged === undefined) next = "unknown";
+  const execution = await pollUntilTerminal(
+    client,
+    workspaceId,
+    executionId,
+    pollInterval,
+    options.signal,
+    {
+      onPollFailed: () => report("unknown"),
+      onActive: async (active) => {
+        let next: RunState = "waiting";
+        for (const job of active.jobExecutions) {
+          if (job.status !== WorkflowJobExecution_Status.RUNNING || !params.runsScript(job))
+            continue;
+          const id = job.executionId;
+          if (!started.has(id)) {
+            const logged = id ? await hasLoggedScriptStart(client, workspaceId, id) : undefined;
+            if (logged) started.add(id);
+            else if (logged === undefined) next = "unknown";
+          }
+          if (started.has(id)) {
+            next = "running";
+            break;
+          }
         }
-        if (started.has(id)) {
-          next = "running";
-          break;
-        }
-      }
-      report(next);
-      onRunEvent?.({ type: "polled", at: performance.now(), execution: active });
-      await params.onActive?.(active);
+        report(next);
+        onRunEvent?.({ type: "polled", at: performance.now(), execution: active });
+        await params.onActive?.(active);
+      },
     },
-  });
+  );
   const finishedAt = performance.now();
 
   let outcomes = await collectJobOutcomes(client, workspaceId, execution, params);
@@ -544,7 +562,8 @@ async function observeRun(
     !outcomes.scriptStarted &&
     execution.status === WorkflowExecution_Status.SUCCESS;
   for (let reread = 0; reread < START_LOG_REREADS && startLogPending(); reread++) {
-    await new Promise((resolve) => setTimeout(resolve, Math.min(pollInterval, 1000)));
+    await sleep(Math.min(pollInterval, 1000), options.signal).catch(() => {});
+    if (options.signal?.aborted) break;
     outcomes = await collectJobOutcomes(client, workspaceId, execution, params);
   }
   onRunEvent?.({
@@ -721,7 +740,7 @@ export interface MigrationStepsWorkflowOptions extends LongRunningMigrationOptio
   /** Reports what happens to an earlier run, with what to do about it when there is something to do. */
   notify: (level: "info" | "warn", message: string, suggestion?: string) => void;
   /** Called while waiting, with the number of steps that have completed. */
-  onProgress?: ((completedSteps: number, totalSteps: number) => void) | undefined;
+  onStepsCompleted?: ((completedSteps: number, totalSteps: number) => void) | undefined;
 }
 
 export interface MigrationStepsWorkflowResult {
@@ -1176,7 +1195,7 @@ async function waitForSteps(
     const { execution, outcomes } = await observeRun(options, executionId, {
       ...stepJobOptions(runnerName, order),
       onActive: (active) =>
-        options.onProgress?.(
+        options.onStepsCompleted?.(
           classifySteps(active, runnerName, order).completed.length,
           order.length,
         ),
@@ -1237,7 +1256,7 @@ export async function executeMigrationStepsAsWorkflow(
       );
       const earlier = await waitForSteps(options, execution.id);
       waited = true;
-      if (planUnchanged) return earlier;
+      if (planUnchanged || earlier.runEnded === false) return earlier;
     } else if (execution?.status === WorkflowExecution_Status.SUCCESS && planUnchanged) {
       return {
         ...(await summarizeSteps(client, workspaceId, execution, runnerName, order)),
@@ -1246,6 +1265,7 @@ export async function executeMigrationStepsAsWorkflow(
     }
     if (execution?.status === WorkflowExecution_Status.FAILED && planUnchanged) {
       await uploadMigrationFunction(client, workspaceId, name, code, owner, "update");
+      options.signal?.throwIfAborted();
       await client.resumeWorkflowExecution({ workspaceId, executionId: execution.id });
       notify(
         "info",
@@ -1296,6 +1316,7 @@ export async function executeMigrationStepsAsWorkflow(
       },
       created,
     );
+    options.signal?.throwIfAborted();
   } catch (error) {
     await teardown(client, workspaceId, name, created.workflowId, jobFunctionNames);
     throw error;

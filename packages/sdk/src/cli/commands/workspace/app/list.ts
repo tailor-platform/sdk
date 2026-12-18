@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { orderArg, paginationArgs, toPageDirection, workspaceArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
-import { parseOptions } from "#/cli/args/parse-options";
+import { parseOptions, uuidOption } from "#/cli/args/parse-options";
 import { fetchPaged } from "#/cli/platform/client";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { fetchWithinLimit, reportTruncation } from "#/cli/platform/limit";
@@ -12,7 +12,7 @@ import { appInfo, type AppInfo } from "./transform";
 
 // strip unknown keys
 const listAppsOptionsSchema = z.object({
-  workspaceId: z.uuid({ message: "workspace-id must be a valid UUID" }).optional(),
+  workspaceId: uuidOption("workspaceId", "workspace-id").optional(),
   profile: z.string().optional(),
   order: orderArg.optional(),
   limit: z.coerce.number().int().nonnegative().optional(),

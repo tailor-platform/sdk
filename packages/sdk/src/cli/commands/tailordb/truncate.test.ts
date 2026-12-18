@@ -470,7 +470,7 @@ describe("truncate command", () => {
       expect(logger.out).toHaveBeenCalledWith(expect.objectContaining({ warnings: [warning] }));
     });
 
-    test("reports no change when no owned namespace exists", async () => {
+    test("reports no change, and warns about it, when no owned namespace exists", async () => {
       const { loadConfigFile } = await import("#/cli/config/config-loader");
       vi.mocked(loadConfigFile).mockResolvedValueOnce({
         kind: "config",
@@ -487,6 +487,13 @@ describe("truncate command", () => {
         workspaceId: testWorkspaceId,
         namespaces: [],
         tables: [],
+        warnings: [
+          {
+            type: "tailordbNamespacesNotFound",
+            message: "No namespaces found in config file.",
+            context: {},
+          },
+        ],
       });
     });
   });

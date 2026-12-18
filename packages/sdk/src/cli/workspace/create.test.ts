@@ -143,12 +143,36 @@ describe("workspace create", () => {
     expect(deps.initOperatorClient).not.toHaveBeenCalled();
   });
 
-  test("validates programmatic options before initializing a client", async () => {
-    await expect(createWorkspaceWith(deps, { name: "x", region: "us-west" })).rejects.toThrow(
-      "Name must be at least 3 characters",
-    );
-    expect(deps.initOperatorClient).not.toHaveBeenCalled();
-  });
+  test.each([
+    {
+      invalid: "a name that is too short",
+      options: { name: "x" },
+      message: "Name must be at least 3 characters",
+    },
+    {
+      invalid: "an organizationId that is not a UUID",
+      options: { organizationId: "not-a-uuid" },
+      message: "`organizationId` / `--organization-id` must be a valid UUID",
+    },
+    {
+      invalid: "a folderId that is not a UUID",
+      options: { folderId: "not-a-uuid" },
+      message: "`folderId` / `--folder-id` must be a valid UUID",
+    },
+  ])(
+    "rejects $invalid in programmatic options before initializing a client",
+    async ({ options, message }) => {
+      await expect(
+        createWorkspaceWith(deps, {
+          name: "test-ws",
+          region: "us-west",
+          organizationId: validUUID,
+          ...options,
+        }),
+      ).rejects.toMatchObject({ code: "OPTIONS_INVALID", message });
+      expect(deps.initOperatorClient).not.toHaveBeenCalled();
+    },
+  );
 
   test("rejects an invalid --name while parsing options, before running the command", async () => {
     using _logger = silenceLogger("out", "success", "warn", "error");

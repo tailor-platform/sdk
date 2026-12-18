@@ -2,7 +2,7 @@ import { arg } from "@politty/zod";
 import { z } from "zod";
 import { organizationArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
-import { parseOptions } from "#/cli/args/parse-options";
+import { parseOptions, uuidOption } from "#/cli/args/parse-options";
 import { assertWritable } from "#/cli/args/readonly-guard";
 import { internalError } from "#/cli/errors/errors";
 import { loadAccessToken } from "#/cli/platform/context";
@@ -12,7 +12,7 @@ import { organizationInfo, type OrganizationInfo } from "./transform";
 
 // strip unknown keys
 const updateOrganizationOptionsSchema = z.object({
-  organizationId: z.uuid({ message: "organization-id must be a valid UUID" }),
+  organizationId: uuidOption("organizationId", "organization-id"),
   name: z.string().min(1, "Name must not be empty"),
 });
 

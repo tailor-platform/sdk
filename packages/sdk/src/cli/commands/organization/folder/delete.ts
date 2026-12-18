@@ -2,7 +2,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { z } from "zod";
 import { confirmationArgs, folderArgs, organizationArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
-import { parseOptions } from "#/cli/args/parse-options";
+import { parseOptions, uuidOption } from "#/cli/args/parse-options";
 import { assertWritable } from "#/cli/args/readonly-guard";
 import { CLIError } from "#/cli/errors/errors";
 import { loadAccessToken } from "#/cli/platform/context";
@@ -14,8 +14,8 @@ import type { OperatorClient } from "#/cli/platform/client";
 
 // strip unknown keys
 const deleteFolderOptionsSchema = z.object({
-  organizationId: z.uuid({ message: "organization-id must be a valid UUID" }),
-  folderId: z.uuid({ message: "folder-id must be a valid UUID" }),
+  organizationId: uuidOption("organizationId", "organization-id"),
+  folderId: uuidOption("folderId", "folder-id"),
 });
 
 export type DeleteFolderOptions = z.input<typeof deleteFolderOptionsSchema>;

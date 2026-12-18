@@ -28,6 +28,7 @@ import { MANAGED_RESOURCES, managedResourceRef } from "#/cli/deploy/managed-reso
 import { planPipeline } from "#/cli/deploy/resolver";
 import { assertResourcesNotInUse } from "#/cli/deploy/resources-in-use";
 import { planSecretManager } from "#/cli/deploy/secret-manager";
+import { deploySignal, withDeploySignal } from "#/cli/deploy/signal";
 import {
   assertStaticWebsiteDeletesNotOffered,
   planStaticWebsite,
@@ -53,6 +54,12 @@ export interface RemoveOptions {
   workspaceId?: string | undefined;
   profile?: string | undefined;
   configPath?: string | undefined;
+  /**
+   * Stops the removal before it starts deleting, rejecting with the signal's reason. Once it
+   * deletes, it stops only while it waits for another deploy's secrets state file lock. A wait
+   * for the CLI's config file stops at once; a request in flight finishes first.
+   */
+  signal?: AbortSignal | undefined;
 }
 
 /** What {@link remove} removed. */
@@ -126,6 +133,7 @@ async function loadOptions(deps: CliDeps, options?: RemoveOptions) {
   const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options?.profile,
     workspaceId: options?.workspaceId,
+    signal: options?.signal,
   });
   const config = await resolveRemoveConfigId(loaded.config);
   const application = defineApplication({ config });
@@ -254,6 +262,7 @@ async function execRemove(
     await confirm({ removed, lines: deletions.flatMap(({ changeSet }) => changeSet.lines()) });
   }
 
+  deploySignal()?.throwIfAborted();
   await applyRemovalPlans(client, plans);
 
   return { changed: true, ...result };
@@ -290,11 +299,15 @@ async function runRemove(
   options: RemoveOptions | undefined,
   adapter: RemoveAdapter = {},
 ): Promise<RemoveResult> {
-  return withCollectedWarnings(async () => {
-    const { client, workspaceId, application, config } = await loadOptions(deps, options);
-    adapter.onLoaded?.(application);
-    return execRemove(client, workspaceId, application, config, adapter.confirm);
-  });
+  const signal = options?.signal;
+  signal?.throwIfAborted();
+  return withCollectedWarnings(() =>
+    withDeploySignal(signal, async () => {
+      const { client, workspaceId, application, config } = await loadOptions(deps, options);
+      adapter.onLoaded?.(application);
+      return execRemove(client, workspaceId, application, config, adapter.confirm);
+    }),
+  );
 }
 
 export const removeCommand = defineAppCommand({

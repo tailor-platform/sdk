@@ -85,6 +85,7 @@ import {
   writeMetadataLabelsDroppingOnAppLabels,
 } from "../label";
 import { reportDeployProgress } from "../progress";
+import { deploySignal, isDeployAbortReason } from "../signal";
 import {
   assertMigrationSkipSteps,
   formatMigrationSkipSteps,
@@ -95,6 +96,7 @@ import { ScriptRunTimer, type MaintenanceTimeline } from "./migration-timing";
 import {
   executeMigrationAsWorkflow,
   executeMigrationStepsAsWorkflow,
+  formatMigrationExecutionsHint,
   migrationStepRunnerName,
   migrationWorkflowResourceName,
   removeMigrationWorkflowResources,
@@ -335,7 +337,7 @@ export async function detectPendingMigrations(
 /** Receives a migration run's progress for reporting and timing. */
 interface MigrationRunReporter {
   onRunEvent: (event: MigrationRunEvent) => void;
-  onProgress: (completedSteps: number, totalSteps: number) => void;
+  onStepsCompleted: (completedSteps: number, totalSteps: number) => void;
 }
 
 interface RunStatus {
@@ -409,7 +411,7 @@ function reportMigrationRun(
         lastStatus = key;
       }
     },
-    onProgress: (completed, total) => {
+    onStepsCompleted: (completed, total) => {
       steps = { completed, total };
       reportUpdate(performance.now());
     },
@@ -585,6 +587,7 @@ async function executeSingleMigration(
           kind: "main",
         }),
       onRunEvent: reporter.onRunEvent,
+      signal: deploySignal(),
     });
   } catch (error) {
     const failure =
@@ -935,7 +938,7 @@ function partiallyAppliedError(
     "completedSteps" | "failedSteps" | "executionId" | "runEnded" | "canceled"
   >,
   cause: unknown,
-  maintenanceMode: boolean,
+  options: Pick<MigrationExecutionOptions, "maintenanceMode" | "commandContext">,
 ): Error {
   const migrationLabel = `${migration.namespace}/${formatMigrationNumber(migration.number)}`;
   const failed = result.failedSteps.length > 0 ? ` at ${result.failedSteps.join(", ")}` : "";
@@ -951,11 +954,15 @@ function partiallyAppliedError(
     suggestion: withMaintenanceModeNote(
       isCLIError(cause) && cause.suggestion
         ? cause.suggestion
-        : result.canceled
-          ? canceledRunAdvice(migration.namespace, result.completedSteps)
-          : `Fix the failing step in migrate.ts and deploy again; ${COMPLETED_STEPS_ON_RESUME}.`,
+        : isDeployAbortReason(cause)
+          ? `This deploy stopped before running the steps. Deploy again to run them; ${COMPLETED_STEPS_ON_RESUME}.`
+          : result.canceled
+            ? canceledRunAdvice(migration.namespace, result.completedSteps)
+            : result.runEnded === false
+              ? `Run ${formatMigrationExecutionsHint(migration.namespace, migration.number, options.commandContext)} until its execution has finished, then deploy again; ${COMPLETED_STEPS_ON_RESUME}.`
+              : `Fix the failing step in migrate.ts and deploy again; ${COMPLETED_STEPS_ON_RESUME}.`,
       migration.namespace,
-      maintenanceMode,
+      options.maintenanceMode,
     ),
     context: {
       namespace: migration.namespace,
@@ -1090,18 +1097,21 @@ function unreleasedRecordError(
   const command = (subcommand: MigrationSubcommandArgs) =>
     formatNamespaceMigrationHint({ ...commandContext, subcommand, namespace });
   const resolveRollback = formatMigrationResolveHint("rollback", namespace, commandContext);
+  const deployAgain = isDeployAbortReason(cause)
+    ? "deploy again"
+    : "fix the failure and deploy again";
   const next = !record.confirmed
     ? `Whether it is still recorded as in progress could not be confirmed, so its pre-migration schema stays in place. ` +
       `Run ${command(["status"])}: if it reports migration ${number} in progress, ` +
       (record.kind === "main"
-        ? `run ${resolveRollback} to clear the record, then fix the failure and deploy again; `
-        : `fix the failure and deploy again, or run ${resolveRollback} to clear the record without deploying; `) +
+        ? `run ${resolveRollback} to clear the record, then ${deployAgain}; `
+        : `${deployAgain}, or run ${resolveRollback} to clear the record without deploying; `) +
       `otherwise run ${command(["sync", checkpoint])} to return the schema to migration ${checkpoint}, then deploy again.`
     : record.kind === "main"
       ? "Its in-progress record could not be cleared, so its pre-migration schema stays in place, and deploys stop before changing anything until the record is cleared. " +
-        `Run ${resolveRollback} to clear it, then fix the failure and deploy again.`
+        `Run ${resolveRollback} to clear it, then ${deployAgain}.`
       : "Its in-progress record could not be cleared, so its pre-migration schema stays in place and the next deploy runs every step again. " +
-        `Fix the failure and deploy again, or run ${resolveRollback} to clear the record without deploying.`;
+        `${deployAgain.charAt(0).toUpperCase()}${deployAgain.slice(1)}, or run ${resolveRollback} to clear the record without deploying.`;
   const reason = cause instanceof Error ? cause.message : String(cause);
   return CLIError({
     code: "MIGRATION_PARTIALLY_APPLIED",
@@ -1254,8 +1264,9 @@ async function executeStepsMigration(
           kind: "steps",
         });
       },
-      onProgress: reporter.onProgress,
+      onStepsCompleted: reporter.onStepsCompleted,
       onRunEvent: reporter.onRunEvent,
+      signal: deploySignal(),
     });
   } catch (error) {
     if (isCLIError(error) && error.code === "MIGRATION_START_UNCONFIRMED") {
@@ -1268,7 +1279,7 @@ async function executeStepsMigration(
         migration,
         { completedSteps: [], failedSteps: [] },
         error,
-        options.maintenanceMode,
+        options,
       );
     }
     const failure = mayBeRecorded
@@ -1301,7 +1312,7 @@ async function executeStepsMigration(
         migration,
         result,
         result.error ?? "Migration failed",
-        options.maintenanceMode,
+        options,
       ),
     };
   }

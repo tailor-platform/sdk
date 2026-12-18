@@ -59,7 +59,9 @@ export async function listWorkspacesOfUser(
   user: string,
   platformConfig?: PlatformClientConfig,
 ): Promise<WorkspaceInfo[]> {
-  const { accessToken } = await fetchLatestToken(await readPlatformConfig(), user, platformConfig);
+  const { accessToken } = await fetchLatestToken(await readPlatformConfig(), user, {
+    platformConfig,
+  });
   return listWorkspacesWithClient(
     await defaultCliDeps.initOperatorClient(accessToken, platformConfig),
   );

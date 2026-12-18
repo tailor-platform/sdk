@@ -64,4 +64,29 @@ describe("staticwebsite deploy", () => {
       skippedFiles: [],
     });
   });
+
+  test("lists a directory without files under warnings in JSON output", async () => {
+    using tmp = tempDir("staticwebsite-deploy-command-");
+    const deps = siteDeps();
+    using stdout = captureStdout();
+    using _stderr = captureStderr();
+    using _json = jsonMode();
+
+    const result = await runCommand(deployCommand, ["--name", "site", "--dir", tmp.dir], {
+      deps,
+    });
+
+    expect(result.error).toBeUndefined();
+    expect(JSON.parse(stdout.output)).toMatchObject({
+      warnings: [
+        {
+          type: "staticWebsiteFilesNotFound",
+          context: {
+            name: "site",
+            directory: expect.stringContaining("staticwebsite-deploy-command-"),
+          },
+        },
+      ],
+    });
+  });
 });

@@ -21,7 +21,7 @@ vi.mock("#/cli/tailordb/migrate/bundler", () => ({
 interface StepsRunOptions {
   notify: (level: "info" | "warn", message: string, suggestion?: string) => void;
   onRunEvent: (event: MigrationRunEvent) => void;
-  onProgress: (completed: number, total: number) => void;
+  onStepsCompleted: (completed: number, total: number) => void;
 }
 
 vi.mock("./migration-workflow", () => ({
@@ -42,7 +42,7 @@ vi.mock("./migration-workflow", () => ({
       } as never,
     });
     options.onRunEvent({ type: "running", at: 3_000 });
-    options.onProgress(1, 2);
+    options.onStepsCompleted(1, 2);
     options.onRunEvent({ type: "unknown", at: 4_000 });
     options.notify("warn", "Every step runs again.", "Pass --migration-skip-steps.");
     options.onRunEvent({ type: "finished", at: 5_000, scriptStarted: true });

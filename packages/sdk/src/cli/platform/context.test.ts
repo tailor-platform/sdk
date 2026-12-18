@@ -2,10 +2,20 @@ import * as fs from "node:fs";
 import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { parseYAML, stringifyYAML } from "confbox";
 import * as path from "pathe";
-import { afterEach, aroundEach, beforeEach, describe, expect, test, vi } from "vitest";
+import {
+  afterEach,
+  aroundEach,
+  beforeEach,
+  describe,
+  expect,
+  onTestFinished,
+  test,
+  vi,
+} from "vitest";
 import { getErrorDiagnostics } from "#/cli/errors/error-diagnostics";
 import { errorToJson } from "#/cli/errors/error-json";
 import { isCLIError } from "#/cli/errors/errors";
+import { collectWarnings, resetPrintedWarnings } from "#/cli/errors/warnings";
 import { writeHeldConfigLock } from "#/cli/test-helpers/config-lock";
 import { invalidYAMLPlatformConfig, storedTokenMarker } from "#/cli/test-helpers/platform-config";
 import { tempPlatformConfigDirForTest } from "#/cli/test-helpers/platform-config-dir";
@@ -31,11 +41,19 @@ import {
   platformConfigExists,
 } from "./context";
 import { isKeyringAvailable, resetKeyringState } from "./token-store";
+import type * as ArgsModule from "#/cli/args/args";
 import type * as ClientModule from "./client";
 
 const keyringPasswords = vi.hoisted(() => new Map<string, string>());
 const keyringSetPasswordFailure = vi.hoisted(() => ({ error: undefined as Error | undefined }));
 const keyringGetPassword = vi.hoisted(() => vi.fn<(key: string) => string | null>());
+const keyringModuleFailure = vi.hoisted(() => ({ error: undefined as Error | undefined }));
+const commandRun = vi.hoisted(() => ({ argsApplied: false }));
+
+vi.mock("#/cli/args/args", async (importOriginal) => ({
+  ...(await importOriginal<typeof ArgsModule>()),
+  globalArgsApplied: () => commandRun.argsApplied,
+}));
 
 let configDir: string;
 
@@ -45,23 +63,31 @@ aroundEach(async (runTest) => {
 });
 
 vi.mock("@napi-rs/keyring", () => ({
-  Entry: class {
-    private key: string;
-    constructor(service: string, account: string) {
-      this.key = `${service}:${account}`;
-    }
-    setPassword(password: string) {
-      if (keyringSetPasswordFailure.error) throw keyringSetPasswordFailure.error;
-      keyringPasswords.set(this.key, password);
-    }
-    getPassword(): string | null {
-      return keyringGetPassword(this.key);
-    }
-    deletePassword() {
-      keyringPasswords.delete(this.key);
-    }
+  get Entry() {
+    if (keyringModuleFailure.error) throw keyringModuleFailure.error;
+    return KeyringEntry;
   },
 }));
+
+const KeyringEntry = vi.hoisted(
+  () =>
+    class {
+      private key: string;
+      constructor(service: string, account: string) {
+        this.key = `${service}:${account}`;
+      }
+      setPassword(password: string) {
+        if (keyringSetPasswordFailure.error) throw keyringSetPasswordFailure.error;
+        keyringPasswords.set(this.key, password);
+      }
+      getPassword(): string | null {
+        return keyringGetPassword(this.key);
+      }
+      deletePassword() {
+        keyringPasswords.delete(this.key);
+      }
+    },
+);
 
 const clientMocks = vi.hoisted(() => ({
   fetchUserInfo: vi.fn(),
@@ -119,6 +145,10 @@ beforeEach(() => {
   clientMocks.refreshToken.mockReset();
   keyringPasswords.clear();
   keyringSetPasswordFailure.error = undefined;
+  keyringModuleFailure.error = undefined;
+  resetKeyringState();
+  resetPrintedWarnings();
+  commandRun.argsApplied = false;
   keyringGetPassword.mockReset();
   keyringGetPassword.mockImplementation((key) => keyringPasswords.get(key) ?? null);
 });
@@ -1219,7 +1249,11 @@ describe("loadAccessToken", () => {
       });
     });
 
-    test("logs when refresh updates the stored user email", async () => {
+    test.each([
+      { run: "a tailor command", argsApplied: true, info: 1 },
+      { run: "a programmatic call", argsApplied: false, info: 0 },
+    ])("says that refresh updated the stored user email in $run", async ({ argsApplied, info }) => {
+      commandRun.argsApplied = argsApplied;
       clientMocks.refreshToken.mockResolvedValue({
         accessToken: "new-access-token",
         refreshToken: "new-refresh-token",
@@ -1250,9 +1284,12 @@ describe("loadAccessToken", () => {
 
       await fetchLatestToken(config, "platform-user-sub");
 
-      expect(infoSpy).toHaveBeenCalledWith(
-        'Updated local user email from "old@example.com" to "new@example.com".',
-      );
+      expect(
+        infoSpy.mock.calls.filter(
+          ([message]) =>
+            message === 'Updated local user email from "old@example.com" to "new@example.com".',
+        ),
+      ).toHaveLength(info);
       expect(config.users["platform-user-sub"]?.email).toBe("new@example.com");
     });
 
@@ -1504,6 +1541,82 @@ describe("loadAccessToken", () => {
       expect(clientMocks.refreshToken).not.toHaveBeenCalled();
     });
 
+    test("sends no refresh for a signal that already aborted, when no process holds the config lock", async () => {
+      writeFileUser({
+        access_token: "expired-access",
+        refresh_token: "refresh-0",
+        token_expires_at: pastDate,
+      });
+      rotateRefreshTokens("refresh-0");
+      const reason = new Error("stop");
+
+      await expect(loadAccessToken({ signal: AbortSignal.abort(reason) })).rejects.toBe(reason);
+      await settleCredentialRefreshes();
+      expect(clientMocks.refreshToken).not.toHaveBeenCalled();
+    });
+
+    test("stops waiting for a process holding the config lock when the signal aborts, refreshing nothing", async () => {
+      writeFileUser({
+        access_token: "expired-access",
+        refresh_token: "refresh-0",
+        token_expires_at: pastDate,
+      });
+      const heldLock = lockPath;
+      writeHeldConfigLock(heldLock);
+      const controller = new AbortController();
+      const reason = new Error("stop");
+      setTimeout(() => controller.abort(reason), 50);
+      const release = setTimeout(() => fs.rmSync(heldLock, { force: true }), 400);
+      onTestFinished(() => clearTimeout(release));
+      rotateRefreshTokens("refresh-0");
+
+      await expect(loadAccessToken({ signal: controller.signal })).rejects.toBe(reason);
+      await expect(
+        Promise.race([
+          settleCredentialRefreshes().then(() => "settled"),
+          new Promise((resolve) => setTimeout(() => resolve("still waiting for the lock"), 150)),
+        ]),
+      ).resolves.toBe("settled");
+      expect(clientMocks.refreshToken).not.toHaveBeenCalled();
+    });
+
+    test("stops the caller once the refresh is sent, and still stores the refreshed token for settleCredentialRefreshes()", async () => {
+      writeFileUser({
+        access_token: "expired-access",
+        refresh_token: "refresh-0",
+        token_expires_at: pastDate,
+      });
+      let respond: () => void = () => {};
+      clientMocks.refreshToken.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            respond = () =>
+              resolve({
+                accessToken: "access-1",
+                refreshToken: "refresh-1",
+                expiresAt: Date.now() + 3600 * 1000,
+              });
+          }),
+      );
+      const controller = new AbortController();
+      const reason = new Error("stop");
+
+      const loading = loadAccessToken({ signal: controller.signal });
+      await vi.waitFor(() => expect(clientMocks.refreshToken).toHaveBeenCalledTimes(1));
+      controller.abort(reason);
+      await expect(loading).rejects.toBe(reason);
+
+      const settleController = new AbortController();
+      settleController.abort(reason);
+      await expect(settleCredentialRefreshes({ signal: settleController.signal })).rejects.toBe(
+        reason,
+      );
+      respond();
+      await settleCredentialRefreshes();
+      await expect(loadAccessToken()).resolves.toBe("access-1");
+      expect(clientMocks.refreshToken).toHaveBeenCalledTimes(1);
+    });
+
     test("keeps a token that expires within five minutes while another process holds the lock", async () => {
       writeFileUser({
         access_token: "expiring-access",
@@ -1535,6 +1648,57 @@ describe("loadAccessToken", () => {
       await expect(loadAccessToken()).resolves.toBe("fresh-access");
       expect(clientMocks.refreshToken).not.toHaveBeenCalled();
     });
+
+    test.each([
+      {
+        type: "keyringUnavailable",
+        breakKeyring: () => {
+          keyringModuleFailure.error = new Error("no keyring");
+        },
+        printed: "System keyring is not available",
+      },
+      {
+        type: "keyringStoreFailed",
+        breakKeyring: () => {
+          keyringSetPasswordFailure.error = new Error("keyring denied");
+        },
+        printed: "System keyring failed to store credentials",
+      },
+    ])(
+      "returns $type to the call that stored the refreshed tokens in the config file",
+      async ({ type, breakKeyring, printed }) => {
+        breakKeyring();
+        writePlatformConfig({
+          version: 3,
+          min_sdk_version: "2.0.0",
+          users: {
+            "platform-user-sub": {
+              storage: "file",
+              access_token: "expired-access",
+              refresh_token: "refresh-0",
+              token_expires_at: pastDate,
+              email: "user@example.com",
+            },
+          },
+          profiles: {},
+          current_user: "platform-user-sub",
+        });
+        rotateRefreshTokens("refresh-0");
+        clientMocks.fetchUserInfo.mockResolvedValue({
+          sub: "platform-user-sub",
+          email: "user@example.com",
+        });
+        using warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
+
+        const { value, warnings } = await collectWarnings(() => loadAccessToken());
+
+        expect(value).toBe("access-1");
+        expect(warnings).toEqual([expect.objectContaining({ type })]);
+        expect(
+          warnSpy.mock.calls.filter(([message]) => String(message).includes(printed)),
+        ).toHaveLength(1);
+      },
+    );
 
     test("warns once about a keyring that rejects the refreshed tokens", async () => {
       keyringSetPasswordFailure.error = new Error("keyring denied");
@@ -1979,10 +2143,21 @@ describe("newer config version notice", () => {
     });
     using warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
 
-    await readPlatformConfig();
-    await readPlatformConfig();
+    const first = await collectWarnings(() => readPlatformConfig());
+    const second = await collectWarnings(() => readPlatformConfig());
 
     expect(warnSpy).toHaveBeenCalledTimes(1);
+    expect([first.warnings, second.warnings]).toEqual([
+      [
+        {
+          type: "newerConfigVersionAvailable",
+          message: "A newer config version (4) is available.",
+          suggestion: "Update your SDK to >= 999.0.0: pnpm update @tailor-platform/sdk",
+          context: { latestVersion: 4, latestMinSdkVersion: "999.0.0" },
+        },
+      ],
+      [expect.objectContaining({ type: "newerConfigVersionAvailable" })],
+    ]);
   });
 });
 

@@ -6,6 +6,7 @@ import {
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { assertDefined } from "#/utils/assert";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { writeMetadataLabelsDirect } from "../label";
 import {
@@ -488,6 +489,50 @@ describe("executeMigrationStepsAsWorkflow", () => {
     expect(calls.slice(calls.indexOf("startWorkflow"))).not.toContain("deleteWorkflow");
   });
 
+  test("stops waiting for the run when the signal aborts, as a lost run whose steps may have committed", async () => {
+    const { client, calls } = createStepsClient({
+      run: {
+        statuses: [WorkflowExecution_Status.RUNNING, WorkflowExecution_Status.SUCCESS],
+        jobs: ALL_STEPS_SUCCEEDED,
+      },
+    });
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    const poll = assertDefined(client.getWorkflowExecution.getMockImplementation(), "poll mock");
+    client.getWorkflowExecution.mockImplementation(async (...args) => {
+      controller.abort(reason);
+      return await poll(...args);
+    });
+
+    const result = await run(client, { signal: controller.signal });
+
+    expect(result).toMatchObject({
+      success: false,
+      stepsMayHaveCommitted: true,
+      runEnded: false,
+      executionId: "exec-new",
+    });
+    expect(client.getWorkflowExecution).toHaveBeenCalledTimes(1);
+    expect(calls.slice(calls.indexOf("startWorkflow"))).not.toContain("deleteWorkflow");
+  });
+
+  test("starts no run when the signal aborts while it creates the workflow, removing what it created", async () => {
+    const { client, calls } = createStepsClient({
+      run: { statuses: [WorkflowExecution_Status.SUCCESS], jobs: ALL_STEPS_SUCCEEDED },
+    });
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    const create = assertDefined(client.createWorkflow.getMockImplementation(), "create mock");
+    client.createWorkflow.mockImplementation(async (...args) => {
+      controller.abort(reason);
+      return await create(...args);
+    });
+
+    await expect(run(client, { signal: controller.signal })).rejects.toBe(reason);
+    expect(client.startWorkflow).not.toHaveBeenCalled();
+    expect(calls.slice(calls.indexOf("createWorkflow"))).toContain("deleteWorkflow");
+  });
+
   test("keeps waiting while the run reports no status yet", async () => {
     const { client } = createStepsClient({
       run: {
@@ -531,11 +576,11 @@ describe("executeMigrationStepsAsWorkflow", () => {
     client.getWorkflowExecution.mockRejectedValueOnce(
       new ConnectError("unavailable", Code.Unavailable),
     );
-    const onProgress = vi.fn();
+    const onStepsCompleted = vi.fn();
 
-    await run(client, { onProgress });
+    await run(client, { onStepsCompleted });
 
-    expect(onProgress.mock.calls).toEqual([
+    expect(onStepsCompleted.mock.calls).toEqual([
       [1, ORDER.length],
       [1, ORDER.length],
     ]);
@@ -723,6 +768,29 @@ describe("executeMigrationStepsAsWorkflow", () => {
       expect(logged).toEqual([MIGRATION_SCRIPT_STARTED_LOG]);
     });
 
+    test("resumes nothing when the signal aborts while it uploads the script", async () => {
+      const { client } = createStepsClient({
+        existingWorkflow: { id: "wf-old", plan: migrationPlanFingerprint(ORDER) },
+        listed: [failedRun],
+        run: { statuses: [WorkflowExecution_Status.SUCCESS], jobs: ALL_STEPS_SUCCEEDED },
+      });
+      const controller = new AbortController();
+      const reason = new Error("stop");
+      const upload = assertDefined(
+        client.updateFunctionRegistry.getMockImplementation(),
+        "upload mock",
+      );
+      client.updateFunctionRegistry.mockImplementation(async (...args) => {
+        controller.abort(reason);
+        return await upload(...args);
+      });
+
+      await expect(
+        run(client, { inProgress: { executionId: "exec-old" }, signal: controller.signal }),
+      ).rejects.toBe(reason);
+      expect(client.resumeWorkflowExecution).not.toHaveBeenCalled();
+    });
+
     test("finds the run by name when its execution id was never recorded", async () => {
       const { client } = createStepsClient({
         existingWorkflow: { id: "wf-old", plan: migrationPlanFingerprint(ORDER) },
@@ -875,6 +943,60 @@ describe("executeMigrationStepsAsWorkflow", () => {
         expect(result).toMatchObject({ success: true, executionId: "exec-new" });
         expect(client.startWorkflow).toHaveBeenCalledOnce();
         expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("every step runs again"));
+      },
+    );
+
+    test.each([
+      {
+        stop: "the signal aborts",
+        poll: (controller: AbortController) => async () => {
+          controller.abort(new Error("stop"));
+          return {
+            execution: {
+              id: "exec-old",
+              status: WorkflowExecution_Status.RUNNING,
+              jobExecutions: [],
+            },
+          };
+        },
+      },
+      {
+        stop: "polling it fails",
+        poll: () => async () => {
+          throw new ConnectError("lost", Code.Internal);
+        },
+      },
+    ])(
+      "starts no other run when $stop while it waits for an earlier active run whose steps changed",
+      async ({ poll }) => {
+        const { client, calls } = createStepsClient({
+          existingWorkflow: { id: "wf-old", plan: migrationPlanFingerprint(["backfillUser"]) },
+          listed: [{ id: "exec-old", status: WorkflowExecution_Status.SUCCESS }],
+          run: { statuses: [WorkflowExecution_Status.SUCCESS], jobs: ALL_STEPS_SUCCEEDED },
+        });
+        const controller = new AbortController();
+        client.getWorkflowExecution.mockImplementationOnce(async () => ({
+          execution: {
+            id: "exec-old",
+            status: WorkflowExecution_Status.RUNNING,
+            jobExecutions: [],
+          },
+        }));
+        client.getWorkflowExecution.mockImplementationOnce(poll(controller));
+
+        const result = await run(client, {
+          inProgress: { executionId: "exec-old" },
+          signal: controller.signal,
+        });
+
+        expect(result).toMatchObject({
+          success: false,
+          runEnded: false,
+          stepsMayHaveCommitted: true,
+          executionId: "exec-old",
+        });
+        expect(client.startWorkflow).not.toHaveBeenCalled();
+        expect(calls).not.toContain("deleteWorkflow");
       },
     );
 

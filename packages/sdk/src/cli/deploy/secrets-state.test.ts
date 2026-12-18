@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import {
   getSecretsStatePath,
   hashValue,
@@ -320,6 +320,56 @@ describe("withSecretsStateLock", () => {
 
     rmSync(lockPath, { recursive: true });
     await expect(pending).resolves.toBe("done");
+  });
+
+  test("takes a lock nothing holds even after the signal aborted, also once callers that overlapped finished", async () => {
+    const aborted = AbortSignal.abort(new Error("stop"));
+    await expect(withSecretsStateLock(scopeA, async () => "first", aborted)).resolves.toBe("first");
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const holding = withSecretsStateLock(scopeA, () => gate);
+    const queued = withSecretsStateLock(scopeA, async () => "queued");
+    release();
+    await Promise.all([holding, queued]);
+
+    await expect(withSecretsStateLock(scopeA, async () => "after", aborted)).resolves.toBe("after");
+  });
+
+  test("stops waiting for a lock another process holds when the signal aborts", async () => {
+    const lockPath = lockPathFor(scopeA);
+    mkdirSync(lockPath, { recursive: true });
+    writeFileSync(
+      path.join(lockPath, "owner.json"),
+      JSON.stringify({ pid: 12345, token: "other" }),
+    );
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    setTimeout(() => controller.abort(reason), 50);
+    const release = setTimeout(() => rmSync(lockPath, { recursive: true, force: true }), 400);
+    onTestFinished(() => clearTimeout(release));
+    const fn = vi.fn().mockResolvedValue("done");
+
+    await expect(withSecretsStateLock(scopeA, fn, controller.signal)).rejects.toBe(reason);
+    expect(fn).not.toHaveBeenCalled();
+  });
+
+  test("stops waiting behind a holder in this process when the signal aborts, and the holder's release lets a later caller in", async () => {
+    let releaseFirst: () => void = () => {};
+    const firstGate = new Promise<void>((resolve) => (releaseFirst = resolve));
+    const first = withSecretsStateLock(scopeA, () => firstGate);
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    const abortedFn = vi.fn().mockResolvedValue("aborted");
+    const aborted = withSecretsStateLock(scopeA, abortedFn, controller.signal);
+    setTimeout(() => controller.abort(reason), 20);
+    const release = setTimeout(releaseFirst, 400);
+    onTestFinished(() => clearTimeout(release));
+
+    await expect(aborted).rejects.toBe(reason);
+    releaseFirst();
+    await first;
+    await expect(withSecretsStateLock(scopeA, async () => "later")).resolves.toBe("later");
+    expect(abortedFn).not.toHaveBeenCalled();
   });
 
   test("names the lock directory when another holder keeps the lock past the timeout", async () => {

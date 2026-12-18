@@ -1,5 +1,6 @@
 import { colorizeFunctionExecutionStatus } from "#/cli/function/function-execution";
 import { logger } from "#/cli/ui/logger";
+import { guardProgressListener } from "#/cli/ui/progress-listener";
 import { spinner } from "#/cli/ui/spinner";
 import { printExecutionWarnings } from "#/cli/workflow/executions";
 import {
@@ -71,7 +72,7 @@ async function renderingExecutorJobWatch<Result extends ExecutorJobWatchOutcome>
         else sp.start(`Waiting for function execution ${event.executionId}...`);
         break;
       case "workflow":
-        workflow?.onProgress(event.event);
+        workflow?.render(event.event);
         break;
       default:
         event satisfies never;
@@ -110,17 +111,13 @@ export async function renderExecutorJobWatchOnRequest<Result extends ExecutorJob
     onProgress: ((event: ExecutorJobWatchProgressEvent) => void) | undefined,
   ) => Promise<Result>,
 ): Promise<Result> {
-  const { showProgress, onProgress } = options;
-  if (!showProgress) return await run(onProgress);
+  if (!options.showProgress) return await run(options.onProgress);
+  const onProgress = guardProgressListener(options.onProgress);
   return await renderingExecutorJobWatch((render) =>
-    run(
-      onProgress
-        ? (event) => {
-            render(event);
-            return onProgress(event);
-          }
-        : render,
-    ),
+    run((event) => {
+      render(event);
+      onProgress(event);
+    }),
   );
 }
 

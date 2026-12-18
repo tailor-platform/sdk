@@ -26,7 +26,7 @@ import {
   formatRemoteVerificationResults,
   locateRemoteCheckpoint,
   logRebaselinePendingGuidance,
-  logRemoteDriftGuidance,
+  remoteDriftGuidance,
   missingCheckpointRecoveryHints,
   unsetCheckpointDriftHints,
   verifyRemoteSchema,
@@ -499,11 +499,20 @@ export async function validateAndDetectMigrations(
         logger.error("Remote schema drift detected:");
         logger.log(formatRemoteVerificationResults(remoteVerificationResults));
         logger.newline();
-        logRemoteDriftGuidance(commandContext, remoteVerificationResults);
+        const guidance = remoteDriftGuidance(commandContext, remoteVerificationResults);
         throw CLIError({
           code: "MIGRATION_REMOTE_DRIFT",
           message: "Remote schema verification failed",
+          ...(guidance
+            ? {
+                details: [
+                  "This may indicate:",
+                  ...guidance.causes.map((cause) => `  - ${cause}`),
+                ].join("\n"),
+              }
+            : {}),
           suggestion: [
+            ...(guidance?.remedies ?? []),
             ...unsetCheckpointDriftHints(remoteVerificationResults, commandContext),
             "Use `schemaCheck: false` / `--no-schema-check` to skip this check (not recommended).",
           ].join("\n"),

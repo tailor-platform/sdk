@@ -225,6 +225,7 @@ async function loadOptions(
 
   const accessToken = await loadAccessToken({
     profile: validated.profile,
+    signal,
   });
   const client = await deps.initOperatorClient(accessToken);
   const workspaceId = await loadWorkspaceId({
