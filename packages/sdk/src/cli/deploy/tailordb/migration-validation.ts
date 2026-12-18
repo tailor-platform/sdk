@@ -62,6 +62,8 @@ import type {
 import type { JsonValue } from "type-fest";
 
 export type ValidateAndDetectResult = {
+  /** Script sources from the migration history checked against the local schema. */
+  checkedScriptSources?: ReadonlyMap<string, Record<string, TailorDBSnapshotType>>;
   pendingMigrations: PendingMigration[];
   checkpointRepairs: MigrationCheckpointRepair[];
   namespacesWithMigrations: NamespaceWithMigrations[];
@@ -400,6 +402,7 @@ export async function validateAndDetectMigrations(
   let inProgress: InProgressValidation = { inProgressMigrations: {}, staleInProgress: [] };
   const repairedStates = new Map<string, RemoteMigrationState>();
   const migrationHistoryIds = Object.create(null) as Record<string, string | null>;
+  const checkedScriptSources = new Map<string, Record<string, TailorDBSnapshotType>>();
   const rebaselines = new Map<string, RebaselineMarker | undefined>();
   const checkpoints = new Map<string, ExpectedMigrationCheckpoint>();
   const maintenanceModeCheckpoints = Object.create(null) as Record<string, number>;
@@ -410,7 +413,9 @@ export async function validateAndDetectMigrations(
     // Validate migration file integrity (sequential numbers, no gaps, no duplicates)
     for (const { namespace, migrationsDir } of namespacesWithMigrations) {
       assertValidMigrationFiles(migrationsDir, namespace, config.path);
-      const rebaseline = reconstructSnapshotFromMigrations(migrationsDir)?.rebaseline;
+      const snapshot = reconstructSnapshotFromMigrations(migrationsDir);
+      if (snapshot && !noSchemaCheck) checkedScriptSources.set(namespace, snapshot.tables);
+      const rebaseline = snapshot?.rebaseline;
       rebaselines.set(namespace, rebaseline);
       migrationHistoryIds[namespace] = rebaseline?.historyId ?? null;
     }
@@ -592,6 +597,7 @@ export async function validateAndDetectMigrations(
   }
 
   return {
+    ...(checkedScriptSources.size > 0 && { checkedScriptSources }),
     pendingMigrations,
     checkpointRepairs,
     namespacesWithMigrations,
