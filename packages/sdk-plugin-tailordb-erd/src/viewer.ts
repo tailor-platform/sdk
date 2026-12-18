@@ -81,9 +81,9 @@ export function buildViewerHtml(options: BuildViewerHtmlOptions): string {
   }
 
   const dataBlocks = [
-    "loadError" in options
-      ? jsonDataBlock("erd-load-error", options.loadError)
-      : jsonDataBlock("erd-schema", options.schema),
+    options.loadError === undefined
+      ? jsonDataBlock("erd-schema", options.schema)
+      : jsonDataBlock("erd-load-error", options.loadError),
     jsonDataBlock("erd-relation-kinds", relationKindByType),
     ...(options.currentSchema === undefined
       ? []

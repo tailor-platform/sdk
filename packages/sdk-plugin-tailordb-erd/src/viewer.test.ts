@@ -295,7 +295,7 @@ describe("buildViewerHtml", () => {
     },
   );
 
-  test("shows a load error without loading the page again, and Reload schema then shows the schema", async () => {
+  test("shows a load error without loading the page again, ignores the search box, and Reload schema then shows the schema", async () => {
     const served = servedPage(buildViewerHtml({ schema: buildSchema({ revision: "next" }) }));
     const { context, element } = loadViewer(
       inStudio(buildViewerHtml({ loadError: "export failed: </script>" }), {
@@ -304,6 +304,9 @@ describe("buildViewerHtml", () => {
       served.fetch,
     );
     const message = element("empty-state");
+    const search = element("search");
+    search.props.value = "order";
+    search.listeners.get("input")!();
     const onLoad = {
       requests: served.requests.length,
       title: element("erd-title").props.textContent,
@@ -327,16 +330,9 @@ describe("buildViewerHtml", () => {
     expect({
       shown: vm.runInContext("schema.revision", context),
       failed: message.classes.has("load-error"),
+      messageHidden: message.props.hidden,
       status: element("status").props.textContent,
-    }).toEqual({ shown: "next", failed: false, status: "Schema loaded" });
-  });
-
-  test("ignores the search box while the page shows a load error", () => {
-    const { element } = loadViewer(buildViewerHtml({ loadError: "export failed" }));
-    const search = element("search");
-    search.props.value = "order";
-
-    expect(() => search.listeners.get("input")!()).not.toThrow();
+    }).toEqual({ shown: "next", failed: false, messageHidden: true, status: "Schema loaded" });
   });
 
   test.each([
