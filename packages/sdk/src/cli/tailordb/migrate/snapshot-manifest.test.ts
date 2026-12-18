@@ -40,6 +40,25 @@ describe("snapshot-manifest", () => {
   }
 
   describe("generateTailorDBTypeManifestFromSnapshot", () => {
+    test("keeps the checked migration's script hash when the loader prints different whitespace", () => {
+      const recorded = createTestSnapshotType("User", {
+        typeHookExpr: { create: "(({ input })=>({ name: input.name }))({ input: _input })" },
+      });
+      const local = createTestSnapshotType("User", {
+        typeHookExpr: { create: "(({ input }) => ({ name: input.name }))({ input: _input })" },
+      });
+      const deployed = generateTailorDBTypeManifestFromSnapshot(recorded);
+      expect(generateTailorDBTypeManifestFromSnapshot(local).schema?.typeHook).not.toEqual(
+        deployed.schema?.typeHook,
+      );
+      const planned = generateTailorDBTypeManifestFromSnapshot(local, {
+        checkedScriptSource: recorded,
+        subscribed: true,
+      });
+      expect(planned.schema?.typeHook).toEqual(deployed.schema?.typeHook);
+      expect(planned.schema?.settings?.publishRecordEvents).toBe(true);
+    });
+
     test("generates basic type manifest with required fields", () => {
       const snapshotType = createTestSnapshotType("User", {
         fields: {
