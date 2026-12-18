@@ -371,7 +371,7 @@ describe("startFunctionRunWatch", () => {
     await start();
     await vi.waitFor(() => expect(watcher.add).toHaveBeenCalledWith([helper]));
     expect(watch).toHaveBeenCalledWith(
-      expect.arrayContaining([fnPath, argFileFrom(stderr.output)]),
+      expect.arrayContaining([fs.realpathSync(fnPath), argFileFrom(stderr.output)]),
       expect.anything(),
     );
 
@@ -1119,7 +1119,10 @@ describe("startFunctionRunWatch", () => {
         expect.objectContaining({ code: "export const main = () => 1;" }),
       ),
     );
-    expect(watch).toHaveBeenCalledWith(expect.arrayContaining([jsPath]), expect.anything());
+    expect(watch).toHaveBeenCalledWith(
+      expect.arrayContaining([fs.realpathSync(jsPath)]),
+      expect.anything(),
+    );
 
     fs.writeFileSync(jsPath, "export const main = () => 2;");
     watcher.emit("change", jsPath);
