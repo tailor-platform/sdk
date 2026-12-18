@@ -50,6 +50,7 @@ export async function apiCall(options: ApiCallOptions): Promise<ApiCallResult> {
 
   const url = new URL(endpointPath, getPlatformBaseUrl(platformConfig));
   const read = isReadEndpoint(endpointPath);
+  const ua = await userAgent();
   options.signal?.throwIfAborted();
 
   const response = await fetch(url.toString(), {
@@ -57,7 +58,7 @@ export async function apiCall(options: ApiCallOptions): Promise<ApiCallResult> {
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${accessToken}`,
-      "User-Agent": await userAgent(),
+      "User-Agent": ua,
     },
     body: options.body ?? "{}",
     ...(read && { signal: options.signal }),
