@@ -1,3 +1,4 @@
+import * as vm from "node:vm";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { ExecutorExecutorSchema } from "@tailor-platform/tailor-proto/executor_resource_pb";
@@ -330,10 +331,11 @@ describe("planExecutor", () => {
     });
 
     test.each([
-      ["false", false, "false"],
-      ["zero", 0, "0"],
-      ["empty string", "", '""'],
-    ])("preserves %s workflow args", async (_description, args, expectedExpression) => {
+      ["false", false],
+      ["zero", 0],
+      ["empty string", ""],
+      ["object", { reportType: "summary" }],
+    ])("preserves %s workflow args", async (_description, args) => {
       const executor = createMockExecutor("workflow-executor");
       executor.operation = {
         kind: "workflow",
@@ -349,7 +351,7 @@ describe("planExecutor", () => {
         throw new Error("Expected workflow target config");
       }
 
-      expect(targetConfig.value.variables?.expr).toBe(expectedExpression);
+      expect(vm.runInNewContext(targetConfig.value.variables?.expr ?? "")).toEqual(args);
     });
 
     test.each([

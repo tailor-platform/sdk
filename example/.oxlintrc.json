@@ -4,10 +4,8 @@
   "plugins": [],
   "ignorePatterns": [
     ".tailor/",
-    "generated-perf",
     "generated/",
     "migrations",
-    "scripts/perf",
     "seed",
     "tests/fixtures/",
     "tests/migration-fixtures/"
@@ -44,7 +42,7 @@
   },
   "overrides": [
     {
-      "files": ["**/*.ts", "tsdown.config.ts", "vitest.config.ts"],
+      "files": ["**/*.ts"],
       "rules": {
         "no-unused-vars": [
           "error",

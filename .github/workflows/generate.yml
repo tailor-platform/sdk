@@ -29,7 +29,7 @@ jobs:
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
         with:
-          filters: .github/path-filters/generate.yml
+          filters: .github/path-filters/workflows.yml
 
   generate:
     name: generate # required status check context (ruleset status_check_main) — keep equal to the job id
