@@ -145,9 +145,10 @@ asks which workspace to deploy to or whether to create one: where `tailor deploy
 terminal, it stops with the error `tailor deploy` gives outside one, such as
 `WORKSPACE_SELECTION_REQUIRED` (pass `workspaceId`).
 Pass `signal` to stop the deploy at its next step: it rejects with the signal's reason. A TailorDB
-migration run it was waiting for goes on, so the next deploy stops until the run is settled; when
+migration run it was waiting for goes on: the next deploy stops until the run is settled, or, for a
+`migrate.ts` that exports two or more `steps`, waits for the run and goes on from its outcome. When
 the reason is an `Error`, its `errorToJson(reason).error.context.warnings` then lists a
-`deployAborted` warning with how to settle it.
+`deployAborted` warning with what to do next.
 
 **Build Only:**
 

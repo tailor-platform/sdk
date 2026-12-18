@@ -215,13 +215,15 @@ export interface DeployOptions {
   /**
    * Stops the deploy at its next step, rejecting with the signal's reason: before it applies the
    * plan, each pending migration, and each `onDeployed` hook. A wait stops at once: for another
-   * deploy's secrets state file lock, for the CLI's config file, and for a TailorDB migration run,
-   * which goes on, so the next deploy stops until it is settled. A request in flight and a running
-   * hook finish first, apart from the static website uploads of a hook's `publish()`, which stop
-   * at once and make `publish()` reject with the reason; the deploy then stops when the hook lets
-   * that rejection through. When the step it stopped at ends with another error, such as the one
-   * for that migration run, the reason's `--json` form (see `errorToJson`) lists that error under
-   * `context.warnings` as `deployAborted` when the reason is an `Error`; it is printed either way.
+   * deploy's secrets state file lock, for the CLI's config file, and for a TailorDB migration run.
+   * That run goes on, and the next deploy stops until it is settled, or, for a `migrate.ts` that
+   * exports two or more `steps`, waits for it and goes on from its outcome. A request in flight and
+   * a running hook finish first, apart from the static website uploads of a hook's `publish()`,
+   * which stop at once and make `publish()` reject with the reason; the deploy then stops when the
+   * hook lets that rejection through. When the step it stopped at ends with another error, such as
+   * the one for that migration run, the reason's `--json` form (see `errorToJson`) lists that error
+   * under `context.warnings` as `deployAborted` when the reason is an `Error`; it is printed either
+   * way.
    */
   signal?: AbortSignal | undefined;
 }

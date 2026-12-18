@@ -55,7 +55,7 @@ export const cliWarningTypes = {
   },
   deployAborted: {
     description:
-      "`deploy()` stopped when its signal aborted, and the step it stopped at ended with another error, such as the one for a TailorDB migration run it stopped waiting for, which may still be running. `context.error` holds that error in the form `--json` prints an error, whose `suggestion` says how to settle what it left.",
+      "`deploy()` stopped when its signal aborted, and the step it stopped at ended with another error, such as the one for a TailorDB migration run it stopped waiting for, which may still be running. `context.error` holds that error in the form `--json` prints an error, whose `suggestion` says what to do next.",
   },
   downstreamExecutionNotTracked: {
     description:
