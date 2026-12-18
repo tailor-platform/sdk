@@ -160,6 +160,26 @@ test(
     expect(declarations).toContain('getDB: GetDB<"Orders">');
     expect(readFileSync(join(dir, "orders/dist/index.js"), "utf8")).not.toContain("content-mapper");
 
+    writeFileSync(
+      join(dir, "tsconfig.json"),
+      JSON.stringify({
+        compilerOptions: { strict: true, module: "NodeNext", skipLibCheck: false, types: [] },
+        files: ["consumer.ts"],
+        contentMappers: [{ package: "@tailor-platform/sdk", extensions: [".tailor"] }],
+        references: [{ path: "./orders" }],
+      }),
+    );
+    writeFileSync(
+      join(dir, "consumer.ts"),
+      `import { getDB } from "./orders/src/index.js";
+      const db = getDB("main");
+      const query = db.selectFrom("Sample").select(db.fn.countAll().as("total"));
+      const total: Promise<{ total: number }> = query.executeTakeFirstOrThrow();
+      // @ts-expect-error keep the referenced table even without a local Tailor config
+      db.selectFrom("Sample").where("tag", "=", "shop");`,
+    );
+    expect(compile(dir, "--noEmit", "--runExternalCode")).toMatchObject(success);
+
     rmSync(join(dir, "orders"), { recursive: true });
     const pkg = join(dir, "node_modules", "orders");
     mkdirSync(pkg);

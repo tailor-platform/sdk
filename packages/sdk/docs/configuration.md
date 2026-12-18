@@ -199,7 +199,7 @@ export const getDB: GetDB<"Orders"> = localGetDB;
 export const getOrdersDB: Scoped<"Orders", "orders-db"> = createScopedGetDB<"orders-db">();
 ```
 
-Enable the mapper in the consumer and add a direct project reference to the producer. Only the producer needs to set `exportName`. TypeScript runs the referenced project's `tailor.config.ts` and its imports when checking the consumer, so reference only projects you trust.
+Enable the mapper in the consumer and add a direct project reference to the producer. Only the producer needs to set `exportName`. A consumer that only uses the referenced types needs no `tailor.config.ts` of its own. TypeScript runs the referenced project's `tailor.config.ts` and its imports when checking the consumer, so reference only projects you trust.
 
 ```json
 {

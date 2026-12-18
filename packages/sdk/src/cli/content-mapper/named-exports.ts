@@ -27,7 +27,7 @@ function renderExports(projects: Map<string, ProjectTypes>): string {
     entries.push(`${JSON.stringify(name)}: { Env: ${envBody}; ${tables} };`);
   }
   const prelude = imports.size
-    ? `import { ${[...imports].join(", ")} } from "@tailor-platform/sdk/kysely";`
+    ? `import { ${[...imports].join(", ")} } from "../kysely/column-types.mjs";`
     : "export {};";
   return `${prelude}
 declare module "@tailor-platform/sdk/content-mapper" {
