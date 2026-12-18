@@ -455,7 +455,7 @@ snapshots:
 				"globals": "17.15.0",
 				"inflection": "3.0.2",
 				"kysely": "0.29.9",
-				"lines-db": "0.19.6",
+				"lines-db": "0.19.7",
 				"mime-types": "3.0.2",
 				"open": "11.0.4",
 				"oxc-parser": "0.162.0",
@@ -612,9 +612,9 @@ snapshots:
 		"packages/sdk-plugin-seed": {
 			"name": "@tailor-platform/sdk-plugin-seed",
 			"dependencies": {
-				"@lines-db/studio": "0.17.0",
+				"@lines-db/studio": "0.18.0",
 				"@politty/zod": "0.10.0",
-				"lines-db": "0.19.6",
+				"lines-db": "0.19.7",
 				"open": "11.0.4",
 				"pathe": "2.0.3",
 				"pkg-types": "2.4.0",
@@ -2258,13 +2258,13 @@ snapshots:
 			},
 		},
 
-		"@lines-db/studio@0.17.0": {
-			"integrity": "sha512-OeKyxkwmtotIWdkqQWpgwRGMxKAXeQnIFgToqRwx3HNGXygf4LdowaYaGxY9dh5AQ1C0qtEMoScVeOzyfa7G4Q==",
+		"@lines-db/studio@0.18.0": {
+			"integrity": "sha512-8uop2r8dVutKtczwUxOSqk+r73i6B+TV11hSsUiECUOZI0wmuyU+1CtBiszoUShmlo6bpo9N7KTc2vvjFDLjcw==",
 			"engines": {"node": ">=22.18.0"},
 			"peerDependencies": {
 				"lines-db": {
-					"specifier": "^0.19.5",
-					"version": "0.19.6",
+					"specifier": "^0.19.7",
+					"version": "0.19.7",
 				},
 				"react": {
 					"specifier": ">=19",
@@ -3283,8 +3283,8 @@ snapshots:
 			"engines": {"node": ">=22.13"},
 		},
 
-		"@politty/loculus@0.4.8": {
-			"integrity": "sha512-EHsjxzzFPnmkfzuWznG77JSapfas567PuAGDi/zKG1ELT84f7BhUBEzMfPzo5tVl4U4pHYSt4ZsRHuqQS+WZ4w==",
+		"@politty/loculus@0.5.1": {
+			"integrity": "sha512-+JHN2a03ionDkyodN3+7z+Ba0wdcPDERrpz639pOwUnf0CBg2cDqh8zY8WazQNGjZ3oQXjRCM3hjNmEAC34+kw==",
 			"engines": {"node": ">=22.18.0"},
 			"hasBin": true,
 			"peerDependencies": {
@@ -6144,8 +6144,8 @@ snapshots:
 			},
 		},
 
-		"lines-db@0.19.6": {
-			"integrity": "sha512-69UFdi1yBIspUzeFQleJluuv7xmZtS4u1Ppnm4GzOpGVwhftiP7CcyWjKYEPvgpIyzeszR9p9zgprQz43SZ5yA==",
+		"lines-db@0.19.7": {
+			"integrity": "sha512-YDLEmN26A5P1hDx/mqN/lXX9mYmp848+24CDMaR7HiFdMgmHY0R9tHJcXCwCakWkRIlhiP2CYCBPmWvoeq54cw==",
 			"engines": {"node": ">=22.18.0"},
 			"hasBin": true,
 			"peerDependencies": {
@@ -6164,7 +6164,7 @@ snapshots:
 				},
 			},
 			"dependencies": {
-				"@politty/loculus": "0.4.8",
+				"@politty/loculus": "0.5.1",
 				"@standard-schema/spec": "1.1.0",
 				"amaro": "1.3.0",
 				"loculus": "0.4.3",
