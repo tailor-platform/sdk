@@ -205,7 +205,7 @@
     "@enlumine/terminal": "0.2.1",
     "@inquirer/prompts": "10.0.0",
     "@jridgewell/trace-mapping": "0.3.31",
-    "@napi-rs/keyring": "2.1.2",
+    "@napi-rs/keyring": "2.1.3",
     "@opentelemetry/api": "1.10.0",
     "@opentelemetry/context-async-hooks": "3.1.2",
     "@opentelemetry/exporter-trace-otlp-proto": "0.302.0",
