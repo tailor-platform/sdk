@@ -139,7 +139,10 @@ vi.mock(import("#/cli/tailordb/migrate/snapshot"), async (importOriginal) => {
   };
 });
 
-import { requiredFieldNullValuesError } from "#/cli/commands/tailordb/migrate/test-helpers/platform-errors";
+import {
+  enumValueInUseError,
+  requiredFieldNullValuesError,
+} from "#/cli/commands/tailordb/migrate/test-helpers/platform-errors";
 import { CLIError } from "#/cli/errors/errors";
 import { reconstructSnapshotFromMigrations } from "#/cli/tailordb/migrate/snapshot";
 import { protoGqlPermission } from "#/cli/tailordb/migrate/snapshot-manifest";
@@ -3243,6 +3246,28 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
       expect(removeMigrationWorkflowResources).not.toHaveBeenCalled();
     });
 
+    test("says how to change the records when a removed enum value they hold fails the post-phase after every step succeeded", async () => {
+      const client = createMockClient();
+      const planResult = withInputs(createUpdatePlanResult());
+      planResult.context.pendingMigrations = setPendingMigrations([
+        { ...mkAddFieldMigration(1, "GoodsReceipt", "note"), scriptForm: stepsForm },
+      ]);
+      vi.mocked(migrationModule.executeMigrations).mockResolvedValue(undefined);
+      failPostPhase(client, enumValueInUseError());
+
+      const error = await applyTailorDB(client, planResult, "create-update").catch(
+        (caught: unknown) => caught,
+      );
+
+      expect(errorToJson(error).error).toMatchObject({
+        code: "TAILORDB_ENUM_VALUE_IN_USE",
+        suggestion: expect.stringMatching(
+          /To change the records that hold a removed enum value, rename the step that should change them .* or add a step that changes them\..*pass test-ns\/backfill,test-ns\/recompute as `migrationSkipSteps` \/ `--migration-skip-steps` to that deploy/,
+        ),
+      });
+      expect(migrationModule.updateMigrationLabel).not.toHaveBeenCalled();
+    });
+
     describe("a script with a single step", () => {
       const singleStep: MigrationScriptForm = { kind: "steps", order: ["backfill"] };
 
@@ -3294,6 +3319,28 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
         // The schema goes back to the state before the migration, as for a main script;
         // the Pre-phase schema is not written again, which only a resumable run needs.
         expect(goodsReceiptWrites[3]).not.toEqual(goodsReceiptWrites[1]);
+        expect(migrationModule.updateMigrationLabel).not.toHaveBeenCalled();
+      });
+
+      test("asks for a script that changes the records when a removed enum value they hold fails the post-phase", async () => {
+        const client = createMockClient();
+        const planResult = withInputs(createUpdatePlanResult());
+        planResult.context.pendingMigrations = setPendingMigrations([
+          { ...mkAddFieldMigration(1, "GoodsReceipt", "note"), scriptForm: singleStep },
+        ]);
+        vi.mocked(migrationModule.executeMigrations).mockResolvedValue(undefined);
+        failPostPhase(client, enumValueInUseError());
+
+        const error = await applyTailorDB(client, planResult, "create-update").catch(
+          (caught: unknown) => caught,
+        );
+
+        expect(errorToJson(error).error).toMatchObject({
+          code: "TAILORDB_ENUM_VALUE_IN_USE",
+          suggestion: expect.stringContaining(
+            "Please check your migration script. Ensure the script changes every record that holds an enum value the migration removes.",
+          ),
+        });
         expect(migrationModule.updateMigrationLabel).not.toHaveBeenCalled();
       });
 
