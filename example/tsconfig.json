@@ -8,12 +8,5 @@
     "types": ["node"]
   },
   "include": ["**/*.ts"],
-  "exclude": [
-    "node_modules",
-    "dist",
-    "generated-perf",
-    "scripts/perf",
-    "tests/fixtures",
-    "tests/migration-fixtures"
-  ]
+  "exclude": ["node_modules", "dist", "tests/fixtures", "tests/migration-fixtures"]
 }

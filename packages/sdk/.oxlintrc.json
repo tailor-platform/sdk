@@ -8,7 +8,6 @@
     "e2e/fixtures/",
     ".tailor/",
     "tailor.d.ts",
-    "plugin-defined.d.ts",
     "**/__test_fixtures__/dist/",
     "**/__test_fixtures__/*-compat-out/"
   ],

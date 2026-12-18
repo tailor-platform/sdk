@@ -13,10 +13,6 @@ build/
 tests/fixtures/*
 !tests/fixtures/expected/
 
-# Cache
-.eslintcache
-.turbo/
-
 # IDE
 .idea/
 .vscode/

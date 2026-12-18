@@ -9,9 +9,7 @@
   "scripts": {
     "build": "pnpm -r run build",
     "test": "pnpm run build && pnpm -r run test",
-    "dev": "pnpm -r run dev",
     "generate": "pnpm run build && pnpm -r run generate",
-    "deploy": "pnpm run build && pnpm -r run deploy",
     "actions:lock:install": "gh extension install github/gh-actions-lock --pin \"$(node -p \"require('./renovate.json').constraints.ghActionsLock\")\" --force",
     "actions:lock:update": "pnpm run actions:lock:install && gh actions-lock --no-narrow",
     "actions:lock:check": "pnpm run actions:lock:install && gh actions-lock --verify",

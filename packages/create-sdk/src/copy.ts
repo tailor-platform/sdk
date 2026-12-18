@@ -11,11 +11,8 @@ import { type Context } from "./context";
 // would break workspace:^ resolution.
 const PNPM_WORKSPACE_YAML = `\
 allowBuilds:
-  "@prisma/engines": true
-  "@swc/core": true
   "@tailor-platform/sdk": true
   esbuild: true
-  protobufjs: true
 `;
 
 // Kept out of the templates so that agents working in this monorepo do not
