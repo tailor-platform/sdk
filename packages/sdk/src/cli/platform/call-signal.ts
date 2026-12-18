@@ -1,5 +1,11 @@
 import { MethodOptions_IdempotencyLevel } from "@bufbuild/protobuf/wkt";
-import type { CallOptions } from "@connectrpc/connect";
+import {
+  createContextValues,
+  type CallOptions,
+  type ContextKey,
+  type ContextValues,
+  type Interceptor,
+} from "@connectrpc/connect";
 
 /** What {@link withCallSignal} hands its run. */
 export type CallScope = {
@@ -7,7 +13,63 @@ export type CallScope = {
   signal: AbortSignal | undefined;
   /** Bind an Operator client to the call's signal. */
   bind<C extends object>(client: C): C;
+  /**
+   * Stop the call here when its signal aborted, and otherwise keep its next change from being sent
+   * once the signal aborts, though it sent changes before.
+   */
+  checkpoint(): void;
 };
+
+/** Check a request passes right before each attempt to send it, which throws to refuse it. */
+export const sendGate: ContextKey<(() => void) | undefined> = {
+  id: Symbol.for("@tailor-platform/sdk/send-gate"),
+  defaultValue: undefined,
+};
+
+const gatedClient = Symbol.for("@tailor-platform/sdk/gated-client");
+
+/**
+ * Mark a client whose transport runs {@link sendGateInterceptor}.
+ * @param client - The client
+ * @returns The client
+ */
+export function markGated<C extends object>(client: C): C {
+  Object.defineProperty(client, gatedClient, { value: true });
+  return client;
+}
+
+/**
+ * Create an interceptor that runs a request's {@link sendGate} before passing it on.
+ * @returns Send gate interceptor
+ */
+export function sendGateInterceptor(): Interceptor {
+  return (next) => async (req) => {
+    req.contextValues.get(sendGate)?.();
+    return await next(req);
+  };
+}
+
+function withGate(values: ContextValues | undefined, gate: () => void): ContextValues {
+  const own = values ?? createContextValues();
+  const nested = own.get(sendGate);
+  const gates = nested
+    ? () => {
+        gate();
+        nested();
+      }
+    : gate;
+  return {
+    get: <T>(key: ContextKey<T>): T => (key.id === sendGate.id ? (gates as T) : own.get(key)),
+    set(key, value) {
+      own.set(key, value);
+      return this;
+    },
+    delete(key) {
+      own.delete(key);
+      return this;
+    },
+  };
+}
 
 let operatorMethods: Map<string, boolean> | undefined;
 
@@ -27,14 +89,14 @@ async function loadOperatorMethods(): Promise<Map<string, boolean>> {
 type Method = (request: unknown, options?: CallOptions) => unknown;
 
 function readOptions(
-  options: CallOptions | undefined,
+  options: CallOptions,
   reads: AbortSignal,
   callSignal: AbortSignal,
 ): CallOptions {
-  if (options?.signal === callSignal) return options;
+  if (options.signal === callSignal) return options;
   return {
     ...options,
-    signal: options?.signal ? AbortSignal.any([options.signal, reads]) : reads,
+    signal: options.signal ? AbortSignal.any([options.signal, reads]) : reads,
   };
 }
 
@@ -52,50 +114,85 @@ async function openCall(signal: AbortSignal): Promise<OpenedCall> {
   const methods = await loadOperatorMethods();
   signal.throwIfAborted();
   const reads = new AbortController();
+  let unsentChanges = new AbortController();
   let changeSent = false;
+  let changeSentSinceCheckpoint = false;
   let settled = false;
-  const stopReads = (): void => {
+  const stopUnsent = (): void => {
     if (!changeSent) reads.abort(signal.reason);
+    if (!changeSentSinceCheckpoint) unsentChanges.abort(signal.reason);
   };
-  signal.addEventListener("abort", stopReads);
-  const readFailure = (error: unknown): never => {
-    throw reads.signal.aborted ? signal.reason : error;
+  signal.addEventListener("abort", stopUnsent);
+  const markSent = (): void => {
+    changeSent = true;
+    changeSentSinceCheckpoint = true;
+  };
+  const gate = (): void => {
+    if (changeSentSinceCheckpoint) return;
+    signal.throwIfAborted();
+    markSent();
   };
 
-  const bindMethod = (method: Method, read: boolean): Method => {
+  const stoppable = (
+    method: Method,
+    request: unknown,
+    options: CallOptions,
+    stop: AbortSignal,
+  ): unknown => {
+    const response = method(request, readOptions(options, stop, signal));
+    if (!(response instanceof Promise)) return response;
+    return response.catch((error: unknown) => {
+      throw stop.aborted || (signal.aborted && !changeSentSinceCheckpoint) ? signal.reason : error;
+    });
+  };
+
+  const bindMethod = (method: Method, read: boolean, gated: boolean): Method => {
     return (request, options) => {
       if (settled) return method(request, options);
-      if (read) {
-        const response = method(request, readOptions(options, reads.signal, signal));
-        return response instanceof Promise ? response.catch(readFailure) : response;
+      if (read) return stoppable(method, request, options ?? {}, reads.signal);
+      if (!changeSentSinceCheckpoint && signal.aborted) return rejectWithReason(signal);
+      if (gated) {
+        const gatedOptions = { ...options, contextValues: withGate(options?.contextValues, gate) };
+        return stoppable(method, request, gatedOptions, unsentChanges.signal);
       }
-      if (!changeSent) {
-        if (signal.aborted) return rejectWithReason(signal);
-        changeSent = true;
-      }
+      markSent();
       return method(request, options);
     };
   };
 
-  const bind = <C extends object>(client: C): C =>
-    new Proxy(client, {
+  const bind = <C extends object>(client: C): C => {
+    const gated = (client as { [gatedClient]?: unknown })[gatedClient] === true;
+    return new Proxy(client, {
       get(target, property, receiver) {
         const value: unknown = Reflect.get(target, property, receiver);
         const read = typeof property === "string" ? methods.get(property) : undefined;
         if (read === undefined || typeof value !== "function") return value;
-        return bindMethod((request, options) => value.call(target, request, options), read);
+        return bindMethod((request, options) => value.call(target, request, options), read, gated);
       },
     });
+  };
+
+  const checkpoint = (): void => {
+    signal.throwIfAborted();
+    changeSentSinceCheckpoint = false;
+    unsentChanges = new AbortController();
+  };
 
   return {
-    call: { signal, bind },
+    call: { signal, bind, checkpoint },
     changeSent: () => changeSent,
     close: () => {
       settled = true;
-      signal.removeEventListener("abort", stopReads);
+      signal.removeEventListener("abort", stopUnsent);
     },
   };
 }
+
+const unstoppable: CallScope = {
+  signal: undefined,
+  bind: (client) => client,
+  checkpoint: () => {},
+};
 
 /**
  * Run a call that a signal stops. Until the call sends a request that changes something, an
@@ -111,7 +208,7 @@ export async function withCallSignal<T>(
   signal: AbortSignal | undefined,
   run: (call: CallScope) => Promise<T>,
 ): Promise<T> {
-  if (!signal) return await run({ signal, bind: (client) => client });
+  if (!signal) return await run(unstoppable);
   const { call, changeSent, close } = await openCall(signal);
   try {
     const value = await run(call);
@@ -137,7 +234,7 @@ export async function withReadSignal<T>(
   signal: AbortSignal | undefined,
   run: (call: CallScope) => Promise<T>,
 ): Promise<T> {
-  if (!signal) return await run({ signal, bind: (client) => client });
+  if (!signal) return await run(unstoppable);
   const { call, close } = await openCall(signal);
   try {
     return await run(call);
