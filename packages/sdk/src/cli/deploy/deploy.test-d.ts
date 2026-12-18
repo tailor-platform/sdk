@@ -18,9 +18,12 @@ describe("deploy() warnings", () => {
     const fields = (warning: DeployWarning) => {
       if (warning.type === "unmanaged") expectTypeOf(warning.resourceType).toBeString();
       if (warning.type === "missingDependentApp") expectTypeOf(warning.appId).toBeString();
-      if (warning.type === "workspaceSdkVersionNotRecorded")
+      if (warning.type === "workspaceSdkVersionNotRecorded") {
+        expectTypeOf(warning.context.error).toBeString();
+        // oxlint-disable-next-line typescript/no-deprecated -- the deprecated field keeps its type until v3
         expectTypeOf(warning.details).toBeString();
-      if (warning.type === "onAppLabelsDropped") expectTypeOf(warning.name).toBeString();
+      }
+      if (warning.type === "onAppLabelsDropped") expectTypeOf(warning.context.name).toBeString();
       if (warning.type === "migrationNotice") expectTypeOf(warning.context.namespace).toBeString();
       if (warning.type === "typeDefinitionsFailed") {
         expectTypeOf(warning.context.configPath).toBeString();

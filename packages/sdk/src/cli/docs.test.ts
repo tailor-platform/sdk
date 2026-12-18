@@ -122,12 +122,8 @@ vi.mock(import("./deploy/metadata-lookup"), async (original) => ({
 vi.mock(import("./deploy/apply-phases"), async (original) => ({
   ...(await original()),
   preflightAllTailorDB: async () => {},
-  applyPrerequisiteResources: async () => ({ droppedOnAppLabels: [] }),
-  applyRemainingResources: async () => ({
-    maintenance: [],
-    labelRejections: [],
-    droppedOnAppLabels: [],
-  }),
+  applyPrerequisiteResources: async () => {},
+  applyRemainingResources: async () => ({ maintenance: [], labelRejections: [] }),
 }));
 vi.mock(import("./deploy/function-registry"), async (original) => ({
   ...(await original()),
@@ -430,7 +426,7 @@ describe("CLI error code reference", () => {
       "",
       "## Warning Types",
       "",
-      "`deploy()`, `remove()`, `truncate()`, `generate()`, `migrateGenerate()`, `createWorkspace()`, `rotateMachineUserSecret()`, `rotateIdPClientSecret()`, `resyncIdPClientSecret()`, and `deployStaticWebsite()` from `@tailor-platform/sdk/cli` return what they warned about in their result's `warnings`, and so do `watchExecutorJob()`, and `getWorkflowExecution()` in its `execution.warnings` and in the result of its `wait()`. Their commands' `--json` output prints the same list, and `collectWarnings()` collects the warnings of any call. A warning has a `type`, listed below. The warnings of a deploy plan (`unmanaged`, `skippedSecret`, `missingDependentApp`) and the labels a deploy could not write (`onAppLabelsDropped`, `workspaceSdkVersionNotRecorded`) carry their facts as fields of their own; every other warning has a `message` and its facts in `context`, and most also have a `suggestion`. `errorToJson(error).error.context.warnings` lists the warnings that a failed call reported before it failed. A type that a release reported stays listed, the same way as a code.",
+      "`deploy()`, `remove()`, `truncate()`, `generate()`, `migrateGenerate()`, `createWorkspace()`, `rotateMachineUserSecret()`, `rotateIdPClientSecret()`, `resyncIdPClientSecret()`, and `deployStaticWebsite()` from `@tailor-platform/sdk/cli` return what they warned about in their result's `warnings`, and so do `watchExecutorJob()`, and `getWorkflowExecution()` in its `execution.warnings` and in the result of its `wait()`. Their commands' `--json` output prints the same list, and `collectWarnings()` collects the warnings of any call. A warning has a `type`, listed below. The warnings of a deploy plan (`unmanaged`, `skippedSecret`, `missingDependentApp`) carry their facts as fields of their own; every other warning has a `message` and its facts in `context`, and most also have a `suggestion`. `errorToJson(error).error.context.warnings` lists the warnings that a failed call reported before it failed. A type that a release reported stays listed, the same way as a code.",
       "",
       ...warningTypes,
       ...(removedWarningTypes.length > 0
