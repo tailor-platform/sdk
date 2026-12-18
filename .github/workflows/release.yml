@@ -20,6 +20,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write # push release commits/tags and create GitHub releases
+      pull-requests: write # open and update the release PR
       id-token: write # OIDC for npm trusted publishing
     steps:
       - name: Checkout Repo
@@ -34,16 +35,6 @@ jobs:
 
       - name: Install Deps
         uses: ./.github/actions/install-deps
-
-      - name: Get github access token for release PR / publish
-        id: get_access_token
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
-        with:
-          client-id: ${{ secrets.TAILOR_GITHUB_APP_ID }}
-          private-key: ${{ secrets.TAILOR_GITHUB_APP_PRIVATE_KEY }}
-          repositories: ${{ github.event.repository.name }}
-          permission-contents: write
-          permission-pull-requests: write
 
       # pnpm v11's `runtime set node` no longer bundles npm, so PATH falls back
       # to the runner's system npm (10.8.2). Install npm 11+ into pnpm's global
@@ -65,7 +56,7 @@ jobs:
           createGithubReleases: false
           title: "Release - ${{ github.ref_name }}"
         env:
-          GITHUB_TOKEN: ${{ steps.get_access_token.outputs.token }}
+          GITHUB_TOKEN: ${{ github.token }}
 
       # Idempotent: creates a release (and its tag, via `gh release create
       # --target`) for every package version that doesn't have one yet, and
@@ -73,7 +64,7 @@ jobs:
       # immediately instead of the gap going unnoticed.
       - name: Ensure GitHub releases exist for published packages
         env:
-          GH_TOKEN: ${{ steps.get_access_token.outputs.token }}
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: bash ./.github/scripts/ensure-github-releases.sh
 
