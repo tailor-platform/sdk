@@ -13,6 +13,7 @@ import {
   keepWatching,
   outsideSourceFiles,
   watchIgnored,
+  watchNewFiles,
   watchProject,
 } from "./serve";
 import type { AppGraph } from "@tailor-platform/sdk/cli";
@@ -402,6 +403,26 @@ describe("keepWatching", () => {
       await watcher.close();
     }
   }, 15_000);
+});
+
+describe("watchNewFiles", () => {
+  test("adds only the files that are not watched yet and remembers them", () => {
+    const watcher = { add: vi.fn() };
+    const known = new Set(["/shared/a.ts"]);
+
+    watchNewFiles(watcher, known, ["/shared/a.ts", "/shared/b.ts"]);
+
+    expect(watcher.add).toHaveBeenCalledExactlyOnceWith(["/shared/b.ts"]);
+    expect([...known]).toEqual(["/shared/a.ts", "/shared/b.ts"]);
+  });
+
+  test("does not call add when every file is already watched", () => {
+    const watcher = { add: vi.fn() };
+
+    watchNewFiles(watcher, new Set(["/shared/a.ts"]), ["/shared/a.ts"]);
+
+    expect(watcher.add).not.toHaveBeenCalled();
+  });
 });
 
 describe("architectureServeCommand", () => {

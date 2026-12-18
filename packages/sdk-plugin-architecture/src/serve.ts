@@ -251,6 +251,17 @@ export function watchProject(projectDir: string, onChange: () => void): FSWatche
  * @param watcher - Watcher that reports the deletion
  * @param files - Absolute paths of the files to keep watching
  */
+export function watchNewFiles(
+  watcher: { add: (paths: string[]) => unknown },
+  known: Set<string>,
+  files: readonly string[],
+): void {
+  const added = files.filter((file) => !known.has(file));
+  if (added.length === 0) return;
+  for (const file of added) known.add(file);
+  watcher.add(added);
+}
+
 export function keepWatching(watcher: FSWatcher, files: ReadonlySet<string>): void {
   watcher.on("unlink", (file) => {
     if (files.has(path.resolve(file))) watcher.add(file);
@@ -288,8 +299,8 @@ export const architectureServeCommand = defineAppCommand({
       (result) => {
         if ("graph" in result) {
           const files = outsideSourceFiles(result.graph, projectDir);
-          for (const file of files) outsideFiles.add(file);
-          watching.watcher?.add(files);
+          if (watching.watcher) watchNewFiles(watching.watcher, outsideFiles, files);
+          else for (const file of files) outsideFiles.add(file);
           logger.success("Analyzed the architecture.", { mode: "stream" });
         } else {
           logger.error("Failed to analyze the architecture.", { mode: "stream" });
