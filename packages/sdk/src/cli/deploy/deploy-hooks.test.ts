@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   target: undefined as unknown as BuiltDeploymentTarget,
   results: undefined as unknown as PlanResults,
   apply: vi.fn<typeof applyRemainingResources>(),
+  preflight: vi.fn(async () => {}),
   prerequisite: vi.fn(),
   fetchMissingDependentApps: vi.fn(),
   planTailorDB: vi.fn(),
@@ -79,7 +80,7 @@ vi.mock(import("./dependency-records"), async (original) => ({
 }));
 vi.mock(import("./apply-phases"), async (original) => ({
   ...(await original()),
-  preflightAllTailorDB: async () => {},
+  preflightAllTailorDB: mocks.preflight,
   applyPrerequisiteResources: mocks.prerequisite,
   applyRemainingResources: mocks.apply,
 }));
@@ -803,21 +804,35 @@ describe("deploy() for API callers", () => {
     expect(errorToJson(reason).error.context).toBeUndefined();
   });
 
-  test("stops before applying a plan when the signal aborts while it confirms", async () => {
+  test.each([
+    {
+      step: "confirms",
+      abortDuring: (abort: () => void) => {
+        deleteOrderTable();
+        return {
+          confirm: () => {
+            abort();
+            return true;
+          },
+        };
+      },
+    },
+    {
+      step: "checks the TailorDB migration state",
+      abortDuring: (abort: () => void) => {
+        mocks.preflight.mockImplementationOnce(async () => abort());
+        return {};
+      },
+    },
+  ])("applies nothing when the signal aborts while it $step", async ({ abortDuring }) => {
     const controller = new AbortController();
     const reason = new Error("stop");
-    deleteOrderTable();
+    const options = abortDuring(() => controller.abort(reason));
 
-    await expect(
-      deploy({
-        validate: false,
-        signal: controller.signal,
-        confirm: () => {
-          controller.abort(reason);
-          return true;
-        },
-      }),
-    ).rejects.toBe(reason);
+    await expect(deploy({ validate: false, signal: controller.signal, ...options })).rejects.toBe(
+      reason,
+    );
+    expect(mocks.prerequisite).not.toHaveBeenCalled();
     expect(mocks.apply).not.toHaveBeenCalled();
   });
 
