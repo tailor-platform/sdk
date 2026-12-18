@@ -170,7 +170,12 @@ function getResolutionContext(
   return resolution;
 }
 
-function reportTsconfigDependencies(
+/**
+ * Report files probed while resolving tsconfigs, including extended configs.
+ * @param cache - Cache populated by get-tsconfig
+ * @param onTsconfigRead - Receives each dependency path
+ */
+export function reportTsconfigDependencies(
   cache: Cache,
   onTsconfigRead?: (tsconfigPath: string) => void,
 ): void {

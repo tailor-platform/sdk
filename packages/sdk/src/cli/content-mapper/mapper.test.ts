@@ -1,4 +1,5 @@
 import * as fs from "node:fs";
+import { fileURLToPath } from "node:url";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { beforeEach, describe, expect, test, vi } from "vitest";
@@ -9,6 +10,7 @@ import {
   WORKSPACE_DB_SOURCE,
   writeWorkspaceTables,
 } from "#/cli/test-helpers/workspace-config";
+import { evaluateInFreshProcess } from "./evaluate-process";
 import { createContentMapperHandlers, evaluateConfigInProcess, type Evaluation } from "./mapper";
 import type * as HooksValidateBundler from "#/cli/services/tailordb/hooks-validate-bundler";
 
@@ -20,6 +22,7 @@ vi.mock("#/cli/services/tailordb/hooks-validate-bundler", async (importOriginal)
   };
 });
 
+const NAMED_FILE = "/node_modules/@tailor-platform/sdk/dist/content-mapper/content-mapper.tailor";
 const REGISTRY_FILE = "/node_modules/@tailor-platform/sdk/dist/configure/registry.tailor";
 
 const CONFIG = `import { defineConfig } from "@tailor-platform/sdk";
@@ -305,7 +308,7 @@ describe("content mapper", () => {
     using p = project();
     const order = path.join(p.dir, "tailordb", "order.ts");
     const evaluations: Evaluation[] = [
-      { registryTypes: "export {};\n", kyselyTypes: "export {};\n", files: [order] },
+      { registryTypes: "export {};\n", files: [order] },
       { registryTypes: "export {};\n", kyselyError: "order.ts: unexpected token", files: [] },
     ];
     const handlers = createContentMapperHandlers(() => Promise.resolve(evaluations.shift()!));
@@ -414,6 +417,118 @@ describe("content mapper", () => {
     ]);
   });
 
+  test("exports only types for the named project and leaves the local registry alone", async () => {
+    using p = project();
+    const handlers = createContentMapperHandlers(evaluateConfigInProcess);
+    const opened = await open(handlers, p.tsconfig, { exportName: "Env" });
+    expect(opened.optionDiagnostics).toEqual([]);
+    const named = await transform(handlers, "", NAMED_FILE);
+    expect(named.text).toContain('"Env": { Env:');
+    expect(named.text).toContain("stage: string");
+    expect(named.text).not.toContain("dev");
+    expect(named.text).not.toContain("GetDB");
+    expect((await transform(handlers, "", REGISTRY_FILE)).text).not.toContain('"Env": { Env:');
+  });
+
+  test.each(["", "  ", 42, null])(
+    "rejects invalid exportName %j at the option",
+    async (exportName) => {
+      using p = project();
+      const handlers = createContentMapperHandlers(evaluateConfigInProcess);
+      const opened = await open(handlers, p.tsconfig, { exportName });
+      expect(opened.optionDiagnostics).toMatchObject([{ path: ["exportName"], code: 3 }]);
+      expect((await transform(handlers, "", NAMED_FILE)).text).toBe("export {};\n");
+    },
+  );
+
+  test(
+    "tracks named direct references and rejects collisions instead of merging projects",
+    { timeout: 60_000 },
+    async () => {
+      using p = project();
+      using orders = projectWithOrderTable();
+      using other = project();
+      const base = path.join(orders.dir, "base.json");
+      const tsconfig = path.join(orders.dir, "tsconfig.build.json");
+      const table = path.join(orders.dir, "tailordb/order.ts");
+      fs.writeFileSync(
+        base,
+        JSON.stringify({
+          contentMappers: [
+            {
+              package: "@tailor-platform/sdk",
+              extensions: [".tailor"],
+              options: { exportName: "Generated" },
+            },
+          ],
+        }),
+      );
+      fs.writeFileSync(tsconfig, '{ "extends": "./base.json", }');
+      fs.writeFileSync(other.tsconfig, "{}");
+      fs.writeFileSync(
+        p.tsconfig,
+        JSON.stringify({
+          references: [
+            { path: path.relative(p.dir, tsconfig) },
+            { path: path.relative(p.dir, other.dir) },
+          ],
+        }),
+      );
+      const entry = fileURLToPath(
+        new URL("../../../dist/cli/content-mapper/mapper-main.mjs", import.meta.url),
+      );
+      const evaluate = vi.fn(evaluateInFreshProcess(entry));
+      const handlers = createContentMapperHandlers(evaluate);
+      const opened = await open(handlers, p.tsconfig);
+      expect(opened.optionDiagnostics).toEqual([]);
+      expect(opened.watchedFiles).toEqual(
+        expect.arrayContaining([tsconfig, base, orders.config, table, other.tsconfig]),
+      );
+      expect(evaluate).not.toHaveBeenCalledWith(other.config);
+      const named = await transform(handlers, "", NAMED_FILE);
+      expect(named.text).toContain('"Generated": { Env:');
+      expect(named.text).toContain('status: "PAID" | "OPEN"');
+      expect(named.text).not.toContain("stage: string");
+
+      fs.writeFileSync(table, ORDER_TABLE.replace("PAID", "CLOSED"));
+      const changed = await open(handlers, p.tsconfig);
+      expect(changed.configIdentity).not.toBe(opened.configIdentity);
+      expect((await transform(handlers, "", NAMED_FILE)).text).toContain("CLOSED");
+      expect((await transform(handlers, "", REGISTRY_FILE)).text).toContain("stage: string");
+
+      const duplicate = await open(handlers, p.tsconfig, { exportName: "Generated" });
+      expect(duplicate.optionDiagnostics).toMatchObject([
+        { messageText: expect.stringContaining('Duplicate exportName "Generated"') },
+      ]);
+      expect((await transform(handlers, "", NAMED_FILE)).text).toBe("export {};\n");
+    },
+  );
+
+  test("resolves referenced types for a consumer without a local Tailor config", async () => {
+    using consumer = tempDir("mapper-consumer-");
+    using orders = project();
+    fs.writeFileSync(
+      orders.tsconfig,
+      JSON.stringify({
+        contentMappers: [
+          {
+            package: "@tailor-platform/sdk",
+            extensions: [".tailor"],
+            options: { exportName: "Orders" },
+          },
+        ],
+      }),
+    );
+    const tsconfig = path.join(consumer.dir, "tsconfig.json");
+    fs.writeFileSync(tsconfig, JSON.stringify({ references: [{ path: orders.dir }] }));
+    const handlers = createContentMapperHandlers(evaluateConfigInProcess);
+    await open(handlers, tsconfig);
+    const result = await transform(handlers, "", NAMED_FILE);
+    expect(result.diagnostics).toEqual([]);
+    expect(result.text).toContain("stage: string");
+    expect(result.text).toContain('"Orders": { Env:');
+  });
+
   test("reports options it does not take", async () => {
     using p = project();
     const handlers = createContentMapperHandlers(evaluateConfigInProcess);
@@ -422,8 +537,7 @@ describe("content mapper", () => {
     expect((await open(handlers, p.tsconfig, { temporal: true })).optionDiagnostics).toEqual([
       {
         path: ["temporal"],
-        messageText:
-          "@tailor-platform/sdk's content mapper takes no options; it reads tailor.config.ts",
+        messageText: 'Unknown content mapper option "temporal". Expected exportName.',
         code: 3,
       },
     ]);

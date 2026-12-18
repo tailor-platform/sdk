@@ -1,5 +1,6 @@
 export const entry = [
   "src/configure/index.ts",
+  "src/content-mapper/index.ts",
   "src/cli/main.ts",
   "src/cli/lib.ts",
   "src/cli/content-mapper/mapper-main.ts",

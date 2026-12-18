@@ -327,6 +327,19 @@ export function generateUnifiedKyselyTypes(
   namespaceData: KyselyNamespaceMetadata[],
   options: ColumnTypeOptions = {},
 ): string {
+  return renderKyselyTypes(kyselyDeclarations(namespaceData, options));
+}
+
+export interface KyselyDeclarations {
+  utilityTypeImports: string[];
+  namespaceBody: string;
+  options: ColumnTypeOptions;
+}
+
+function kyselyDeclarations(
+  namespaceData: KyselyNamespaceMetadata[],
+  options: ColumnTypeOptions,
+): KyselyDeclarations {
   // Aggregate used utility types from all namespaces
   const globalUsedUtilityTypes = namespaceData
     .flatMap((ns) => ns.types)
@@ -361,23 +374,6 @@ export function generateUnifiedKyselyTypes(
     utilityTypeImports.push("type Serial");
   }
 
-  const kyselyImports = multiline /* ts */ `
-    import {
-      createGetDB,
-      ${utilityTypeImports.join(",\n")},
-      type NamespaceDB,
-      type NamespaceInsertable,
-      type NamespaceSelectable,
-      type NamespaceTable,
-      type NamespaceTableName,
-      type NamespaceTransaction,
-      type NamespaceUpdateable,
-    } from "@tailor-platform/sdk/kysely";
-  `;
-  const importsSection = options.decimal
-    ? `${kyselyImports}\nimport { Decimal } from "@tailor-platform/sdk/runtime";`
-    : kyselyImports;
-
   // Generate Namespace interface with multiple namespaces
   const namespaceInterfaces = namespaceData
     .map(({ namespace, types }) => {
@@ -394,10 +390,29 @@ export function generateUnifiedKyselyTypes(
     })
     .join(",\n");
 
-  const namespaceInterface =
-    namespaceData.length === 0
-      ? "export interface Namespace {}"
-      : `export interface Namespace {\n${namespaceInterfaces}\n}`;
+  const namespaceBody = namespaceData.length === 0 ? "{}" : `{\n${namespaceInterfaces}\n}`;
+  return { utilityTypeImports, namespaceBody, options };
+}
+
+function renderKyselyTypes(declarations: KyselyDeclarations): string {
+  const { utilityTypeImports, namespaceBody, options } = declarations;
+  const namespaceInterface = `export interface Namespace ${namespaceBody}`;
+  const kyselyImports = multiline /* ts */ `
+    import {
+      createGetDB,
+      ${utilityTypeImports.join(",\n")},
+      type NamespaceDB,
+      type NamespaceInsertable,
+      type NamespaceSelectable,
+      type NamespaceTable,
+      type NamespaceTableName,
+      type NamespaceTransaction,
+      type NamespaceUpdateable,
+    } from "@tailor-platform/sdk/kysely";
+  `;
+  const importsSection = options.decimal
+    ? `${kyselyImports}\nimport { Decimal } from "@tailor-platform/sdk/runtime";`
+    : kyselyImports;
 
   const getDBFunction = multiline /* ts */ `
     export const getDB = createGetDB<Namespace>(${columnTypeClientOptions(options)});
@@ -423,15 +438,15 @@ export function generateUnifiedKyselyTypes(
 }
 
 /**
- * Generate the contents of the unified types file from loaded TailorDB namespaces.
+ * Collect the declarations shared by the local and named Kysely types.
  * @param namespaces - Each namespace's loaded tables
  * @param options - The `kyselyTypePlugin` options that change column types, such as `temporal`
- * @returns Generated types file contents
+ * @returns The table types and their dependencies
  */
-export async function generateKyselyTypesSource(
+export async function collectKyselyDeclarations(
   namespaces: readonly Pick<TailorDBNamespaceData, "namespace" | "tables">[],
   options: ColumnTypeOptions,
-): Promise<string> {
+): Promise<KyselyDeclarations> {
   const namespaceData: KyselyNamespaceMetadata[] = [];
   for (const { namespace, tables } of namespaces) {
     const types = await Promise.all(
@@ -439,7 +454,7 @@ export async function generateKyselyTypesSource(
     );
     if (types.length > 0) namespaceData.push({ namespace, types });
   }
-  return generateUnifiedKyselyTypes(namespaceData, options);
+  return kyselyDeclarations(namespaceData, options);
 }
 
 const CREATE_SCOPED_GET_DB_SOURCE = multiline /* ts */ `
@@ -457,15 +472,10 @@ const CREATE_SCOPED_GET_DB_SOURCE = multiline /* ts */ `
 `;
 
 /**
- * Generate the Kysely types the content mapper gives `@tailor-platform/sdk/plugin/kysely-type/db`:
- * the unified types file plus `createScopedGetDB`, which narrows `getDB` to some namespaces.
- * @param namespaces - Each namespace's loaded tables
- * @param options - The `kyselyTypePlugin` options that change column types, such as `temporal`
+ * Render the content-mapped Kysely module including `createScopedGetDB`.
+ * @param declarations - The project's Kysely declarations
  * @returns Contents of the content-mapped module
  */
-export async function generateContentMappedKyselyTypes(
-  namespaces: readonly Pick<TailorDBNamespaceData, "namespace" | "tables">[],
-  options: ColumnTypeOptions,
-): Promise<string> {
-  return `${await generateKyselyTypesSource(namespaces, options)}\n${CREATE_SCOPED_GET_DB_SOURCE}\n`;
+export function generateContentMappedKyselyTypes(declarations: KyselyDeclarations): string {
+  return `${renderKyselyTypes(declarations)}\n${CREATE_SCOPED_GET_DB_SOURCE}\n`;
 }

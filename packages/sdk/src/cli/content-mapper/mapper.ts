@@ -3,19 +3,28 @@ import * as path from "pathe";
 import { CONFIG_FILE_NAME } from "#/cli/args/args";
 import { loadConfigFile, type LoadedConfigFile } from "#/cli/config/config-loader";
 import { findConfigFile } from "#/cli/config/config-path";
-import { KYSELY_FILE_NAME, REGISTRY_FILE_NAME } from "#/cli/config/tailor-file-extension";
+import {
+  CONTENT_MAPPER_FILE_NAME,
+  KYSELY_FILE_NAME,
+  REGISTRY_FILE_NAME,
+} from "#/cli/config/tailor-file-extension";
 import { beginUserModuleRun } from "#/cli/config/user-modules";
 import { errorSummary } from "#/cli/errors/errors";
 import {
+  generateEnvBody,
   generateTypeDefinitionFromConfig,
   generateTypeDefinitionFromWorkspace,
 } from "#/cli/generate/type-generator";
 import { readPackageJson } from "#/cli/process/package-json";
 import { loadConfigNamespaces, loadWorkspaceNamespaces } from "#/cli/tailordb/tailordb-namespaces";
 import { KyselyGeneratorID } from "#/plugin/builtin/kysely-type/index";
-import { generateContentMappedKyselyTypes } from "#/plugin/builtin/kysely-type/type-processor";
+import {
+  collectKyselyDeclarations,
+  generateContentMappedKyselyTypes,
+} from "#/plugin/builtin/kysely-type/type-processor";
 import { resolvePluginConfig } from "#/plugin/get-plugin-config";
 import { collectLoadedFiles } from "./loaded-files";
+import { namedExports, type ProjectTypes } from "./named-exports";
 import { initializeResult, type ContentMapperHandlers, type PositionEncoding } from "./protocol";
 
 interface OpenProjectParams {
@@ -35,15 +44,13 @@ interface Project {
   kyselyTypes?: string | undefined;
   kyselyError?: string | undefined;
   error?: string | undefined;
-  identity: string;
-  watchedFiles: string[];
+  namedTypes: string;
 }
 
 const KYSELY_PLUGIN_MISSING =
   "kyselyTypePlugin is not configured with contentMapper: true in tailor.config.ts";
 const EMPTY_MODULE = "export {};\n";
 const PROJECT_DIAGNOSTIC_CODE = 2;
-const OPTION_DIAGNOSTIC_CODE = 3;
 const ATOM_SPAN = 1;
 const DEFINITION_FEATURES = (1 << 3) | (1 << 4);
 const PROJECT_NOT_OPENED = "The project was not opened; restart the TypeScript server";
@@ -57,17 +64,14 @@ function configCandidates(searchFrom: string, foundIn?: string): string[] {
   return candidates;
 }
 
-export interface Evaluation {
+export interface Evaluation extends ProjectTypes {
   registryTypes?: string | undefined;
-  kyselyTypes?: string | undefined;
-  kyselyError?: string | undefined;
-  error?: string | undefined;
   files: string[];
 }
 
 async function kyselyTypesOf(
   loaded: LoadedConfigFile,
-): Promise<Pick<Evaluation, "kyselyTypes" | "kyselyError">> {
+): Promise<Pick<Evaluation, "kysely" | "kyselyError">> {
   const { plugins } = loaded;
   const options = resolvePluginConfig(plugins, KyselyGeneratorID);
   if (options?.contentMapper !== true) return {};
@@ -78,7 +82,7 @@ async function kyselyTypesOf(
         ? await loadWorkspaceNamespaces(loaded.workspace, plugins, loadOptions)
         : (await loadConfigNamespaces(loaded.config, plugins, undefined, loadOptions)).namespaces;
     return {
-      kyselyTypes: await generateContentMappedKyselyTypes(namespaces, {
+      kysely: await collectKyselyDeclarations(namespaces, {
         temporal: options.temporal,
         decimal: options.decimal,
       }),
@@ -103,6 +107,9 @@ export async function evaluateConfigInProcess(configPath: string): Promise<Evalu
     const { outcome, files } = await collectLoadedFiles(async () => {
       const loaded = await loadConfigFile(configPath);
       return {
+        envBody: generateEnvBody(
+          loaded.kind === "workspace" ? loaded.workspace.env : loaded.config.env,
+        ),
         registryTypes:
           loaded.kind === "workspace"
             ? generateTypeDefinitionFromWorkspace(loaded.workspace)
@@ -120,31 +127,21 @@ export async function evaluateConfigInProcess(configPath: string): Promise<Evalu
 
 async function loadProject(
   tsconfigPath: string,
-  previousWatchedFiles: string[] | undefined,
   evaluate: EvaluateConfig,
-): Promise<Omit<Project, "identity"> & { configPath?: string | undefined }> {
+): Promise<Evaluation & { configPath?: string }> {
   const searchFrom = path.dirname(tsconfigPath);
   const configPath = findConfigFile(searchFrom);
   if (!configPath) {
     return {
       error: `No ${CONFIG_FILE_NAME} found in ${searchFrom} or its parent directories`,
-      watchedFiles: configCandidates(searchFrom),
+      files: configCandidates(searchFrom),
     };
   }
-  const { registryTypes, kyselyTypes, kyselyError, error, files } = await evaluate(configPath);
-  const watchedFiles = [
-    ...new Set([...configCandidates(searchFrom, path.dirname(configPath)), configPath, ...files]),
-  ];
-  const keptWatchedFiles = [...new Set([...(previousWatchedFiles ?? []), ...watchedFiles])];
-  if (registryTypes === undefined) {
-    return { configPath, error, watchedFiles: keptWatchedFiles };
-  }
+  const result = await evaluate(configPath);
   return {
+    ...result,
     configPath,
-    registryTypes,
-    kyselyTypes,
-    kyselyError,
-    watchedFiles: kyselyError === undefined ? watchedFiles : keptWatchedFiles,
+    files: [...configCandidates(searchFrom, path.dirname(configPath)), configPath, ...result.files],
   };
 }
 
@@ -152,8 +149,10 @@ function typesOf(
   fileName: string,
   project: Project | undefined,
 ): { text: string; problem?: string | undefined } {
-  if (project?.registryTypes === undefined) {
-    return { text: EMPTY_MODULE, problem: project?.error ?? PROJECT_NOT_OPENED };
+  if (!project) return { text: EMPTY_MODULE, problem: PROJECT_NOT_OPENED };
+  if (fileName === CONTENT_MAPPER_FILE_NAME) return { text: project.namedTypes };
+  if (project.registryTypes === undefined) {
+    return { text: EMPTY_MODULE, problem: project.error ?? PROJECT_NOT_OPENED };
   }
   if (fileName === REGISTRY_FILE_NAME) return { text: project.registryTypes };
   if (fileName !== KYSELY_FILE_NAME) return { text: EMPTY_MODULE };
@@ -184,36 +183,37 @@ export function createContentMapperHandlers(evaluate: EvaluateConfig): ContentMa
 
     async openProject(params) {
       const { configFileName, projectHandle, options } = params as OpenProjectParams;
-      const loaded = await loadProject(
-        configFileName,
-        lastWatchedFiles.get(configFileName),
-        evaluate,
-      );
-      if (loaded.registryTypes !== undefined) {
-        lastWatchedFiles.set(configFileName, loaded.watchedFiles);
+      const loaded = await loadProject(configFileName, evaluate);
+      const watched = new Set(loaded.files);
+      let failed = !!(loaded.error || loaded.kyselyError);
+      const named = await namedExports(configFileName, options, loaded, async (file) => {
+        const reference = await loadProject(file, evaluate);
+        for (const dependency of reference.files) watched.add(dependency);
+        if (reference.error || reference.kyselyError) failed = true;
+        return reference;
+      });
+      for (const file of named.watchedFiles) watched.add(file);
+      if (failed) {
+        for (const file of lastWatchedFiles.get(configFileName) ?? []) watched.add(file);
       }
+      const watchedFiles = [...watched];
+      lastWatchedFiles.set(configFileName, watchedFiles);
+      const project: Project = {
+        registryTypes: loaded.registryTypes,
+        kyselyTypes: loaded.kysely && generateContentMappedKyselyTypes(loaded.kysely),
+        kyselyError: loaded.kyselyError,
+        error: loaded.error,
+        namedTypes: named.text,
+      };
       const { version } = await readPackageJson();
       const identity = createHash("sha256")
-        .update(
-          JSON.stringify([
-            version,
-            loaded.configPath ?? null,
-            loaded.error ?? null,
-            loaded.registryTypes ?? null,
-            loaded.kyselyTypes ?? null,
-            loaded.kyselyError ?? null,
-          ]),
-        )
+        .update(JSON.stringify([version, loaded.configPath, project, named.diagnostics]))
         .digest("hex");
-      projects.set(projectHandle, { ...loaded, identity });
+      projects.set(projectHandle, project);
       return {
         configIdentity: identity,
-        watchedFiles: loaded.watchedFiles,
-        optionDiagnostics: Object.keys(options ?? {}).map((key) => ({
-          path: [key],
-          messageText: `@tailor-platform/sdk's content mapper takes no options; it reads ${CONFIG_FILE_NAME}`,
-          code: OPTION_DIAGNOSTIC_CODE,
-        })),
+        watchedFiles,
+        optionDiagnostics: named.diagnostics,
       };
     },
 
