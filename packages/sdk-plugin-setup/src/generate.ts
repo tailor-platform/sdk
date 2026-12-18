@@ -125,6 +125,8 @@ export type BranchSetupInputs = CommonSetupInputs & {
   erdPreview: boolean;
   /** Upload the ERD preview the way GitHub Enterprise Server supports; requires `erdPreview`. */
   ghes?: boolean;
+  /** Also publish the ERD preview to the pull request's Artifacts tab; requires `erdPreview`, not with `ghes`. */
+  prArtifacts?: boolean;
   restrictDispatch?: boolean;
   /** Add the label-triggered `tailordb migration test` job. */
   migrationTest?: boolean;
@@ -684,6 +686,18 @@ async function resolve(options: SetupTargetOptions): Promise<Resolved> {
       "--ghes has no effect without --erd-preview: it only changes how the ERD preview uploads its viewers.",
     );
   }
+  if (options.kind === "branch" && options.prArtifacts) {
+    if (!options.erdPreview) {
+      throw new Error(
+        "--pr-artifacts has no effect without --erd-preview: it publishes the ERD preview to the pull request.",
+      );
+    }
+    if (options.ghes) {
+      throw new Error(
+        "--pr-artifacts cannot be used with --ghes: pull request artifacts are available on GitHub.com only.",
+      );
+    }
+  }
   const workingDirectory = dir !== "." ? dir : undefined;
 
   const configPaths = dirs.map((d) => resolveConfigPath(options.outputDir, d));
@@ -811,6 +825,7 @@ async function resolve(options: SetupTargetOptions): Promise<Resolved> {
       packageManager,
       erdPreview: options.erdPreview ? { namespaces: erdNamespaces } : null,
       ghes: options.ghes ?? false,
+      prArtifacts: options.prArtifacts,
       migrationDriftCheck: hasMigrations,
       seedValidate: hasSeeds,
       migrationTest,
@@ -885,6 +900,7 @@ async function resolve(options: SetupTargetOptions): Promise<Resolved> {
     erdPreview: kind === "branch" ? options.erdPreview : false,
     erdNamespaces: kind === "branch" && options.erdPreview ? erdNamespaces : undefined,
     ghes: kind === "branch" && options.ghes ? true : undefined,
+    prArtifacts: kind === "branch" && options.prArtifacts ? true : undefined,
     migrationTest: migrationTest ? true : undefined,
     migrationTestLabel: migrationTest?.label,
     migrationTestEnvironment: migrationTest?.environment,

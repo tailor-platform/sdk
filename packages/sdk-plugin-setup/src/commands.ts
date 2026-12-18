@@ -111,6 +111,10 @@ const branchCommand = defineAppCommand({
       description:
         "Upload the ERD preview with upload-artifact v3, which GitHub Enterprise Server supports (requires --erd-preview)",
     }),
+    "pr-artifacts": arg(z.boolean().default(false), {
+      description:
+        "Also publish each ERD viewer and a summary of its changes to the pull request's Artifacts tab, a GitHub.com preview feature (requires --erd-preview, not with --ghes)",
+    }),
     "restrict-dispatch": arg(z.boolean().default(false), {
       description:
         "Deploy on manual dispatch only from the target branch; dry runs stay unrestricted",
@@ -151,6 +155,7 @@ const branchCommand = defineAppCommand({
       packageManager: args["package-manager"],
       erdPreview: args["erd-preview"],
       ghes: args.ghes,
+      prArtifacts: args["pr-artifacts"],
       restrictDispatch: args["restrict-dispatch"],
       migrationTest: args["migration-test"],
       migrationTestLabel: args["migration-test-label"],

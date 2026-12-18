@@ -48,10 +48,15 @@ const lockTarget = (
 });
 
 describe("planUpdate", () => {
-  test("branch: regenerates for github.com when the entry has no ghes", () => {
+  test("branch: regenerates for github.com without pull request artifacts when the entry records neither", () => {
     const plan = planUpdate(lockTarget("branch", "my-app", { erdPreview: true }), common);
 
-    expect(plan).toMatchObject({ kind: "branch", erdPreview: true, ghes: false });
+    expect(plan).toMatchObject({
+      kind: "branch",
+      erdPreview: true,
+      ghes: false,
+      prArtifacts: false,
+    });
   });
 
   test("branch: re-detects the default branch when it was auto-detected", () => {
@@ -298,7 +303,8 @@ describe("setupUpdate", () => {
     }
   });
 
-  // Every value differs from what setup uses when the option is left out.
+  // Every value differs from what setup uses when the option is left out, except that the two
+  // branch rows split --ghes and --pr-artifacts, which exclude each other.
   const autofixWithEveryOption = {
     provider: "securefix",
     securefixServerRepository: "securefix-server",
@@ -319,6 +325,25 @@ describe("setupUpdate", () => {
       extraPaths: ["modules/**"],
       erdPreview: true,
       ghes: true,
+      prArtifacts: false,
+      restrictDispatch: true,
+      migrationTest: true,
+      migrationTestLabel: "run-migration-test",
+      migrationTestEnvironment: "migration-source",
+      splitPlanEnvironment: true,
+    } satisfies Required<BranchSetupInputs>,
+    {
+      kind: "branch",
+      workspaceName: "api",
+      dir: "apps/api",
+      environment: "production",
+      packageManager: "yarn",
+      seed: { datasets: ["preview"] },
+      branch: "release",
+      extraPaths: ["modules/**"],
+      erdPreview: true,
+      ghes: false,
+      prArtifacts: true,
       restrictDispatch: true,
       migrationTest: true,
       migrationTestLabel: "run-migration-test",

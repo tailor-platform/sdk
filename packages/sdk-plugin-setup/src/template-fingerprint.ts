@@ -99,6 +99,16 @@ export function renderedTemplates(): RenderedTemplate[] {
   );
   add(
     "branch",
+    "pr-artifacts",
+    renderBranchWorkflow({
+      ...full,
+      branch: "main",
+      erdPreview: { namespaces: ["main", "analytics"] },
+      prArtifacts: true,
+    }),
+  );
+  add(
+    "branch",
     "ghes",
     renderBranchWorkflow({
       ...full,

@@ -81,6 +81,8 @@ export type LockInputs = {
   erdNamespaces?: string[];
   /** For branch targets: whether `--ghes` was given. Absent means github.com. */
   ghes?: boolean;
+  /** For branch targets: whether `--pr-artifacts` was given. */
+  prArtifacts?: boolean;
   /** For branch targets: whether the label-triggered migration test job was generated. */
   migrationTest?: boolean;
   /** For branch targets with a migration test: the PR label that triggers it. */

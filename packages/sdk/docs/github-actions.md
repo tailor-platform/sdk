@@ -118,6 +118,44 @@ all-added or all-removed viewer artifacts. Re-run `setup ci branch` after adding
 removing TailorDB namespaces. `setup check` reports drift when the recorded ERD
 preview namespaces no longer match the current config.
 
+##### Publishing to the pull request's Artifacts tab
+
+Also pass `--pr-artifacts` to publish each viewer, and a Markdown summary of
+its changes, to the pull request's **Artifacts** tab:
+
+```bash
+tailor setup ci branch --name my-app-stg --erd-preview --pr-artifacts
+```
+
+The ERD preview job also uploads each namespace's changes as a
+`<namespace>-diff.json` Actions artifact. The comment job publishes the viewers
+and summaries as `erd-viewer <workspace> <namespace>` and
+`erd-summary <workspace> <namespace>`, and the PR comment links them beside each
+viewer artifact. Each push that runs the ERD preview publishes new versions for
+the head commit, and the tab marks those of earlier commits as outdated.
+`setup update` keeps `--pr-artifacts`; pass it again whenever you re-run
+`setup ci branch`, or the workflow stops publishing.
+
+[Pull request artifacts](https://docs.github.com/en/pull-requests/reference/pull-request-artifacts)
+are a GitHub.com feature in public preview, so the workflow keeps the Actions
+artifacts and the comment:
+
+- Only people who enabled **Pull Request Artifacts** under **Feature preview**
+  in their GitHub account see the tab.
+- GitHub Enterprise Server does not have it, so `--pr-artifacts` cannot be
+  combined with `--ghes`.
+- Fork pull requests publish nothing, as their token cannot write to the pull
+  request.
+- GitHub shows an HTML artifact as source until you select **Preview**, or turn
+  on **Show preview by default**. The viewer loads nothing over the network.
+  With an older `@tailor-platform/sdk-plugin-tailordb-erd`, the preview shows
+  the viewer without its diagram: update the plugin.
+- When publishing fails, for example while the service is unavailable, the job
+  logs a warning instead of failing, and the comment names what was not
+  published.
+- On a self-hosted runner, the comment job needs `timeout` (GNU coreutils) and
+  jq 1.6 or later on `PATH`.
+
 #### Migration test on a labeled pull request
 
 Pass `--migration-test` on a branch target to add a job that runs
@@ -1399,6 +1437,7 @@ server and its runners first:
   [Command-line utilities](https://docs.github.com/en/enterprise-server@latest/admin/administering-your-instance/administering-your-instance-from-the-command-line/command-line-utilities#ghe-actions-cache-enable)).
   Without it, the jobs still succeed but rebuild every bundle on each run.
 - **Autofix workflow:** `tailor setup ci autofix` is not supported.
+- **Pull request artifacts:** `--pr-artifacts` is not supported.
 - **Environment settings:** sign `gh` in to the server
   (`gh auth login --hostname <host>`) before you run `tailor setup ci env` in a
   clone of the repository, so that the `gh` commands it prints and its Terraform

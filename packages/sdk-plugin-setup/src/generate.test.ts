@@ -49,6 +49,7 @@ const BRANCH_TEMPLATE = fs.readFileSync(
 const [, UPLOAD_ARTIFACT_GITHUB_COM, UPLOAD_ARTIFACT_GITHUB_COM_VERSION] =
   /uses: (actions\/upload-artifact@[0-9a-f]{40}) # (v\S+)/.exec(BRANCH_TEMPLATE) ?? [];
 const UPLOAD_ARTIFACT_V3 = "actions/upload-artifact@c6a366c94c3e0affe28c06c8df20a878f24da3cf";
+const DOWNLOAD_ARTIFACT = "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333";
 const RENOVATE_MANAGERS = (
   JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "../../../renovate.json"), "utf8")) as {
     customManagers: {
@@ -771,6 +772,10 @@ describe("ERD preview artifacts per GitHub host", () => {
     (parseYAML(content) as GeneratedWorkflow).jobs[job]?.steps.find((step) => step.id === id);
   const uploadOf = (content: string) =>
     stepOf(content, "tailor-erd-preview", "tailor-upload-erd-viewer");
+  const commentNeedsOf = (content: string) =>
+    (parseYAML(content) as { jobs: Record<string, { needs?: unknown }> }).jobs[
+      "tailor-erd-preview-comment"
+    ]?.needs;
   const commentPermissionsOf = (content: string) =>
     (parseYAML(content) as { jobs: Record<string, { permissions?: unknown }> }).jobs[
       "tailor-erd-preview-comment"
@@ -785,7 +790,25 @@ printf '%s %s\\n' "$GH_HOST" "$token" >> "$FAKE_GH_DIR/calls"
 case "$*" in
   *"--method POST"*)
     for arg; do case "$arg" in body=*) printf '%s' "\${arg#body=}" > "$FAKE_GH_DIR/body" ;; esac; done ;;
-  *"/pulls/"*) printf 'head-sha\\n' ;;
+  *"--method PUT"*)
+    previous=
+    for arg; do
+      case "$arg" in repos/*) endpoint=$arg ;; esac
+      [ "$previous" = --input ] && input=$arg
+      previous=$arg
+    done
+    attempts=$(cat "$FAKE_GH_DIR/put-attempts" 2>/dev/null || echo 0)
+    echo $((attempts + 1)) > "$FAKE_GH_DIR/put-attempts"
+    if [ "$attempts" -lt "\${FAKE_GH_PUT_FAILURES:-0}" ]; then echo "HTTP 503" >&2; exit 1; fi
+    case "$endpoint" in *"\${FAKE_GH_PUT_REJECT:-no-such-artifact}"*) echo "HTTP 503" >&2; exit 1 ;; esac
+    jq -c --arg endpoint "$endpoint" '{endpoint: $endpoint, payload: .}' "$input" >> "$FAKE_GH_DIR/puts"
+    wc -l < "$FAKE_GH_DIR/puts" | tr -d ' ' ;;
+  *"/pulls/"*)
+    count=$(cat "$FAKE_GH_DIR/head-calls" 2>/dev/null || echo 0)
+    echo $((count + 1)) > "$FAKE_GH_DIR/head-calls"
+    set -- \${FAKE_GH_HEADS:-head-sha}
+    shift $((count < $# ? count : $# - 1))
+    printf '%s\\n' "$1" ;;
   *"/artifacts"*) printf '%s' "$FAKE_GH_ARTIFACTS" ;;
 esac
 `;
@@ -795,11 +818,32 @@ esac
     serverUrl: string,
     listedArtifacts: string,
     namespaces = JSON.stringify(erdPreview.namespaces),
+    prArtifacts: {
+      files?: Record<string, string>;
+      putFailures?: number;
+      reject?: string;
+      heads?: string[];
+    } = {},
   ) => {
     using tmp = tempDir("erd-comment-");
     const bin = path.join(tmp.dir, "bin");
     fs.mkdirSync(bin);
     fs.writeFileSync(path.join(bin, "gh"), FAKE_GH, { mode: 0o755 });
+    fs.writeFileSync(path.join(bin, "timeout"), '#!/usr/bin/env bash\nshift\nexec "$@"\n', {
+      mode: 0o755,
+    });
+    fs.writeFileSync(
+      path.join(bin, "sleep"),
+      '#!/usr/bin/env bash\necho "$1" >> "$FAKE_GH_DIR/sleeps"\n',
+      {
+        mode: 0o755,
+      },
+    );
+    const artifactDir = path.join(tmp.dir, "tailor-erd", "artifacts");
+    fs.mkdirSync(artifactDir, { recursive: true });
+    for (const [name, text] of Object.entries(prArtifacts.files ?? {})) {
+      fs.writeFileSync(path.join(artifactDir, name), text);
+    }
     const context: Record<string, string> = {
       "github.token": "test-token",
       "github.repository": "acme/widgets",
@@ -821,19 +865,40 @@ esac
         }),
       ]),
     );
-    execFileSync("bash", ["-c", String(step?.run)], {
+    const stdout = execFileSync("bash", ["-c", String(step?.run)], {
       env: {
         PATH: `${bin}:${process.env.PATH ?? ""}`,
         GITHUB_SERVER_URL: serverUrl,
+        RUNNER_TEMP: tmp.dir,
         FAKE_GH_DIR: tmp.dir,
         FAKE_GH_ARTIFACTS: listedArtifacts,
+        FAKE_GH_PUT_FAILURES: String(prArtifacts.putFailures ?? 0),
+        ...(prArtifacts.reject === undefined ? {} : { FAKE_GH_PUT_REJECT: prArtifacts.reject }),
+        ...(prArtifacts.heads === undefined ? {} : { FAKE_GH_HEADS: prArtifacts.heads.join(" ") }),
         ...env,
       },
+      encoding: "utf-8",
       stdio: "pipe",
     });
+    const read = (name: string) =>
+      fs.existsSync(path.join(tmp.dir, name))
+        ? fs.readFileSync(path.join(tmp.dir, name), "utf-8")
+        : undefined;
     return {
-      calls: fs.readFileSync(path.join(tmp.dir, "calls"), "utf-8").trim().split("\n"),
-      body: fs.readFileSync(path.join(tmp.dir, "body"), "utf-8"),
+      stdout,
+      calls: (read("calls") ?? "").trim().split("\n"),
+      body: read("body") ?? "",
+      sleeps: (read("sleeps") ?? "").split("\n").filter(Boolean),
+      puts: (read("puts") ?? "")
+        .split("\n")
+        .filter(Boolean)
+        .map(
+          (put) =>
+            JSON.parse(put) as {
+              endpoint: string;
+              payload: { type: string; commit_oid: string; body: string };
+            },
+        ),
     };
   };
 
@@ -843,6 +908,10 @@ esac
     expect(uploadOf(content)?.uses).toBe(UPLOAD_ARTIFACT_GITHUB_COM);
     expect(uploadOf(content)?.with).toMatchObject({ archive: false });
     expect(commentPermissionsOf(content)).toEqual({ actions: "read", "pull-requests": "write" });
+    expect(commentNeedsOf(content)).toBe("tailor-erd-preview");
+    expect(
+      stepOf(content, "tailor-erd-preview-comment", "tailor-comment-erd-preview")?.env,
+    ).not.toHaveProperty("NAMESPACES");
 
     const { calls, body } = runComment(
       content,
@@ -864,6 +933,7 @@ esac
     expect(uploadOf(content)?.uses).toBe(UPLOAD_ARTIFACT_V3);
     expect(uploadOf(content)?.with).toEqual(dotcomInputs);
     expect(commentPermissionsOf(content)).toEqual({ "pull-requests": "write" });
+    expect(commentNeedsOf(content)).toEqual(["tailor-erd-preview-matrix", "tailor-erd-preview"]);
 
     const { calls, body } = runComment(content, "https://ghes.example.com", "");
     expect(new Set(calls)).toEqual(new Set(["ghes.example.com test-token"]));
@@ -880,13 +950,201 @@ esac
     );
   });
 
-  test("renders the github.com workflow unless ghes is set", () => {
-    expect(renderBranchWorkflow({ ...branchBase, erdPreview, ghes: false })).toEqual(
-      renderBranchWorkflow({ ...branchBase, erdPreview }),
-    );
-    expect(renderBranchWorkflow({ ...branchBase, ghes: true })).toEqual(
-      renderBranchWorkflow(branchBase),
-    );
+  test.each(["ghes", "prArtifacts"] as const)(
+    "renders the default workflow when %s is false, or set without erdPreview",
+    (option) => {
+      expect(renderBranchWorkflow({ ...branchBase, erdPreview, [option]: false })).toEqual(
+        renderBranchWorkflow({ ...branchBase, erdPreview }),
+      );
+      expect(renderBranchWorkflow({ ...branchBase, [option]: true })).toEqual(
+        renderBranchWorkflow(branchBase),
+      );
+    },
+  );
+
+  describe("with prArtifacts", () => {
+    const diff = {
+      namespace: "tailordb",
+      baseRevision: "base",
+      headRevision: "head",
+      changed: true,
+      summary: { added: 1, changed: 0, removed: 1 },
+      changes: [
+        { action: "added", entity: "table", path: "Tag", detail: "Table added" },
+        { action: "removed", entity: "column", path: "Task.a|b", detail: "Column\nremoved" },
+      ],
+    };
+    const files = {
+      "tailordb-viewer.html": "<html>viewer</html>",
+      "tailordb-diff.json": JSON.stringify(diff),
+    };
+    const { content } = renderBranchWorkflow({ ...branchBase, erdPreview, prArtifacts: true });
+    const publish = (options: Parameters<typeof runComment>[4] = {}) =>
+      runComment(content, "https://github.com", "tailordb-viewer.html\t123\n", undefined, {
+        files,
+        ...options,
+      });
+    const viewerLine = (body: string) =>
+      body.split("\n").find((l) => l.includes("tailordb viewer"));
+
+    test("publishes each viewer and a summary of its diff for the head commit, and links them", () => {
+      const { puts, body } = publish();
+
+      expect(
+        puts.map(({ endpoint, payload }) => [endpoint, payload.type, payload.commit_oid]),
+      ).toEqual([
+        [
+          "repos/acme/widgets/pulls/7/artifacts/erd-viewer%20my-app%20tailordb",
+          "embedded_html",
+          "head-sha",
+        ],
+        [
+          "repos/acme/widgets/pulls/7/artifacts/erd-summary%20my-app%20tailordb",
+          "generic",
+          "head-sha",
+        ],
+      ]);
+      expect(puts[0]?.payload.body).toBe(files["tailordb-viewer.html"]);
+      expect(puts[1]?.payload.body).toBe(
+        [
+          "## TailorDB ERD diff: tailordb (my-app)",
+          "",
+          "Compared with base branch `main`.",
+          "",
+          "| Added | Changed | Removed |",
+          "| ---: | ---: | ---: |",
+          "| 1 | 0 | 1 |",
+          "",
+          "| Action | Entity | Path | Detail |",
+          "| --- | --- | --- | --- |",
+          "| added | table | `Tag` | Table added |",
+          "| removed | column | `Task.a\\|b` | Column removed |",
+          "",
+        ].join("\n"),
+      );
+      expect(viewerLine(body)).toBe(
+        "- **tailordb viewer**: [tailordb-viewer.html](https://github.com/acme/widgets/actions/runs/99/artifacts/123)" +
+          " · Pull request artifacts: [viewer](https://github.com/acme/widgets/pull/7/artifacts/1)," +
+          " [summary](https://github.com/acme/widgets/pull/7/artifacts/2)",
+      );
+    });
+
+    test("summarizes a namespace without changes", () => {
+      const { puts } = publish({
+        files: { ...files, "tailordb-diff.json": JSON.stringify({ ...diff, changed: false }) },
+      });
+
+      expect(puts[1]?.payload.body).toBe(
+        "## TailorDB ERD diff: tailordb (my-app)\n\nCompared with base branch `main`.\n\nNo schema changes.\n",
+      );
+    });
+
+    test("retries a publish that fails", () => {
+      const { puts, body, sleeps } = publish({ putFailures: 2 });
+
+      expect(sleeps).toEqual(["5", "5"]);
+      expect(puts.map(({ payload }) => payload.type)).toEqual(["embedded_html", "generic"]);
+      expect(body).toContain("[summary](https://github.com/acme/widgets/pull/7/artifacts/2)");
+    });
+
+    test.each([
+      {
+        when: "every attempt fails",
+        options: { putFailures: 99 },
+        sleeps: ["5", "5", "5", "5"],
+        published: [],
+        failed: "viewer and summary",
+        note: "viewer and summary not published, see the workflow run",
+      },
+      {
+        when: "the run's files did not download",
+        options: { files: {} },
+        sleeps: [],
+        published: [],
+        failed: "viewer and summary",
+        note: "viewer and summary not published, see the workflow run",
+      },
+      {
+        when: "only the summary fails",
+        options: { reject: "erd-summary" },
+        sleeps: ["5", "5"],
+        published: ["embedded_html"],
+        failed: "summary",
+        note: "[viewer](https://github.com/acme/widgets/pull/7/artifacts/1); summary not published, see the workflow run",
+      },
+    ])("warns and still comments when $when", ({ options, sleeps, published, failed, note }) => {
+      const result = publish(options);
+
+      expect(result.sleeps).toEqual(sleeps);
+      expect(result.puts.map(({ payload }) => payload.type)).toEqual(published);
+      expect(result.stdout).toContain(
+        `::warning::Could not publish the tailordb ERD ${failed} to the pull request's Artifacts tab.`,
+      );
+      expect(viewerLine(result.body)).toMatch(
+        new RegExp(`/artifacts/123\\) · Pull request artifacts: ${RegExp.escape(note)}$`),
+      );
+    });
+
+    test("notes each namespace's artifacts on its own viewer line", () => {
+      const { body } = runComment(
+        content,
+        "https://github.com",
+        "tailordb-viewer.html\t123\nother-viewer.html\t124\n",
+        JSON.stringify(["tailordb", "other"]),
+        { files },
+      );
+
+      expect(body.split("\n").find((l) => l.includes("other viewer"))).toMatch(
+        /\/artifacts\/124\) · Pull request artifacts: viewer and summary not published, see the workflow run$/,
+      );
+    });
+
+    test("publishes nothing for a stale head", () => {
+      const { puts, body } = publish({ heads: ["newer-sha"] });
+
+      expect(puts).toEqual([]);
+      expect(body).toBe("");
+    });
+
+    test("stops publishing and leaves the comment to the newer run once the head moves on", () => {
+      const { puts, body, stdout } = publish({ heads: ["head-sha", "head-sha", "newer-sha"] });
+
+      expect(puts.map(({ payload }) => payload.type)).toEqual(["embedded_html"]);
+      expect(stdout).toContain(
+        "Skipping stale ERD preview for head-sha; current head is newer-sha.",
+      );
+      expect(body).toBe("");
+    });
+
+    test("downloads the viewers and diffs in the comment job", () => {
+      const workflow = parseYAML(content) as GeneratedWorkflow & {
+        jobs: Record<string, { needs?: unknown; concurrency?: unknown }>;
+      };
+      const comment = workflow.jobs["tailor-erd-preview-comment"];
+      expect(comment?.needs).toEqual(["tailor-erd-preview-matrix", "tailor-erd-preview"]);
+      expect(comment).not.toHaveProperty("concurrency");
+      expect(commentPermissionsOf(content)).toEqual({ actions: "read", "pull-requests": "write" });
+      expect(
+        ["tailor-download-erd-viewers", "tailor-download-erd-diffs"].map((id) => {
+          const step = stepOf(content, "tailor-erd-preview-comment", id);
+          return [step?.uses, step?.["continue-on-error"], step?.with];
+        }),
+      ).toEqual(
+        ["*-viewer.html", "*-diff.json"].map((pattern) => [
+          DOWNLOAD_ARTIFACT,
+          true,
+          { pattern, path: "${{ runner.temp }}/tailor-erd/artifacts", "merge-multiple": true },
+        ]),
+      );
+      expect(stepOf(content, "tailor-erd-preview", "tailor-upload-erd-diff")?.with).toEqual({
+        ...(uploadOf(content)?.with as Record<string, unknown>),
+        name: "${{ matrix.namespace }}-diff.json",
+        path: "${{ runner.temp }}/tailor-erd/preview/${{ matrix.namespace }}-diff.json",
+      });
+      expect(content).toContain(
+        'diff_args+=(--output-json "$preview_output/$NAMESPACE-diff.json")',
+      );
+    });
   });
 
   test("keeps the GitHub Enterprise Server upload-artifact pin out of Renovate's updates", () => {
@@ -901,7 +1159,10 @@ esac
     expect(updatable(renderBranchWorkflow({ ...branchBase, erdPreview }).content)).toEqual([
       UPLOAD_ARTIFACT_GITHUB_COM_VERSION,
     ]);
-    expect(updatable(BRANCH_TEMPLATE)).toEqual([UPLOAD_ARTIFACT_GITHUB_COM_VERSION]);
+    expect(updatable(BRANCH_TEMPLATE)).toEqual([
+      UPLOAD_ARTIFACT_GITHUB_COM_VERSION,
+      UPLOAD_ARTIFACT_GITHUB_COM_VERSION,
+    ]);
     expect(
       updatable(renderBranchWorkflow({ ...branchBase, erdPreview, ghes: true }).content),
     ).toEqual([]);
@@ -2082,7 +2343,7 @@ describe("Tailor Platform action pins", () => {
     const pinsOf = (content: string) =>
       new Map([...content.matchAll(/uses: (\S+?)@(\S+)/g)].map(([, action, ref]) => [action, ref]));
     const deploy = pinsOf(
-      renderBranchWorkflow({ ...branchBase, erdPreview: { namespaces: ["tailordb"] } }).content,
+      renderedTemplates().find(({ name }) => name === "branch/pr-artifacts")?.content ?? "",
     );
     const shared = renderedTemplates()
       .filter(({ template }) => template === "autofix")
@@ -2093,6 +2354,7 @@ describe("Tailor Platform action pins", () => {
         "actions/checkout",
         "actions/setup-node",
         "actions/upload-artifact",
+        "actions/download-artifact",
         "tailor-platform/actions/env-check",
         "tailor-platform/actions/setup",
         "tailor-platform/actions/install",
@@ -3012,6 +3274,37 @@ export default defineConfig({
       expect(fs.readFileSync(wfPath(), "utf-8")).toContain(UPLOAD_ARTIFACT_GITHUB_COM);
       expect(fs.readFileSync(wfPath(), "utf-8")).not.toContain(UPLOAD_ARTIFACT_V3);
       expect(readLock(testDir)?.targets[0]?.inputs).not.toHaveProperty("ghes");
+    });
+  });
+
+  describe("--pr-artifacts", () => {
+    const options = (overrides: Partial<BranchSetupOptions>) =>
+      baseOptions({
+        workspaceName: "my-app",
+        erdPreview: true,
+        loadErdNamespaces: async () => ["tailordb"],
+        ...overrides,
+      });
+
+    test("records the choice and publishes from the comment job", async () => {
+      await setupTarget(options({ prArtifacts: true }));
+
+      expect(
+        fs.readFileSync(path.join(testDir, ".github/workflows/tailor-my-app.yml"), "utf-8"),
+      ).toContain("id: tailor-download-erd-viewers");
+      expect(readLock(testDir)?.targets[0]?.inputs).toMatchObject({ prArtifacts: true });
+    });
+
+    test.each([
+      ["without --erd-preview", { erdPreview: false }, /--pr-artifacts .*--erd-preview/],
+      ["with --ghes", { ghes: true }, /--pr-artifacts .*--ghes/],
+    ])("is rejected %s, before anything is written", async (_case, overrides, message) => {
+      await expect(setupTarget(options({ prArtifacts: true, ...overrides }))).rejects.toThrow(
+        message,
+      );
+
+      expect(fs.existsSync(path.join(testDir, ".github/workflows/tailor-my-app.yml"))).toBe(false);
+      expect(readLock(testDir)).toBeNull();
     });
   });
 

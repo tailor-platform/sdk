@@ -1,6 +1,11 @@
 import * as vm from "node:vm";
 import { relationKindByType } from "@tailor-platform/sdk/cli";
 import { followHostThemeScript } from "@tailor-platform/shared/studio-theme";
+import {
+  viewerScriptFallback,
+  viewerScriptMarker,
+  viewerScriptTag,
+} from "@tailor-platform/shared/viewer-scripts";
 import { describe, expect, test } from "vitest";
 import { buildViewerHtml } from "./viewer";
 import type { TailorDbErdSchema } from "./types";
@@ -43,7 +48,9 @@ function extractJsonBlock(html: string, id: string): unknown {
 }
 
 function loadViewer(html: string): vm.Context {
-  const script = html.match(/<script type="module">\n([\s\S]*)\n<\/script>/)?.[1];
+  const script = html.match(
+    /<script type="module" data-tailor-viewer>\n([\s\S]*)\n<\/script>/,
+  )?.[1];
   if (script === undefined) throw new Error("viewer module not found");
   const stub: object = new Proxy(function () {}, {
     get: (_target, key) => (key === Symbol.toPrimitive ? () => "" : stub),
@@ -89,7 +96,11 @@ describe("buildViewerHtml", () => {
     expect(html).not.toContain('href="./styles.css"');
     expect(html).not.toContain('src="./app.js"');
     expect(html).toContain("<style>");
-    expect(html).toContain('<script type="module">');
+    expect(html).toContain(`${viewerScriptTag("module")}\n`);
+    expect(html).toContain(`${viewerScriptTag()}${viewerScriptMarker}`);
+    const fallbackAt = html.indexOf(viewerScriptFallback);
+    expect(fallbackAt).toBeGreaterThan(html.lastIndexOf("</script>"));
+    expect(fallbackAt).toBeLessThan(html.indexOf("</body>"));
     expect(html).toContain('<script type="application/json" id="erd-schema">');
     // Embedded as JSON data, not an executable global assignment.
     expect(html).not.toContain("window.__ERD_SCHEMA__");

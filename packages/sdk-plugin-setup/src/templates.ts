@@ -145,6 +145,8 @@ export type RenderBranchParams = {
   erdPreview: { namespaces: string[] } | null;
   /** Upload the ERD preview the way GitHub Enterprise Server supports (default: false). */
   ghes?: boolean;
+  /** Also publish the ERD preview to the pull request's Artifacts tab (default: false). */
+  prArtifacts?: boolean;
   /** Add the label-triggered migration test job (ignored with `apps`). */
   migrationTest?: RenderMigrationTestParams;
   /** Deploy on manual dispatch only from the target branch. */
@@ -630,6 +632,7 @@ export function renderBranchWorkflow(params: RenderBranchParams): RenderResult {
   const seed = params.apps ? undefined : params.seed;
   const erdPreview = params.erdPreview;
   const ghes = params.ghes ?? false;
+  const prArtifacts = params.prArtifacts ?? false;
   const migrationTest = params.apps ? undefined : params.migrationTest;
 
   let out = branchTemplate;
@@ -638,13 +641,16 @@ export function renderBranchWorkflow(params: RenderBranchParams): RenderResult {
   out = block(out, "ERD_PREVIEW_COMMENT_JOB", erdPreview !== null);
   out = block(out, "ERD_GITHUB_COM_UPLOAD", !ghes);
   out = block(out, "ERD_GHES_UPLOAD", ghes);
+  out = block(out, "ERD_PR_ARTIFACTS", prArtifacts);
   out = line(
     out,
     "ERD_COMMENT_NEEDS",
-    ghes ? "needs: [tailor-erd-preview-matrix, tailor-erd-preview]" : "needs: tailor-erd-preview",
+    ghes || prArtifacts
+      ? "needs: [tailor-erd-preview-matrix, tailor-erd-preview]"
+      : "needs: tailor-erd-preview",
   );
   out = block(out, "ERD_GITHUB_COM_ACTIONS_READ", !ghes);
-  out = block(out, "ERD_GHES_NAMESPACES", ghes);
+  out = block(out, "ERD_COMMENT_NAMESPACES", ghes || prArtifacts);
   out = block(out, "ERD_GITHUB_COM_LINKS", !ghes);
   out = block(out, "ERD_GHES_LINKS", ghes);
   out = block(out, "PULL_REQUEST", true);
@@ -758,7 +764,14 @@ export function renderBranchWorkflow(params: RenderBranchParams): RenderResult {
       "tailor-erd-preview/tailor-restore-head-setup",
       "tailor-erd-preview/tailor-build-erd-preview",
       "tailor-erd-preview/tailor-upload-erd-viewer",
+      ...(prArtifacts ? ["tailor-erd-preview/tailor-upload-erd-diff"] : []),
       "tailor-erd-preview-comment",
+      ...(prArtifacts
+        ? [
+            "tailor-erd-preview-comment/tailor-download-erd-viewers",
+            "tailor-erd-preview-comment/tailor-download-erd-diffs",
+          ]
+        : []),
       "tailor-erd-preview-comment/tailor-comment-erd-preview",
     );
   }

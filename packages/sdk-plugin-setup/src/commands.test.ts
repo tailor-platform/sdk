@@ -51,6 +51,20 @@ describe("setup ci subcommand nesting", () => {
     );
   });
 
+  test("ci branch passes --pr-artifacts to setupTarget", async () => {
+    const result = await runCommand(setupCommand, [
+      "ci",
+      "branch",
+      "--erd-preview",
+      "--pr-artifacts",
+    ]);
+
+    expect(result.success).toBe(true);
+    expect(setupTarget).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "branch", erdPreview: true, prArtifacts: true }),
+    );
+  });
+
   test("ci branch passes the migration test options to setupTarget", async () => {
     const result = await runCommand(setupCommand, [
       "ci",

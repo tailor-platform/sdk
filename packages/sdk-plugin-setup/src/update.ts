@@ -104,6 +104,7 @@ export function planUpdate(target: LockTarget, common: SetupOutput): SetupTarget
         extraPaths: inputs.paths,
         erdPreview: inputs.erdPreview ?? false,
         ghes: inputs.ghes ?? false,
+        prArtifacts: inputs.prArtifacts ?? false,
         migrationTest: inputs.migrationTest,
         migrationTestLabel: inputs.migrationTestLabel,
         migrationTestEnvironment: inputs.migrationTestEnvironment,

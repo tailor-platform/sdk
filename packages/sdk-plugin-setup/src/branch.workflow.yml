@@ -565,6 +565,9 @@ jobs:
           fi
 
           diff_args=(--namespace "$NAMESPACE" --output "$preview_html")
+          # __ERD_PR_ARTIFACTS_START__
+          diff_args+=(--output-json "$preview_output/$NAMESPACE-diff.json")
+          # __ERD_PR_ARTIFACTS_END__
           if [ "$head_missing" = "false" ]; then
             diff_args+=(--head-html "$head_html")
           fi
@@ -582,6 +585,16 @@ jobs:
           archive: false
           retention-days: 7
       # __ERD_GITHUB_COM_UPLOAD_END__
+      # __ERD_PR_ARTIFACTS_START__
+      - id: tailor-upload-erd-diff
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.namespace }}-diff.json
+          path: ${{ runner.temp }}/tailor-erd/preview/${{ matrix.namespace }}-diff.json
+          if-no-files-found: error
+          archive: false
+          retention-days: 7
+      # __ERD_PR_ARTIFACTS_END__
       # __ERD_GHES_UPLOAD_START__
       - id: tailor-upload-erd-viewer
         # upload-artifact v3.2.2: GitHub Enterprise Server does not support v4 or later.
@@ -606,6 +619,22 @@ jobs:
       # __ERD_GITHUB_COM_ACTIONS_READ_END__
       pull-requests: write
     steps:
+      # __ERD_PR_ARTIFACTS_START__
+      - id: tailor-download-erd-viewers
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "*-viewer.html"
+          path: ${{ runner.temp }}/tailor-erd/artifacts
+          merge-multiple: true
+      - id: tailor-download-erd-diffs
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "*-diff.json"
+          path: ${{ runner.temp }}/tailor-erd/artifacts
+          merge-multiple: true
+      # __ERD_PR_ARTIFACTS_END__
       - id: tailor-comment-erd-preview
         env:
           GH_TOKEN: ${{ github.token }}
@@ -613,9 +642,9 @@ jobs:
           REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
           SERVER: ${{ github.server_url }}
-          # __ERD_GHES_NAMESPACES_START__
+          # __ERD_COMMENT_NAMESPACES_START__
           NAMESPACES: ${{ needs.tailor-erd-preview-matrix.outputs.namespaces }}
-          # __ERD_GHES_NAMESPACES_END__
+          # __ERD_COMMENT_NAMESPACES_END__
           PR_NUMBER: ${{ github.event.pull_request.number }}
           BASE_REF: ${{ github.event.pull_request.base.ref }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -630,6 +659,64 @@ jobs:
             exit 0
           fi
 
+          # __ERD_PR_ARTIFACTS_START__
+          pr_artifact_notes=""
+          artifact_dir="$RUNNER_TEMP/tailor-erd/artifacts"
+          publish_deadline=$((SECONDS + 180))
+          put_pr_artifact() {
+            local name=$1 type=$2 file=$3 attempt head
+            jq -n --arg type "$type" --arg sha "$HEAD_SHA" --rawfile body "$file" \
+              '{type: $type, commit_oid: $sha, body: $body}' >"$artifact_dir/payload.json" || return 1
+            for attempt in 1 2 3; do
+              [ "$attempt" -eq 1 ] || sleep 5
+              [ "$SECONDS" -lt "$publish_deadline" ] || return 1
+              head=$(timeout 20 gh api "repos/$REPO/pulls/$PR_NUMBER" --jq '.head.sha') || continue
+              if [ "$head" != "$HEAD_SHA" ]; then
+                echo "Skipping stale ERD preview for $HEAD_SHA; current head is $head."
+                exit 0
+              fi
+              if published=$(timeout 60 gh api --method PUT -H "X-GitHub-Api-Version: 2026-03-10" \
+                "repos/$REPO/pulls/$PR_NUMBER/artifacts/$(jq -rn --arg name "$name" '$name | @uri')" \
+                --input "$artifact_dir/payload.json" --jq '.number'); then
+                return 0
+              fi
+            done
+            return 1
+          }
+          while IFS= read -r ns; do
+            viewer="$artifact_dir/$ns-viewer.html"
+            summary="$artifact_dir/$ns-summary.md"
+            note=""
+            failed=""
+            if [ -f "$viewer" ] && put_pr_artifact "erd-viewer __WORKSPACE_NAME__ $ns" embedded_html "$viewer"; then
+              note="[viewer]($SERVER/$REPO/pull/$PR_NUMBER/artifacts/$published)"
+            else
+              failed="viewer"
+            fi
+            if [ -f "$artifact_dir/$ns-diff.json" ] &&
+              jq -r --arg ws "__WORKSPACE_NAME__" --arg base "$BASE_REF" '
+                def cell: tostring | gsub("\\|"; "\\|") | gsub("\n"; " ");
+                "## TailorDB ERD diff: \(.namespace) (\($ws))\n\nCompared with base branch `\($base)`.\n\n" +
+                (if .changed then
+                  "| Added | Changed | Removed |\n| ---: | ---: | ---: |\n" +
+                  "| \(.summary.added) | \(.summary.changed) | \(.summary.removed) |\n\n" +
+                  "| Action | Entity | Path | Detail |\n| --- | --- | --- | --- |\n" +
+                  ([.changes[] | "| \(.action | cell) | \(.entity | cell) | `\(.path | cell)` | \(.detail | cell) |"] | join("\n"))
+                else "No schema changes." end)
+              ' "$artifact_dir/$ns-diff.json" >"$summary" &&
+              put_pr_artifact "erd-summary __WORKSPACE_NAME__ $ns" generic "$summary"; then
+              note+="${note:+, }[summary]($SERVER/$REPO/pull/$PR_NUMBER/artifacts/$published)"
+            else
+              failed+="${failed:+ and }summary"
+            fi
+            if [ -n "$failed" ]; then
+              echo "::warning::Could not publish the $ns ERD $failed to the pull request's Artifacts tab."
+              note+="${note:+; }$failed not published, see the workflow run"
+            fi
+            pr_artifact_notes+="$ns"$'\t'" · Pull request artifacts: $note"$'\n'
+          done < <(jq -r '.[]' <<<"$NAMESPACES")
+
+          # __ERD_PR_ARTIFACTS_END__
           body="$MARKER"$'\n'"### TailorDB ERD preview (__WORKSPACE_NAME__)"$'\n\n'
           # __ERD_GITHUB_COM_LINKS_START__
           body+="Self-contained ERD viewer HTML artifacts for this pull request. Each viewer can switch between the current schema and a diff against base branch \`$BASE_REF\`."$'\n'
@@ -655,6 +742,9 @@ jobs:
             ns=${name%-viewer.html}
             label="$ns viewer"
             body+=$'\n'"- **$label**: $(artifact_link "$name" "$id")"
+            # __ERD_PR_ARTIFACTS_START__
+            body+=$(awk -F '\t' -v ns="$ns" '$1 == ns { print $2 }' <<<"$pr_artifact_notes")
+            # __ERD_PR_ARTIFACTS_END__
           done <<<"$viewers"
 
           existing=$(gh api "repos/$REPO/issues/$PR_NUMBER/comments" --paginate \

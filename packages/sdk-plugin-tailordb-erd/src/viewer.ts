@@ -2,6 +2,11 @@ import * as fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { relationKindByType } from "@tailor-platform/sdk/cli";
 import { followHostThemeScript, studioThemeCss } from "@tailor-platform/shared/studio-theme";
+import {
+  viewerScriptFallback,
+  viewerScriptMarker,
+  viewerScriptTag,
+} from "@tailor-platform/shared/viewer-scripts";
 import * as path from "pathe";
 import type { TailorDbErdSchema } from "./types";
 
@@ -59,10 +64,11 @@ function resolveViewerAssetsDir(): string {
 /**
  * Build the self-contained ERD viewer HTML document. CSS, JS, and the schema
  * are inlined as separately extractable blocks: a `<style>` element, a
- * `<script type="module">`, and a `<script type="application/json"
- * id="erd-schema">` data block. This renders without any sibling asset files
- * and lets external tooling (including the ERD diff command) pull out the
- * schema via `JSON.parse`.
+ * `<script type="module" data-tailor-viewer>`, and a `<script
+ * type="application/json" id="erd-schema">` data block. This renders without
+ * any sibling asset files and lets external tooling (including the ERD diff
+ * command) pull out the schema via `JSON.parse`. A fallback `<img>` after the
+ * scripts runs them when the page was inserted without running them.
  * @param options - Viewer build options.
  * @returns The self-contained HTML document.
  */
@@ -87,7 +93,7 @@ export function buildViewerHtml(options: BuildViewerHtmlOptions): string {
   // Escape any "</script" in the inlined module so it cannot terminate the
   // <script> element early. "<\/script" is equivalent JS (\/ === /).
   const safeAppJs = appJs.replace(/<\/script/gi, "<\\/script");
-  const inlineScript = `<script type="module">\n${safeAppJs}\n</script>`;
+  const inlineScript = `${viewerScriptTag("module")}\n${safeAppJs}\n</script>`;
 
   return html
     .replace(
@@ -97,9 +103,9 @@ export function buildViewerHtml(options: BuildViewerHtmlOptions): string {
     .replace(
       STYLES_LINK,
       () =>
-        `<style>\n${studioThemeCss}\n${css}\n</style>\n    <script>${followHostThemeScript}</script>`,
+        `<style>\n${studioThemeCss}\n${css}\n</style>\n    ${viewerScriptTag()}${viewerScriptMarker}${followHostThemeScript}</script>`,
     )
-    .replace(APP_SCRIPT, () => `${dataBlocks}\n    ${inlineScript}`);
+    .replace(APP_SCRIPT, () => `${dataBlocks}\n    ${inlineScript}\n    ${viewerScriptFallback}`);
 }
 
 /**
