@@ -20,3 +20,13 @@ export function withDeploySignal<T>(signal: AbortSignal | undefined, run: () => 
 export function deploySignal(): AbortSignal | undefined {
   return signals.getStore();
 }
+
+/**
+ * Whether an error is the reason the signal of the enclosing {@link withDeploySignal} aborted with.
+ * @param error - Error to check
+ * @returns True when the signal aborted with this error as its reason
+ */
+export function isDeployAbortReason(error: unknown): boolean {
+  const signal = deploySignal();
+  return signal?.aborted === true && error === signal.reason;
+}

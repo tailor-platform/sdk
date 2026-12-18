@@ -309,6 +309,7 @@ export async function executeMigrationAsWorkflow(
         (execution) => execution.id,
       ),
     );
+    options.signal?.throwIfAborted();
   } catch (error) {
     await teardown(client, workspaceId, name, created.workflowId);
     throw error;
@@ -1261,6 +1262,7 @@ export async function executeMigrationStepsAsWorkflow(
     }
     if (execution?.status === WorkflowExecution_Status.FAILED && planUnchanged) {
       await uploadMigrationFunction(client, workspaceId, name, code, owner, "update");
+      options.signal?.throwIfAborted();
       await client.resumeWorkflowExecution({ workspaceId, executionId: execution.id });
       notify(
         "info",
@@ -1311,6 +1313,7 @@ export async function executeMigrationStepsAsWorkflow(
       },
       created,
     );
+    options.signal?.throwIfAborted();
   } catch (error) {
     await teardown(client, workspaceId, name, created.workflowId, jobFunctionNames);
     throw error;
