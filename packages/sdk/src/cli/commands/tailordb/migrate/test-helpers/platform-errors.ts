@@ -36,3 +36,22 @@ export function requiredFieldNullValuesError(): ConnectError {
     },
   );
 }
+
+export function enumValueInUseError(): ConnectError {
+  return Object.assign(
+    new ConnectError(
+      'field "kind" cannot remove enum values "Y", "Z" while records hold one or more of them; field "status" cannot remove enum values "B" while records hold one or more of them',
+      Code.FailedPrecondition,
+    ),
+    {
+      details: [
+        {
+          type: "google.rpc.PreconditionFailure",
+          value: base64Decode(
+            "ClIKEUVOVU1fVkFMVUVfSU5fVVNFEgRraW5kGjdmaWVsZCAia2luZCIgaGFzIHJlY29yZHMgdGhhdCBob2xkIGEgcmVtb3ZlZCBlbnVtIHZhbHVlClYKEUVOVU1fVkFMVUVfSU5fVVNFEgZzdGF0dXMaOWZpZWxkICJzdGF0dXMiIGhhcyByZWNvcmRzIHRoYXQgaG9sZCBhIHJlbW92ZWQgZW51bSB2YWx1ZQ",
+          ),
+        },
+      ],
+    },
+  );
+}

@@ -6,7 +6,10 @@ import { toError } from "#/cli/errors/errors";
 import { formatMigrationGenerateHint } from "#/cli/tailordb/migrate/hints";
 import { formatMigrationNumber, type TailorDBSnapshotType } from "#/cli/tailordb/migrate/snapshot";
 import { generateTailorDBTypeManifestFromSnapshot } from "#/cli/tailordb/migrate/snapshot-manifest";
-import { isRequiredFieldNullValuesError } from "#/cli/tailordb/migrate/types";
+import {
+  isEnumValueInUseError,
+  isRequiredFieldNullValuesError,
+} from "#/cli/tailordb/migrate/types";
 import { assertDefined } from "#/utils/assert";
 import { isRequestUnchanged } from "../compare";
 import { reportDeployProgress } from "../progress";
@@ -84,7 +87,8 @@ function collectLocalDefinitionWrites(flow: MigrationFlow): LocalDefinitionWrite
 function isRefusedByRecords(error: unknown): boolean {
   return (
     (error instanceof ConnectError && error.code === Code.AlreadyExists) ||
-    isRequiredFieldNullValuesError(error)
+    isRequiredFieldNullValuesError(error) ||
+    isEnumValueInUseError(error)
   );
 }
 
