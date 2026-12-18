@@ -1298,6 +1298,7 @@ async function deployInternal(
     // mutated -- not after the prerequisite resources below are already
     // created or updated.
     await preflightAllTailorDB(client, deployments);
+    deploySignal()?.throwIfAborted();
 
     // secretManager/staticWebsite/aiGateway/idp/auth's prerequisite resources
     // can never reference a static website's URL, so applying them first is
