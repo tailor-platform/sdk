@@ -36,24 +36,13 @@ Read these sections of Architecture before you make a change listed below: [Over
 ## No Import Cycles (Type-Level Included)
 
 The `src/` module graph must stay acyclic, counting type-only imports as
-edges. Two complementary checks enforce this:
-
-- oxlint `import/no-cycle` with `ignoreTypes: false` rejects cycles formed by
-  import declarations in linted files.
-- `check:import-cycles` (part of `pnpm check`) builds the full graph —
-  including lint-ignored generated files and inline `import("...")` type
-  references emitted by zinfer — and fails on any strongly connected
-  component.
+edges; oxlint `import/no-cycle` and `check:import-cycles` (part of `pnpm check`)
+fail on a cycle.
 
 When two pure type modules would need each other, move the shared type into
 the module that semantically owns it and re-export from the other (see
 `PluginAttachment`, defined in `configure/services/tailordb/types.ts` and
 re-exported by `plugin/types.ts`).
-
-**Type Import Rules:**
-
-- Always use type-only imports for consistency: `import type { Foo } from "..."` or `import { type Foo } from "..."`
-- Prefer inline type imports: `import { type Foo } from "..."`
 
 ## Code Generation and Derived-Data Safety
 
