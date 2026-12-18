@@ -1,5 +1,59 @@
 # @tailor-platform/sdk
 
+## 2.58.0
+
+### Minor Changes
+
+- [#3613](https://github.com/tailor-platform/sdk/pull/3613) [`4a6ccea`](https://github.com/tailor-platform/sdk/commit/4a6cceafec6107465dfc75a04289977e29ab2bac) Thanks [@dqn](https://github.com/dqn)! - **Breaking change (beta)**: `close()` on the handle that `runFunctionWatch()` returns, exported from `@tailor-platform/sdk/cli`, also stops waiting for the run in flight, and that run no longer reports `finished` or `failed` after `close()`. The SDK does not cancel the run's execution. Code that waited for the last run's result after calling `close()` should wait for its `finished` or `failed` event first, then call `close()`. A run that a `scheduled` event announced no longer starts when `close()` is called from that event's callback.
+  
+  `runFunctionWatch()` takes `signal`, an `AbortSignal`, and closes the watch when it aborts. If it aborts before the watch is set up, the call rejects with the signal's `reason`.
+
+- [#3613](https://github.com/tailor-platform/sdk/pull/3613) [`4a6ccea`](https://github.com/tailor-platform/sdk/commit/4a6cceafec6107465dfc75a04289977e29ab2bac) Thanks [@dqn](https://github.com/dqn)! - `withScriptWorkflow()`, exported from `@tailor-platform/sdk/cli`, takes `signal`, an `AbortSignal`. When it aborts, setup stops before its next step and a run stops waiting for its execution, each rejecting with the signal's `reason`; the call rejects with it too unless the callback catches the run's rejection. The SDK does not cancel an execution the Platform already accepted.
+  
+  While an execution a run started may still be running, `withScriptWorkflow()` no longer removes its temporary workflow, job function, and function at the end but keeps them with a `temporaryResourcesRemain` warning, so the execution's outcome can still be read. This applies after an abort, after a failure to poll the execution, and after a failed start that may have started one; the last two also affect `tailor seed apply`. The next call refuses with `SCRIPT_WORKFLOW_EXECUTION_ACTIVE` while the execution runs, and removes the resources once it has finished.
+
+- [#3606](https://github.com/tailor-platform/sdk/pull/3606) [`0e7b7dc`](https://github.com/tailor-platform/sdk/commit/0e7b7dc02a5ade9a6f3601ffbde07218dfa325be) Thanks [@dqn](https://github.com/dqn)! - **Breaking change**: `waitWorkflowExecution()` and `watchExecutorJob()`, exported from `@tailor-platform/sdk/cli`, no longer print progress by default. Pass `onProgress` to receive the progress as events, typed `WorkflowWaitProgressEvent` and `ExecutorJobWatchProgressEvent`, and print what you need; the `wait()` method of the handle that `startWorkflow()` and `resumeWorkflow()` return takes `onProgress` too. The `showProgress` option of these three is deprecated: until v3 removes it, `showProgress: true` still prints the progress to stderr.
+  
+  The waits and polls of `@tailor-platform/sdk/cli` can be stopped: `waitWorkflowExecution()`, `watchExecutorJob()`, the `wait()` method of the `startWorkflow()` and `resumeWorkflow()` handles, the `wait()` method `getWorkflowExecution()` returns, `executeScript()`, `waitForExecution()`, and `query()` take `signal`, an `AbortSignal`. When it aborts, the call rejects with the signal's `reason`; the execution it waited for keeps running. `waitForExecution()` takes the poll interval and the signal as `{ pollInterval, signal }`, and still takes a number, and the `wait()` method `getWorkflowExecution()` returns also takes `onProgress`.
+  
+  `getWorkflowExecution()` and `watchExecutorJob()` no longer print the problems they hit, and return them as `warnings`, which `collectWarnings()` also collects: `workflowLogsNotFetched` for logs that could not be read, and `downstreamExecutionNotTracked` for a workflow or function execution an executor job started that could not be followed. `watchExecutorJob()` still prints them too when the deprecated `showProgress` is true. `tailor executor jobs <executor-name> <job-id> --wait --json`, `tailor executor trigger --wait --json`, `tailor workflow start --wait --logs --json`, `tailor workflow resume --wait --logs --json`, `tailor workflow wait --logs --json`, and `tailor workflow executions <execution-id> --logs --json`, also with `--wait`, print them in `warnings` too. An error that `onProgress` throws, or a rejection of a promise it returns, is printed as a warning, once per call, and the wait goes on with its result unchanged.
+  
+  The `machineUserSource` option of `query()` is deprecated: leave it out.
+  
+  A spinner the CLI shows during a call to `@tailor-platform/sdk/cli`, such as during a wait with the deprecated `showProgress: true`, no longer keeps Ctrl+C from ending the caller's process. During the call, Ctrl+C clears the spinner and ends the process unless the caller listens for SIGINT itself; after the call, the spinner leaves no SIGINT or SIGTERM listener behind.
+  
+  What to check when upgrading:
+  
+  - A script that relied on these waits printing progress to stderr without passing `showProgress` prints nothing: pass `onProgress`.
+  - Code that reads the warnings `getWorkflowExecution()` and `watchExecutorJob()` printed, such as from stderr, reads `warnings` instead.
+  - A script that relied on Ctrl+C being ignored while a spinner ran, such as during a wait with `showProgress: true`, now stops there.
+
+### Patch Changes
+
+- [#3645](https://github.com/tailor-platform/sdk/pull/3645) [`51af017`](https://github.com/tailor-platform/sdk/commit/51af017230598c732a0f923d505223c20ce25706) Thanks [@dqn](https://github.com/dqn)! - Internal refactoring: plugin config validation reads plugin hook names from one shared list. No user-facing behavior change.
+
+- [#3683](https://github.com/tailor-platform/sdk/pull/3683) [`bf754b5`](https://github.com/tailor-platform/sdk/commit/bf754b556c2720b854b1c6d0b888d9b762d116c0) Thanks [@dqn](https://github.com/dqn)! - Fix workflow executors with non-empty static object `args`, such as `args: { reportType: "summary" }`, failing on every trigger with `SyntaxError: Unexpected token ':'` before the workflow started. Redeploy to fix existing executors: `tailor deploy`, `tailor tailordb migration test`, and `deploy()` from `@tailor-platform/sdk/cli` now send the object.
+
+- [#3650](https://github.com/tailor-platform/sdk/pull/3650) [`f467c52`](https://github.com/tailor-platform/sdk/commit/f467c52bfed9d18f8008bc244e94e548434f2848) Thanks [@dqn](https://github.com/dqn)! - Update `@politty/zod` to 0.10.0. CLI plugins that import `defineCommand`, `runMain`, or `runCommand` from `@tailor-platform/sdk/cli` get the command changes in `@politty/zod` 0.8.0 and 0.8.1 ([release notes](https://github.com/toiroakr/politty/releases)), such as `--help` describing subcommands registered as loader functions.
+
+- [#3641](https://github.com/tailor-platform/sdk/pull/3641) [`aca25bd`](https://github.com/tailor-platform/sdk/commit/aca25bd2d073c43948b990d50b0cdebbf204c3e2) Thanks [@renovate](https://github.com/apps/renovate)! - fix(deps): update dependency lines-db to v0.19.6
+
+- [#3660](https://github.com/tailor-platform/sdk/pull/3660) [`f41c0af`](https://github.com/tailor-platform/sdk/commit/f41c0af64be7feccbc1614e85bb6313bb3bf0289) Thanks [@renovate](https://github.com/apps/renovate)! - fix(deps): update dependency es-toolkit to v1.54.0
+
+- [#3670](https://github.com/tailor-platform/sdk/pull/3670) [`5fe3413`](https://github.com/tailor-platform/sdk/commit/5fe34131ddadbb93bce3b18c39d3c984becce02d) Thanks [@renovate](https://github.com/apps/renovate)! - fix(deps): update rolldown
+
+- [#3672](https://github.com/tailor-platform/sdk/pull/3672) [`8217603`](https://github.com/tailor-platform/sdk/commit/8217603e6278beca212932d8463687ef0a7dbd04) Thanks [@renovate](https://github.com/apps/renovate)! - fix(deps): update dependency @​inquirer/prompts to v10
+
+- [#3688](https://github.com/tailor-platform/sdk/pull/3688) [`4642562`](https://github.com/tailor-platform/sdk/commit/4642562b17622fc8358d0f71dc804e9e12a82068) Thanks [@renovate](https://github.com/apps/renovate)! - chore(deps): update dependency vite to v8.4.3
+
+- [#3690](https://github.com/tailor-platform/sdk/pull/3690) [`0a04ca6`](https://github.com/tailor-platform/sdk/commit/0a04ca615fe0130d1f75668838191d0f1b92fba1) Thanks [@renovate](https://github.com/apps/renovate)! - fix(deps): update dependency @​napi-rs/keyring to v2.1.3
+
+- [#3693](https://github.com/tailor-platform/sdk/pull/3693) [`e963877`](https://github.com/tailor-platform/sdk/commit/e96387716e3bbb4fc1ffae3ed606cd7a923efe2a) Thanks [@dqn](https://github.com/dqn)! - `tailor deploy`, `tailor tailordb migration sync`, `tailor tailordb migration resolve`, and `tailor tailordb migration test` now report a table update that the Platform refuses because records still hold enum values it removes with the error code `TAILORDB_ENUM_VALUE_IN_USE` and how to proceed in `error.suggestion`. The error used to carry only `RPC_FAILED_PRECONDITION`, with no suggestion. Code that calls `deploy()` reads both with `errorToJson()`. With `--no-schema-check`, a local definition refused this way after the pending migrations now suggests `tailor tailordb migration generate`, as a local definition that existing records refuse for another reason does. The suggestions of `tailor tailordb migration resolve`, and the `sync` suggestion for this refusal, now name `tailor query --engine sql`: while a migration keeps the tables in maintenance mode, the GraphQL engine has no mutations to change records with.
+
+- [#3612](https://github.com/tailor-platform/sdk/pull/3612) [`52342b0`](https://github.com/tailor-platform/sdk/commit/52342b075e2052d94a8f40f66c37ad05987e1514) Thanks [@dqn](https://github.com/dqn)! - Fix workflow waits ending before the workflow finished. `tailor workflow start --wait`, `tailor workflow resume --wait`, `tailor workflow wait`, and `tailor workflow executions <execution-id> --wait`, each with `--until terminal` (the default) or `--until suspended`, and, for workflow targets, `tailor executor trigger --wait` and `tailor executor jobs <executor> <job-id> --wait` reported completion with exit code 0 while a job waited for a job it started with `.start()`, or while the execution was about to continue (`PENDING_RESUME`), such as right after `workflow resume` or after a wait point was resolved. With the default `--until terminal` of the workflow commands, and always for the executor commands, they now wait until the workflow succeeds, fails, is canceled, or a job reaches a wait point (`WAITING`), also while the workflow shows another status, such as `RUNNING` while other parallel jobs still run; the completion line then shows `⚠` instead of `✓`. A wait that used to exit 0 early now fails with `WORKFLOW_WAIT_TIMEOUT` or `EXECUTOR_WAIT_TIMEOUT` when the workflow outlasts `--timeout` (10m for the workflow commands, 5m for the executor commands); pass a longer `--timeout` for longer workflows. With `--until suspended`, the workflow commands wait until a job reaches a wait point, instead of stopping while a job only waits for a job it started, and fail with `WORKFLOW_EXECUTION_NOT_SUSPENDED` when the workflow succeeds without reaching one. The waits that `startWorkflow()`, `resumeWorkflow()`, `getWorkflowExecution()`, `waitWorkflowExecution()`, and `watchExecutorJob()` from `@tailor-platform/sdk/cli` run behave the same way; without a `timeout`, they keep waiting until the workflow reaches one of those states.
+
+- [#3652](https://github.com/tailor-platform/sdk/pull/3652) [`1dc359f`](https://github.com/tailor-platform/sdk/commit/1dc359f06099792e7f50c38ef83e4202dfdcdd0c) Thanks [@dqn](https://github.com/dqn)! - Internal refactoring: drop a duplicate of the check for whether a TailorDB table is in migration maintenance mode. No user-facing behavior change.
+
 ## 2.57.0
 
 ### Minor Changes

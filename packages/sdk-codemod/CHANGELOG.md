@@ -1,5 +1,17 @@
 # @tailor-platform/sdk-codemod
 
+## 0.19.0
+
+### Minor Changes
+
+- [#3606](https://github.com/tailor-platform/sdk/pull/3606) [`0e7b7dc`](https://github.com/tailor-platform/sdk/commit/0e7b7dc02a5ade9a6f3601ffbde07218dfa325be) Thanks [@dqn](https://github.com/dqn)! - Add `v3/cli-wait-show-progress`, which reports each `showProgress` passed to `waitWorkflowExecution()`, `watchExecutorJob()`, or the `wait()` method of a `startWorkflow()` or `resumeWorkflow()` handle, an option removed in v3, for review.
+
+### Patch Changes
+
+- [#3650](https://github.com/tailor-platform/sdk/pull/3650) [`f467c52`](https://github.com/tailor-platform/sdk/commit/f467c52bfed9d18f8008bc244e94e548434f2848) Thanks [@dqn](https://github.com/dqn)! - Update `@politty/zod` to 0.10.0. CLI plugins that import `defineCommand`, `runMain`, or `runCommand` from `@tailor-platform/sdk/cli` get the command changes in `@politty/zod` 0.8.0 and 0.8.1 ([release notes](https://github.com/toiroakr/politty/releases)), such as `--help` describing subcommands registered as loader functions.
+
+- [#3640](https://github.com/tailor-platform/sdk/pull/3640) [`9fd32eb`](https://github.com/tailor-platform/sdk/commit/9fd32ebba6ef6fe789b87613c0ca243aa2ae2fb3) Thanks [@renovate](https://github.com/apps/renovate)! - fix(deps): update dependency @​ast-grep/napi to v0.51.4
+
 ## 0.18.0
 
 ### Minor Changes
