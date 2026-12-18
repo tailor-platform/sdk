@@ -64,7 +64,7 @@ export async function listWorkspacesWith(
  * List the workspaces a logged-in user can see, before any profile exists for them.
  * @param user - User name or email registered by `tailor login`
  * @param platformConfig - Platform to ask; defaults to `TAILOR_PLATFORM_URL`, then the default platform
- * @param options - Workspace listing options
+ * @param options - The signal that stops the call
  * @returns Workspaces of the platform
  */
 export async function listWorkspacesOfUser(
