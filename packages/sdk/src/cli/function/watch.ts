@@ -209,14 +209,18 @@ export async function startFunctionRunWatch(
     for (const signal of STOP_SIGNALS) process.prependListener(signal, onStopSignal);
 
   let watched = new Set([functionFile, argFile]);
-  const ignored = (file: string): boolean =>
-    !watched.has(file) &&
-    isInside(projectDir, file) &&
-    (isInside(buildOutputDir, file) ||
-      path
-        .relative(projectDir, file)
-        .split("/")
-        .some((segment) => segment === "node_modules" || segment.startsWith(".")));
+  const ignored = (reported: string): boolean => {
+    const file = path.normalize(reported);
+    return (
+      !watched.has(file) &&
+      isInside(projectDir, file) &&
+      (isInside(buildOutputDir, file) ||
+        path
+          .relative(projectDir, file)
+          .split("/")
+          .some((segment) => segment === "node_modules" || segment.startsWith(".")))
+    );
+  };
   const watcher = watch([...watched, projectDir], { ignoreInitial: true, ignored });
 
   const updateWatched = (sourceFiles: string[]) => {
@@ -311,7 +315,8 @@ export async function startFunctionRunWatch(
     clearTimeout(debounceTimer);
     debounceTimer = setTimeout(() => void cycle(), DEBOUNCE_MS);
   };
-  const onFileEvent = (event: "add" | "change" | "unlink", file: string) => {
+  const onFileEvent = (event: "add" | "change" | "unlink", reported: string) => {
+    const file = path.normalize(reported);
     // JSON only when added: a failed run changes the JSON file its output is redirected into.
     const mayFixLoad = SOURCE_FILE.test(file) || (event === "add" && file.endsWith(".json"));
     if (watched.has(file) || (preparationFailed && mayFixLoad)) schedule();
