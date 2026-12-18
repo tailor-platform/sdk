@@ -32,3 +32,30 @@ export function assertParsableExpression(expr: string, context: string): string 
       formatGeneratedCode(expr),
   );
 }
+
+/**
+ * Compare snapshot expressions across TypeScript printers without rewriting stored scripts.
+ * @param before - Expression recorded in a migration
+ * @param after - Expression produced by the current loader
+ * @returns Whether the scripts are identical or parse to the same syntax tree
+ */
+export function sameScriptExpression(
+  before: string | undefined,
+  after: string | undefined,
+): boolean {
+  if (before === after) return true;
+  if (!before || !after) return false;
+
+  function syntax(expr: string): string | undefined {
+    const { program, errors } = parseSync("snapshot-expr.js", `(${expr}\n);`);
+    if (errors.length) return undefined;
+    // Keep literal contents (including template whitespace) and statement boundaries.
+    return JSON.stringify(program, (key, value: unknown) => {
+      if (key === "start" || key === "end") return undefined;
+      return typeof value === "bigint" ? value.toString() : value;
+    });
+  }
+
+  const previous = syntax(before);
+  return previous !== undefined && previous === syntax(after);
+}

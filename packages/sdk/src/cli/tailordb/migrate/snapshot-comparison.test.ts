@@ -1760,6 +1760,41 @@ describe("snapshot", () => {
       ]);
     });
 
+    test("ignores printer whitespace in table and field scripts but keeps changes to literals and logic", () => {
+      const snapshot = (expr: string): SchemaSnapshot => ({
+        ...createEmptySnapshot(),
+        tables: {
+          User: {
+            name: "User",
+            pluralForm: "Users",
+            fields: {
+              name: {
+                type: "string",
+                required: true,
+                hooks: { create: { expr } },
+                validate: [{ script: { expr }, errorMessage: "invalid" }],
+              },
+            },
+            typeHookExpr: { update: expr },
+            typeValidateExpr: expr,
+          },
+        },
+      });
+      const previous = snapshot('(({ value })=>value === "a b")({ value: _value })');
+      const formatted = snapshot('(({ value }) => value === "a b")(\n  { value: _value }\n)');
+      expect(compareRawSnapshots(previous, formatted).changes).toEqual([]);
+      for (const expr of [
+        '(({ value }) => value === "ab")({ value: _value })',
+        '(({ value }) => value !== "a b")({ value: _value })',
+      ]) {
+        expect(
+          compareRawSnapshots(previous, snapshot(expr))
+            .changes.map((change) => change.kind)
+            .toSorted(),
+        ).toEqual(["field_modified", "table_scripts_modified"]);
+      }
+    });
+
     test("detects typeHookExpr addition", () => {
       const previous: SchemaSnapshot = {
         ...createEmptySnapshot(),
