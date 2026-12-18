@@ -1219,6 +1219,18 @@ describe("tailordb migration generate rename candidates of each kind", () => {
         "`renames` / `--rename` does not match a removed + added nested member pair: User.address.fax:telefax",
     },
     {
+      name: "a field rename whose old and new names are the same",
+      options: { renames: [{ tableName: "User", previousFieldName: "name", fieldName: "name" }] },
+      code: "MIGRATION_FLAG_UNMATCHED",
+      message: "`renames` / `--rename` does not match a removed + added field pair: User.name:name",
+    },
+    {
+      name: "a table rename whose old and new names are the same",
+      options: { renames: [{ previousTableName: "User", tableName: "User" }] },
+      code: "MIGRATION_FLAG_UNMATCHED",
+      message: "`renames` / `--rename` does not match a removed + added table pair: User:User",
+    },
+    {
       name: "a table drop that matches no removed table",
       options: { drops: [{ tableName: "Ghost" }] },
       code: "MIGRATION_FLAG_UNMATCHED",
