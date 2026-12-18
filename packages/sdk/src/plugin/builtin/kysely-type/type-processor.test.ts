@@ -3,7 +3,8 @@ import { db } from "#/configure/services/tailordb/schema";
 import { parseTypes } from "#/parser/service/tailordb/index";
 import { toSchemaOutput } from "#/utils/test/internal";
 import {
-  generateKyselyTypesSource,
+  collectKyselyDeclarations,
+  generateContentMappedKyselyTypes,
   generateUnifiedKyselyTypes,
   processKyselyFields,
   processKyselyType,
@@ -22,11 +23,13 @@ async function getTypeDef(type: TailorAnyDBType, temporal = false) {
   return result.typeDef;
 }
 
-describe("generateKyselyTypesSource", () => {
+describe("generateContentMappedKyselyTypes", () => {
   test("exports getDB over no namespaces when no table is defined, so importing it still type-checks", async () => {
-    const source = await generateKyselyTypesSource([{ namespace: "main", tables: {} }], {
-      temporal: false,
-    });
+    const source = generateContentMappedKyselyTypes(
+      await collectKyselyDeclarations([{ namespace: "main", tables: {} }], {
+        temporal: false,
+      }),
+    );
 
     expect(source).toContain("export interface Namespace {}");
     expect(source).toContain("export const getDB = createGetDB<Namespace>();");

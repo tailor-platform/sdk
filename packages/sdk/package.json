@@ -37,6 +37,9 @@
       "import": "./dist/configure/index.mjs",
       "default": "./dist/configure/index.mjs"
     },
+    "./content-mapper": {
+      "types": "./dist/content-mapper/index.d.mts"
+    },
     "./cli": {
       "types": "./dist/cli/lib.d.mts",
       "import": "./dist/cli/lib.mjs",

@@ -7,7 +7,7 @@ import { db } from "#/configure/services/tailordb/schema";
 import { parseTypes } from "#/parser/service/tailordb/index";
 import { typeCheckDiagnostics } from "#/utils/test-helpers/type-check";
 import { toSchemaOutput } from "#/utils/test/internal";
-import { generateContentMappedKyselyTypes } from "./type-processor";
+import { collectKyselyDeclarations, generateContentMappedKyselyTypes } from "./type-processor";
 import type { TailorAnyDBType } from "#/configure/services/tailordb/types";
 
 const SDK_ROOT = join(import.meta.dirname, "..", "..", "..", "..");
@@ -22,18 +22,20 @@ async function diagnosticsFor(usage: string): Promise<string[]> {
   const { dir } = project;
   writeFileSync(
     join(dir, "db.ts"),
-    await generateContentMappedKyselyTypes(
-      [
-        {
-          namespace: "customer-db",
-          tables: tablesOf("customer-db", db.table("Customer", { name: db.string() })),
-        },
-        {
-          namespace: "order-db",
-          tables: tablesOf("order-db", db.table("Order", { total: db.int() })),
-        },
-      ],
-      { temporal: false },
+    generateContentMappedKyselyTypes(
+      await collectKyselyDeclarations(
+        [
+          {
+            namespace: "customer-db",
+            tables: tablesOf("customer-db", db.table("Customer", { name: db.string() })),
+          },
+          {
+            namespace: "order-db",
+            tables: tablesOf("order-db", db.table("Order", { total: db.int() })),
+          },
+        ],
+        { temporal: false },
+      ),
     ),
   );
   const fileName = join(dir, "case.ts");

@@ -169,6 +169,49 @@ The commands read the `tsconfig.json` that applies to `tailor.config.ts`: the ne
 
 To start from a project that enables the mapper, run `npm create @tailor-platform/sdk -- --template content-mapper <name>`.
 
+#### Share types across TypeScript projects (Beta)
+
+Within an app, keep using `Env` and `getDB` as usual. When you export those types to another project, a declaration such as `export type AppEnv = Env` can pick up the **consumer's** environment. The same applies to `typeof getDB` and the consumer's tables.
+
+Enable project references with `composite` in the project that owns the types. Set `exportName` in its `tsconfig.json` to a non-empty name unique across the consumer and its direct references.
+
+```json
+{
+  "compilerOptions": { "composite": true },
+  "contentMappers": [
+    {
+      "package": "@tailor-platform/sdk",
+      "extensions": [".tailor"],
+      "options": { "exportName": "Orders" }
+    }
+  ]
+}
+```
+
+Pass the project name to `Env` from the type-only entry `@tailor-platform/sdk/content-mapper`. With `kyselyTypePlugin({ contentMapper: true })`, you can also pass it to `Namespace`, `DB`, `GetDB`, or `Scoped`. Use explicit annotations on exported functions so their declarations keep the project name.
+
+```ts
+import { createScopedGetDB, getDB as localGetDB } from "@tailor-platform/sdk/plugin/kysely-type/db";
+import type { Env, GetDB, Scoped } from "@tailor-platform/sdk/content-mapper";
+
+export type AppEnv = Env<"Orders">;
+export const getDB: GetDB<"Orders"> = localGetDB;
+export const getOrdersDB: Scoped<"Orders", "orders-db"> = createScopedGetDB<"orders-db">();
+```
+
+Enable the mapper in the consumer and add a direct project reference to the producer. Only the producer needs to set `exportName`. A consumer that only uses the referenced types needs no `tailor.config.ts` of its own. TypeScript runs the referenced project's `tailor.config.ts` and its imports when checking the consumer, so reference only projects you trust.
+
+```json
+{
+  "contentMappers": [{ "package": "@tailor-platform/sdk", "extensions": [".tailor"] }],
+  "references": [{ "path": "../orders" }]
+}
+```
+
+Run `tsc -b --runExternalCode` from the consumer. With `skipLibCheck: true`, TypeScript may skip the import error in the producer's `.d.ts` if the reference or mapper is missing. The SDK still reports the missing project through the type, so using an environment field as a string or calling the exported `getDB` fails to type-check. Both projects need a version of the SDK that provides this entry.
+
+For an npm package whose consumers cannot load the original project, publish self-contained types instead. Declare the environment shape explicitly and use `kyselyTypePlugin({ distPath: "./src/db.ts" })` with `tailor generate` to ship the generated DB types.
+
 ### Service Configuration
 
 Specify glob patterns to load service files:

@@ -14,6 +14,11 @@ describe("addContentMappedRegistry", () => {
     dist = tempDirForTest("sdk-dist-");
     mkdirSync(join(dist, "configure"));
     writeFileSync(entry(), ENTRY_TYPES);
+    mkdirSync(join(dist, "content-mapper"));
+    writeFileSync(
+      join(dist, "content-mapper", "index.d.mts"),
+      "export interface ProjectRegistry {}",
+    );
   });
 
   test("ships a .tailor file next to the entry types", () => {
@@ -22,6 +27,13 @@ describe("addContentMappedRegistry", () => {
     const registry = readFileSync(join(dist, "configure", "registry.tailor"), "utf8");
     expect(registry).toMatch(/^\/\/ /);
     expect(registry).toContain("tailor.config.ts");
+  });
+
+  test("ships the type-only content mapper entry with the SDK", () => {
+    addContentMappedRegistry(dist);
+    expect(readFileSync(join(dist, "content-mapper", "content-mapper.tailor"), "utf8")).toContain(
+      "exportName",
+    );
   });
 
   test("ships db.tailor next to the kysely type plugin's runtime", () => {

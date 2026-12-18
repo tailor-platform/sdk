@@ -76,6 +76,30 @@ export function extractAttributesFromConfig(config: AppConfig): ExtractedAttribu
 const isValidIdentifier = (s: string): boolean => /^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(s);
 
 /**
+ * Generate the body shared by the local and named Env interfaces.
+ * @param env - Resolved environment entries
+ * @returns The interface body
+ */
+export function generateEnvBody(env: TypeDefinitionInput["env"]): string {
+  // Emit the value's type, never the value itself — a literal would leak the
+  // configured value into this generated file.
+  const envFields = env
+    ? Object.entries(env)
+        .map(
+          ([key, value]) =>
+            `    ${isValidIdentifier(key) ? key : JSON.stringify(key)}: ${typeof value};`,
+        )
+        .join("\n")
+    : "";
+
+  return !env || Object.keys(env).length === 0
+    ? "{}"
+    : `{
+${envFields}
+  }`;
+}
+
+/**
  * Generate the contents of the user-defined type definition file.
  * @param input - Attributes, env, registered names, and representations to declare
  * @returns Generated type definition source
@@ -109,24 +133,7 @@ export function generateTypeDefinition(input: TypeDefinitionInput): string {
 ${attributeFields}
   }`;
 
-  // Generate Env interface.
-  // Emit the value's type, never the value itself — a literal would leak the
-  // configured value into this generated file.
-  const envFields = env
-    ? Object.entries(env)
-        .map(
-          ([key, value]) =>
-            `    ${isValidIdentifier(key) ? key : JSON.stringify(key)}: ${typeof value};`,
-        )
-        .join("\n")
-    : "";
-
-  const envBody =
-    !env || Object.keys(env).length === 0
-      ? "{}"
-      : `{
-${envFields}
-  }`;
+  const envBody = generateEnvBody(env);
 
   // Generate MachineUserNameRegistry interface.
   const machineUserFields = machineUserNames?.length

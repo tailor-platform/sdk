@@ -113,6 +113,7 @@ for (const [entry, target] of Object.entries(pkg.exports)) {
   ];
   for (const { level, file } of checks) {
     if (!file) {
+      if (entry === "./content-mapper" && level === "runtime") continue;
       throw new Error(`exports[${JSON.stringify(entry)}] has no ${level} target`);
     }
     const entryFile = resolve(sdkRoot, file);
