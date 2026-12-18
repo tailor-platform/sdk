@@ -16,10 +16,10 @@ import { openBrowser } from "@tailor-platform/shared/open-browser";
 import { envelopeText } from "@tailor-platform/shared/plugin-error";
 import { guardRequest } from "@tailor-platform/shared/request-guard";
 import { resolveStaticPath } from "@tailor-platform/shared/static-path";
-import { watch, type FSWatcher } from "chokidar";
 import { lookup as lookupMime } from "mime-types";
 import * as path from "pathe";
 import { z } from "zod";
+import { watch, type FSWatcher } from "zygiella";
 import { prepareErdBuildsFromContext, type ErdBuildResult } from "./export";
 import { loadLocalErdSchema, type LocalErdSchemaContext } from "./local-schema";
 import { initErdCommand } from "./utils";
@@ -268,6 +268,19 @@ function selectPrimaryResult(results: ErdBuildResult[]): ErdBuildResult {
   return primary;
 }
 
+export function syncWatchPaths(
+  watcher: { add: (paths: string[]) => unknown; unwatch: (paths: string[]) => unknown },
+  previous: readonly string[],
+  next: readonly string[],
+): void {
+  const kept = new Set(previous);
+  const wanted = new Set(next);
+  const removed = previous.filter((entry) => !wanted.has(entry));
+  const added = next.filter((entry) => !kept.has(entry));
+  if (removed.length > 0) watcher.unwatch(removed);
+  if (added.length > 0) watcher.add(added);
+}
+
 async function createErdWatcher(options: WatchOptions): Promise<FSWatcher> {
   let rebuilding = false;
   let pending = false;
@@ -300,8 +313,7 @@ async function createErdWatcher(options: WatchOptions): Promise<FSWatcher> {
         importNonce: String((importNonce += 1)),
       });
       const nextWatchPaths = await resolveWatchPathsFromConfig(config, results);
-      watcher.unwatch(watchPaths);
-      watcher.add(nextWatchPaths);
+      syncWatchPaths(watcher, watchPaths, nextWatchPaths);
       watchPaths = nextWatchPaths;
       logger.success(
         `Rebuilt ERD schema (${results.map((result) => result.namespace).join(", ")})`,

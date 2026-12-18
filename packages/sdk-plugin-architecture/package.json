@@ -37,11 +37,11 @@
   },
   "dependencies": {
     "@politty/zod": "0.10.0",
-    "chokidar": "5.0.0",
     "open": "11.0.4",
     "pathe": "2.0.3",
     "pkg-types": "2.4.0",
-    "zod": "4.6.7"
+    "zod": "4.6.7",
+    "zygiella": "0.1.5"
   },
   "devDependencies": {
     "@tailor-platform/sdk": "workspace:^",

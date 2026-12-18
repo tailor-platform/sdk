@@ -1,9 +1,9 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
-import { watch } from "chokidar";
 import { format } from "date-fns";
 import { isEmptyObject } from "es-toolkit";
 import * as path from "pathe";
+import { watch } from "zygiella";
 import { getDistDir } from "#/cli/bundler/dist-dir";
 import { beginUserModuleRun } from "#/cli/config/user-modules";
 import { errorToJson, serializeError } from "#/cli/errors/error-json";
@@ -93,6 +93,8 @@ export interface FunctionRunWatch {
 function timestamp(): string {
   return styles.dim(format(new Date(), "yyyy-MM-dd HH:mm:ss"));
 }
+
+const comparisonKey = (filePath: string): string => path.normalize(filePath);
 
 function realpathOrSelf(filePath: string): string {
   try {
@@ -208,22 +210,28 @@ export async function startFunctionRunWatch(
   if (handleSignals)
     for (const signal of STOP_SIGNALS) process.prependListener(signal, onStopSignal);
 
-  let watched = new Set([functionFile, argFile]);
-  const ignored = (file: string): boolean =>
-    !watched.has(file) &&
-    isInside(projectDir, file) &&
-    (isInside(buildOutputDir, file) ||
-      path
-        .relative(projectDir, file)
-        .split("/")
-        .some((segment) => segment === "node_modules" || segment.startsWith(".")));
-  const watcher = watch([...watched, projectDir], { ignoreInitial: true, ignored });
+  const projectKey = comparisonKey(projectDir);
+  const buildOutputKey = comparisonKey(buildOutputDir);
+  let watched = new Set([functionFile, argFile].map(comparisonKey));
+  const ignored = (reported: string): boolean => {
+    const file = comparisonKey(reported);
+    return (
+      !watched.has(file) &&
+      isInside(projectKey, file) &&
+      (isInside(buildOutputKey, file) ||
+        path
+          .relative(projectKey, file)
+          .split("/")
+          .some((segment) => segment === "node_modules" || segment.startsWith(".")))
+    );
+  };
+  const watcher = watch([functionFile, argFile, projectDir], { ignoreInitial: true, ignored });
 
   const updateWatched = (sourceFiles: string[]) => {
-    const next = new Set([functionFile, argFile, ...sourceFiles.map(realpathOrSelf)]);
-    const added = [...next].filter((file) => !watched.has(file));
+    const nextFiles = [functionFile, argFile, ...sourceFiles.map(realpathOrSelf)];
+    const added = nextFiles.filter((file) => !watched.has(comparisonKey(file)));
     if (added.length > 0) watcher.add(added);
-    watched = next;
+    watched = new Set(nextFiles.map(comparisonKey));
   };
 
   let preparationFailed = false;
@@ -311,13 +319,15 @@ export async function startFunctionRunWatch(
     clearTimeout(debounceTimer);
     debounceTimer = setTimeout(() => void cycle(), DEBOUNCE_MS);
   };
-  for (const event of ["add", "change", "unlink"] as const) {
-    watcher.on(event, (file) => {
-      // JSON only when added: a failed run changes the JSON file its output is redirected into.
-      const mayFixLoad = SOURCE_FILE.test(file) || (event === "add" && file.endsWith(".json"));
-      if (watched.has(file) || (preparationFailed && mayFixLoad)) schedule();
-    });
-  }
+  const onFileEvent = (event: "add" | "change" | "unlink", reported: string) => {
+    const file = comparisonKey(reported);
+    // JSON only when added: a failed run changes the JSON file its output is redirected into.
+    const mayFixLoad = SOURCE_FILE.test(file) || (event === "add" && file.endsWith(".json"));
+    if (watched.has(file) || (preparationFailed && mayFixLoad)) schedule();
+  };
+  watcher.on("add", (file) => onFileEvent("add", file));
+  watcher.on("change", (file) => onFileEvent("change", file));
+  watcher.on("unlink", (file) => onFileEvent("unlink", file));
   watcher.on("error", printFailure);
 
   let resolveClosed: () => void = () => {};

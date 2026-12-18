@@ -2,9 +2,9 @@ import { EventEmitter, getEventListeners } from "node:events";
 import * as fs from "node:fs";
 import { stripVTControlCharacters } from "node:util";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { watch } from "chokidar";
 import * as path from "pathe";
 import { aroundEach, describe, expect, onTestFinished, test, vi } from "vitest";
+import { watch } from "zygiella";
 import { beginUserModuleRun } from "#/cli/config/user-modules";
 import { CLIError } from "#/cli/errors/errors";
 import { syntaxInvalidError } from "#/cli/errors/validation-errors";
@@ -24,7 +24,7 @@ import {
 } from "./watch";
 import type { FunctionRunTarget } from "./run-function";
 
-vi.mock("chokidar", () => ({ watch: vi.fn() }));
+vi.mock("zygiella", () => ({ watch: vi.fn() }));
 vi.mock("#/cli/function/script-executor", () => ({ executeScriptReportingStart: vi.fn() }));
 vi.mock("#/cli/config/user-modules", () => ({ beginUserModuleRun: vi.fn() }));
 vi.mock("./detect", () => ({ detectFunctionType: vi.fn() }));
@@ -197,6 +197,36 @@ describe("startFunctionRunWatch", () => {
     );
   });
 
+  test("runs again when the watcher reports the argument file with backslashes, as it does on Windows", async () => {
+    using stderr = captureStderr();
+    await start();
+    await vi.waitFor(() => expect(executeScriptReportingStart).toHaveBeenCalledTimes(1));
+
+    const argFile = argFileFrom(stderr.output);
+    fs.writeFileSync(argFile, '{"b":2}');
+    watcher.emit("change", argFile.replaceAll("/", "\\"));
+
+    await vi.waitFor(() => expect(executeScriptReportingStart).toHaveBeenCalledTimes(2));
+    expect(executeScriptReportingStart).toHaveBeenLastCalledWith(
+      expect.objectContaining({ arg: { b: 2 } }),
+    );
+  });
+
+  test("runs again when a dependency is stored and reported with backslashes, as on Windows", async () => {
+    const dependency = path.join(cwd, "lib", "dep.ts").replaceAll("/", "\\");
+    vi.mocked(bundleForRun).mockResolvedValue({
+      bundledCode: "code",
+      scriptName: "test-run--fn.js",
+      sourceFiles: [fnPath, dependency],
+    });
+    await start();
+    await vi.waitFor(() => expect(executeScriptReportingStart).toHaveBeenCalledTimes(1));
+
+    watcher.emit("change", dependency);
+
+    await vi.waitFor(() => expect(executeScriptReportingStart).toHaveBeenCalledTimes(2));
+  });
+
   test("reports invalid JSON in the argument file without running, and runs once it is fixed", async () => {
     using stderr = captureStderr();
     await start();
@@ -341,7 +371,7 @@ describe("startFunctionRunWatch", () => {
     await start();
     await vi.waitFor(() => expect(watcher.add).toHaveBeenCalledWith([helper]));
     expect(watch).toHaveBeenCalledWith(
-      expect.arrayContaining([fnPath, argFileFrom(stderr.output)]),
+      expect.arrayContaining([fs.realpathSync(fnPath), argFileFrom(stderr.output)]),
       expect.anything(),
     );
 
@@ -1089,7 +1119,10 @@ describe("startFunctionRunWatch", () => {
         expect.objectContaining({ code: "export const main = () => 1;" }),
       ),
     );
-    expect(watch).toHaveBeenCalledWith(expect.arrayContaining([jsPath]), expect.anything());
+    expect(watch).toHaveBeenCalledWith(
+      expect.arrayContaining([fs.realpathSync(jsPath)]),
+      expect.anything(),
+    );
 
     fs.writeFileSync(jsPath, "export const main = () => 2;");
     watcher.emit("change", jsPath);

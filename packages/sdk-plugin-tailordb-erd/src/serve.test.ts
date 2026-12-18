@@ -7,7 +7,7 @@ import * as path from "pathe";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { prepareErdBuildsFromContext } from "./export";
 import { loadLocalErdSchema } from "./local-schema";
-import { erdServeCommand, resolveWatchPaths, runFreshErdExport } from "./serve";
+import { erdServeCommand, resolveWatchPaths, runFreshErdExport, syncWatchPaths } from "./serve";
 import type { ErdBuildResult } from "./export";
 import type { LocalErdSchemaContext } from "./local-schema";
 
@@ -55,6 +55,26 @@ describe("resolveWatchPaths", () => {
     expect(paths).toContain(typeFile);
     expect(paths).toContain(typeDir);
     expect(paths).not.toContain(path.join(typeDir, "*.ts"));
+  });
+});
+
+describe("syncWatchPaths", () => {
+  test("adds the new paths and unwatches the removed ones, leaving the others alone", () => {
+    const watcher = { add: vi.fn(), unwatch: vi.fn() };
+
+    syncWatchPaths(watcher, ["/a.ts", "/b.ts"], ["/b.ts", "/c.ts"]);
+
+    expect(watcher.unwatch).toHaveBeenCalledExactlyOnceWith(["/a.ts"]);
+    expect(watcher.add).toHaveBeenCalledExactlyOnceWith(["/c.ts"]);
+  });
+
+  test("does nothing when the paths are the same", () => {
+    const watcher = { add: vi.fn(), unwatch: vi.fn() };
+
+    syncWatchPaths(watcher, ["/a.ts"], ["/a.ts"]);
+
+    expect(watcher.add).not.toHaveBeenCalled();
+    expect(watcher.unwatch).not.toHaveBeenCalled();
   });
 });
 
