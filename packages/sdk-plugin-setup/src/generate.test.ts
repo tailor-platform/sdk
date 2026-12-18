@@ -1080,8 +1080,9 @@ esac
       expect(result.stdout).toContain(
         `::warning::Could not publish the tailordb ERD ${failed} to the pull request's Artifacts tab.`,
       );
-      expect(viewerLine(result.body)).toMatch(
-        new RegExp(`/artifacts/123\\) · Pull request artifacts: ${RegExp.escape(note)}$`),
+      expect(viewerLine(result.body)).toBe(
+        "- **tailordb viewer**: [tailordb-viewer.html](https://github.com/acme/widgets/actions/runs/99/artifacts/123)" +
+          ` · Pull request artifacts: ${note}`,
       );
     });
 
