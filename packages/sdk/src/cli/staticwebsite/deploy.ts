@@ -12,10 +12,16 @@ import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { UploadFileRequestSchema } from "@tailor-platform/tailor-proto/staticwebsite_pb";
 
 const CHUNK_SIZE = 64 * 1024; // 64KB
-const IGNORED_FILES = new Set([".DS_Store", "thumbs.db", "desktop.ini"]);
-function shouldIgnoreFile(filePath: string) {
-  const fileName = path.basename(filePath).toLowerCase();
-  return IGNORED_FILES.has(fileName);
+const IGNORED_FILES = new Set(
+  [".DS_Store", "Thumbs.db", "desktop.ini"].map((name) => name.toLowerCase()),
+);
+function shouldIgnoreFile(fileName: string) {
+  return IGNORED_FILES.has(fileName.toLowerCase());
+}
+
+// pathe would read a backslash or a drive letter in a name from readdir as path syntax.
+function joinAsWritten(dir: string, name: string): string {
+  return dir === "" ? name : `${dir}/${name}`;
 }
 
 export type DeployResult = {
@@ -151,7 +157,8 @@ async function uploadDirectory(
   rootDir: string,
   onProgress: DeployStaticWebsiteOptions["onProgress"],
 ): Promise<Pick<DeployResult, "fileCount" | "skippedFiles">> {
-  const files = await collectFiles(rootDir);
+  const normalizedRoot = path.normalize(rootDir);
+  const files = await collectFiles(normalizedRoot);
   if (files.length === 0) {
     logger.warn(`No files found under ${rootDir}`);
     return { fileCount: 0, skippedFiles: [] };
@@ -163,23 +170,30 @@ async function uploadDirectory(
   const total = files.length;
   onProgress?.({ type: "uploadStarted", total });
   const skippedFiles: string[] = [];
+  let failed = false;
+  const reportProcessed = (relativePath: string, skipReason: string | undefined) => {
+    if (failed) return;
+    if (skipReason !== undefined) skippedFiles.push(`${relativePath} (${skipReason})`);
+    onProgress?.({
+      type: "fileProcessed",
+      path: relativePath,
+      skipped: skipReason !== undefined,
+    });
+  };
 
   await Promise.all(
     files.map((relativePath) =>
       limit(async () => {
-        const skipReason = await uploadSingleFile(
-          client,
-          workspaceId,
-          deploymentId,
-          rootDir,
-          relativePath,
-        );
-        if (skipReason !== undefined) skippedFiles.push(`${relativePath} (${skipReason})`);
-        onProgress?.({
-          type: "fileProcessed",
-          path: relativePath,
-          skipped: skipReason !== undefined,
-        });
+        if (failed) return;
+        try {
+          reportProcessed(
+            relativePath,
+            await uploadSingleFile(client, workspaceId, deploymentId, normalizedRoot, relativePath),
+          );
+        } catch (error) {
+          failed = true;
+          throw error;
+        }
       }),
     ),
   );
@@ -195,7 +209,7 @@ async function uploadDirectory(
  * @returns List of file paths relative to rootDir
  */
 async function collectFiles(rootDir: string, currentDir = ""): Promise<string[]> {
-  const dirPath = path.join(rootDir, currentDir);
+  const dirPath = currentDir === "" ? rootDir : joinAsWritten(rootDir, currentDir);
 
   const entries = await fs.promises.readdir(dirPath, {
     withFileTypes: true,
@@ -203,11 +217,11 @@ async function collectFiles(rootDir: string, currentDir = ""): Promise<string[]>
   const files: string[] = [];
 
   for (const entry of entries) {
-    const rel = path.join(currentDir, entry.name);
+    const rel = joinAsWritten(currentDir, entry.name);
     if (entry.isDirectory()) {
       const sub = await collectFiles(rootDir, rel);
       files.push(...sub);
-    } else if (entry.isFile() && !entry.isSymbolicLink() && !shouldIgnoreFile(rel)) {
+    } else if (entry.isFile() && !entry.isSymbolicLink() && !shouldIgnoreFile(entry.name)) {
       files.push(rel);
     }
   }
@@ -222,9 +236,10 @@ async function uploadSingleFile(
   rootDir: string,
   filePath: string,
 ): Promise<string | undefined> {
-  const absPath = path.join(rootDir, filePath);
+  const absPath = joinAsWritten(rootDir, filePath);
 
-  const mime = mimeLookup(filePath);
+  // mime-types reads a path without a separator as an extension.
+  const mime = mimeLookup(`./${filePath}`);
 
   if (!mime) {
     return "unsupported content type; no MIME mapping found";
