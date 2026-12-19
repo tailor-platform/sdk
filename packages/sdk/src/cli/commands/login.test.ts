@@ -556,4 +556,103 @@ describe("login --profile", () => {
       token_expires_at: tokenExpiresAt,
     });
   });
+
+  describe("a user with the same email on the default platform and another platform", () => {
+    const devUrl = "https://api.dev.tailor.tech";
+    const devProfile = { user: "u@example.com", workspace_id: validUUID, platform_url: devUrl };
+
+    function fileLogin(accessToken: string) {
+      return {
+        storage: "file" as const,
+        access_token: accessToken,
+        token_expires_at: "2099-01-01T00:00:00.000Z",
+      };
+    }
+
+    function browserLogsInAs(sub: string) {
+      platformHttpForTest(browserLoginRoutes({ sub, email: "u@example.com" }));
+      openMock.mockImplementation(async (authorizeUri: string) => {
+        await fetch(`http://localhost:8085${callbackPath(authorizeUri)}`);
+      });
+    }
+
+    aroundEach(async (runTest) => {
+      try {
+        await runTest();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    test("keeps the default-platform login and current user when a browser login targets a non-default platform profile", async () => {
+      writePlatformConfig({
+        version: 3,
+        min_sdk_version: "2.0.0",
+        users: { "u@example.com": fileLogin("default-token") },
+        profiles: { dev: devProfile, default: { user: "u@example.com", workspace_id: validUUID } },
+        current_user: "u@example.com",
+      });
+      browserLogsInAs("dev-sub");
+
+      const result = await runCommand(loginCommand, ["--profile", "dev"]);
+
+      expect(result.success).toBe(true);
+      const pfConfig = await readPlatformConfig();
+      expect(pfConfig.users).toEqual({
+        "u@example.com": fileLogin("default-token"),
+        [`${devUrl}|dev-sub`]: {
+          storage: "keyring",
+          token_expires_at: tokenExpiresAt,
+          email: "u@example.com",
+        },
+      });
+      expect(pfConfig.current_user).toBe("u@example.com");
+      expect(pfConfig.profiles.dev?.user).toBe("dev-sub");
+      expect(pfConfig.profiles.default?.user).toBe("u@example.com");
+    });
+
+    test("keeps the default-platform login when a browser login targets the platform of TAILOR_PLATFORM_URL", async () => {
+      vi.stubEnv("TAILOR_PLATFORM_URL", devUrl);
+      writePlatformConfig({
+        version: 3,
+        min_sdk_version: "2.0.0",
+        users: { "u@example.com": fileLogin("default-token") },
+        profiles: {},
+        current_user: "u@example.com",
+      });
+      browserLogsInAs("dev-sub");
+
+      const result = await runCommand(loginCommand, []);
+
+      expect(result.success).toBe(true);
+      const pfConfig = await readPlatformConfig();
+      expect(Object.keys(pfConfig.users).toSorted()).toEqual([
+        `${devUrl}|dev-sub`,
+        "u@example.com",
+      ]);
+      expect(pfConfig.users["u@example.com"]).toEqual(fileLogin("default-token"));
+    });
+
+    test("leaves the other platform's profile on its own login when a browser login targets the default platform", async () => {
+      writePlatformConfig({
+        version: 3,
+        min_sdk_version: "2.0.0",
+        users: {
+          "u@example.com": fileLogin("default-token"),
+          [`${devUrl}|u@example.com`]: fileLogin("dev-token"),
+        },
+        profiles: { dev: devProfile },
+        current_user: "u@example.com",
+      });
+      browserLogsInAs("default-sub");
+
+      const result = await runCommand(loginCommand, []);
+
+      expect(result.success).toBe(true);
+      const pfConfig = await readPlatformConfig();
+      expect(pfConfig.current_user).toBe("default-sub");
+      expect(pfConfig.profiles.dev?.user).toBe("u@example.com");
+      expect(pfConfig.users[`${devUrl}|u@example.com`]).toEqual(fileLogin("dev-token"));
+    });
+  });
 });

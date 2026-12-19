@@ -232,12 +232,16 @@ function userFromPlatformUserKey(userKey: string, config?: PlatformClientConfig)
   return userKey.startsWith(platformPrefix) ? userKey.slice(platformPrefix.length) : userKey;
 }
 
-function canUseLegacyUserKey(platformUrl: string): boolean {
+function selectsPlatform(platformUrl: string, platformConfig?: PlatformClientConfig): boolean {
   try {
-    return getPlatformBaseUrl() === platformUrl;
+    return getPlatformBaseUrl(platformConfig) === platformUrl;
   } catch {
     return false;
   }
+}
+
+function canUseLegacyUserKey(platformUrl: string): boolean {
+  return selectsPlatform(platformUrl);
 }
 
 type UserEntryLookupOptions = {
@@ -1056,20 +1060,11 @@ function userExtraFields(entry: PfUser | undefined) {
   return withoutKeys(entry, userTokenKeys);
 }
 
-type RemoveUserAliasOptions = {
-  carryExtraFields: boolean;
-};
-
-async function removeUserAlias(
-  config: PfConfig,
-  aliasKey: string,
-  canonicalKey: string,
-  opts: RemoveUserAliasOptions,
-) {
+async function removeUserAlias(config: PfConfig, aliasKey: string, canonicalKey: string) {
   const entry = config.users[aliasKey];
   if (aliasKey === canonicalKey || !entry) return;
   const canonicalEntry = config.users[canonicalKey];
-  if (opts.carryExtraFields && canonicalEntry) {
+  if (canonicalEntry) {
     config.users[canonicalKey] = { ...userExtraFields(entry), ...canonicalEntry };
   }
   if (entry.storage === "keyring") {
@@ -1173,24 +1168,33 @@ export async function loadStoredUserTokens(
   return { userEntry, ...tokens };
 }
 
-function updateUserReferences(config: PfConfig, fromUser: string, toUser: string) {
-  if (fromUser === toUser) return;
-  if (config.current_user === fromUser) {
+function updateUserReferences(
+  config: PfConfig,
+  fromUser: string,
+  toUser: string,
+  platformConfig?: PlatformClientConfig,
+) {
+  const platformUrl = getPlatformBaseUrl(platformConfig);
+  if (config.current_user === fromUser && selectsPlatform(platformUrl)) {
     config.current_user = toUser;
   }
   for (const profile of Object.values(config.profiles)) {
-    if (profile?.user === fromUser) {
+    if (
+      profile?.user === fromUser &&
+      selectsPlatform(platformUrl, platformConfigFromProfile(profile))
+    ) {
       profile.user = toUser;
     }
   }
 }
 
 /**
- * Remove a legacy alias after a canonical user ID has been written.
+ * Remove a user's legacy alias on a platform after its canonical user ID has been written.
+ * Logins saved for other platforms, and the profiles that use them, are left as they are.
  * @param config - Platform config
  * @param legacyUser - Previous user key
  * @param canonicalUser - Canonical user key
- * @param platformConfig - Platform settings for scoped token storage
+ * @param platformConfig - Platform the user was renamed on
  */
 export async function removeLegacyUserAlias(
   config: PfConfig,
@@ -1199,14 +1203,12 @@ export async function removeLegacyUserAlias(
   platformConfig?: PlatformClientConfig,
 ): Promise<void> {
   if (legacyUser === canonicalUser) return;
-  updateUserReferences(config, legacyUser, canonicalUser);
-  const canonicalKey = platformUserKey(canonicalUser, platformConfig);
-  const scopedLegacyKey = platformUserKey(legacyUser, platformConfig);
-  await removeUserAlias(config, scopedLegacyKey, canonicalKey, { carryExtraFields: true });
-  const legacyKeyServesThisPlatform = canUseLegacyUserKey(getPlatformBaseUrl(platformConfig));
-  await removeUserAlias(config, legacyUser, canonicalKey, {
-    carryExtraFields: legacyKeyServesThisPlatform,
-  });
+  updateUserReferences(config, legacyUser, canonicalUser, platformConfig);
+  await removeUserAlias(
+    config,
+    platformUserKey(legacyUser, platformConfig),
+    platformUserKey(canonicalUser, platformConfig),
+  );
 }
 
 function shouldResolveSubjectOnRefresh(user: string, userEntry: PfUser): boolean {
@@ -1493,9 +1495,7 @@ async function refreshStoredToken(
     });
   }
   await removeLegacyUserAlias(config, user, resolvedUser, platformConfig);
-  await removeUserAlias(config, storedUser, platformUserKey(resolvedUser, platformConfig), {
-    carryExtraFields: true,
-  });
+  await removeUserAlias(config, storedUser, platformUserKey(resolvedUser, platformConfig));
   if (previousEmail && email && previousEmail !== email) {
     logger.info(`Updated local user email from "${previousEmail}" to "${email}".`);
   }

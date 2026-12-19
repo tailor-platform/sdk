@@ -1034,6 +1034,165 @@ describe("loadAccessToken", () => {
         default_folder_id: "dev-folder",
       });
     });
+
+    describe("a user with the same email on the default platform and another platform", () => {
+      const email = "user@example.com";
+      const devUrl = "https://api.dev.tailor.tech";
+      const workspaceId = "12345678-1234-4abc-8def-123456789012";
+      const devProfile = { user: email, workspace_id: workspaceId, platform_url: devUrl };
+      const defaultProfile = { user: email, workspace_id: workspaceId };
+
+      function fileLogin(accessToken: string, expiresAt: string) {
+        return {
+          access_token: accessToken,
+          refresh_token: `${accessToken}-refresh`,
+          token_expires_at: expiresAt,
+          storage: "file" as const,
+        };
+      }
+
+      function mockRefreshAs(sub: string) {
+        clientMocks.refreshToken.mockResolvedValueOnce({
+          accessToken: "refreshed-token",
+          refreshToken: "refreshed-refresh",
+          expiresAt: Date.now() + 3600 * 1000,
+        });
+        clientMocks.fetchUserInfo.mockResolvedValueOnce({ sub, email });
+      }
+
+      test("keeps the default-platform login when the other platform's login is refreshed through a profile", async () => {
+        mockRefreshAs("dev-user-sub");
+        writePlatformConfig({
+          version: 3,
+          min_sdk_version: "2.0.0",
+          users: {
+            [email]: fileLogin(validToken, futureDate),
+            [`${devUrl}|${email}`]: fileLogin("expired-token", pastDate),
+          },
+          profiles: { dev: devProfile },
+          current_user: email,
+        });
+
+        await expect(loadAccessToken({ profile: "dev" })).resolves.toBe("refreshed-token");
+
+        const updatedConfig = await readPlatformConfig();
+        expect(Object.keys(updatedConfig.users).toSorted()).toEqual([
+          `${devUrl}|dev-user-sub`,
+          email,
+        ]);
+        expect(updatedConfig.users[email]).toMatchObject({ access_token: validToken });
+        await expect(loadAccessToken()).resolves.toBe(validToken);
+      });
+
+      test("keeps the default-platform login's keyring credentials when the other platform's login is refreshed", async () => {
+        mockRefreshAs("dev-user-sub");
+        const defaultTokens = JSON.stringify({ accessToken: validToken, refreshToken: "refresh" });
+        keyringPasswords.set(`tailor-platform-cli:${email}`, defaultTokens);
+        writePlatformConfig({
+          version: 3,
+          min_sdk_version: "2.0.0",
+          users: {
+            [email]: { token_expires_at: futureDate, storage: "keyring" },
+            [`${devUrl}|${email}`]: fileLogin("expired-token", pastDate),
+          },
+          profiles: { dev: devProfile },
+          current_user: email,
+        });
+
+        await loadAccessToken({ profile: "dev" });
+
+        expect(keyringPasswords.get(`tailor-platform-cli:${email}`)).toBe(defaultTokens);
+        await expect(loadAccessToken()).resolves.toBe(validToken);
+      });
+
+      test("keeps the default-platform login when the other platform's login is refreshed under TAILOR_PLATFORM_URL", async () => {
+        vi.stubEnv("TAILOR_PLATFORM_URL", devUrl);
+        mockRefreshAs("dev-user-sub");
+        writePlatformConfig({
+          version: 3,
+          min_sdk_version: "2.0.0",
+          users: {
+            [email]: { ...fileLogin(validToken, futureDate), default_folder_id: "default-folder" },
+            [`${devUrl}|${email}`]: fileLogin("expired-token", pastDate),
+          },
+          profiles: {},
+          current_user: email,
+        });
+
+        await expect(loadAccessToken()).resolves.toBe("refreshed-token");
+
+        const updatedConfig = await readPlatformConfig();
+        expect(updatedConfig.users[email]).toMatchObject({
+          access_token: validToken,
+          default_folder_id: "default-folder",
+        });
+        expect(updatedConfig.users[`${devUrl}|dev-user-sub`]).not.toHaveProperty(
+          "default_folder_id",
+        );
+      });
+
+      test("leaves the current user and default-platform profiles alone when the other platform's login is refreshed through a profile", async () => {
+        mockRefreshAs("dev-user-sub");
+        writePlatformConfig({
+          version: 3,
+          min_sdk_version: "2.0.0",
+          users: {
+            [email]: fileLogin(validToken, futureDate),
+            [`${devUrl}|${email}`]: fileLogin("expired-token", pastDate),
+          },
+          profiles: {
+            dev: devProfile,
+            default: defaultProfile,
+            prod: { ...defaultProfile, platform_url: "https://api.tailor.tech" },
+          },
+          current_user: email,
+        });
+
+        await loadAccessToken({ profile: "dev" });
+
+        const updatedConfig = await readPlatformConfig();
+        expect({
+          current_user: updatedConfig.current_user,
+          dev: updatedConfig.profiles.dev?.user,
+          default: updatedConfig.profiles.default?.user,
+          prod: updatedConfig.profiles.prod?.user,
+        }).toEqual({
+          current_user: email,
+          dev: "dev-user-sub",
+          default: email,
+          prod: email,
+        });
+        await expect(loadAccessToken({ profile: "prod" })).resolves.toBe(validToken);
+      });
+
+      test("leaves the other platform's profile on its own login when the default-platform login is refreshed", async () => {
+        mockRefreshAs("default-user-sub");
+        writePlatformConfig({
+          version: 3,
+          min_sdk_version: "2.0.0",
+          users: {
+            [email]: fileLogin("expired-token", pastDate),
+            [`${devUrl}|${email}`]: fileLogin(otherToken, futureDate),
+          },
+          profiles: { dev: devProfile, default: defaultProfile },
+          current_user: email,
+        });
+
+        await expect(loadAccessToken()).resolves.toBe("refreshed-token");
+
+        const updatedConfig = await readPlatformConfig();
+        expect({
+          current_user: updatedConfig.current_user,
+          dev: updatedConfig.profiles.dev?.user,
+          default: updatedConfig.profiles.default?.user,
+        }).toEqual({
+          current_user: "default-user-sub",
+          dev: email,
+          default: "default-user-sub",
+        });
+        await expect(loadAccessToken({ profile: "dev" })).resolves.toBe(otherToken);
+      });
+    });
   });
 
   describe("env.TAILOR_PLATFORM_PROFILE", () => {
