@@ -1211,6 +1211,51 @@ function object<
   >;
 }
 
+type NamedIndexes = NonNullable<TailorDBTypeMetadata["indexes"]>;
+type IndexDeclaration = { fields: readonly PropertyKey[]; unique?: boolean; name?: string };
+
+function describeIndex(index: NamedIndexes[string]): string {
+  const fields = index.fields.map((field) => `"${field}"`).join(", ");
+  return `[${fields}]${index.unique ? " (unique)" : ""}`;
+}
+
+/**
+ * Key composite index definitions by name, deriving the name from the fields when none is given.
+ * @param tableName - Name of the table the indexes belong to
+ * @param indexes - Index definitions passed to `.indexes()`
+ * @returns Index definitions keyed by name
+ */
+function indexesByName(tableName: string, indexes: readonly IndexDeclaration[]): NamedIndexes {
+  const byName = new Map<string, NamedIndexes[string]>();
+  for (const index of indexes) {
+    const fields = index.fields.map((field) => String(field));
+    const indexName = index.name || `idx_${fields.join("_")}`;
+    // An object key named `__proto__` does not survive schema parsing.
+    if (indexName === "__proto__") {
+      throw new Error(
+        `Index name "${indexName}" on table "${tableName}" is not supported. ` +
+          `Use the "name" option in .indexes() to specify a different name.`,
+      );
+    }
+    const declared = { fields, unique: index.unique };
+    const existing = byName.get(indexName);
+    if (
+      existing &&
+      (!existing.unique !== !declared.unique ||
+        existing.fields.length !== fields.length ||
+        existing.fields.some((field, position) => field !== fields[position]))
+    ) {
+      throw new Error(
+        `Index name "${indexName}" on table "${tableName}" is duplicated between the indexes on fields ` +
+          `${describeIndex(existing)} and ${describeIndex(declared)}. ` +
+          `Use the "name" option in .indexes() to specify a unique name.`,
+      );
+    }
+    byName.set(indexName, declared);
+  }
+  return Object.fromEntries(byName);
+}
+
 /**
  * Creates a new TailorDBType instance.
  * @param name - Table name
@@ -1310,17 +1355,7 @@ function createTailorDBType<
 
     get metadata(): TailorDBTypeMetadata {
       // Convert indexes to the format expected by the manifest
-      const indexes: Record<string, { fields: string[]; unique?: boolean }> = {};
-      if (_indexes.length > 0) {
-        _indexes.forEach((index) => {
-          const fieldNames = index.fields.map((field) => String(field));
-          const key = index.name || `idx_${fieldNames.join("_")}`;
-          indexes[key] = {
-            fields: fieldNames,
-            unique: index.unique,
-          };
-        });
-      }
+      const indexes = indexesByName(name, _indexes);
 
       return {
         name: this.name,
@@ -1374,6 +1409,7 @@ function createTailorDBType<
       ...indexes: IndexDef<TailorDBType<Fields, User, DefinedDBTypeMetadata>>[]
     ): TypeAfter<"indexes"> {
       return runMethodOnce("indexes", () => {
+        indexesByName(name, indexes);
         _indexes = indexes;
         return this as TypeAfter<"indexes">;
       });

@@ -551,6 +551,8 @@ db.table("User", {
 });
 ```
 
+Without `name`, an index is named `idx_` followed by its field names joined with `_`, such as `idx_firstName_lastName`. `.indexes()` throws when two different indexes of a table end up with the same name, for example `["a_b", "c"]` and `["a", "b_c"]`, which both become `idx_a_b_c`. Set `name` on one of them.
+
 ### File Fields
 
 ```typescript

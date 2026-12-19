@@ -1546,6 +1546,115 @@ describe("TailorDBType features tests", () => {
   });
 });
 
+describe("TailorDBType indexes tests", () => {
+  const orderFields = () => ({
+    a: db.string(),
+    b: db.string(),
+    c: db.string(),
+    a_b: db.string(),
+    b_c: db.string(),
+  });
+
+  test("indexes() stores each index under its name, derived from the fields when omitted", () => {
+    const order = db
+      .table("Order", orderFields())
+      .indexes(
+        { fields: ["a_b", "c"], unique: true },
+        { fields: ["a", "b"], name: "order_lookup" },
+      );
+
+    expect(order.metadata.indexes).toEqual({
+      idx_a_b_c: { fields: ["a_b", "c"], unique: true },
+      order_lookup: { fields: ["a", "b"], unique: undefined },
+    });
+  });
+
+  test("error when two field lists derive the same index name", () => {
+    expect(() =>
+      db
+        .table("Order", orderFields())
+        .indexes({ fields: ["a_b", "c"], unique: true }, { fields: ["a", "b_c"] }),
+    ).toThrow(
+      'Index name "idx_a_b_c" on table "Order" is duplicated between the indexes on fields ["a_b", "c"] (unique) and ["a", "b_c"]. ' +
+        'Use the "name" option in .indexes() to specify a unique name.',
+    );
+  });
+
+  test("error when an index name is written twice", () => {
+    expect(() =>
+      db
+        .table("Order", orderFields())
+        .indexes(
+          { name: "order_lookup", fields: ["a", "b"], unique: true },
+          { name: "order_lookup", fields: ["b", "c"] },
+        ),
+    ).toThrow(
+      'Index name "order_lookup" on table "Order" is duplicated between the indexes on fields ["a", "b"] (unique) and ["b", "c"].',
+    );
+  });
+
+  test("error when a written index name equals the name derived for another index", () => {
+    expect(() =>
+      db
+        .table("Order", orderFields())
+        .indexes({ fields: ["a", "b"], unique: true }, { name: "idx_a_b", fields: ["b", "c"] }),
+    ).toThrow(
+      'Index name "idx_a_b" on table "Order" is duplicated between the indexes on fields ["a", "b"] (unique) and ["b", "c"].',
+    );
+  });
+
+  test("error when one field list is declared both unique and not unique", () => {
+    expect(() =>
+      db
+        .table("Order", orderFields())
+        .indexes({ fields: ["a", "b"], unique: true }, { fields: ["a", "b"] }),
+    ).toThrow(
+      'Index name "idx_a_b" on table "Order" is duplicated between the indexes on fields ["a", "b"] (unique) and ["a", "b"].',
+    );
+  });
+
+  test("error when one index name is declared with the fields in another order", () => {
+    expect(() =>
+      db
+        .table("Order", orderFields())
+        .indexes({ fields: ["a", "b"], name: "idx_b_a" }, { fields: ["b", "a"] }),
+    ).toThrow(
+      'Index name "idx_b_a" on table "Order" is duplicated between the indexes on fields ["a", "b"] and ["b", "a"].',
+    );
+  });
+
+  test("an index repeated with the same fields and uniqueness is stored once", () => {
+    const order = db
+      .table("Order", orderFields())
+      .indexes({ fields: ["a", "b"] }, { fields: ["a", "b"], unique: false });
+
+    expect(order.metadata.indexes).toEqual({ idx_a_b: { fields: ["a", "b"], unique: false } });
+  });
+
+  test("error when an index is named __proto__", () => {
+    expect(() =>
+      db
+        .table("Order", orderFields())
+        .indexes({ name: "__proto__", fields: ["a", "b"], unique: true }),
+    ).toThrow('Index name "__proto__" on table "Order" is not supported.');
+  });
+
+  test("indexes() can be called again after a rejected call", () => {
+    const order = db.table("Order", orderFields());
+
+    expect(() =>
+      order.indexes({ fields: ["a_b", "c"], unique: true }, { fields: ["a", "b_c"] }),
+    ).toThrow('Index name "idx_a_b_c"');
+    expect(
+      order.indexes({ fields: ["a_b", "c"], unique: true }, { fields: ["a", "b_c"], name: "a_bc" })
+        .metadata.indexes,
+    ).toEqual({
+      idx_a_b_c: { fields: ["a_b", "c"], unique: true },
+      a_bc: { fields: ["a", "b_c"], unique: undefined },
+    });
+  });
+});
+
 describe("TailorDBField immutability", () => {
   test("field.hooks() returns a new field without mutating the original", () => {
     const original = db.string();
