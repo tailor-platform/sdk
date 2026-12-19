@@ -1207,6 +1207,87 @@ describe("tailordb migration generate rename candidates of each kind", () => {
   });
 });
 
+describe("tailordb migration generate run again on unchanged tables", () => {
+  function eventWith(
+    changes: Partial<ReturnType<typeof parsedType>>,
+  ): ReturnType<typeof parsedType> {
+    return { ...parsedType("Event"), ...changes };
+  }
+
+  const withDateDefault = eventWith({
+    fields: {
+      startsAt: {
+        name: "startsAt",
+        config: {
+          type: "datetime",
+          required: true,
+          default: new Date("2024-01-01T00:00:00.000Z"),
+        },
+      },
+    },
+  });
+
+  function addEvent(localType: ReturnType<typeof parsedType>): string {
+    const migrationsDir = path.join(tmpDir, "tailordb");
+    state.namespaces.push({
+      namespace: "tailordb",
+      migrationsDir,
+      localTypes: { Event: localType },
+    });
+    return migrationsDir;
+  }
+
+  test.each([
+    { definition: "a datetime default written as a Date", localType: withDateDefault },
+    {
+      definition: "a float default JSON cannot hold",
+      localType: eventWith({
+        fields: {
+          ceiling: {
+            name: "ceiling",
+            config: { type: "float", required: true, default: Infinity },
+          },
+        },
+      }),
+    },
+    {
+      definition: "a record permission policy with a description",
+      localType: eventWith({
+        permissions: {
+          record: {
+            create: [{ conditions: [], description: "anyone creates", permit: "allow" }],
+            read: [
+              { conditions: [], permit: "allow", description: "b" },
+              { conditions: [], description: "a", permit: "allow" },
+            ],
+            update: [],
+            delete: [],
+          },
+        },
+      }),
+    },
+  ])("writes nothing for $definition", async ({ localType }) => {
+    const migrationsDir = addEvent(localType);
+    const first = await generate({ confirm: () => true });
+    expect(first.migrations.map((migration) => migration.kind)).toEqual(["initial"]);
+
+    const second = await generate({ confirm: () => true });
+
+    expect(second.changed).toBe(false);
+    expect(second.migrations).toEqual([]);
+    expect(fs.readdirSync(migrationsDir)).toEqual(["0000"]);
+  });
+
+  test("accepts --data-only right after the first run", async () => {
+    addEvent(withDateDefault);
+    await generate({ confirm: () => true });
+
+    const result = await generate({ dataOnly: true });
+
+    expect(result.migrations.map((migration) => migration.kind)).toEqual(["dataOnly"]);
+  });
+});
+
 describe("tailordb migration generate --data-only", () => {
   test.each([
     { outcome: "does not open", terminal: "without an interactive terminal", interactive: false },

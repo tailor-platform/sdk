@@ -92,7 +92,8 @@ function collectMemberChanges(
 /**
  * Whether two field configurations differ in anything but their nested
  * members. Optional booleans default to `false`, enum values are compared as a
- * set, and hooks and validations by their expressions.
+ * set, hooks and validations by their expressions, and a default by the JSON
+ * that `schema.json` stores for it.
  * @param {SnapshotFieldConfig} oldField - Old field configuration
  * @param {SnapshotFieldConfig} newField - New field configuration
  * @returns {boolean} True if the configurations differ
@@ -152,10 +153,7 @@ export function areOwnFieldConfigsDifferent(
 
   if (oldField.scale !== newField.scale) return true;
 
-  if (oldField.default !== newField.default) {
-    if (typeof oldField.default !== typeof newField.default) return true;
-    if (JSON.stringify(oldField.default) !== JSON.stringify(newField.default)) return true;
-  }
+  if (JSON.stringify(oldField.default) !== JSON.stringify(newField.default)) return true;
 
   return false;
 }

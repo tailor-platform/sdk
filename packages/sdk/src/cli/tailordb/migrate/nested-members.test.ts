@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { collectNestedMemberChanges } from "./nested-members";
+import { areOwnFieldConfigsDifferent, collectNestedMemberChanges } from "./nested-members";
 import type { SnapshotFieldConfig } from "./snapshot-types";
 
 const str: SnapshotFieldConfig = { type: "string", required: false };
@@ -105,5 +105,40 @@ describe("collectNestedMemberChanges", () => {
 
   test("does not diff members when the field's own type changed", () => {
     expect(collectNestedMemberChanges(nested({ zip: str }), str)).toEqual([]);
+  });
+});
+
+describe("areOwnFieldConfigsDifferent", () => {
+  const withDefault = (type: string, value: unknown): SnapshotFieldConfig => ({
+    type,
+    required: true,
+    default: value,
+  });
+
+  test.each([
+    { kind: "a Date", type: "datetime", value: new Date("2024-01-01T00:00:00.000Z") },
+    { kind: "an array of Dates", type: "datetime", value: [new Date("2024-01-01T00:00:00.000Z")] },
+    { kind: "Infinity", type: "float", value: Infinity },
+    { kind: "NaN", type: "float", value: Number.NaN },
+    { kind: "zero", type: "integer", value: 0 },
+    { kind: "an empty string", type: "string", value: "" },
+  ])("reads a default of $kind the same once schema.json stored it", ({ type, value }) => {
+    const declared = withDefault(type, value);
+    const stored = JSON.parse(JSON.stringify(declared)) as SnapshotFieldConfig;
+
+    expect(areOwnFieldConfigsDifferent(stored, declared)).toBe(false);
+    expect(areOwnFieldConfigsDifferent(declared, stored)).toBe(false);
+  });
+
+  test.each([
+    { change: "another value", before: "pending", after: "done" },
+    { change: "another type of value", before: "1", after: 1 },
+    { change: "another instant", before: "2024-01-01T00:00:00.000Z", after: new Date(0) },
+    { change: "a default where there was none", before: undefined, after: 0 },
+    { change: "no default where there was one", before: false, after: undefined },
+  ])("detects $change as a changed default", ({ before, after }) => {
+    expect(
+      areOwnFieldConfigsDifferent(withDefault("string", before), withDefault("string", after)),
+    ).toBe(true);
   });
 });

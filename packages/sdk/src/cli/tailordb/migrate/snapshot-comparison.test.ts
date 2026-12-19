@@ -8,7 +8,7 @@ import {
 import { compareRawSnapshots, createMockType } from "./test-helpers/snapshot-test";
 import type { TailorDBType } from "#/parser/service/tailordb/types";
 import type { RelationshipAddedChange } from "./diff-calculator";
-import type { SnapshotFieldConfig } from "./snapshot-types";
+import type { SnapshotActionPermission, SnapshotFieldConfig } from "./snapshot-types";
 
 describe("snapshot", () => {
   const namespace = "tailordb";
@@ -1283,6 +1283,46 @@ describe("snapshot", () => {
         const diff = compareRawSnapshots(snapshotWithNumber(undefined), snapshotWithNumber(false));
 
         expect(diff.changes).toHaveLength(0);
+      });
+    });
+
+    describe("record permission changes", () => {
+      function snapshotWithReadPolicies(read: readonly SnapshotActionPermission[]): SchemaSnapshot {
+        return {
+          ...createEmptySnapshot(),
+          tables: {
+            Invoice: {
+              name: "Invoice",
+              pluralForm: "Invoices",
+              fields: { id: { type: "uuid", required: true } },
+              permissions: { record: { create: [], read, update: [], delete: [] } },
+            },
+          },
+        };
+      }
+
+      test("reads a policy the same whatever order its properties are in", () => {
+        const diff = compareRawSnapshots(
+          snapshotWithReadPolicies([
+            { conditions: [], description: "b", permit: "allow" },
+            { conditions: [], description: "a", permit: "allow" },
+          ]),
+          snapshotWithReadPolicies([
+            { conditions: [], permit: "allow", description: "b" },
+            { conditions: [], permit: "allow", description: "a" },
+          ]),
+        );
+
+        expect(diff.changes).toEqual([]);
+      });
+
+      test("detects a changed policy description", () => {
+        const diff = compareRawSnapshots(
+          snapshotWithReadPolicies([{ conditions: [], description: "a", permit: "allow" }]),
+          snapshotWithReadPolicies([{ conditions: [], permit: "allow", description: "b" }]),
+        );
+
+        expect(diff.changes.map((change) => change.kind)).toEqual(["permission_modified"]);
       });
     });
 
