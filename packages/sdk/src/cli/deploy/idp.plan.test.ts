@@ -1,3 +1,4 @@
+import { Code, ConnectError } from "@connectrpc/connect";
 import { IdPLang, IdPPermissionPermit } from "@tailor-platform/tailor-proto/idp_resource_pb";
 import { describe, expect, test, vi } from "vitest";
 import { collectWarnings } from "#/cli/errors/warnings";
@@ -146,11 +147,15 @@ type RemoteIdPClients = Record<string, Array<MessageInitShape<typeof IdPClientSu
 type CreateMockClientOptions = {
   services?: MockRemoteService[];
   clients?: RemoteIdPClients;
+  /** Secrets held by the vault of each existing client; defaults to the client's own secret. */
+  vaultSecrets?: (vaultName: string) => string[] | undefined;
 };
 
 function createMockClient(opts?: CreateMockClientOptions): OperatorClient {
   const services = opts?.services ?? [];
   const clients = opts?.clients ?? {};
+  const vaultSecrets =
+    opts?.vaultSecrets ?? ((vaultName) => [vaultName.replace(/^idp-/, "client-secret-")]);
 
   return mockOperatorClient({
     listIdPServices: {
@@ -171,6 +176,11 @@ function createMockClient(opts?: CreateMockClientOptions): OperatorClient {
       clients: clients[request.namespaceName ?? ""] ?? [],
       nextPageToken: "",
     }),
+    listSecretManagerSecrets: async (request) => {
+      const secrets = vaultSecrets(request.secretmanagerVaultName ?? "");
+      if (!secrets) throw new ConnectError("vault not found", Code.NotFound);
+      return { secrets: secrets.map((name) => ({ name })), nextPageToken: "" };
+    },
     getMetadata: (request) => {
       const name = request.trn?.split(":").pop();
       const service = services.find((entry) => entry.name === name);
@@ -509,6 +519,24 @@ describe("planIdP", () => {
       expect(result.changeSet.service.updates).toHaveLength(0);
     },
   );
+
+  test.each([
+    { name: "has no vault", vaultSecrets: () => undefined },
+    { name: "has a vault without its secret", vaultSecrets: () => [] },
+  ])("marks an existing idp client updated when it $name", async ({ vaultSecrets }) => {
+    const client = createMockClient({
+      services: [createMatchingRemoteService()],
+      clients: defaultIdpClients,
+      vaultSecrets,
+    });
+
+    const result = await planIdP(createContext(client));
+
+    expect(result.changeSet.client.updates).toEqual([
+      { name: "default-idp-client", workspaceId, namespaceName: "idp-a" },
+    ]);
+    expect(result.changeSet.client.unchanged).toHaveLength(0);
+  });
 
   test("creates idp client when it does not exist remotely", async () => {
     const client = createMockClient({

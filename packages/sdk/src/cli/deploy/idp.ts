@@ -124,6 +124,20 @@ export function idpClientSecretName(namespaceName: string, clientName: string) {
   return `client-secret-${namespaceName}-${clientName}`;
 }
 
+async function hasStoredClientSecret(client: OperatorClient, ref: UpdateClient): Promise<boolean> {
+  const secretName = idpClientSecretName(ref.namespaceName, ref.name);
+  const secrets = await fetchAllTolerant(async (pageToken, maxPageSize) => {
+    const { secrets, nextPageToken } = await client.listSecretManagerSecrets({
+      workspaceId: ref.workspaceId,
+      secretmanagerVaultName: idpClientVaultName(ref.namespaceName, ref.name),
+      pageToken,
+      pageSize: maxPageSize,
+    });
+    return [secrets, nextPageToken];
+  });
+  return secrets.some((secret) => secret.name === secretName);
+}
+
 /**
  * Apply IdP-related changes for the given phase.
  * @param client - Operator client instance
@@ -196,17 +210,19 @@ export async function applyIdP(
             secretmanagerVaultName: vaultName,
           });
         });
-        if (vault) return;
+        if (vault && (await hasStoredClientSecret(client, update))) return;
         const { client: idpClient } = await client.getIdPClient({
           workspaceId: update.workspaceId,
           namespaceName: update.namespaceName,
           name: update.name,
         });
         if (idpClient?.clientSecret) logger.registerSecret(idpClient.clientSecret);
-        await client.createSecretManagerVault({
-          workspaceId: update.workspaceId,
-          secretmanagerVaultName: vaultName,
-        });
+        if (!vault) {
+          await client.createSecretManagerVault({
+            workspaceId: update.workspaceId,
+            secretmanagerVaultName: vaultName,
+          });
+        }
         await client.createSecretManagerSecret(
           omitUndefined({
             workspaceId: update.workspaceId,
@@ -222,9 +238,7 @@ export async function applyIdP(
     // Clients
     await Promise.all(
       changeSet.client.deletes.map(async (del) => {
-        if (!del.vaultOnly) await client.deleteIdPClient(del.request);
-
-        // Delete the secret manager vault and secret
+        // The vault goes first: a rerun plans this delete only while the client still exists.
         const vaultName = idpClientVaultName(
           assertDefined(del.request.namespaceName, "request missing namespaceName"),
           del.name,
@@ -239,6 +253,8 @@ export async function applyIdP(
         } catch (error) {
           if (!isNotFoundError(error)) throw error;
         }
+
+        if (!del.vaultOnly) await client.deleteIdPClient(del.request);
       }),
     );
   } else {
@@ -588,7 +604,8 @@ async function planClients(
       existing: existingClients.map((client) => [client.name, client] as const),
       keyOf: (name) => name,
       versionMatches: () => !forceApplyAll,
-      isConfigUnchanged: () => true,
+      isConfigUnchanged: (name) =>
+        hasStoredClientSecret(client, { name, workspaceId, namespaceName }),
       create: (name) => ({
         name,
         request: { workspaceId, namespaceName, client: { name } },

@@ -114,6 +114,19 @@ function buildUpdateMask(
   return { paths };
 }
 
+// Called before the remote writes: a write the state never recorded must not leave the old hash.
+function forgetSecretHashes(stateScope: SecretsStateScope, names: ReadonlyArray<string>): void {
+  if (names.length === 0) return;
+  const state = loadSecretsState(stateScope);
+  const connections = state.connections ?? {};
+  const stored = names.filter((name) => Object.hasOwn(connections, name));
+  if (stored.length === 0) return;
+  for (const name of stored) {
+    delete connections[name];
+  }
+  saveSecretsState(stateScope, state);
+}
+
 /**
  * Plan auth connection changes based on current and desired state.
  * @param client - Operator client instance
@@ -253,7 +266,15 @@ export async function applyAuthConnections(
   if (phase === "create-update") {
     const [configUpdates, labelUpdates] = partition(changeSet.updates, isConfigUpdate);
     if (changeSet.creates.length > 0 || configUpdates.length > 0) {
+      const secretUpdates = configUpdates.filter((update) =>
+        update.request.updateMask?.paths?.includes("oauth2.client_secret"),
+      );
       await withSecretsStateLock(stateScope, async () => {
+        forgetSecretHashes(stateScope, [
+          ...changeSet.creates.map((create) => create.name),
+          ...secretUpdates.map((update) => update.name),
+        ]);
+
         await Promise.all(
           changeSet.creates.map(async (create) => {
             await client.createAuthConnection(create.request);
@@ -277,9 +298,6 @@ export async function applyAuthConnections(
           await writeMetadataLabels(client, update.metaRequest);
         }
 
-        const secretUpdates = configUpdates.filter((update) =>
-          update.request.updateMask?.paths?.includes("oauth2.client_secret"),
-        );
         if (changeSet.creates.length > 0 || secretUpdates.length > 0) {
           const state = loadSecretsState(stateScope);
           if (!state.connections) {
@@ -312,19 +330,16 @@ export async function applyAuthConnections(
     ]);
   } else if (changeSet.deletes.length > 0) {
     await withSecretsStateLock(stateScope, async () => {
+      forgetSecretHashes(
+        stateScope,
+        changeSet.deletes.map((del) => del.name),
+      );
+
       await Promise.all(
         changeSet.deletes.map(async (del) => {
           await client.deleteAuthConnection(del.request);
         }),
       );
-
-      const state = loadSecretsState(stateScope);
-      if (state.connections) {
-        for (const del of changeSet.deletes) {
-          delete state.connections[del.name];
-        }
-        saveSecretsState(stateScope, state);
-      }
     });
   }
 }
