@@ -1,5 +1,32 @@
 import type { EnumDefinition } from "./types";
 
+type EnumMember = EnumDefinition["values"][number] & { key: string };
+
+function uniqueMembers(enumDef: EnumDefinition): EnumMember[] {
+  const memberByKey = new Map<string, EnumMember>();
+  for (const value of enumDef.values) {
+    const key = value.value.replace(/[-\s]/g, "_");
+    const existing = memberByKey.get(key);
+    if (existing === undefined) {
+      memberByKey.set(key, { ...value, key });
+    } else if (existing.value !== value.value) {
+      throw new Error(
+        `Enum values ${JSON.stringify(existing.value)} and ${JSON.stringify(value.value)} of ${enumDef.source} both generate the key ${JSON.stringify(key)} of enum constant "${enumDef.name}". Rename one of these values to give each a unique key.`,
+      );
+    }
+  }
+  return [...memberByKey.values()];
+}
+
+// A literal `__proto__` key sets the object's prototype instead of defining a property.
+function propertyName(key: string): string {
+  return key === "__proto__" ? `[${JSON.stringify(key)}]` : JSON.stringify(key);
+}
+
+function jsDocText(text: string): string {
+  return text.replaceAll("*/", "*\\/");
+}
+
 /**
  * Generate enum constant definitions from collected metadata.
  * @param allEnums - All collected enum definitions
@@ -23,30 +50,27 @@ export function generateUnifiedEnumConstants(allEnums: EnumDefinition[]): string
 
   const enumDefs = allEnums
     .map((e) => {
-      const members = e.values
-        .map((v) => {
-          const key = v.value.replace(/[-\s]/g, "_");
-          return `  "${key}": "${v.value}"`;
-        })
+      const values = uniqueMembers(e);
+      const members = values
+        .map((v) => `  ${propertyName(v.key)}: ${JSON.stringify(v.value)}`)
         .join(",\n");
 
-      const hasDescriptions = e.values.some((v) => v.description);
+      const hasDescriptions = values.some((v) => v.description);
       let jsDoc = "";
       if (e.fieldDescription || hasDescriptions) {
         const lines: string[] = [];
 
         if (e.fieldDescription) {
-          lines.push(` * ${e.fieldDescription}`);
+          lines.push(` * ${jsDocText(e.fieldDescription)}`);
           if (hasDescriptions) {
             lines.push(" *");
           }
         }
 
         if (hasDescriptions) {
-          const propertyDocs = e.values.map((v) => {
-            const key = v.value.replace(/[-\s]/g, "_");
-            return ` * @property ${[key, v.description].filter(Boolean).join(" - ")}`;
-          });
+          const propertyDocs = values.map(
+            (v) => ` * @property ${jsDocText([v.key, v.description].filter(Boolean).join(" - "))}`,
+          );
           lines.push(...propertyDocs);
         }
 

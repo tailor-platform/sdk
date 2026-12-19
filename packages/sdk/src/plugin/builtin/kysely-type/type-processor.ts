@@ -71,10 +71,7 @@ function getEnumType(fieldConfig: KyselyFieldConfig): string {
 
   if (allowedValues && Array.isArray(allowedValues)) {
     return allowedValues
-      .map((v: string | { value: string }) => {
-        const value = typeof v === "string" ? v : v.value;
-        return `"${value}"`;
-      })
+      .map((v: string | { value: string }) => JSON.stringify(typeof v === "string" ? v : v.value))
       .join(" | ");
   }
   return "string";

@@ -1,3 +1,4 @@
+import ts from "typescript";
 import { describe, expect, test } from "vitest";
 import { db } from "#/configure/services/tailordb/schema";
 import { parseTypes } from "#/parser/service/tailordb/index";
@@ -322,6 +323,31 @@ describe("Kysely TypeProcessor", () => {
 
       expect(typeDef).toContain('categories: ("tech" | "health" | "finance")[];');
       expect(typeDef).toContain('authors: ("alice" | "bob")[] | null;');
+    });
+
+    test.each([
+      ["a double quote", 'say "hi"'],
+      ["a trailing backslash", "path\\"],
+      ["a line break", "first\nsecond"],
+      ["a backslash before a letter", "C:\\temp"],
+      ["a unicode escape sequence", "\\u0041"],
+    ])("should preserve an enum value with %s", async (_, value) => {
+      const typeDef = await getTypeDef(db.table("Order", { status: db.enum([value, "plain"]) }));
+
+      const file = ts.createSourceFile(
+        "order.ts",
+        `type Tables = {${typeDef}};`,
+        ts.ScriptTarget.ES2022,
+      );
+      const members: string[] = [];
+      const collect = (node: ts.Node): void => {
+        if (ts.isLiteralTypeNode(node) && ts.isStringLiteral(node.literal)) {
+          members.push(node.literal.text);
+        }
+        ts.forEachChild(node, collect);
+      };
+      collect(file);
+      expect(members).toEqual([value, "plain"]);
     });
   });
 

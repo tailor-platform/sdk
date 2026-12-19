@@ -1,3 +1,4 @@
+import ts from "typescript";
 import { describe, expect, test } from "vitest";
 import { db } from "#/configure/services/tailordb/index";
 import { parseTypes } from "#/parser/service/tailordb/index";
@@ -12,6 +13,19 @@ import type { EnumDefinition } from "./types";
 function parseTailorDBType(type: TailorDBTypeSchemaOutput): TailorDBType {
   const types = parseTypes({ [type.name]: type }, "test", {});
   return types[type.name]!;
+}
+
+function evaluateConstants(source: string): Record<string, Record<string, string>> {
+  const { outputText, diagnostics } = ts.transpileModule(source, {
+    reportDiagnostics: true,
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  });
+  expect(
+    diagnostics?.map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n")),
+  ).toEqual([]);
+  const exports: Record<string, Record<string, string>> = {};
+  new Function("exports", outputText)(exports);
+  return exports;
 }
 
 describe("EnumConstantsPlugin", () => {
@@ -243,6 +257,57 @@ describe("EnumConstantsPlugin", () => {
       expect(result).toContain('  "delivered": "delivered"');
     });
 
+    test.each([
+      ["a double quote", 'say "hi"'],
+      ["a trailing backslash", "path\\"],
+      ["a line break", "first\nsecond"],
+      ["a backslash before a letter", "C:\\temp"],
+      ["a unicode escape sequence", "\\u0041"],
+      ["the name __proto__", "__proto__"],
+    ])("should preserve an enum value with %s", (_, value) => {
+      const allEnums = [
+        { name: "OrderStatus", source: "Order.status", values: [{ value }, { value: "plain" }] },
+      ];
+
+      const result = generateUnifiedEnumConstants(allEnums);
+
+      expect(Object.values(evaluateConstants(result).OrderStatus!)).toEqual([value, "plain"]);
+    });
+
+    test("should reject enum values that generate the same key", () => {
+      const allEnums = [
+        {
+          name: "OrderStatus",
+          source: "Order.status",
+          values: [{ value: "in-progress" }, { value: "in_progress" }, { value: "done" }],
+        },
+      ];
+
+      expect(() => generateUnifiedEnumConstants(allEnums)).toThrow(
+        'Enum values "in-progress" and "in_progress" of Order.status both generate the key "in_progress" of enum constant "OrderStatus".',
+      );
+    });
+
+    test("should write an enum value declared twice once", () => {
+      const allEnums = [
+        {
+          name: "OrderStatus",
+          source: "Order.status",
+          values: [
+            { value: "open", description: "Open order" },
+            { value: "done" },
+            { value: "open" },
+          ],
+        },
+      ];
+
+      const result = generateUnifiedEnumConstants(allEnums);
+
+      expect(evaluateConstants(result).OrderStatus).toEqual({ open: "open", done: "done" });
+      expect(result.match(/"open": "open"/g)).toHaveLength(1);
+      expect(result.match(/@property open/g)).toHaveLength(1);
+    });
+
     test("should return empty string when no enums are present", () => {
       const allEnums: EnumDefinition[] = [];
 
@@ -374,6 +439,23 @@ describe("EnumConstantsPlugin", () => {
       expect(result).toContain(" * User role");
       expect(result).toContain(" */");
       expect(result).not.toContain(" * @property");
+    });
+
+    test("should keep a comment terminator in a description inside the JSDoc comment", () => {
+      const allEnums = [
+        {
+          name: "FileKind",
+          source: "File.kind",
+          fieldDescription: "Kind of the files matched by src/**/*.ts",
+          values: [{ value: "source", description: "Matches **/*.ts" }, { value: "other" }],
+        },
+      ];
+
+      const result = generateUnifiedEnumConstants(allEnums);
+
+      expect(result).toContain(" * Kind of the files matched by src/**\\/*.ts");
+      expect(result).toContain(" * @property source - Matches **\\/*.ts");
+      expect(evaluateConstants(result).FileKind).toEqual({ source: "source", other: "other" });
     });
 
     test("should reject duplicate enum names", () => {
