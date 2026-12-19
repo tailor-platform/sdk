@@ -20,14 +20,12 @@ const decideExpiryDeletion = c.behavior("decide-expiry-deletion", {
   result: Verdict,
   effects: c.variants("type", { none: c.object({}) }),
   ensures: (clause) => [
-    clause.always(
-      "a candidate exactly when the expiry has passed",
-      (read, answer) =>
-        // c.iff is typed boolean | Rule even when both sides are rules, which always() rejects
-        c.iff(
-          c.eq(answer.verdict, "candidate"),
-          c.and(c.eq(read.state, "recorded"), c.lte(read.expiresAt, read.now)),
-        ) as Rule,
+    clause.always("a candidate exactly when the expiry has passed", (read, answer) =>
+      // c.iff is typed boolean | Rule even when both sides are rules, which always() rejects
+      c.iff(
+        c.eq(answer.verdict, "candidate"),
+        c.and(c.eq(read.state, "recorded"), c.lte(read.expiresAt, read.now)),
+      ),
     ),
   ],
 });
