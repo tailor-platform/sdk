@@ -1,3 +1,4 @@
+import { readSharedArgv } from "#/cli/args/args";
 import { readBooleanEnv } from "#/cli/args/env-vars";
 
 /**
@@ -32,20 +33,6 @@ const LOCAL_ONLY_EXCEPT: ReadonlyMap<string, ReadonlySet<string>> = new Map([
   ["user", new Set(["pat"])],
 ]);
 
-// Global flags (args/args.ts createCommonArgs and workspaceArgs) that take a value in the
-// next token when written without `=`.
-// oxlint-disable local/no-hand-built-context-args -- flags to parse, not to suggest
-const VALUE_FLAGS = new Set([
-  "--profile",
-  "-p",
-  "--workspace-id",
-  "-w",
-  "--env-file",
-  "-e",
-  "--env-file-if-exists",
-]);
-// oxlint-enable local/no-hand-built-context-args
-
 const HELP_FLAGS = new Set(["--help", "-h", "--help-all", "-H", "--help-json", "--version", "-v"]);
 
 /**
@@ -64,22 +51,7 @@ export type LookupSkipReason = "disabled" | "help" | "no-command" | "excluded-co
  * @returns Up to two names, stopping at a `--` separator
  */
 export function commandPathFromArgv(argv: readonly string[]): string[] {
-  const path: string[] = [];
-  let skipNext = false;
-  for (const token of argv) {
-    if (skipNext) {
-      skipNext = false;
-      continue;
-    }
-    if (token === "--") break;
-    if (token.startsWith("-")) {
-      skipNext = !token.includes("=") && VALUE_FLAGS.has(token);
-      continue;
-    }
-    path.push(token);
-    if (path.length === 2) break;
-  }
-  return path;
+  return readSharedArgv(argv).positionals.slice(0, 2);
 }
 
 function tokensBeforeSeparator(argv: readonly string[]): readonly string[] {

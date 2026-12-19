@@ -175,8 +175,12 @@ describe("notification banner", () => {
     expect(stderr.text()).toContain("Region degraded");
   });
 
-  test("uses the profile the command will use: the last one, in any spelling", async () => {
-    await run(["--profile", "first", "workspace", "list", "-p=last"]);
+  test.each([
+    [["--profile", "first", "workspace", "list", "-p=last"]],
+    [["workspace", "list", "-p", "first", "-plast"]],
+    [["workspace", "delete", "-yp", "last"]],
+  ])("uses the profile the command will use: the last one, in any spelling %j", async (argv) => {
+    await run(argv);
 
     expect(deps.initOperatorClient).toHaveBeenCalledWith(
       testProfileToken("last"),

@@ -377,7 +377,11 @@ describe("dispatchPlugin", () => {
     expect(readCapture().env.TAILOR_PLATFORM_USER).toBe("env@example.com");
   });
 
-  test("resolves injected context from an explicit --profile in forwarded args", async () => {
+  test.each([
+    [["deploy", "--profile", "staging"]],
+    [["apply", "-yp", "staging"]],
+    [["apply", "-pstaging"]],
+  ])("resolves injected context from an explicit profile in forwarded args %j", async (args) => {
     platformLoginForTest({
       profiles: {
         staging: { workspaceId: testWorkspaceId },
@@ -391,7 +395,7 @@ describe("dispatchPlugin", () => {
 
     const code = await dispatchPlugin({
       name: "hello",
-      args: ["deploy", "--profile", "staging"],
+      args,
       cliName: CLI,
       profile: "prod",
     });
@@ -719,6 +723,12 @@ describe("explicitProfileFromArgs", () => {
     [["deploy", "--profile"], undefined],
     [["deploy", "--profile", "--json"], undefined],
     [["deploy", "--", "--profile", "staging"], undefined],
+    [["apply", "-pstaging"], "staging"],
+    [["apply", "-yp", "staging"], "staging"],
+    [["apply", "-ypstaging"], "staging"],
+    [["apply", "-jyp", "staging"], "staging"],
+    [["apply", "-xp", "staging"], undefined],
+    [["apply", "-wp", "staging"], undefined],
   ])("extracts profile from %j", (args, expected) => {
     expect(explicitProfileFromArgs(args)).toBe(expected);
   });

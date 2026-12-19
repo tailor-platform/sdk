@@ -19,6 +19,23 @@ describe("commandPathFromArgv", () => {
     expect(commandPathFromArgv(["user", "--profile", "x", "pat"])).toEqual(["user", "pat"]);
   });
 
+  test.each([
+    [["--envFile", ".env", "login"], ["login"]],
+    [["--envFileIfExists", ".env", "login"], ["login"]],
+    [["-je", ".env", "login"], ["login"]],
+    [["-e", "-", "login"], ["login"]],
+    [
+      ["user", "-je", ".env", "pat", "list"],
+      ["user", "pat"],
+    ],
+    [
+      ["workspace", "-yp", "staging", "delete"],
+      ["workspace", "delete"],
+    ],
+  ])("does not take the value of an option in %j for a command", (argv, expected) => {
+    expect(commandPathFromArgv(argv)).toEqual(expected);
+  });
+
   test("stops at the -- separator", () => {
     expect(commandPathFromArgv(["--", "deploy"])).toEqual([]);
     expect(commandPathFromArgv(["user", "--", "pat"])).toEqual(["user"]);
@@ -31,6 +48,12 @@ describe("commandPathFromArgv", () => {
 });
 
 describe("lookupSkipReason", () => {
+  test("reads the command past an env file given in any spelling", () => {
+    expect(lookupSkipReason(["--envFile", ".env", "login"], {})).toBe("excluded-command");
+    expect(lookupSkipReason(["-je", ".env", "logout"], {})).toBe("excluded-command");
+    expect(lookupSkipReason(["user", "--envFile", ".env", "pat", "list"], {})).toBeUndefined();
+  });
+
   test("runs the lookup for an ordinary platform command", () => {
     expect(lookupSkipReason(["deploy"], {})).toBeUndefined();
     expect(lookupSkipReason(["workspace", "list", "--profile", "x"], {})).toBeUndefined();

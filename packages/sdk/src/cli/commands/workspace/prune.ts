@@ -1,7 +1,7 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { arg } from "@politty/zod";
 import { z } from "zod";
-import { confirmationArgs } from "#/cli/args/args";
+import { confirmationArgs, nonNegativeIntArg } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { assertWritable } from "#/cli/args/readonly-guard";
 import { CLIError, errorSummary, indentContinuation, internalError } from "#/cli/errors/errors";
@@ -27,14 +27,8 @@ import { removeProfilesForWorkspaces } from "./profile-cleanup";
 import type { Workspace } from "@tailor-platform/tailor-proto/workspace_resource_pb";
 
 // "" (an unset CI secret) is kept distinct from an omitted option so the run can refuse it
-// instead of sweeping a location the caller did not name. Fresh per option, like `limitArg`.
+// instead of sweeping a location the caller did not name. Fresh per option.
 const locationIdsArg = () => z.array(z.union([z.literal(""), z.uuid()])).optional();
-
-// Rejects `--limit=` instead of coercing "" to 0. Single-use: politty does not clone pipe schemas per option.
-const limitArg = z.preprocess(
-  (value) => (typeof value === "string" && value.trim() === "" ? Number.NaN : value),
-  z.coerce.number().int().nonnegative(),
-);
 
 export { parseAge };
 
@@ -325,7 +319,7 @@ export const pruneCommand = defineAppCommand({
     exclude: arg(z.array(z.string().min(1)).optional(), {
       description: "Keep a workspace with this exact name even when it matches (repeatable)",
     }),
-    limit: arg(limitArg.default(20), {
+    limit: arg(nonNegativeIntArg.default(20), {
       description:
         "Abort when more workspaces match than this, without deleting anything. 0 removes the cap",
     }),

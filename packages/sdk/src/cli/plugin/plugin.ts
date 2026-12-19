@@ -2,7 +2,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { accessSync, constants, readdirSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "pathe";
-import { type CommonArgsOptions, loadEnvFilesFromArgv } from "#/cli/args/args";
+import { type CommonArgsOptions, loadEnvFilesFromArgv, readSharedArgv } from "#/cli/args/args";
 import { resolveProfileName } from "#/cli/args/env-vars";
 import { loadConfigPath } from "#/cli/config/config-path";
 import {
@@ -391,27 +391,8 @@ function buildSpawnTarget(
  * @returns The explicit profile value, or undefined when not present
  */
 export function explicitProfileFromArgs(args: readonly string[]): string | undefined {
-  let profile: string | undefined;
-  // oxlint-disable local/no-hand-built-context-args -- parses the profile flag, not a suggested command
-  for (let i = 0; i < args.length; i++) {
-    const token = args[i];
-    if (token === undefined || token === "--") break;
-    if (token === "--profile" || token === "-p") {
-      const next = args[i + 1];
-      if (next !== undefined && !next.startsWith("-")) {
-        profile = next;
-        i++;
-      }
-      continue;
-    }
-    if (token.startsWith("--profile=")) {
-      profile = token.slice("--profile=".length);
-    } else if (token.startsWith("-p=")) {
-      profile = token.slice("-p=".length);
-    }
-  }
-  // oxlint-enable local/no-hand-built-context-args
-  return profile || undefined;
+  const { profile } = readSharedArgv(args).options;
+  return typeof profile === "string" && profile !== "" ? profile : undefined;
 }
 
 /**

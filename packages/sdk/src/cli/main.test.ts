@@ -222,19 +222,25 @@ describe.concurrent("env files", () => {
     });
   }, 20_000);
 
-  test("reports a missing --env-file as an argument error", async () => {
-    expect(existsSync(builtEntry), "Build the SDK before running CLI subprocess tests").toBe(true);
-    using tmp = tempDir("cli-env-file-missing-");
+  test.each([[["-e", "missing.env", "--json"]], [["-je", "missing.env"]]])(
+    "reports a missing --env-file given as %j as an argument error",
+    async (args) => {
+      expect(existsSync(builtEntry), "Build the SDK before running CLI subprocess tests").toBe(
+        true,
+      );
+      using tmp = tempDir("cli-env-file-missing-");
 
-    const result = await runCli(["organization", "get", "-e", "missing.env", "--json"], tmp.dir);
+      const result = await runCli(["organization", "get", ...args], tmp.dir);
 
-    expect(result.status).toBe(1);
-    expect(JSON.parse(result.stderr).error).toMatchObject({
-      code: "INVALID_ARGUMENTS",
-      message: expect.stringMatching(/^Environment file not found: \/.*\/missing\.env$/),
-      context: { file: expect.stringMatching(/\/missing\.env$/) },
-    });
-  }, 20_000);
+      expect(result.status).toBe(1);
+      expect(JSON.parse(result.stderr).error).toMatchObject({
+        code: "INVALID_ARGUMENTS",
+        message: expect.stringMatching(/^Environment file not found: \/.*\/missing\.env$/),
+        context: { file: expect.stringMatching(/\/missing\.env$/) },
+      });
+    },
+    20_000,
+  );
 });
 
 describe.concurrent("argument errors under JSON output", () => {
@@ -273,17 +279,23 @@ describe.concurrent("argument errors under JSON output", () => {
     expect(envelope.error.message).toContain("limit");
   }, 20_000);
 
-  test("keeps a plain-text argument error when JSON output is explicitly disabled", async () => {
-    expect(existsSync(builtEntry), "Build the SDK before running CLI subprocess tests").toBe(true);
-    using tmp = tempDir("cli-argument-error-json-");
+  test.each(["--json=false", "--noJson"])(
+    "keeps a plain-text argument error when JSON output is explicitly disabled with %s",
+    async (flag) => {
+      expect(existsSync(builtEntry), "Build the SDK before running CLI subprocess tests").toBe(
+        true,
+      );
+      using tmp = tempDir("cli-argument-error-json-");
 
-    const result = await runCli(["workspace", "list", "--bogus", "--json=false"], tmp.dir, {
-      TAILOR_JSON_OUTPUT: "1",
-    });
+      const result = await runCli(["workspace", "list", "--bogus", flag], tmp.dir, {
+        TAILOR_JSON_OUTPUT: "1",
+      });
 
-    expect(result.status).toBe(2);
-    expect(result.stderr.trim()).toBe("✖ Unknown flags: bogus");
-  }, 20_000);
+      expect(result.status).toBe(2);
+      expect(result.stderr.trim()).toBe("✖ Unknown flags: bogus");
+    },
+    20_000,
+  );
 
   test("keeps the plain-text argument error without JSON output", async () => {
     expect(existsSync(builtEntry), "Build the SDK before running CLI subprocess tests").toBe(true);

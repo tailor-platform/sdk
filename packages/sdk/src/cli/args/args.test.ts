@@ -17,7 +17,12 @@ import {
   loadEnvFiles,
   loadEnvFilesFromArgv,
   durationArg,
+  jsonFlagRequested,
+  nonNegativeIntArg,
+  pagedLogArgs,
+  paginationArgs,
   parseDuration,
+  portArg,
   positiveIntArg,
   readDeployConfigPathEnv,
   recoveryContextArgs,
@@ -199,6 +204,7 @@ describe("readEnvFileArgs", () => {
     [["--env-file-if-exists", "a", "--env-file-if-exists=b"], [], ["a", "b"]],
     [["-je", "a", "-jjeb", "-e.env"], ["a", "b", ".env"], []],
     [["-jj", "x", "-ye", "c", "-jye", "d", "-ve", "v", "-e", "--json"], [], []],
+    [["-e", "-", "--env-file", "-5"], ["-", "-5"], []],
   ])("reads %j", (argv, envFiles, envFilesIfExists) => {
     expect(readEnvFileArgs(argv)).toEqual({ envFiles, envFilesIfExists });
   });
@@ -372,6 +378,69 @@ describe("positiveIntArg", () => {
   });
 });
 
+describe("nonNegativeIntArg", () => {
+  test("parses zero and positive integers", () => {
+    expect(nonNegativeIntArg.parse("0")).toBe(0);
+    expect(nonNegativeIntArg.parse("50")).toBe(50);
+  });
+
+  test.each([[""], [" "], [true]])("rejects %j instead of reading it as a number", (value) => {
+    expect(nonNegativeIntArg.safeParse(value).success).toBe(false);
+    expect(positiveIntArg.safeParse(value).success).toBe(false);
+  });
+});
+
+describe("portArg", () => {
+  test.each(["1", "8080", "65535"])("parses %s", (value) => {
+    expect(portArg.parse(value)).toBe(Number(value));
+  });
+
+  test.each([[""], [true], ["0"], ["65536"], ["-1"], ["1.5"]])("rejects %j", (value) => {
+    expect(portArg.safeParse(value).success).toBe(false);
+  });
+});
+
+describe("--limit", () => {
+  async function parseLimit(shape: Record<string, z.ZodType>, argv: string[]) {
+    let limit: unknown;
+    const command = defineAppCommand({
+      name: "list",
+      description: "list",
+      args: z.strictObject(shape),
+      run: (args) => {
+        limit = (args as { limit?: number }).limit;
+      },
+    });
+    const result = await runCommand(command, argv);
+    return { exitCode: result.exitCode, limit };
+  }
+
+  test.each([
+    { argv: [], unlimitedByDefault: undefined, cappedByDefault: 50 },
+    { argv: ["--limit", "0"], unlimitedByDefault: 0, cappedByDefault: 0 },
+    { argv: ["-l", "5"], unlimitedByDefault: 5, cappedByDefault: 5 },
+    { argv: ["--limit=7"], unlimitedByDefault: 7, cappedByDefault: 7 },
+  ])("reads $argv", async ({ argv, unlimitedByDefault, cappedByDefault }) => {
+    expect(await parseLimit(paginationArgs(), argv)).toEqual({
+      exitCode: 0,
+      limit: unlimitedByDefault,
+    });
+    expect(await parseLimit(pagedLogArgs, argv)).toEqual({ exitCode: 0, limit: cappedByDefault });
+  });
+
+  test.each([
+    [["--limit="]],
+    [["--limit", ""]],
+    [["-l", " "]],
+    [["--limit"]],
+    [["-l"]],
+    [["--limit", "--order", "asc"]],
+  ])("rejects %j instead of lifting or replacing the cap", async (argv) => {
+    expect(await parseLimit(paginationArgs(), argv)).toEqual({ exitCode: 2, limit: undefined });
+    expect(await parseLimit(pagedLogArgs, argv)).toEqual({ exitCode: 2, limit: undefined });
+  });
+});
+
 describe("toPageDirection", () => {
   test("returns undefined when order is undefined", () => {
     expect(toPageDirection(undefined)).toBeUndefined();
@@ -465,6 +534,15 @@ describe("requestedJsonModeSource", () => {
     { argv: ["workspace", "list", "--json", "--no-json"], env: undefined, expected: undefined },
     { argv: ["--no-json", "workspace", "list", "--json"], env: undefined, expected: "flag" },
     { argv: ["workspace", "list", "--no-json"], env: "1", expected: undefined },
+    { argv: ["workspace", "list", "--json", "--noJson"], env: undefined, expected: undefined },
+    { argv: ["workspace", "list", "--noJson"], env: "1", expected: undefined },
+    { argv: ["-je", "missing.env", "workspace", "list"], env: undefined, expected: "flag" },
+    { argv: ["workspace", "list", "-jj"], env: undefined, expected: "flag" },
+    { argv: ["workspace", "list", "-jje.env"], env: undefined, expected: "flag" },
+    { argv: ["workspace", "list", "-e", "-j"], env: undefined, expected: "flag" },
+    { argv: ["workspace", "list", "--name", "-j"], env: undefined, expected: "flag" },
+    { argv: ["workspace", "list", "-ej"], env: undefined, expected: undefined },
+    { argv: ["workspace", "list", "-lj"], env: undefined, expected: undefined },
   ])("returns $expected for $argv with TAILOR_JSON_OUTPUT=$env", ({ argv, env, expected }) => {
     vi.stubEnv("TAILOR_JSON_OUTPUT", env);
     expect(requestedJsonModeSource(argv)).toBe(expected);
@@ -537,6 +615,7 @@ describe("resolveEarlyFailure", () => {
     { runnerDebug: undefined, argv: ["--json"], verbose: false },
     { runnerDebug: "1", argv: ["--json"], verbose: true },
     { runnerDebug: "1", argv: ["--json", "--no-verbose"], verbose: false },
+    { runnerDebug: "1", argv: ["--json", "--noVerbose"], verbose: false },
     { runnerDebug: "1", argv: ["--json", "--verbose=false"], verbose: false },
   ])(
     "applies verbose output from $argv with RUNNER_DEBUG=$runnerDebug",
@@ -644,6 +723,31 @@ describe("createCommonArgs effects", () => {
       });
       expect(result.exitCode).toBe(0);
       expect(logger.jsonMode).toBe(expected);
+    },
+  );
+
+  test.each([
+    { output: undefined, argv: ["-jj"] },
+    { output: undefined, argv: ["-je", "ok.env"] },
+    { output: undefined, argv: ["-jeok.env"] },
+    { output: undefined, argv: ["--json", "--noJson"] },
+    { output: "1", argv: ["--noJson"] },
+    { output: undefined, argv: ["--no-json", "-j"] },
+    { output: undefined, argv: ["-e", "ok.env", "-j=false"] },
+  ])(
+    "reads $argv with TAILOR_JSON_OUTPUT=$output from the command line as the parser does",
+    async ({ output, argv }) => {
+      using tmp = tempCwd("tailor-json-flag-");
+      fs.writeFileSync(path.join(tmp.dir, "ok.env"), "");
+      vi.stubEnv("TAILOR_JSON_OUTPUT", output);
+      const command = defineAppCommand({ name: "noop", description: "noop", run: () => {} });
+      const result = await runCommand(command, argv, {
+        // Parse global args the same way the CLI entrypoint does.
+        globalArgs: z.strictObject(createCommonArgs()),
+      });
+      expect(result.exitCode).toBe(0);
+      expect(requestedJsonModeSource(argv) !== undefined).toBe(logger.jsonMode);
+      expect(jsonFlagRequested(argv)).toBe(logger.jsonMode);
     },
   );
 

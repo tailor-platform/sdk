@@ -146,7 +146,7 @@ async function runLookup(
   // must not do that on a machine that has never logged in.
   if (envToken === undefined && !context.platformConfigExists()) return undefined;
 
-  // Same precedence as the command: last occurrence wins, `--profile x` / `--profile=x` / `-p x` / `-p=x`.
+  // Same precedence as the command: the last occurrence wins.
   const explicitProfile = explicitProfileFromArgs(argv);
   const profile = resolveProfileName(explicitProfile);
   let accessToken: string;
