@@ -1,15 +1,21 @@
+import { execFileSync } from "node:child_process";
 import { existsSync, globSync, readdirSync, realpathSync } from "node:fs";
 import path from "node:path";
-import ts from "typescript";
+import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
 import type { UserConfigExport } from "tsdown";
 
 const packagesDir = path.resolve(import.meta.dirname, "../..");
 
-const rootFiles = (tsconfigRaw: object, tsconfigDir: string): string[] =>
-  ts
-    .parseJsonConfigFileContent(tsconfigRaw, ts.sys, tsconfigDir)
-    .fileNames.map((file) => path.resolve(file));
+const tsc = fileURLToPath(new URL("./bin/tsc", import.meta.resolve("typescript/package.json")));
+
+function rootFiles(tsconfig: string): string[] {
+  const output = execFileSync(process.execPath, [tsc, "--showConfig", "--project", tsconfig], {
+    encoding: "utf8",
+  });
+  const { files } = JSON.parse(output) as { files: string[] };
+  return files.map((file) => path.resolve(path.dirname(tsconfig), file));
+}
 
 const eagerDtsBuilds = (
   await Promise.all(
@@ -31,22 +37,16 @@ const eagerDtsBuilds = (
           if (typeof config.tsconfig !== "string") {
             throw new Error(`${packageDir}/tsdown.config.ts builds declarations with no tsconfig`);
           }
-          const tsconfigPath = path.resolve(packageDir, config.tsconfig);
-          const tsconfigDir = path.dirname(tsconfigPath);
-          const { config: tsconfigJson, error } = ts.readConfigFile(tsconfigPath, ts.sys.readFile);
-          if (error) {
-            throw new Error(
-              `${tsconfigPath}: ${ts.flattenDiagnosticMessageText(error.messageText, "\n")}`,
-            );
+          const dtsConfig = config.dts.tsconfig ?? config.tsconfig;
+          if (typeof dtsConfig !== "string") {
+            throw new Error(`${packageDir}/tsdown.config.ts needs a declaration tsconfig file`);
           }
-          const tsconfig = tsconfigJson as object;
           return [
             {
               name: path.basename(packageDir),
               packageDir,
-              tsconfigDir,
-              tsconfig,
-              roots: new Set(rootFiles({ ...tsconfig, ...config.dts.tsconfigRaw }, tsconfigDir)),
+              tsconfig: path.resolve(packageDir, config.tsconfig),
+              roots: new Set(rootFiles(path.resolve(packageDir, dtsConfig))),
             },
           ];
         });
@@ -60,8 +60,8 @@ test("the eager declaration builds include the SDK's", () => {
 
 test.each(eagerDtsBuilds)(
   "$name: the declaration build's program keeps every file of its tsconfig as a root",
-  ({ tsconfigDir, tsconfig, roots }) => {
-    expect(rootFiles(tsconfig, tsconfigDir).filter((file) => !roots.has(file))).toEqual([]);
+  ({ tsconfig, roots }) => {
+    expect(rootFiles(tsconfig).filter((file) => !roots.has(file))).toEqual([]);
   },
 );
 

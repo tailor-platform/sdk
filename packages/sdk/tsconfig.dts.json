@@ -1,0 +1,21 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "..",
+    "incremental": false,
+    "tsBuildInfoFile": null
+  },
+  "include": [
+    "./src/**/*.ts",
+    "./scripts/**/*.ts",
+    "./eslint-rules/**/*.ts",
+    "./e2e/**/*.ts",
+    "./knip.ts",
+    "./mootant.config.ts",
+    "./tsdown.config.ts",
+    "./vitest.config.ts",
+    "./vitest.setup.ts",
+    "./zinfer.config.ts",
+    "../shared/src/**/*.ts"
+  ]
+}
