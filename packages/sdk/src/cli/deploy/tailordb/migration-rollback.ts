@@ -455,6 +455,47 @@ function reportTableRollbackFailure(
   });
 }
 
+/**
+ * Give the tables this deploy created from a checkpoint that checkpoint's GraphQL permission, in
+ * the namespaces whose first pending migration never started.
+ * @param flow - Migration flow
+ * @param restoration - What the tables return to, once its checkpoints are verified
+ * @param runLog - What the migrations reached
+ */
+export async function restoreUnreachedCheckpointPermissions(
+  flow: MigrationFlow,
+  restoration: RestorationState,
+  runLog: MigrationRunLog,
+): Promise<void> {
+  const { client, migrationContext } = flow;
+  for (const [namespace, snapshot] of flow.preMigrationSnapshots) {
+    const first = flow.pending.firstByNamespace.get(namespace);
+    if (!first || !restoration.snapshots.has(namespace)) continue;
+    if ([...runLog.reached].some((reached) => reached.namespace === namespace)) continue;
+    for (const tableName of tablesCreatedFromCheckpoint(flow, namespace)) {
+      const gql = snapshot.tables[tableName]?.permissions?.gql;
+      if (!gql) continue;
+      try {
+        await restoreGqlPermission(client, migrationContext.workspaceId, namespace, tableName, {
+          previous: protoGqlPermission(gql),
+        });
+      } catch (error) {
+        reportWarning({
+          type: "migrationRollbackFailed",
+          message:
+            `Failed to write the GraphQL permission of table '${tableName}' in namespace '${namespace}': ` +
+            `${error instanceof Error ? error.message : String(error)}`,
+          context: {
+            ...migrationWarningContext(first),
+            permission: tableName,
+            error: errorToJson(error).error,
+          },
+        });
+      }
+    }
+  }
+}
+
 function migrationWarningContext(migration: PendingMigration) {
   return { namespace: migration.namespace, migrationNumber: migration.number };
 }
