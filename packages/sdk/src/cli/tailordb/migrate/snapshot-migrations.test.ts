@@ -5,6 +5,9 @@ import { beforeEach, describe, expect, test } from "vitest";
 import { formatConfigArg } from "#/cli/args/args";
 import {
   reconstructSnapshotFromMigrations,
+  loadSnapshot,
+  compareSnapshots,
+  normalizeSchemaSnapshot,
   validateMigrationFiles,
   assertValidMigrationFiles,
   SCHEMA_SNAPSHOT_VERSION,
@@ -42,6 +45,67 @@ describe("snapshot", () => {
 
       expect(replayed).not.toBeNull();
       expect(Object.keys(replayed!.tables)).toContain("Customer");
+    });
+
+    test("reconstructs each version after schema changes and their reversals", () => {
+      const initial: SchemaSnapshot = {
+        version: SCHEMA_SNAPSHOT_VERSION,
+        namespace,
+        createdAt: new Date().toISOString(),
+        tables: {
+          User: {
+            name: "User",
+            pluralForm: "Users",
+            fields: {
+              id: { type: "uuid", required: true },
+              name: { type: "string", required: false },
+            },
+          },
+        },
+      };
+      const user = initial.tables.User!;
+      const amended: SchemaSnapshot = {
+        ...initial,
+        tables: {
+          User: {
+            ...user,
+            description: "A directory entry",
+            fields: {
+              ...user.fields,
+              details: {
+                type: "nested",
+                required: false,
+                fields: { credit: { type: "decimal", required: false } },
+              },
+            },
+            indexes: { by_name: { fields: ["name"] } },
+            files: { avatar: "Profile photo" },
+            settings: { publishEvents: true },
+            permissions: { gql: [{ conditions: [], actions: ["read"], permit: "allow" }] },
+          },
+        },
+      };
+      const targets = [amended, initial];
+      const initialPath = writeSchemaToDir(testDir, INITIAL_SCHEMA_NUMBER, initial);
+      let previous = normalizeSchemaSnapshot(initial);
+      for (const [index, target] of targets.entries()) {
+        const version = index + 1;
+        const current = normalizeSchemaSnapshot(target);
+        const diff = compareSnapshots(previous, current);
+        writeDiffToDir(testDir, version, diff);
+        const reconstructed = reconstructSnapshotFromMigrations(testDir, version)!;
+        expect(compareSnapshots(reconstructed, current).changes).toEqual([]);
+        previous = reconstructed;
+      }
+      expect(reconstructSnapshotFromMigrations(testDir, INITIAL_SCHEMA_NUMBER)).toEqual(
+        loadSnapshot(initialPath),
+      );
+      expect(
+        compareSnapshots(
+          reconstructSnapshotFromMigrations(testDir)!,
+          normalizeSchemaSnapshot(initial),
+        ).changes,
+      ).toEqual([]);
     });
 
     test("reconstructs from initial schema only (directory structure)", () => {

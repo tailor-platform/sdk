@@ -494,7 +494,7 @@ db.string().serial({
 
 `format` holds exactly one of `%d` (decimal), `%o` (octal), `%x` (lowercase hexadecimal), or `%X` (uppercase hexadecimal), optionally with a width: `%5d` pads with spaces and `%05d` with zeros, to at least 5 characters. Write a literal `%` as `%%`. The format is at most 32 characters.
 
-A serial field cannot be used inside a `db.object()` field.
+A serial field cannot have a default or be used inside a `db.object()` field.
 
 Changing `start` on a deployed serial field restarts its numbering at the new `start`. Keep it above the highest number the field holds, or later records get numbers already in use: on a unique field their creates fail with `key already exists`, and on any other field two records share a number.
 
@@ -702,7 +702,7 @@ Available options:
 | `optional` | Makes the selected fields optional    |
 | `array`    | Makes the selected fields array types |
 
-**Note:** The `array` option cannot change fields with custom validation — their validators expect the original value shape. Define a new field with a matching validator instead.
+**Note:** The `array` option cannot change fields with custom validation — their validators expect the original value shape. Define a new field with a matching validator instead. When using the picked fields in a table, the `array` option also cannot change serial or vector fields, or fields with a default.
 
 #### `omitFields(keys)`
 

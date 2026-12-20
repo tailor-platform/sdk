@@ -423,14 +423,19 @@ function describeChange(change: DiffChange): { preferredName: string; touches: F
         preferredName: `populate${table}${capitalize(change.fieldName)}`,
         touches: [{ table: change.tableName, field: change.fieldName }],
       };
-    case "field_renamed":
+    case "field_renamed": {
+      const { before, after } = change;
       return {
         preferredName: `rename${table}${capitalize(change.fieldName)}`,
         touches: [
           { table: change.tableName, field: change.previousFieldName },
           { table: change.tableName, field: change.fieldName },
+          ...(after.foreignKeyType && changesForeignKeyTarget(before, after)
+            ? [{ table: after.foreignKeyType, field: after.foreignKeyField ?? "id" }]
+            : []),
         ],
       };
+    }
     case "table_renamed":
       return {
         preferredName: `copy${capitalize(change.previousTableName)}To${table}`,
@@ -890,7 +895,6 @@ function generateChangeStatements(
     ) {
       scripts.push(generateUniqueDedupeScript(change.tableName, change.fieldName, "suffix"));
     }
-    // Only the unique rule: a field rename may change a member's decimal scale, which the other rules reject.
     for (const member of collectNestedMemberChanges(change.before, change.after)) {
       if (member.kind === "modified" && becomesUnique(member.before, member.after)) {
         scripts.push(
