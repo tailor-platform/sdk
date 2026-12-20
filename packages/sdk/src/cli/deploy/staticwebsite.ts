@@ -424,9 +424,12 @@ export async function planStaticWebsite(context: PlanContext) {
   // For each transfer intent with no live offer, the domain's latest record.
   // It never suppresses a request; it only explains what happened last time.
   const intentsNeedingHistory = new Set<string>();
-  for (const entries of desiredDomainsByWebsite.values()) {
+  for (const [name, entries] of desiredDomainsByWebsite) {
     for (const entry of entries.values()) {
-      if (entry.transferToWorkspaceId !== undefined && !liveOffersByDomain.has(entry.domain)) {
+      if (
+        entry.transferToWorkspaceId !== undefined &&
+        liveOffersByDomain.get(entry.domain)?.sourceStaticWebsiteName !== name
+      ) {
         intentsNeedingHistory.add(entry.domain);
       }
     }
@@ -524,12 +527,13 @@ export async function planStaticWebsite(context: PlanContext) {
     // Transfers, decided presence-first.
     for (const [domain, entry] of desiredEntries) {
       const existing = existingByDomain.get(domain);
-      const offer = liveOffersByDomain.get(domain);
+      const liveOffer = liveOffersByDomain.get(domain);
+      const offer = liveOffer?.sourceStaticWebsiteName === name ? liveOffer : undefined;
       const target = entry.transferToWorkspaceId;
 
       if (target === undefined) {
         // Reverted to a plain string: withdraw the offer, keep the domain.
-        if (offer?.sourceStaticWebsiteName === name) {
+        if (offer) {
           customDomainTransferChangeSet.deletes.push({
             name: domain,
             staticWebsiteName: name,
@@ -557,7 +561,8 @@ export async function planStaticWebsite(context: PlanContext) {
         const latest = latestTransferByDomain.get(domain);
         if (
           latest?.status === CustomDomainTransferStatus.COMPLETED &&
-          latest.sourceWorkspaceId === workspaceId
+          latest.sourceWorkspaceId === workspaceId &&
+          latest.sourceStaticWebsiteName === name
         ) {
           customDomainNotes.push({
             kind: "transfer-completed",
@@ -570,7 +575,7 @@ export async function planStaticWebsite(context: PlanContext) {
 
         throw CLIError({
           code: "CUSTOM_DOMAIN_TRANSFER_INCOMPLETE",
-          message: `Custom domain "${domain}" is not on static website "${name}", and no transfer from this workspace completed it.`,
+          message: `Custom domain "${domain}" is not on static website "${name}", and no transfer from this site completed it.`,
           suggestion: "Remove this entry, or correct the domain it names.",
           details:
             "This happens when the domain was removed outside the SDK, or when the entry names a domain this static website never held.",

@@ -698,6 +698,24 @@ describe("planStaticWebsite custom domain transfers", () => {
     });
   });
 
+  test.each([CustomDomainTransferStatus.PENDING, CustomDomainTransferStatus.COMPLETED])(
+    "rejects a transfer entry when the domain's transfer has status %s and was made by another site",
+    async (status) => {
+      const client = createMockClient(site([]), [
+        {
+          domain: "example.com",
+          status,
+          sourceStaticWebsiteName: "site-b",
+          targetWorkspaceId: target,
+        },
+      ]);
+
+      await expect(plan(client, [transferTo("example.com")])).rejects.toMatchObject({
+        code: "CUSTOM_DOMAIN_TRANSFER_INCOMPLETE",
+      });
+    },
+  );
+
   test("domain absent but still offered reports the move as in flight", async () => {
     const client = createMockClient(site([]), [
       {
