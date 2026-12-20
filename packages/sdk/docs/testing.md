@@ -983,6 +983,8 @@ If you already acquired `mockWorkflow()`, you can also call `wf.setEnv(...)` to 
 
 Like the platform runtime, the local runner re-runs the orchestrator body once per `.start()` call (N starts means N+1 passes), so any side effects outside the start results fire on every pass. Keep the body deterministic and move repeatable side effects into the started jobs.
 
+When branches of a job body call `.start()` concurrently, await them together with `Promise.all` or `Promise.allSettled`, and create any queue or concurrency limiter that runs them inside the job body.
+
 This helper is still a local runner. Use E2E tests when you need to verify deployed workflow scheduling, suspension, or replay behavior.
 
 **Use when:** you want to verify orchestration end to end without the cost of a real deployment.

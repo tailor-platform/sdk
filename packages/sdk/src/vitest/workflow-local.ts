@@ -1,4 +1,5 @@
 /* oxlint-disable typescript/no-explicit-any */
+import { AsyncLocalStorage } from "node:async_hooks";
 import { START_DEFAULT, getRegisteredJob } from "../configure/services/workflow/registry";
 import {
   buildJobContext,
@@ -40,10 +41,15 @@ type StartRecord = {
 );
 
 interface LocalExecution {
+  jobName: string;
   records: StartRecord[];
   cursor: number;
   pending?: PendingStart;
+  ended: boolean;
 }
+
+// A branch that outlives its pass still starts jobs on that pass, not on the one running by then.
+const executions = new AsyncLocalStorage<LocalExecution>();
 
 class PendingStart {
   constructor(
@@ -109,7 +115,6 @@ export async function runWorkflowLocally<W extends AnyWorkflow>(
   const previousTailor = root.tailor;
   const previousEnv = readWorkflowTestEnv();
   const hasPreviousEnv = previousEnv !== undefined;
-  const runner = createLocalJobRunner();
 
   if (options?.env !== undefined) {
     writeWorkflowTestEnv({ ...options.env });
@@ -117,11 +122,11 @@ export async function runWorkflowLocally<W extends AnyWorkflow>(
 
   root.tailor = {
     ...previousTailor,
-    workflow: createLocalWorkflowRuntime(previousTailor?.workflow, runner.execJobFunction),
+    workflow: createLocalWorkflowRuntime(previousTailor?.workflow),
   };
 
   try {
-    return (await runner.runJob(workflow.mainJob.name, args)) as WorkflowOutput<W>;
+    return (await runJob(workflow.mainJob.name, args)) as WorkflowOutput<W>;
   } finally {
     if (previousTailor) {
       root.tailor = previousTailor;
@@ -139,86 +144,85 @@ export async function runWorkflowLocally<W extends AnyWorkflow>(
   }
 }
 
-function createLocalJobRunner(): {
-  runJob: (name: string, args?: unknown) => Promise<unknown>;
-  execJobFunction: (name: string, args?: unknown) => unknown;
-} {
-  let activeExecution: LocalExecution | undefined;
+function execJobFunction(jobName: string, args?: unknown): unknown {
+  const execution = executions.getStore();
+  if (!execution) {
+    throw new Error(
+      `Cannot start workflow job "${jobName}" outside runWorkflowLocally() job execution.`,
+    );
+  }
+  if (execution.pending) {
+    throw execution.pending;
+  }
+  if (execution.ended) {
+    throw new Error(
+      `Cannot start workflow job "${jobName}" after the "${execution.jobName}" job body calling it has finished.`,
+    );
+  }
 
-  const execJobFunction = (jobName: string, args?: unknown): unknown => {
-    if (!activeExecution) {
-      throw new Error(
-        `Cannot start workflow job "${jobName}" outside runWorkflowLocally() job execution.`,
-      );
+  const serializedArgs = platformSerialize(args);
+  const index = execution.cursor;
+  execution.cursor += 1;
+
+  const cached = execution.records[index];
+  if (cached) {
+    assertSameStart(cached, jobName, serializedArgs);
+    if (cached.status === "rejected") {
+      throw cached.error;
     }
-    if (activeExecution.pending) {
-      throw activeExecution.pending;
-    }
+    return platformSerialize(cached.result);
+  }
 
-    const serializedArgs = platformSerialize(args);
-    const index = activeExecution.cursor;
-    activeExecution.cursor += 1;
-
-    const cached = activeExecution.records[index];
-    if (cached) {
-      assertSameStart(cached, jobName, serializedArgs);
-      if (cached.status === "rejected") {
-        throw cached.error;
-      }
-      return platformSerialize(cached.result);
-    }
-
-    const pending = new PendingStart(jobName, serializedArgs);
-    activeExecution.pending = pending;
-    throw pending;
-  };
-
-  const runJob = async (name: string, args?: unknown): Promise<unknown> => {
-    const body = getRegisteredJob(name);
-    if (!body) {
-      return null;
-    }
-
-    const records: StartRecord[] = [];
-
-    for (;;) {
-      const execution: LocalExecution = { records, cursor: 0 };
-      const previousExecution = activeExecution;
-      activeExecution = execution;
-
-      try {
-        const out = await body(platformSerialize(args), buildJobContext());
-        if (execution.pending) {
-          await settlePendingStart(records, execution.pending, runJob);
-          continue;
-        }
-        if (execution.cursor !== records.length) {
-          throw new Error(
-            `Workflow job start sequence changed while replaying "${name}". Expected ${records.length} start(s), but replay reached ${execution.cursor}.`,
-          );
-        }
-        return platformSerialize(out);
-      } catch (cause) {
-        const pending = cause instanceof PendingStart ? cause : execution.pending;
-        if (pending) {
-          await settlePendingStart(records, pending, runJob);
-          continue;
-        }
-        throw cause;
-      } finally {
-        activeExecution = previousExecution;
-      }
-    }
-  };
-
-  return { runJob, execJobFunction };
+  const pending = new PendingStart(jobName, serializedArgs);
+  execution.pending = pending;
+  throw pending;
 }
 
-async function settlePendingStart(
-  records: StartRecord[],
-  pending: PendingStart,
-  runJob: (name: string, args?: unknown) => Promise<unknown>,
-): Promise<void> {
+async function runJob(name: string, args?: unknown): Promise<unknown> {
+  const body = getRegisteredJob(name);
+  if (!body) {
+    return null;
+  }
+
+  const records: StartRecord[] = [];
+
+  for (;;) {
+    const execution: LocalExecution = { jobName: name, records, cursor: 0, ended: false };
+
+    try {
+      const out = await executions.run(execution, () =>
+        body(platformSerialize(args), buildJobContext()),
+      );
+      if (execution.pending) {
+        await settlePendingStart(records, execution.pending);
+        continue;
+      }
+      if (execution.cursor !== records.length) {
+        throw new Error(
+          `Workflow job start sequence changed while replaying "${name}". Expected ${records.length} start(s), but replay reached ${execution.cursor}.`,
+        );
+      }
+      return platformSerialize(out);
+    } catch (cause) {
+      if (cause instanceof PendingStart && cause !== execution.pending) {
+        throw new Error(
+          `Workflow job "${cause.jobName}" was started while replaying "${name}" from a callback that an earlier pass of the job body scheduled. Create a queue or limiter that runs the callbacks calling .start() inside the job body.`,
+          { cause },
+        );
+      }
+      const pending = execution.pending;
+      if (pending) {
+        await settlePendingStart(records, pending);
+        continue;
+      }
+      throw cause;
+    } finally {
+      execution.ended = true;
+    }
+  }
+}
+
+async function settlePendingStart(records: StartRecord[], pending: PendingStart): Promise<void> {
   try {
     records.push({
       jobName: pending.jobName,
@@ -248,7 +252,6 @@ function assertSameStart(record: StartRecord, jobName: string, args: unknown): v
 
 function createLocalWorkflowRuntime(
   previous: PlatformWorkflowAPI | undefined,
-  execJobFunction: (name: string, args?: unknown) => unknown,
 ): PlatformWorkflowAPI {
   const startWorkflow: PlatformWorkflowAPI["startWorkflow"] = async (name, args, options) => {
     if (previous) {

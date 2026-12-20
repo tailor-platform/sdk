@@ -486,6 +486,225 @@ describe("mock", () => {
 
       await expect(runWorkflowLocally(workflow)).rejects.toThrow(/Date instance/);
     });
+
+    const io = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+    test("runWorkflowLocally() runs each start of Promise.all branches that await first once", async () => {
+      const executed: string[] = [];
+      let passes = 0;
+      const item = createWorkflowJob({
+        name: "default-runtime-fanout-item",
+        body: (input: { id: string }) => {
+          executed.push(input.id);
+          return { id: input.id };
+        },
+      });
+      const main = createWorkflowJob({
+        name: "default-runtime-fanout-main",
+        body: async (input: { ids: string[] }) => {
+          passes += 1;
+          return await Promise.all(
+            input.ids.map(async (id) => {
+              await io();
+              return item.start({ id });
+            }),
+          );
+        },
+      });
+      const workflow = createWorkflow({ name: "default-runtime-fanout-wf", mainJob: main });
+
+      expect(await runWorkflowLocally(workflow, { ids: ["a", "b"] })).toEqual([
+        { id: "a" },
+        { id: "b" },
+      ]);
+      expect(executed).toEqual(["a", "b"]);
+      expect(passes).toBe(3);
+    });
+
+    test("runWorkflowLocally() keeps a start issued while a started job runs on the calling job", async () => {
+      const executed: string[] = [];
+      const reserve = createWorkflowJob({
+        name: "default-runtime-branch-reserve",
+        body: async (input: { orderId: string }) => {
+          executed.push("reserve");
+          await io();
+          await io();
+          return { reserved: input.orderId };
+        },
+      });
+      const notify = createWorkflowJob({
+        name: "default-runtime-branch-notify",
+        body: (input: { orderId: string }) => {
+          executed.push("notify");
+          return { notified: input.orderId };
+        },
+      });
+      const main = createWorkflowJob({
+        name: "default-runtime-branch-main",
+        body: async (input: { orderId: string }) => {
+          const [stock, mail] = await Promise.all([
+            (async () => reserve.start(input))(),
+            (async () => {
+              await io();
+              return notify.start(input);
+            })(),
+          ]);
+          return { stock, mail };
+        },
+      });
+      const workflow = createWorkflow({ name: "default-runtime-branch-wf", mainJob: main });
+
+      expect(await runWorkflowLocally(workflow, { orderId: "o-1" })).toEqual({
+        stock: { reserved: "o-1" },
+        mail: { notified: "o-1" },
+      });
+      expect(executed).toEqual(["reserve", "notify"]);
+    });
+
+    test("runWorkflowLocally() runs a failing start of a Promise.all branch once", async () => {
+      let attempts = 0;
+      const charge = createWorkflowJob({
+        name: "default-runtime-fanout-charge",
+        body: (input: { id: string }) => {
+          if (input.id === "a") {
+            attempts += 1;
+            throw new Error("card declined");
+          }
+          return { id: input.id };
+        },
+      });
+      const main = createWorkflowJob({
+        name: "default-runtime-fanout-charge-main",
+        body: async (input: { ids: string[] }) =>
+          await Promise.all(
+            input.ids.map(async (id) => {
+              await io();
+              return charge.start({ id });
+            }),
+          ),
+      });
+      const workflow = createWorkflow({ name: "default-runtime-fanout-charge-wf", mainJob: main });
+
+      await expect(runWorkflowLocally(workflow, { ids: ["a", "b"] })).rejects.toThrow(
+        "card declined",
+      );
+      expect(attempts).toBe(1);
+    });
+
+    test("runWorkflowLocally() rejects a start issued through a queue shared across passes", async () => {
+      const waiting: Array<() => void> = [];
+      let busy = false;
+      const oneAtATime = <T>(task: () => Promise<T>) =>
+        new Promise<T>((resolve, reject) => {
+          const run = () => {
+            busy = true;
+            void task()
+              .then(resolve, reject)
+              .finally(() => {
+                busy = false;
+                waiting.shift()?.();
+              });
+          };
+          if (busy) waiting.push(run);
+          else run();
+        });
+      let executed = 0;
+      const item = createWorkflowJob({
+        name: "default-runtime-shared-queue-item",
+        body: (input: { id: string }) => {
+          executed += 1;
+          return { id: input.id };
+        },
+      });
+      const main = createWorkflowJob({
+        name: "default-runtime-shared-queue-main",
+        body: async (input: { ids: string[] }) =>
+          await Promise.all(
+            input.ids.map((id) =>
+              oneAtATime(async () => {
+                await io();
+                return item.start({ id });
+              }),
+            ),
+          ),
+      });
+      const workflow = createWorkflow({ name: "default-runtime-shared-queue-wf", mainJob: main });
+
+      await expect(runWorkflowLocally(workflow, { ids: ["a", "b", "c"] })).rejects.toThrow(
+        'Workflow job "default-runtime-shared-queue-item" was started while replaying "default-runtime-shared-queue-main" from a callback that an earlier pass of the job body scheduled.',
+      );
+      expect(executed).toBe(1);
+    });
+
+    test("runWorkflowLocally() does not run a start that a branch of an earlier run issues late", async () => {
+      const executed: string[] = [];
+      const charge = createWorkflowJob({
+        name: "default-runtime-late-charge",
+        body: () => {
+          executed.push("charge");
+          throw new Error("card declined");
+        },
+      });
+      const notify = createWorkflowJob({
+        name: "default-runtime-late-notify",
+        body: () => {
+          executed.push("notify");
+          return { sent: true };
+        },
+      });
+      let notified: Promise<{ sent: boolean }> | undefined;
+      const checkout = createWorkflowJob({
+        name: "default-runtime-late-checkout",
+        body: async () => {
+          notified = (async () => {
+            await io();
+            return notify.start();
+          })();
+          const [paid, mail] = await Promise.all([(async () => charge.start())(), notified]);
+          return { paid, mail };
+        },
+      });
+      const checkoutWorkflow = createWorkflow({
+        name: "default-runtime-late-checkout-wf",
+        mainJob: checkout,
+      });
+      const stepA = createWorkflowJob({
+        name: "default-runtime-late-step-a",
+        body: () => {
+          executed.push("a");
+          return { a: 1 };
+        },
+      });
+      const stepB = createWorkflowJob({
+        name: "default-runtime-late-step-b",
+        body: () => {
+          executed.push("b");
+          return { b: 2 };
+        },
+      });
+      const report = createWorkflowJob({
+        name: "default-runtime-late-report",
+        body: async () => {
+          const a = stepA.start();
+          await io();
+          await io();
+          const b = stepB.start();
+          return { ...a, ...b };
+        },
+      });
+      const reportWorkflow = createWorkflow({
+        name: "default-runtime-late-report-wf",
+        mainJob: report,
+      });
+
+      await expect(runWorkflowLocally(checkoutWorkflow)).rejects.toThrow("card declined");
+
+      expect(await runWorkflowLocally(reportWorkflow)).toEqual({ a: 1, b: 2 });
+      expect(executed).toEqual(["charge", "a", "b"]);
+      await expect(notified).rejects.toThrow(
+        'Cannot start workflow job "default-runtime-late-notify" after the "default-runtime-late-checkout" job body calling it has finished.',
+      );
+    });
   });
 
   describe("error classes", () => {
