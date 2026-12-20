@@ -59,6 +59,8 @@ describe("planWorkflow", () => {
     label?: string | undefined;
     sdkVersion?: string | undefined;
     publishExecutionEvents?: boolean | undefined;
+    /** Latest version; the version the existing workflows pin when left out. */
+    version?: bigint | undefined;
   };
 
   function createMockClient(
@@ -74,6 +76,7 @@ describe("planWorkflow", () => {
     jobFunctionLabels?: Record<string, MockJobFunction>,
   ): OperatorClient {
     const inferredJobFunctionLabels: Record<string, MockJobFunction> = {};
+    const pinnedVersions: Record<string, bigint> = {};
     for (const workflow of existingWorkflows) {
       const resource = workflow.resource;
       if (!resource) {
@@ -81,11 +84,12 @@ describe("planWorkflow", () => {
       }
       const jobFunctions = resource.jobFunctions;
       if (jobFunctions && typeof jobFunctions === "object" && !Array.isArray(jobFunctions)) {
-        for (const jobName of Object.keys(jobFunctions)) {
+        for (const [jobName, version] of Object.entries(jobFunctions)) {
           inferredJobFunctionLabels[jobName] = {
             label: workflow.label,
             sdkVersion: workflow.sdkVersion,
           };
+          pinnedVersions[jobName] = version;
         }
       }
       if (typeof resource.mainJobFunctionName === "string") {
@@ -139,6 +143,7 @@ describe("planWorkflow", () => {
         jobFunctions: Object.entries(labelsByJobFunction).map(
           ([name, jobFunction]): MessageInitShape<typeof WorkflowJobFunctionSummarySchema> => ({
             name,
+            version: jobFunction.version ?? pinnedVersions[name] ?? 0n,
             publishExecutionEvents: jobFunction.publishExecutionEvents ?? false,
           }),
         ),
@@ -778,6 +783,77 @@ describe("planWorkflow", () => {
       expect(result.changeSet.updates).toHaveLength(0);
     });
 
+    test("updates a workflow that pins an older version of a job function than its latest", async () => {
+      const client = createMockClient(
+        [
+          {
+            id: "1",
+            name: "sample-workflow",
+            label: appName,
+            resource: {
+              id: "1",
+              name: "sample-workflow",
+              mainJobFunctionName: "validate-order",
+              jobFunctions: { "check-inventory": 5n, "validate-order": 5n },
+            },
+          },
+        ],
+        { "check-inventory": { label: appName, version: 6n } },
+      );
+
+      const result = await planWorkflow(
+        client,
+        workspaceId,
+        { kind: "application", name: appName, id: undefined },
+        { "sample-workflow": createMockWorkflow("sample-workflow", "validate-order") },
+        { "validate-order": ["validate-order", "check-inventory"] },
+        new Set(["validate-order", "check-inventory"]),
+      );
+
+      expect(result.changeSet.unchanged).toHaveLength(0);
+      expect(result.changeSet.updates.map((update) => update.name)).toEqual(["sample-workflow"]);
+      expect(result.changeSet.updates[0]).not.toHaveProperty("forcedBySdkVersion");
+      expect(result.jobFunctionChanges.updates.map((item) => item.name).toSorted()).toEqual([
+        "check-inventory",
+        "validate-order",
+      ]);
+    });
+
+    test("updates a workflow that pins a job function the platform no longer lists", async () => {
+      const client = mockOperatorClient({
+        listWorkflows: {
+          workflows: [
+            {
+              id: "1",
+              name: "sample-workflow",
+              mainJobFunctionName: "validate-order",
+              jobFunctions: { "validate-order": 5n },
+            },
+          ],
+          nextPageToken: "",
+        },
+        listWorkflowJobFunctions: { jobFunctions: [], nextPageToken: "" },
+        getMetadata: {
+          metadata: { labels: { [sdkNameLabelKey]: appName, "sdk-version": "v1-0-0" } },
+        },
+      });
+
+      const result = await planWorkflow(
+        client,
+        workspaceId,
+        { kind: "application", name: appName, id: undefined },
+        { "sample-workflow": createMockWorkflow("sample-workflow", "validate-order") },
+        { "validate-order": ["validate-order"] },
+        new Set(["validate-order"]),
+      );
+
+      expect(result.changeSet.unchanged).toHaveLength(0);
+      expect(result.changeSet.updates.map((update) => update.name)).toEqual(["sample-workflow"]);
+      expect(result.jobFunctionChanges.creates.map((item) => item.name)).toEqual([
+        "validate-order",
+      ]);
+    });
+
     test("workflow whose other SDK labels differ is unchanged with a label refresh", async () => {
       const client = createMockClient([
         {
@@ -1201,6 +1277,7 @@ describe("planWorkflow", () => {
         createWorkflowJobFunction: registered,
         updateWorkflowJobFunction: registered,
         createWorkflow: {},
+        updateWorkflow: {},
       });
 
       await applyWorkflow(applyClient, result);
@@ -1227,7 +1304,149 @@ describe("planWorkflow", () => {
         "new-job": 7n,
         "shared-job": 4n,
       });
+      expect(applyClient.updateWorkflow.mock.calls.map(([request]) => request)).toEqual([
+        expect.objectContaining({
+          workflowName: "kept",
+          jobFunctions: { "kept-job": 3n, "shared-job": 4n },
+        }),
+      ]);
       expect(client.listWorkflowJobFunctions).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("rerun after a deploy that registered a job function and failed to update a workflow", () => {
+    const owner = { kind: "application", name: appName, id: undefined } as const;
+    const jobName = "send-mail";
+
+    /**
+     * A workspace whose workflows all run `send-mail`, deployed from the script `old`. Registering
+     * the job function creates a version when the uploaded script differs from its latest one.
+     * @param workflowNames - Workflows of the workspace
+     * @returns The client and the script each workflow runs
+     */
+    function createWorkspace(workflowNames: string[]) {
+      let uploadedScript = "old";
+      const versions = ["old"];
+      const pinned = new Map(workflowNames.map((name) => [name, 1n]));
+      const register = async () => {
+        if (versions.at(-1) !== uploadedScript) versions.push(uploadedScript);
+        return { jobFunction: { name: jobName, version: BigInt(versions.length) } };
+      };
+      const client = mockOperatorClient({
+        listWorkflows: async () => ({
+          workflows: [...pinned].map(([name, version]) => ({
+            id: name,
+            name,
+            mainJobFunctionName: jobName,
+            jobFunctions: { [jobName]: version },
+          })),
+          nextPageToken: "",
+        }),
+        listWorkflowJobFunctions: async () => ({
+          jobFunctions: [
+            { name: jobName, version: BigInt(versions.length), publishExecutionEvents: false },
+          ],
+          nextPageToken: "",
+        }),
+        getMetadata: {
+          metadata: { labels: { [sdkNameLabelKey]: appName, "sdk-version": "v1-0-0" } },
+        },
+        setMetadata: {},
+        updateWorkflowJobFunction: register,
+        createWorkflow: async (request) => {
+          pinned.set(request.workflowName ?? "", request.jobFunctions?.[jobName] ?? 0n);
+          return {};
+        },
+        updateWorkflow: async (request) => {
+          pinned.set(request.workflowName ?? "", request.jobFunctions?.[jobName] ?? 0n);
+          return {};
+        },
+      });
+      return {
+        client,
+        upload: (script: string) => {
+          uploadedScript = script;
+        },
+        scriptOf: (workflowName: string) => versions[Number(pinned.get(workflowName)) - 1],
+      };
+    }
+
+    /**
+     * Plan and apply the workflows of the config.
+     * @param client - Operator client instance
+     * @param workflowNames - Workflows of the config
+     * @param scriptChanged - Whether this deploy uploads a script the function registry does not hold
+     * @returns The workflows the deploy planned to update
+     */
+    async function deployWorkflows(
+      client: OperatorClient,
+      workflowNames: string[],
+      scriptChanged: boolean,
+    ) {
+      const result = await planWorkflow(
+        client,
+        workspaceId,
+        owner,
+        Object.fromEntries(workflowNames.map((name) => [name, createMockWorkflow(name, jobName)])),
+        { [jobName]: [jobName] },
+        new Set(scriptChanged ? [] : [jobName]),
+      );
+      const updated = result.changeSet.updates.map((update) => update.name);
+      await applyWorkflow(client, result);
+      return updated;
+    }
+
+    test("updates the workflow to the job function version registered for it", async () => {
+      const { client, upload, scriptOf } = createWorkspace(["orders"]);
+      upload("new");
+      client.updateWorkflow.mockRejectedValueOnce(
+        new ConnectError("unavailable", Code.Unavailable),
+      );
+      await expect(deployWorkflows(client, ["orders"], true)).rejects.toThrow("unavailable");
+      expect(scriptOf("orders")).toBe("old");
+
+      await expect(deployWorkflows(client, ["orders"], false)).resolves.toEqual(["orders"]);
+
+      expect(scriptOf("orders")).toBe("new");
+      await expect(deployWorkflows(client, ["orders"], false)).resolves.toEqual([]);
+    });
+
+    test("updates only the workflow whose update failed when two share the job", async () => {
+      const workflowNames = ["orders", "returns"];
+      const { client, upload, scriptOf } = createWorkspace(workflowNames);
+      upload("new");
+      client.updateWorkflow.mockRejectedValueOnce(
+        new ConnectError("unavailable", Code.Unavailable),
+      );
+      await expect(deployWorkflows(client, workflowNames, true)).rejects.toThrow("unavailable");
+      expect(workflowNames.map(scriptOf)).toEqual(["old", "new"]);
+
+      await expect(deployWorkflows(client, workflowNames, false)).resolves.toEqual(["orders"]);
+
+      expect(workflowNames.map(scriptOf)).toEqual(["new", "new"]);
+      await expect(deployWorkflows(client, workflowNames, false)).resolves.toEqual([]);
+    });
+
+    test("moves an unchanged workflow to the version registered while another workflow is written", async () => {
+      const { client, upload, scriptOf } = createWorkspace(["orders"]);
+      const workflowNames = ["orders", "returns"];
+      upload("new");
+
+      await expect(deployWorkflows(client, workflowNames, false)).resolves.toEqual([]);
+
+      expect(workflowNames.map(scriptOf)).toEqual(["new", "new"]);
+      await expect(deployWorkflows(client, workflowNames, false)).resolves.toEqual([]);
+      expect(client.updateWorkflow).toHaveBeenCalledTimes(1);
+    });
+
+    test("leaves an unchanged workflow alone when its job functions are registered at the versions it runs", async () => {
+      const { client, scriptOf } = createWorkspace(["orders"]);
+      const workflowNames = ["orders", "returns"];
+
+      await expect(deployWorkflows(client, workflowNames, false)).resolves.toEqual([]);
+
+      expect(workflowNames.map(scriptOf)).toEqual(["old", "old"]);
+      expect(client.updateWorkflow).not.toHaveBeenCalled();
     });
   });
 

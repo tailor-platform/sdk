@@ -90,9 +90,21 @@ export async function applyWorkflow(
       }),
       // An unchanged workflow still gets its labels written, because its dependency
       // records can change while its definition does not.
-      ...changeSet.unchanged.flatMap((entry) =>
-        entry.metaRequest ? [writeMetadataLabels(client, entry.metaRequest)] : [],
-      ),
+      ...changeSet.unchanged.map(async (entry) => {
+        const filteredVersions = filterJobFunctionVersions(jobFunctionVersions, entry.usedJobNames);
+        const pinsRegisteredVersions = Object.entries(filteredVersions).every(
+          ([jobName, version]) => entry.pinnedJobFunctions[jobName] === version,
+        );
+        if (!pinsRegisteredVersions) {
+          await client.updateWorkflow({
+            ...buildWorkflowValidationShape(entry.workspaceId, entry.workflow),
+            jobFunctions: filteredVersions,
+          });
+        }
+        if (entry.metaRequest) {
+          await writeMetadataLabels(client, entry.metaRequest);
+        }
+      }),
     ]);
   } else {
     await deleteAllSettled(
@@ -306,6 +318,11 @@ export type WorkflowEventSubscribers = {
  */
 type UnchangedWorkflow = {
   name: string;
+  workspaceId: string;
+  workflow: Workflow;
+  usedJobNames: string[];
+  /** Job function versions the workflow runs on the platform. */
+  pinnedJobFunctions: JobFunctionVersions;
   metaRequest?: MetadataLabelWrite | undefined;
 };
 
@@ -321,10 +338,6 @@ const workflowComparison = defineRequestComparison({
   schema: UpdateWorkflowRequestSchema,
   excluded: ["workspaceId", "workflowName"],
   normalize: (request) => {
-    // The function registry plan compares job function versions; only names count here.
-    for (const jobName of Object.keys(request.jobFunctions)) {
-      request.jobFunctions[jobName] = 0n;
-    }
     if (request.retryPolicy) {
       unsetEmptyMessage({
         schema: DurationSchema,
@@ -608,7 +621,13 @@ export async function planWorkflow(
         workflowComparison,
         {
           ...buildWorkflowValidationShape(workspaceId, workflow),
-          jobFunctions: Object.fromEntries(usedJobNames.map((jobName) => [jobName, 0n])),
+          // Registering an unchanged job function again answers its latest version.
+          jobFunctions: Object.fromEntries(
+            usedJobNames.map((jobName) => [
+              jobName,
+              existingJobFunctions.get(jobName)?.version ?? 0n,
+            ]),
+          ),
         },
         existing.resource,
       ),
@@ -627,7 +646,14 @@ export async function planWorkflow(
       metaRequest,
     }),
     // The definition matches, but the records may not, so the labels still go.
-    unchanged: ({ name, metaRequest }) => ({ name, metaRequest }),
+    unchanged: ({ name, workflow, usedJobNames, metaRequest }, existing) => ({
+      name,
+      workspaceId,
+      workflow,
+      usedJobNames,
+      pinnedJobFunctions: existing.resource.jobFunctions,
+      metaRequest,
+    }),
     delete: (_name, existing) => ({
       name: existing.resource.name,
       workspaceId,
@@ -696,7 +722,10 @@ export async function planWorkflow(
 }
 
 /** Existing job function as reported by the platform's job function listing. */
-type ExistingJobFunction = Pick<WorkflowJobFunctionSummary, "name" | "publishExecutionEvents">;
+type ExistingJobFunction = Pick<
+  WorkflowJobFunctionSummary,
+  "name" | "version" | "publishExecutionEvents"
+>;
 
 async function fetchExistingJobFunctions(
   client: OperatorClient,
