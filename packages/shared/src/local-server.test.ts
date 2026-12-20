@@ -171,17 +171,19 @@ describe("startServer", () => {
   });
 
   test("aborts the request signal when the client disconnects", async () => {
-    let aborted!: () => void;
-    const abortSeen = new Promise<void>((resolve) => (aborted = resolve));
+    const { promise: handled, resolve: markHandled } = Promise.withResolvers<void>();
+    const { promise: abortSeen, resolve: markAborted } = Promise.withResolvers<void>();
     const server = await start(() => (request) => {
-      request.signal.addEventListener("abort", () => aborted());
-      return new Response(new ReadableStream<Uint8Array>({ start() {} }));
+      request.signal.addEventListener("abort", () => markAborted(), { once: true });
+      markHandled();
+      return new Response(new ReadableStream<Uint8Array>());
     });
-    const controller = new AbortController();
-    const res = await fetch(`http://127.0.0.1:${server.port}/`, { signal: controller.signal });
-    expect(res.status).toBe(200);
-    controller.abort();
-    await abortSeen;
+    const socket = net.connect(server.port, "127.0.0.1");
+    sockets.push(socket);
+    socket.write(`GET / HTTP/1.1\r\nHost: 127.0.0.1:${server.port}\r\n\r\n`);
+    await handled;
+    socket.destroy();
+    await expect(abortSeen).resolves.toBeUndefined();
   });
 
   test("answers 500 and keeps serving when the handler rejects", async () => {
