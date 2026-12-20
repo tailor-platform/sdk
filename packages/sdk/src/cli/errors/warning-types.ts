@@ -112,7 +112,7 @@ export const cliWarningTypes = {
   },
   migrationCheckpointUnconfirmed: {
     description:
-      "`tailor deploy` could not confirm whether a TailorDB migration's checkpoint update took effect. `context.namespace` and `context.migrationNumber` name the migration, `context.remoteCheckpoint` the checkpoint the workspace reports, and `context.error`, when reading the checkpoint back failed, holds that failure in the form `--json` prints an error.",
+      "`tailor deploy` could not confirm whether a TailorDB migration's checkpoint update took effect. `context.namespace` and `context.migrationNumber` name the migration, `context.remoteCheckpoint` the checkpoint the workspace reports, `context.error`, when reading the checkpoint back failed, holds that failure in the form `--json` prints an error, and `context.restrictedTables`, when tables the migration created stay in maintenance mode, lists them by namespace.",
     beta: true,
   },
   migrationCleanupFailed: {

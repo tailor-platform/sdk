@@ -20,7 +20,11 @@ import {
 import { logger } from "#/cli/ui/logger";
 import { resourceTrn } from "../label";
 import { removeRunResources, updateMigrationLabel } from "./migration";
-import { resolveMigrationSnapshotSettings } from "./migration-execution";
+import {
+  namespacedTableKey,
+  resolveMigrationSnapshotSettings,
+  RESTRICTION_EFFECT,
+} from "./migration-execution";
 import {
   type MigrationFlow,
   type MigrationAttempt,
@@ -29,6 +33,7 @@ import {
   deployCommandContext,
 } from "./migration-flow";
 import { deleteRemovedTables, clearCleanupRecord } from "./table-deletions";
+import type { PendingMigration } from "#/cli/tailordb/migrate/types";
 
 export async function commitMigration(
   flow: MigrationFlow,
@@ -158,6 +163,12 @@ async function confirmCheckpointAfterUpdateFailure(
 ): Promise<void> {
   const { migration } = attempt;
   const expectedHistoryId = flow.validation.migrationHistoryIds[migration.namespace] ?? null;
+  const keptRestricted = createdTablesKeptRestricted(flow, restoration, migration);
+  const restrictedTables = [{ namespace: migration.namespace, tables: keptRestricted }];
+  const keptRestrictedNotice =
+    keptRestricted.length > 0
+      ? ` The tables the migration created stay restricted (${RESTRICTION_EFFECT}) until a later deploy completes: ${keptRestricted.join(", ")}.`
+      : "";
   let remoteState: Awaited<ReturnType<typeof fetchRemoteMigrationState>>;
   try {
     remoteState = await fetchRemoteMigrationState(
@@ -174,10 +185,11 @@ async function confirmCheckpointAfterUpdateFailure(
         namespace: migration.namespace,
         migrationNumber: migration.number,
         error: errorToJson(readbackError).error,
+        ...(keptRestricted.length > 0 && { restrictedTables }),
       },
     });
     logger.log(
-      "Leaving the post-migration schema unchanged to avoid rolling back a committed checkpoint.",
+      `Leaving the post-migration schema unchanged to avoid rolling back a committed checkpoint.${keptRestrictedNotice}`,
     );
     throw updateError;
   }
@@ -214,7 +226,7 @@ async function confirmCheckpointAfterUpdateFailure(
       type: "migrationCheckpointUnconfirmed",
       message:
         `Migration checkpoint ${migration.namespace}/${formatMigrationNumber(migration.number)} could not be confirmed after its update failed; remote remains at ${describeMigrationCheckpoint(remoteMigrationNumber)}. ` +
-        "Leaving the post-migration schema unchanged to avoid rolling back a concurrent deployment. " +
+        `Leaving the post-migration schema unchanged to avoid rolling back a concurrent deployment.${keptRestrictedNotice} ` +
         (resumable
           ? `Deploy again to resume the migration; ${COMPLETED_STEPS_ON_RESUME}.`
           : "Repair the checkpoint before retrying."),
@@ -222,8 +234,34 @@ async function confirmCheckpointAfterUpdateFailure(
         namespace: migration.namespace,
         migrationNumber: migration.number,
         remoteCheckpoint: remoteState.number,
+        ...(keptRestricted.length > 0 && { restrictedTables }),
       },
     });
     throw updateError;
   }
+}
+
+/**
+ * List the tables this deploy created that stay in maintenance mode when a migration's checkpoint
+ * is not confirmed: the restore releases only the tables whose settings it holds.
+ * @param flow - Migration flow
+ * @param restoration - What the tables return to
+ * @param migration - Migration whose checkpoint is not confirmed
+ * @returns Names of the tables, none without maintenance mode
+ */
+function createdTablesKeptRestricted(
+  flow: MigrationFlow,
+  restoration: RestorationState,
+  migration: PendingMigration,
+): string[] {
+  if (!flow.phaseSettings.restricted) return [];
+  const { namespace } = migration;
+  const restored = restoration.settings.get(namespace);
+  return Object.keys(flow.tracking.migrationSnapshots.load(migration).tables)
+    .filter(
+      (tableName) =>
+        !restored?.has(tableName) &&
+        flow.tracking.processedTables.created.has(namespacedTableKey(namespace, tableName)),
+    )
+    .toSorted();
 }

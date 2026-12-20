@@ -65,6 +65,7 @@ import {
   releaseRecordedMaintenanceModes,
   applyChangesBeforeMigrations,
   preconditionViolationSuggestions,
+  settingsAtCheckpoint,
 } from "./migration-preparation";
 import {
   clearRecordAfterRelease,
@@ -582,7 +583,7 @@ async function applyWithMigrations(
 
   const restoration: RestorationState = {
     snapshots: new Map(flow.preMigrationSnapshots),
-    settings: new Map(flow.settingsBeforeMaintenanceMode),
+    settings: settingsAtCheckpoint(flow),
     checkpoints: new Map(
       [...pending.firstByNamespace.keys()].map((namespaceName) => [
         namespaceName,

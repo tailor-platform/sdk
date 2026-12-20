@@ -34,6 +34,7 @@ import {
   type RestorationState,
   type MigrationRunLog,
   deployCommandContext,
+  tablesCreatedFromCheckpoint,
 } from "./migration-flow";
 import type { MigrationRunKind, PendingMigration } from "#/cli/tailordb/migrate/types";
 
@@ -84,12 +85,17 @@ export async function rollbackMigration(
     );
   }
   const attemptedTables = new Set(attempt.attemptedTables);
+  const createdTables =
+    flow.pending.firstByNamespace.get(migration.namespace)?.number === migration.number
+      ? tablesCreatedFromCheckpoint(flow, migration.namespace)
+      : new Set<string>();
   for (const tableName of readRollbackScope(
     flow.tracking.migrationSnapshots,
     migration,
     finalMigration,
     gqlPermissionUndo,
     resumesPrePhase,
+    createdTables,
   )) {
     attemptedTables.add(tableName);
   }
@@ -117,14 +123,16 @@ export async function rollbackMigration(
  * table had at the prior checkpoint, and for a resumed migration also the tables an earlier deploy's
  * Pre-phase wrote. A resumed migration's snapshot-derived permissions replace this deploy's undo
  * records, because a forced update after an SDK upgrade, or a write over a permission the earlier
- * Pre-phase already set, records the permission that Pre-phase installed as the one to restore. A
- * failure to read the prior checkpoint is logged, so the rollback of this deploy's own writes and
- * the original error go ahead.
+ * Pre-phase already set, records the permission that Pre-phase installed as the one to restore. So
+ * do those of a table this deploy created from the checkpoint: the workspace held no permission of
+ * it to record, and the checkpoint defines the one it returns to. A failure to read the prior
+ * checkpoint is logged, so the rollback of this deploy's own writes and the original error go ahead.
  * @param migrationSnapshots - Migration snapshots of this apply
  * @param migration - The migration being rolled back
  * @param finalMigration - The last pending migration of the namespace
  * @param gqlPermissionUndo - Undo records of this attempt, updated in place
  * @param resumed - Whether an earlier deploy may have applied the migration's Pre-phase
+ * @param createdTables - Tables of the prior checkpoint that this deploy created
  * @returns The tables to roll back besides those this deploy wrote
  */
 function readRollbackScope(
@@ -133,6 +141,7 @@ function readRollbackScope(
   finalMigration: PendingMigration,
   gqlPermissionUndo: GqlPermissionUndo,
   resumed: boolean,
+  createdTables: ReadonlySet<string>,
 ): ReadonlySet<string> {
   try {
     const tables = resumed
@@ -144,8 +153,11 @@ function readRollbackScope(
       migration,
       finalMigration,
       recordedTables,
+      createdTables,
     )) {
-      if (resumed || !gqlPermissionUndo.has(tableName)) gqlPermissionUndo.set(tableName, undo);
+      if (resumed || createdTables.has(tableName) || !gqlPermissionUndo.has(tableName)) {
+        gqlPermissionUndo.set(tableName, undo);
+      }
     }
     return tables;
   } catch (error) {
@@ -483,13 +495,16 @@ async function restoreGqlPermission(
  * recorded. An earlier Pre-phase installed the final settings of the migration's tables, so a
  * resumed migration also undoes a table whose own snapshot differs from the checkpoint, and a
  * recorded table gets the checkpoint's permission even when it equals the final one.
+ * @param createdTables - Tables of the prior checkpoint that this deploy created, which get the
+ * checkpoint's permission even when it equals the final one
  * @returns Per table, the permission of the prior checkpoint, or none when it had none
  */
 function gqlPermissionUndoFromSnapshots(
   migrationSnapshots: MigrationSnapshotCache,
   migration: PendingMigration,
-  finalMigration: PendingMigration = migration,
-  recordedTables?: ReadonlySet<string>,
+  finalMigration: PendingMigration,
+  recordedTables: ReadonlySet<string> | undefined,
+  createdTables: ReadonlySet<string>,
 ): GqlPermissionUndo {
   const undo: GqlPermissionUndo = new Map();
   if (migration.number <= INITIAL_SCHEMA_NUMBER) return undo;
@@ -511,7 +526,8 @@ function gqlPermissionUndoFromSnapshots(
     const unchangedByMigration =
       recordedTables === undefined ||
       isDeepStrictEqual(priorTable.permissions?.gql, currentTable.permissions?.gql);
-    if (unchangedByFinal && unchangedByMigration && !recordedTables?.has(tableName)) continue;
+    const restoresCheckpoint = recordedTables?.has(tableName) || createdTables.has(tableName);
+    if (unchangedByFinal && unchangedByMigration && !restoresCheckpoint) continue;
     undo.set(
       tableName,
       priorTable.permissions?.gql
