@@ -80,7 +80,8 @@ export function mockSecretmanager(options: MockSecretmanagerOptions = {}) {
   }
 
   async function defaultGetSecret(vault: string, name: string): Promise<string | undefined> {
-    return vaultSecrets(vault)[name];
+    const secrets = vaultSecrets(vault);
+    return Object.hasOwn(secrets, name) ? secrets[name] : undefined;
   }
 
   async function defaultGetSecrets<const T extends readonly string[]>(
@@ -88,13 +89,13 @@ export function mockSecretmanager(options: MockSecretmanagerOptions = {}) {
     names: T,
   ): Promise<Partial<Record<T[number], string>>> {
     const vaultData = vaultSecrets(vault);
-    const result: Record<string, string> = {};
+    const found: [string, string][] = [];
     for (const name of names) {
-      if (name in vaultData) {
-        result[name] = assertDefined(vaultData[name], `vault entry missing for: ${name}`);
+      if (Object.hasOwn(vaultData, name)) {
+        found.push([name, assertDefined(vaultData[name], `vault entry missing for: ${name}`)]);
       }
     }
-    return result as Partial<Record<T[number], string>>;
+    return Object.fromEntries(found) as Partial<Record<T[number], string>>;
   }
 
   const getSecret = vi.fn(defaultGetSecret);

@@ -577,6 +577,24 @@ describe("mock", () => {
       expect(result).toEqual({ a: "1" });
     });
 
+    test("a name Object.prototype has is not a secret of the vault", async () => {
+      using _sm = mockSecretmanager({ secrets: { v: { a: "1" } } });
+
+      expect(await globalThis.tailor.secretmanager.getSecret("v", "toString")).toBeUndefined();
+      expect(
+        await globalThis.tailor.secretmanager.getSecrets("v", ["a", "constructor", "valueOf"]),
+      ).toEqual({ a: "1" });
+    });
+
+    test("getSecrets returns a secret named __proto__", async () => {
+      using sm = mockSecretmanager({ secrets: { v: {} } });
+      sm.setSecret("v", "__proto__", "x");
+
+      const result = await globalThis.tailor.secretmanager.getSecrets("v", ["__proto__"]);
+
+      expect(Object.entries(result)).toEqual([["__proto__", "x"]]);
+    });
+
     test.each([
       { call: "getSecret", read: (sm: SecretManager) => sm.getSecret("missing", "k") },
       { call: "getSecrets", read: (sm: SecretManager) => sm.getSecrets("missing", ["k"]) },
@@ -652,6 +670,12 @@ describe("mock", () => {
     test("returns default token for unknown connection", async () => {
       using _ac = mockAuthconnection();
       const result = await globalThis.tailor.authconnection.getConnectionToken("unknown");
+      expect(result).toEqual({ access_token: "mock-token" });
+    });
+
+    test("returns default token for a connection named like an Object.prototype member", async () => {
+      using _ac = mockAuthconnection();
+      const result = await globalThis.tailor.authconnection.getConnectionToken("toString");
       expect(result).toEqual({ access_token: "mock-token" });
     });
 

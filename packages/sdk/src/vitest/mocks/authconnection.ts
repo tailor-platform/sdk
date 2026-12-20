@@ -54,7 +54,7 @@ export function mockAuthconnection(options: MockAuthconnectionOptions = {}) {
   async function defaultGetConnectionToken(
     connectionName: ConnectionName,
   ): Promise<AuthConnectionTokenResult> {
-    const token = tokens[connectionName];
+    const token = Object.hasOwn(tokens, connectionName) ? tokens[connectionName] : undefined;
     if (token) return token;
     if (options.onUnhandled === "error") {
       throw new Error(`No AuthConnection token configured for "${connectionName}"`);

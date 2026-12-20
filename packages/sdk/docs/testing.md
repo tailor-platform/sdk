@@ -307,7 +307,7 @@ test("runs a command in a sandbox", async () => {
 });
 ```
 
-As on the Platform, `start` returns while the execution is `RUNNING`. `wait()`, `output()` and `exec` wait until the handler finishes, and `cancel()` marks a running execution `CANCELED`. To test a running execution, return a promise from the handler and resolve it when the test is ready. If the handler throws, `exec`, `wait()` and `output()` reject with its error.
+As on the Platform, `start` returns the execution as `RUNNING`, even if the handler has already returned; `refresh()` and `wait()` then show its result. `wait()`, `output()` and `exec` wait until the handler finishes, and `cancel()` marks a running execution `CANCELED`. An execution finishes when its handler returns, so to cancel or poll a running execution, return a promise from the handler and resolve it when the test is ready. If the handler throws, `exec`, `wait()` and `output()` reject with its error until the execution is canceled.
 
 `sb.sandboxes`, `sb.executions` and `sb.files(id)` show the current state. `create`, `getOrCreate`, `get` and `getByName` are `vi.fn`s.
 

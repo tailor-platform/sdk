@@ -26,4 +26,9 @@ describe("@tailor-platform/sdk/runtime/aigateway", () => {
     using _ag = mockAigateway();
     await expect(aigateway.get("missing")).rejects.toThrow(/missing/);
   });
+
+  test("get rejects for an unregistered gateway named like an Object.prototype member", async () => {
+    using _ag = mockAigateway();
+    await expect(aigateway.get("toString")).rejects.toThrow(/toString/);
+  });
 });

@@ -46,7 +46,7 @@ export function mockAigateway(options: MockAigatewayOptions = {}) {
   let urls: Partial<Record<AIGatewayName, string>> = { ...options.urls };
 
   async function defaultGet(name: AIGatewayName): Promise<{ url: string }> {
-    const url = urls[name];
+    const url = Object.hasOwn(urls, name) ? urls[name] : undefined;
     if (url === undefined) {
       throw new Error(
         `No AI Gateway registered for "${name}". Acquire mockAigateway() and call setUrls(...).`,

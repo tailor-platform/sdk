@@ -2,7 +2,7 @@
  * Tests for the in-memory `mockSandbox` (`tailor.sandbox`).
  */
 import { aroundEach, describe, expect, test } from "vitest";
-import { injectMocks, mockSandbox } from "#/vitest/mock";
+import { injectMocks, mockSandbox, type MockSandboxExecHandler } from "#/vitest/mock";
 
 const sandboxApi = () => globalThis.tailor.sandbox;
 
@@ -66,6 +66,14 @@ describe("mockSandbox", () => {
 
       await expect(sandboxApi().get("nope")).rejects.toMatchObject({ code: "NOT_FOUND" });
       await expect(sandboxApi().getByName("nope")).rejects.toMatchObject({ code: "NOT_FOUND" });
+    });
+
+    test("getByName does not find an ephemeral sandbox by the empty name", async () => {
+      using _sb = mockSandbox();
+      const box = await sandboxApi().create({ template: "guest" });
+      expect(box.name).toBe("");
+
+      await expect(sandboxApi().getByName("")).rejects.toMatchObject({ code: "NOT_FOUND" });
     });
 
     test("getOrCreate creates once and then returns the same sandbox", async () => {
@@ -208,6 +216,19 @@ describe("mockSandbox", () => {
       expect(sb.executions).toHaveLength(1);
     });
 
+    test("start with the idempotencyKey of a finished execution returns it as it finished", async () => {
+      using sb = mockSandbox();
+      sb.onExec(() => ({ exitCode: 3 }));
+      const box = await sandboxApi().create({ template: "guest" });
+      const first = await box.start(["a"], { idempotencyKey: "k" });
+      expect(first.status).toBe("RUNNING");
+
+      const again = await box.start(["a"], { idempotencyKey: "k" });
+
+      expect(again).toMatchObject({ status: "FAILED", exitCode: 3 });
+      expect(sb.executions).toHaveLength(1);
+    });
+
     test("a concurrent exec with the same idempotencyKey waits for the first to finish", async () => {
       using sb = mockSandbox();
       let finish!: () => void;
@@ -328,6 +349,28 @@ describe("mockSandbox", () => {
       expect(await exec.wait()).toMatchObject({ status: "SUCCESS", exitCode: 0 });
     });
 
+    test.each<[string, MockSandboxExecHandler | undefined]>([
+      ["the default handler", undefined],
+      ["a synchronous handler", () => ({ stdout: "done" })],
+      ["an async handler that awaits nothing", async () => ({ stdout: "done" })],
+      [
+        "an async handler that awaits a resolved promise",
+        async () => {
+          await Promise.resolve();
+          return { stdout: "done" };
+        },
+      ],
+    ])("start returns a RUNNING execution with %s", async (_name, handler) => {
+      using sb = mockSandbox();
+      if (handler) sb.onExec(handler);
+      const box = await sandboxApi().create({ template: "guest" });
+
+      const exec = await box.start(["build"]);
+
+      expect(exec).toMatchObject({ status: "RUNNING", exitCode: null, finishedAt: null });
+      expect(await exec.wait()).toMatchObject({ status: "SUCCESS", exitCode: 0 });
+    });
+
     test("cancel stops a running execution; the handler's later result is ignored", async () => {
       using sb = mockSandbox();
       let finish!: () => void;
@@ -362,6 +405,41 @@ describe("mockSandbox", () => {
 
       await expect(exec.wait()).rejects.toThrow("boom");
       await expect(exec.output().getReader().read()).rejects.toThrow("boom");
+    });
+
+    test("after cancel, wait and output answer the CANCELED execution of a handler that threw", async () => {
+      using sb = mockSandbox();
+      sb.onExec(() => {
+        throw new Error("boom");
+      });
+      const box = await sandboxApi().create({ template: "guest" });
+      const exec = await box.start(["x"], { idempotencyKey: "k" });
+      await expect(exec.wait()).rejects.toThrow("boom");
+      await expect(box.exec(["x"], { idempotencyKey: "k" })).rejects.toThrow("boom");
+
+      expect((await exec.cancel()).status).toBe("CANCELED");
+
+      expect((await exec.wait()).status).toBe("CANCELED");
+      await expect(exec.output().getReader().read()).resolves.toMatchObject({
+        value: { type: "exit", execution: { status: "CANCELED" } },
+      });
+      await expect(box.exec(["x"], { idempotencyKey: "k" })).resolves.toMatchObject({
+        status: "CANCELED",
+        exitCode: null,
+      });
+    });
+
+    test("after destroy, wait answers the CANCELED execution of a handler that threw", async () => {
+      using sb = mockSandbox();
+      sb.onExec(() => {
+        throw new Error("boom");
+      });
+      const box = await sandboxApi().create({ template: "guest" });
+      const exec = await box.start(["x"]);
+
+      await box.destroy();
+
+      expect((await exec.wait()).status).toBe("CANCELED");
     });
   });
 
@@ -438,6 +516,40 @@ describe("mockSandbox", () => {
       expect(() => box.readFileStream(path)).toThrow(
         expect.objectContaining({ code: "INVALID_ARGUMENT" }),
       );
+    });
+
+    test("a destroyed sandbox still rejects a path outside /workspace with INVALID_ARGUMENT", async () => {
+      using _sb = mockSandbox();
+      const box = await sandboxApi().create({ template: "guest" });
+      await box.destroy();
+      const path = "/etc/passwd";
+
+      await expect(box.writeFile(path, "x")).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+      await expect(box.readFile(path)).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+      await expect(box.listFiles(path)).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+      await expect(box.deleteFile(path)).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+      expect(() => box.readFileStream(path)).toThrow(
+        expect.objectContaining({ code: "INVALID_ARGUMENT" }),
+      );
+    });
+
+    test("destroy during a streamed writeFile rejects the write and leaves no file", async () => {
+      using sb = mockSandbox();
+      const box = await sandboxApi().create({ template: "guest" });
+      let controller!: ReadableStreamDefaultController<Uint8Array>;
+      const stream = new ReadableStream<Uint8Array>({
+        start(c) {
+          controller = c;
+        },
+      });
+
+      const write = box.writeFile("/workspace/upload.bin", stream);
+      await box.destroy();
+      controller.enqueue(new Uint8Array([1]));
+      controller.close();
+
+      await expect(write).rejects.toMatchObject({ code: "FAILED_PRECONDITION" });
+      expect([...sb.files(box.id).keys()]).toEqual([]);
     });
 
     test("normalizes dot segments that stay inside /workspace", async () => {

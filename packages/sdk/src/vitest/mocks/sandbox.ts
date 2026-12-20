@@ -63,11 +63,10 @@ interface ExecutionState {
   stdout: Uint8Array;
   stderr: Uint8Array;
   idempotencyKey?: string;
-  /**
-   * Resolves when the execution leaves `RUNNING` (the handler finished or `cancel` was called).
-   * Rejects with the handler's error if the handler throws while the execution is still running.
-   */
+  /** Resolves when the handler finished or threw, or `cancel` was called. */
   done: Promise<void>;
+  /** What the handler threw. The execution stays `RUNNING` until `cancel` is called. */
+  error?: unknown;
   /** Marks the execution `CANCELED` and resolves `done`. */
   cancel: () => void;
 }
@@ -137,8 +136,9 @@ function streamOf(bytes: Uint8Array): ReadableStream<Uint8Array> {
  * Errors are raised as `SandboxError` with the same codes the platform uses
  * (`NOT_FOUND`, `ALREADY_EXISTS`, `FAILED_PRECONDITION`, `INVALID_ARGUMENT`).
  * Holds are not modelled, so `ABORTED` is never raised. As on the platform, `start` returns
- * while the execution is `RUNNING`; `wait`, `output` and `exec` wait until the handler
- * finishes or `cancel` is called. If the handler throws, they reject with its error.
+ * the execution as `RUNNING`, even if the handler has already returned; `wait`, `output` and
+ * `exec` wait until the handler finishes or `cancel` is called. If the handler throws, they
+ * reject with its error until the execution is canceled.
  *
  * **Beta:** This API may change in future releases.
  * @returns Disposable sandbox mock control object
@@ -168,6 +168,8 @@ export function mockSandbox() {
   const now = (): string => new Date().toISOString();
 
   const liveByName = (name: string): SandboxState | undefined => {
+    // An ephemeral sandbox has the empty name and is not found by it.
+    if (name === "") return undefined;
     for (const state of byId.values()) {
       if (state.sandbox.name === name && state.sandbox.status !== "DESTROYED") return state;
     }
@@ -194,6 +196,11 @@ export function mockSandbox() {
     return exec;
   };
 
+  const finished = async (state: ExecutionState): Promise<void> => {
+    await state.done;
+    if (state.info.status === "RUNNING") throw state.error;
+  };
+
   const makeExecution = (state: ExecutionState): Execution => {
     const exec: Execution = {
       ...state.info,
@@ -203,7 +210,7 @@ export function mockSandbox() {
         return new ReadableStream<OutputChunk>({
           async start(controller) {
             try {
-              await state.done;
+              await finished(state);
             } catch (err) {
               controller.error(err);
               return;
@@ -228,7 +235,7 @@ export function mockSandbox() {
         });
       },
       async wait() {
-        await state.done;
+        await finished(state);
         return executionView(state);
       },
       async cancel() {
@@ -259,7 +266,10 @@ export function mockSandbox() {
     const key = opts?.idempotencyKey;
     if (key !== undefined) {
       const existing = sandboxState.executions.find((e) => e.idempotencyKey === key);
-      if (existing) return existing;
+      if (existing) {
+        executionView(existing);
+        return existing;
+      }
     }
     const id = nextId("exec");
     const startedAt = now();
@@ -289,9 +299,7 @@ export function mockSandbox() {
       executionId: id,
     });
 
-    const { promise, resolve, reject } = Promise.withResolvers<void>();
-    // Callers that never wait must not surface the handler's error as an unhandled rejection.
-    promise.catch(() => {});
+    const { promise, resolve } = Promise.withResolvers<void>();
     state.done = promise;
     state.cancel = () => {
       if (state.info.status !== "RUNNING") return;
@@ -310,7 +318,8 @@ export function mockSandbox() {
         state.info.finishedAt = now();
         resolve();
       } catch (err) {
-        if (state.info.status === "RUNNING") reject(err);
+        state.error = err;
+        resolve();
       }
     })();
     return state;
@@ -347,7 +356,7 @@ export function mockSandbox() {
       failureMessage: null,
       async exec(argv, execOpts) {
         const exec = await run(state, argv, execOpts, "exec");
-        await exec.done;
+        await finished(exec);
         executionView(exec);
         const result: ExecResult = {
           ...exec.info,
@@ -359,7 +368,7 @@ export function mockSandbox() {
         return result;
       },
       async start(argv, execOpts) {
-        return executionView(await run(state, argv, execOpts, "start"));
+        return (await run(state, argv, execOpts, "start")).execution;
       },
       async execution(id) {
         const found = executions.find((e) => e.info.id === id);
@@ -370,8 +379,9 @@ export function mockSandbox() {
         return listPage(listOpts);
       },
       readFile: (async (path: string, readOpts?: ReadFileOptions) => {
+        const normalized = normalizePath(path);
         requireUsable(state, "readFile");
-        const bytes = state.files.get(normalizePath(path));
+        const bytes = state.files.get(normalized);
         if (!bytes) throw new SandboxErrorMock(`file ${path} not found`, "NOT_FOUND");
         return readOpts ? new TextDecoder(readOpts.encoding).decode(bytes) : bytes.slice();
       }) as Sandbox["readFile"],
@@ -389,7 +399,10 @@ export function mockSandbox() {
         if (typeof data === "string") bytes = encoder.encode(data);
         else if (data instanceof Uint8Array) bytes = data.slice();
         else if (data instanceof ArrayBuffer) bytes = new Uint8Array(data.slice(0));
-        else bytes = await collect(data);
+        else {
+          bytes = await collect(data);
+          requireUsable(state, "writeFile");
+        }
         state.files.set(normalized, bytes);
         return { bytesWritten: bytes.length };
       },
