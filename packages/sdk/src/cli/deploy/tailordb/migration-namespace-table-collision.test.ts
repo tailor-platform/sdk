@@ -7,6 +7,7 @@
 
 import { describe, test, expect, vi, beforeEach } from "vitest";
 import { reconstructSnapshotFromMigrations } from "#/cli/tailordb/migrate/snapshot";
+import { protoGqlPermission } from "#/cli/tailordb/migrate/snapshot-manifest";
 import { omitUndefined } from "#/utils/omit-undefined";
 import * as migrationModule from "./migration";
 import {
@@ -16,6 +17,7 @@ import {
   deleteOrders,
   deletionOf,
   gqlPermissionDeletion,
+  gqlPermissionEntry,
   mkPendingMigration as createPendingMigration,
   mockPendingMigrations,
   type PlannedPendingMigrations,
@@ -313,6 +315,51 @@ describe("migration flow: a table name shared across namespaces", () => {
     expect(deletionOf(client, SUB, "Legacy", checkpointOrder(SUB, 1))).toEqual(
       DELETED_ONCE_AFTER_CHECKPOINT,
     );
+  });
+
+  test("gives a namespace deployed for the first time its checkpoint's GraphQL permissions when another namespace's migration fails first", async () => {
+    const allowAll = [{ conditions: [], actions: ["all"], permit: "allow" }] as const;
+    const item = { ...snapshotTable("Item", mainItem), permissions: { gql: allowAll } };
+    state.tablesByDir = {
+      [migrationsDirOf(MAIN)]: { 0: { Item: item }, 1: { Item: item } },
+      [migrationsDirOf(SUB)]: { 0: { Item: item }, 1: { Item: item } },
+    };
+    const pendingMigrations = mockPending([
+      mkPendingMigration(MAIN, 1, []),
+      mkPendingMigration(SUB, 1, []),
+    ]);
+    vi.mocked(migrationModule.executeMigrations).mockRejectedValueOnce(
+      new Error("migration failed"),
+    );
+    const client = createMockClient();
+    const planResult = createPlanResult({
+      type: {
+        creates: [typeEntry("Item", { namespace: MAIN }), typeEntry("Item", { namespace: SUB })],
+      },
+      gqlPermission: {
+        creates: [gqlPermissionEntry("Item", MAIN), gqlPermissionEntry("Item", SUB)],
+      },
+      context: {
+        namespacesWithMigrations: state.migratingNamespaces.map((namespace) => ({
+          namespace,
+          migrationsDir: migrationsDirOf(namespace),
+        })),
+        pendingMigrations,
+      },
+    });
+
+    await expect(applyTailorDB(client, planResult, "create-update")).rejects.toThrow(
+      "migration failed",
+    );
+
+    const created = vi
+      .mocked(client.createTailorDBGQLPermission)
+      .mock.calls.map(([request]) => request)
+      .filter((request) => request.namespaceName === SUB);
+    expect(created).toEqual([
+      expect.objectContaining({ typeName: "Item", permission: protoGqlPermission(allowAll) }),
+    ]);
+    expect(client.deleteTailorDBGQLPermission).not.toHaveBeenCalled();
   });
 
   test("deletes a namespace's table after the migrations even when another namespace's migration removes the same name", async () => {
