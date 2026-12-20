@@ -40,7 +40,7 @@ function fixedDefault(value: unknown): unknown {
 
 /**
  * Creates a hook function that processes TailorDB table fields
- * - Uses existing id from data if provided, otherwise generates UUID for id fields
+ * - Uses existing id from data if provided, otherwise generates a UUID for the table's id
  * - Recursively processes nested types
  * - Executes hooks.create for fields with create hooks
  * - Fills a `"now"` default with the operation timestamp (`now`) on a datetime
@@ -60,12 +60,15 @@ function fixedDefault(value: unknown): unknown {
  */
 export function createTailorDBHook<T extends TailorAnyDBType>(type: T) {
   return (data: unknown, now: Date = new Date()) =>
-    createFieldsHook(type.fields, type.metadata.typeHook?.create)(data, now) as Partial<output<T>>;
+    createFieldsHook(type.fields, type.metadata.typeHook?.create, true)(data, now) as Partial<
+      output<T>
+    >;
 }
 
 function createFieldsHook(
   fields: DeclaredFields,
   typeCreateHook?: NonNullable<TailorDBTypeMetadata["typeHook"]>["create"],
+  fillTableId = false,
 ) {
   return (data: unknown, now: Date): Record<string, unknown> => {
     const obj = data && typeof data === "object" ? (data as Record<string, unknown>) : undefined;
@@ -80,7 +83,7 @@ function createFieldsHook(
         const input = obj && Object.hasOwn(obj, key) ? obj[key] : undefined;
         let hookedValue: unknown;
         let fromHookOrDefault = false;
-        if (key === "id") {
+        if (fillTableId && key === "id") {
           hookedValue = input ?? crypto.randomUUID();
         } else if (field.type === "nested") {
           const nestedHook = createFieldsHook(field.fields);

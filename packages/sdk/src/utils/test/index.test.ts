@@ -116,12 +116,12 @@ describe("createTailorDBHook", () => {
       expect(result.user).toMatchObject({ name: "alice", age: 30 });
     });
 
-    test("generates a nested id when the nested object has an id field", () => {
+    test("leaves an omitted nested id unset", () => {
       const type = db.table("Test", {
         nested: db.object({ id: db.uuid(), name: db.string() }),
       });
       const result = createTailorDBHook(type)({ nested: { name: "x" } });
-      expect((result.nested as { id: string }).id).toMatch(UUID_REGEX);
+      expect(result.nested).toEqual({ id: undefined, name: "x" });
     });
 
     test("invokes nested sub-field hooks", () => {
@@ -175,17 +175,17 @@ describe("createTailorDBHook", () => {
       expect(result.lines).toEqual(value);
     });
 
-    test("recursively processes each array element so nested ids are generated", () => {
+    test("leaves ids unset in each nested array element", () => {
       const type = db.table("Test", {
         lines: db.object({ id: db.uuid(), kind: db.string() }, { array: true }),
       });
       const result = createTailorDBHook(type)({
         lines: [{ kind: "A" }, { kind: "B" }],
       });
-      expect(Array.isArray(result.lines)).toBe(true);
-      expect(result.lines).toHaveLength(2);
-      expect((result.lines as { id: string }[])[0]!.id).toMatch(UUID_REGEX);
-      expect((result.lines as { id: string }[])[1]!.id).toMatch(UUID_REGEX);
+      expect(result.lines).toEqual([
+        { id: undefined, kind: "A" },
+        { id: undefined, kind: "B" },
+      ]);
     });
 
     test("invokes per-element sub-field hooks", () => {

@@ -65,6 +65,14 @@ const stamp = db.table("Stamp", {
   status: db.string().default("active"),
 });
 
+const nestedIds = db
+  .table("NestedIdExample", {
+    item: db.object({ id: db.uuid({ optional: true }), name: db.string() }),
+    items: db.object({ id: db.uuid({ optional: true }), name: db.string() }, { array: true }),
+    info: db.string({ optional: true }),
+  })
+  .hooks({ create: describeInput });
+
 type Table = TailorDBInstance;
 
 // The Platform merges the script's result onto the create input.
@@ -133,6 +141,18 @@ describe("createTailorDBHook matches the deployed create hook, and both records 
       "an id on a table with only a table hook",
       memo,
       { id: "22222222-2222-4222-8222-222222222222", title: "b", note: null },
+    ],
+    [
+      "omitted, null, and supplied ids in nested objects",
+      nestedIds,
+      {
+        item: { name: "outside" },
+        items: [
+          { name: "omitted" },
+          { id: null, name: "null" },
+          { id: "11111111-1111-4111-8111-111111111111", name: "supplied" },
+        ],
+      },
     ],
     ["only required fields on a table without a table hook", stamp, { title: "a" }],
   ])("%s", (_label, table, row) => {
