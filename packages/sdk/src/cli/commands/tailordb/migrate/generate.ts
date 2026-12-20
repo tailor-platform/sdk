@@ -1233,7 +1233,7 @@ async function resolveRenames(
   const droppedMembers = new Set(specs.nestedMemberDrops.map((spec) => nestedMemberKey(spec)));
 
   const questions: RenameQuestion[] = [
-    ...findTypeRenameCandidates(diff).map((candidate): RenameQuestion => {
+    ...findTypeRenameCandidates(diff, specs).map((candidate): RenameQuestion => {
       const { removed, added } = candidate;
       return {
         label: removed.tableName,
@@ -1248,7 +1248,7 @@ async function resolveRenames(
         },
       };
     }),
-    ...findRenameCandidates(diff).map((candidate): RenameQuestion => {
+    ...findRenameCandidates(diff, specs).map((candidate): RenameQuestion => {
       const { tableName, removed, added } = candidate;
       return {
         label: fieldKey(tableName, removed.fieldName),

@@ -856,6 +856,153 @@ describe("tailordb migration generate type rename preflight", () => {
   });
 });
 
+describe("tailordb migration generate with a foreign key to a renamed table", () => {
+  const reference = (target: string) =>
+    ({
+      type: "uuid",
+      required: false,
+      foreignKey: true,
+      foreignKeyType: target,
+      foreignKeyField: "id",
+    }) as const;
+
+  interface OrderSchema {
+    parent: string;
+    order: string;
+    field: string;
+  }
+
+  function addNamespaceWithOrder(baseline: OrderSchema, local: OrderSchema): TestNamespace {
+    const migrationsDir = path.join(tmpDir, "tailordb");
+    const baselineOrder = snapshotType(baseline.order);
+    baselineOrder.fields[baseline.field] = reference(baseline.parent);
+    writeInitialSchema(migrationsDir, {
+      [baseline.parent]: snapshotType(baseline.parent),
+      [baseline.order]: baselineOrder,
+    });
+    const localOrder = parsedType(local.order);
+    localOrder.fields[local.field] = { name: local.field, config: reference(local.parent) };
+    const entry = {
+      namespace: "tailordb",
+      migrationsDir,
+      localTypes: { [local.parent]: parsedType(local.parent), [local.order]: localOrder },
+    };
+    state.namespaces.push(entry);
+    return entry;
+  }
+
+  describe("when the referencing table is renamed too", () => {
+    const addBothRenamed = () =>
+      addNamespaceWithOrder(
+        { parent: "Customer", order: "Order", field: "customerId" },
+        { parent: "Client", order: "Purchase", field: "customerId" },
+      );
+
+    test("records both renames with a --rename for each", async () => {
+      const entry = addBothRenamed();
+
+      const result = await runCommand(generateCommand, [
+        "--yes",
+        "--rename",
+        "Customer:Client",
+        "--rename",
+        "Order:Purchase",
+      ]);
+
+      expect(result.success).toBe(true);
+      const diff = loadDiff(path.join(entry.migrationsDir, "0001", "diff.json"));
+      expect(diff.changes).toEqual([
+        expect.objectContaining({ kind: "table_renamed", previousTableName: "Customer" }),
+        expect.objectContaining({ kind: "table_renamed", previousTableName: "Order" }),
+      ]);
+    });
+
+    test("leaves the referencing table unresolved when only the other rename is given", async () => {
+      const entry = addBothRenamed();
+
+      const result = await runCommand(generateCommand, ["--yes", "--rename", "Customer:Client"]);
+
+      expect(result.success).toBe(false);
+      expect(result.error).toMatchObject({ code: "MIGRATION_RENAME_UNRESOLVED" });
+      expect(String(result.error)).toContain("- Order → Purchase? (namespace: tailordb)");
+      expect(fs.existsSync(path.join(entry.migrationsDir, "0001"))).toBe(false);
+    });
+
+    test("writes the referencing table as removed and added when the other table is dropped", async () => {
+      const entry = addBothRenamed();
+
+      const result = await runCommand(generateCommand, ["--yes", "--drop", "Customer"]);
+
+      expect(result.success).toBe(true);
+      const diff = loadDiff(path.join(entry.migrationsDir, "0001", "diff.json"));
+      expect(diff.changes.map((c) => `${c.kind} ${c.tableName}`).toSorted()).toEqual([
+        "table_added Client",
+        "table_added Purchase",
+        "table_removed Customer",
+        "table_removed Order",
+      ]);
+    });
+  });
+
+  describe("when the foreign key field is renamed too", () => {
+    const addFieldRenamed = () =>
+      addNamespaceWithOrder(
+        { parent: "User", order: "Order", field: "userId" },
+        { parent: "Person", order: "Order", field: "personId" },
+      );
+
+    test("records the field rename next to the table rename", async () => {
+      const entry = addFieldRenamed();
+
+      const result = await runCommand(generateCommand, [
+        "--yes",
+        "--rename",
+        "User:Person",
+        "--rename",
+        "Order.userId:personId",
+      ]);
+
+      expect(result.success).toBe(true);
+      const diff = loadDiff(path.join(entry.migrationsDir, "0001", "diff.json"));
+      expect(diff.changes).toEqual([
+        expect.objectContaining({ kind: "table_renamed", previousTableName: "User" }),
+        expect.objectContaining({
+          kind: "field_renamed",
+          tableName: "Order",
+          previousFieldName: "userId",
+          fieldName: "personId",
+        }),
+      ]);
+    });
+
+    test("leaves the field unresolved when only the table rename is given", async () => {
+      const entry = addFieldRenamed();
+
+      const result = await runCommand(generateCommand, ["--yes", "--rename", "User:Person"]);
+
+      expect(result.success).toBe(false);
+      expect(result.error).toMatchObject({ code: "MIGRATION_RENAME_UNRESOLVED" });
+      expect(String(result.error)).toContain("- Order.userId → personId? (namespace: tailordb)");
+      expect(fs.existsSync(path.join(entry.migrationsDir, "0001"))).toBe(false);
+    });
+
+    test("writes the field as removed and added when the table is dropped", async () => {
+      const entry = addFieldRenamed();
+
+      const result = await runCommand(generateCommand, ["--yes", "--drop", "User"]);
+
+      expect(result.success).toBe(true);
+      const diff = loadDiff(path.join(entry.migrationsDir, "0001", "diff.json"));
+      expect(diff.changes.map((c) => `${c.kind} ${c.tableName}`).toSorted()).toEqual([
+        "field_added Order",
+        "field_removed Order",
+        "table_added Person",
+        "table_removed User",
+      ]);
+    });
+  });
+});
+
 describe("tailordb migration generate rename candidates of each kind", () => {
   interface Schemas {
     baseline: Record<string, ReturnType<typeof snapshotType>>;

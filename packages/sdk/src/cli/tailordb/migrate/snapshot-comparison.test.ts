@@ -1152,6 +1152,91 @@ describe("snapshot", () => {
         ).toBe(true);
       });
 
+      describe("with a foreign key to the renamed table", () => {
+        const reference = (target: string): SnapshotFieldConfig => ({
+          type: "uuid",
+          required: false,
+          foreignKey: true,
+          foreignKeyType: target,
+          foreignKeyField: "id",
+        });
+        const withOrder = (
+          base: SchemaSnapshot,
+          name: string,
+          fields: Record<string, SnapshotFieldConfig>,
+        ): SchemaSnapshot => ({
+          ...base,
+          tables: {
+            ...base.tables,
+            [name]: {
+              name,
+              pluralForm: `${name}s`,
+              fields: { id: { type: "uuid", required: true }, ...fields },
+            },
+          },
+        });
+
+        test("records both renames when the referencing table is renamed too", () => {
+          const diff = compareRawSnapshots(
+            withOrder(previous(), "Order", { ownerId: reference("User") }),
+            withOrder(current(), "Purchase", { ownerId: reference("Person") }),
+            { typeRenames: [{ previousTableName: "Order", tableName: "Purchase" }, rename] },
+          );
+
+          expect(
+            diff.changes.map((c) => [
+              c.kind,
+              c.tableName,
+              "previousTableName" in c && c.previousTableName,
+            ]),
+          ).toEqual([
+            ["table_renamed", "Purchase", "Order"],
+            ["table_renamed", "Person", "User"],
+          ]);
+          expect(diff.warnings).toEqual([]);
+        });
+
+        test("rejects renaming the referencing table without the table it points to", () => {
+          expect(() =>
+            compareRawSnapshots(
+              withOrder(previous(), "Order", { ownerId: reference("User") }),
+              withOrder(current(), "Purchase", { ownerId: reference("Person") }),
+              { typeRenames: [{ previousTableName: "Order", tableName: "Purchase" }] },
+            ),
+          ).toThrow("Cannot rename Order:Purchase: the tables are not rename-compatible");
+        });
+
+        test("records the rename of a foreign key field that follows the table rename", () => {
+          const diff = compareRawSnapshots(
+            withOrder(previous(), "Order", { userId: reference("User") }),
+            withOrder(current(), "Order", { personId: reference("Person") }),
+            {
+              typeRenames: [rename],
+              fieldRenames: [
+                { tableName: "Order", previousFieldName: "userId", fieldName: "personId" },
+              ],
+            },
+          );
+
+          expect(diff.changes.map((c) => c.kind)).toEqual(["table_renamed", "field_renamed"]);
+          expect(diff.warnings).toEqual([]);
+        });
+
+        test("rejects the rename of a foreign key field when the table rename is not confirmed", () => {
+          expect(() =>
+            compareRawSnapshots(
+              withOrder(previous(), "Order", { userId: reference("User") }),
+              withOrder(current(), "Order", { personId: reference("Person") }),
+              {
+                fieldRenames: [
+                  { tableName: "Order", previousFieldName: "userId", fieldName: "personId" },
+                ],
+              },
+            ),
+          ).toThrow("Cannot rename Order.userId:personId: the fields are not rename-compatible");
+        });
+      });
+
       test("rejects a rename between incompatible table shapes", () => {
         const incompatible: SchemaSnapshot = {
           ...createEmptySnapshot(),
@@ -1306,6 +1391,26 @@ describe("snapshot", () => {
           },
         };
       }
+
+      test("reads an index the same whatever order its fields are in, with or without unique: false", () => {
+        const diff = compareRawSnapshots(
+          snapshotWithIndexes({ name_org: { fields: ["name", "org"] } }),
+          snapshotWithIndexes({ name_org: { fields: ["org", "name"], unique: false } }),
+        );
+
+        expect(diff.changes).toEqual([]);
+      });
+
+      test("names what changed on a modified index", () => {
+        const diff = compareRawSnapshots(
+          snapshotWithIndexes({ name_org: { fields: ["name", "org"], unique: true } }),
+          snapshotWithIndexes({ name_org: { fields: ["name"] } }),
+        );
+
+        expect(diff.changes).toMatchObject([
+          { kind: "index_modified", reason: "fields changed, unique constraint changed" },
+        ]);
+      });
 
       test("classifies unique index addition as breaking", () => {
         const diff = compareRawSnapshots(
