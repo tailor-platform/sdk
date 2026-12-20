@@ -10,10 +10,12 @@ import { isCLIError } from "#/cli/errors/errors";
 import { reportWarning } from "#/cli/errors/warnings";
 import { readPlatformConfig, writePlatformConfig } from "#/cli/platform/context";
 import { resetKeyringState } from "#/cli/platform/token-store";
+import { captureStdout } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient, type OperatorClientMocks } from "#/cli/test-helpers/operator-client";
 import { tempPlatformConfigDirForTest } from "#/cli/test-helpers/platform-config-dir";
+import { platformHttpForTest, platformOAuth2Paths } from "#/cli/test-helpers/platform-http";
 import { runCliCommand } from "#/cli/test-helpers/run-cli-command";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { logger } from "#/cli/ui/logger";
@@ -356,6 +358,177 @@ describe("workspace create", () => {
       platform_url: "https://api.dev.tailor.tech",
       console_url: "https://console.other.tailor.tech",
     });
+  });
+
+  describe("a login the command refreshes while it creates the workspace", () => {
+    const expiredLogin = {
+      storage: "file",
+      access_token: "expired-access",
+      refresh_token: "legacy-refresh",
+      token_expires_at: new Date(Date.now() - 3600 * 1000).toISOString(),
+    } as const;
+
+    type Userinfo = { sub: string; email: string };
+
+    function refreshAnswering(userinfo: Userinfo) {
+      vi.stubEnv("TAILOR_PLATFORM_TOKEN", undefined);
+      platformHttpForTest({
+        [`POST ${platformOAuth2Paths.token}`]: () =>
+          Response.json({
+            token_type: "Bearer",
+            access_token: "refreshed-access",
+            refresh_token: "refreshed-refresh",
+            expires_in: 3600,
+          }),
+        "GET /auth/platform/userinfo": () => Response.json(userinfo),
+      });
+    }
+
+    function seedLegacyLogin() {
+      writePlatformConfig({
+        version: 3,
+        min_sdk_version: "2.0.0",
+        users: { "legacy@example.com": expiredLogin },
+        profiles: {},
+        current_user: "legacy@example.com",
+      });
+    }
+
+    test("writes the resolved subject as profile.user when the legacy email key migrates", async () => {
+      refreshAnswering({ sub: "platform-user-sub", email: "legacy@example.com" });
+      seedLegacyLogin();
+      using stdout = captureStdout();
+      using _logger = silenceLogger("success", "warn");
+      using _json = jsonMode();
+
+      await runCommand(
+        createCommand,
+        ["--name", "test-ws", "--region", "us-west", "--profile-name", "bootstrap"],
+        { deps },
+      );
+
+      const config = await readPlatformConfig();
+      expect(Object.keys(config.users)).toEqual(["platform-user-sub"]);
+      expect(config.profiles.bootstrap?.user).toBe("platform-user-sub");
+      expect(JSON.parse(stdout.output)).toMatchObject({ profile: { user: "platform-user-sub" } });
+    });
+
+    test.each([
+      ["the same email address", "legacy@example.com"],
+      ["another email address", "renamed@example.com"],
+    ])(
+      "follows the login named with --profile-user when the Platform answers %s",
+      async (_case, email) => {
+        refreshAnswering({ sub: "platform-user-sub", email });
+        seedLegacyLogin();
+
+        const config = await runCreate(
+          "--profile-name",
+          "bootstrap",
+          "--profile-user",
+          "legacy@example.com",
+        );
+
+        expect(config.profiles.bootstrap?.user).toBe("platform-user-sub");
+      },
+    );
+
+    test("follows the user of the active profile on its Platform", async () => {
+      refreshAnswering({ sub: "platform-user-sub", email: "legacy@example.com" });
+      writePlatformConfig({
+        version: 3,
+        min_sdk_version: "2.0.0",
+        users: { "https://api.dev.tailor.tech|legacy@example.com": expiredLogin },
+        profiles: {
+          dev: {
+            user: "legacy@example.com",
+            workspace_id: validUUID,
+            platform_url: "https://api.dev.tailor.tech",
+          },
+        },
+        current_user: null,
+      });
+
+      const config = await runCreate("--profile-name", "bootstrap", "--profile", "dev");
+
+      expect(config.profiles.bootstrap).toMatchObject({
+        user: "platform-user-sub",
+        platform_url: "https://api.dev.tailor.tech",
+      });
+    });
+
+    test("keeps another login named with --profile-user", async () => {
+      refreshAnswering({ sub: "platform-user-sub", email: "renamed@example.com" });
+      seedLegacyLogin();
+      const config = await readPlatformConfig();
+      config.users["other-sub"] = {
+        storage: "file",
+        access_token: "other-token",
+        token_expires_at: "2099-12-31T00:00:00Z",
+      };
+      writePlatformConfig(config);
+
+      const created = await runCreate("--profile-name", "bootstrap", "--profile-user", "other-sub");
+
+      expect(created.profiles.bootstrap?.user).toBe("other-sub");
+    });
+  });
+
+  test("keeps the user it checked when the current user changes while the workspace is created", async () => {
+    const login = {
+      storage: "file",
+      access_token: "mock-token",
+      token_expires_at: "2099-12-31T00:00:00Z",
+    } as const;
+    writePlatformConfig({
+      version: 3,
+      min_sdk_version: "2.0.0",
+      users: { "sub-a": login, "sub-b": login },
+      profiles: {},
+      current_user: "sub-a",
+    });
+    const client = stubClient();
+    client.createWorkspace.mockImplementation(async () => {
+      const config = await readPlatformConfig();
+      config.current_user = "sub-b";
+      writePlatformConfig(config);
+      return {
+        workspace: {
+          id: validUUID,
+          name: "test-ws",
+          region: "us-west",
+          organizationId: "organization-1",
+          folderId: "folder-1",
+          createTime: platformCreateTime,
+        },
+      };
+    });
+
+    const config = await runCreate("--profile-name", "bootstrap");
+
+    expect(config.profiles.bootstrap?.user).toBe("sub-a");
+  });
+
+  test.each(["constructor", "toString", "hasOwnProperty"])(
+    "creates a profile named %s, which every object inherits",
+    async (name) => {
+      const config = await runCreate("--profile-name", name, "--profile-user", "u@example.com");
+
+      expect(config.profiles[name]).toEqual({ user: "u@example.com", workspace_id: validUUID });
+    },
+  );
+
+  test("rejects --profile-name __proto__, which the config cannot hold, before creating a workspace", async () => {
+    const client = stubClient();
+
+    const result = await runCommand(
+      createCommand,
+      ["--name", "test-ws", "--region", "us-west", "--profile-name", "__proto__"],
+      { deps },
+    );
+
+    expect(result).toMatchObject({ success: false, error: { code: "PROFILE_OPTIONS_INVALID" } });
+    expect(client.createWorkspace).not.toHaveBeenCalled();
   });
 
   test("creates no profile when --permission read is passed without --profile-name", async () => {

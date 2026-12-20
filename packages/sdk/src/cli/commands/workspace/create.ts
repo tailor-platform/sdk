@@ -13,6 +13,7 @@ import {
   type PlatformClientConfig,
 } from "#/cli/platform/client";
 import {
+  canSaveProfileName,
   platformConfigFromProfile,
   readPlatformConfig,
   resolveConfigUser,
@@ -48,6 +49,63 @@ function profilePlatformSettings(platformConfig?: PlatformClientConfig) {
     ...(hasOAuth2ClientId ? { oauth2_client_id: getOAuth2ClientId(platformConfig) } : {}),
     ...(explicitConsoleUrl ? { console_url: normalizeBaseUrl(explicitConsoleUrl) } : {}),
   };
+}
+
+type ProfileUserOptions = {
+  profile?: string | undefined;
+  "profile-user"?: string | undefined;
+};
+
+/**
+ * Find the user a new profile is created for and the key its login is stored under.
+ * @param config - Platform config
+ * @param options - Active profile and the user given for the new profile
+ * @returns The requested user, its config user key when it is logged in, and the active profile's platform
+ */
+function selectProfileUser(
+  config: Awaited<ReturnType<typeof readPlatformConfig>>,
+  options: ProfileUserOptions,
+) {
+  const activeProfileEntry = options.profile ? config.profiles[options.profile] : undefined;
+  const platformConfig = activeProfileEntry
+    ? platformConfigFromProfile(activeProfileEntry)
+    : undefined;
+  const requested = options["profile-user"] || activeProfileEntry?.user || config.current_user;
+  return {
+    requested,
+    resolved: requested ? resolveConfigUser(config, requested, platformConfig) : undefined,
+    platformConfig,
+  };
+}
+
+type ProfileSetup = {
+  name: string;
+  user: string;
+  /** Whether the profile's user is the login the command creates the workspace with. */
+  authenticates: boolean;
+  platformConfig: PlatformClientConfig | undefined;
+  platformSettings: ReturnType<typeof profilePlatformSettings>;
+};
+
+/**
+ * Find the key the profile's user is stored under once the workspace is created. Creating the
+ * workspace may have refreshed the login it ran with and moved that login to another key.
+ * @param config - Platform config read after the workspace was created
+ * @param setup - The profile's user as selected before the workspace was created
+ * @param activeProfile - Profile the command ran with
+ * @returns Config user key to save in the profile
+ */
+function profileUserAfterCreation(
+  config: Awaited<ReturnType<typeof readPlatformConfig>>,
+  setup: ProfileSetup,
+  activeProfile: string | undefined,
+): string {
+  const stored = resolveConfigUser(config, setup.user, setup.platformConfig);
+  if (stored) return stored;
+  const followed = setup.authenticates
+    ? selectProfileUser(config, { profile: activeProfile }).resolved
+    : undefined;
+  return followed ?? setup.user;
 }
 
 /**
@@ -120,14 +178,15 @@ export const createCommand = defineAppCommand({
   run: async (args) => {
     await assertWritable({ profile: args.profile });
     const profileName = args["profile-name"];
-    let profileSetup:
-      | {
-          name: string;
-          user: string;
-          platformSettings: ReturnType<typeof profilePlatformSettings>;
-        }
-      | undefined;
+    let profileSetup: ProfileSetup | undefined;
     if (profileName) {
+      if (!canSaveProfileName(profileName)) {
+        throw CLIError({
+          code: "PROFILE_OPTIONS_INVALID",
+          message: `Profile name "${profileName}" cannot be saved.`,
+          command: "workspace create",
+        });
+      }
       const config = await readPlatformConfig();
       if (config.profiles[profileName]) {
         throw CLIError({
@@ -137,11 +196,11 @@ export const createCommand = defineAppCommand({
       }
 
       const activeProfileName = args.profile;
-      const activeProfileEntry = activeProfileName ? config.profiles[activeProfileName] : undefined;
-      const platformConfig = activeProfileEntry
-        ? platformConfigFromProfile(activeProfileEntry)
-        : undefined;
-      const profileUser = args["profile-user"] || activeProfileEntry?.user || config.current_user;
+      const {
+        requested: profileUser,
+        resolved: resolvedProfileUser,
+        platformConfig,
+      } = selectProfileUser(config, args);
       if (!profileUser) {
         throw CLIError({
           code: "USER_NOT_SET",
@@ -151,7 +210,6 @@ export const createCommand = defineAppCommand({
         });
       }
 
-      const resolvedProfileUser = resolveConfigUser(config, profileUser, platformConfig);
       if (!resolvedProfileUser) {
         throw CLIError({
           code: "USER_NOT_FOUND",
@@ -166,6 +224,10 @@ export const createCommand = defineAppCommand({
       profileSetup = {
         name: profileName,
         user: resolvedProfileUser,
+        authenticates:
+          selectProfileUser(config, { profile: activeProfileName }).resolved ===
+          resolvedProfileUser,
+        platformConfig,
         platformSettings: profilePlatformSettings(platformConfig),
       };
     }
@@ -192,8 +254,9 @@ export const createCommand = defineAppCommand({
     if (profileSetup) {
       const config = await readPlatformConfig();
       const platformSettings = profileSetup.platformSettings;
+      const user = profileUserAfterCreation(config, profileSetup, args.profile);
       config.profiles[profileSetup.name] = {
-        user: profileSetup.user,
+        user,
         workspace_id: workspace.id,
         ...(args.permission === "read" ? { readonly: true } : {}),
         ...platformSettings,
@@ -201,7 +264,7 @@ export const createCommand = defineAppCommand({
       writePlatformConfig(config);
       profileInfo = {
         name: profileSetup.name,
-        user: profileSetup.user,
+        user,
         workspaceId: workspace.id,
         permission: args.permission,
         ...(platformSettings.platform_url ? { platformUrl: platformSettings.platform_url } : {}),

@@ -2,7 +2,7 @@ import { arg } from "@politty/zod";
 import { z } from "zod";
 import { defineAppCommand } from "#/cli/args/command";
 import { CLIError, profileNotFoundError } from "#/cli/errors/errors";
-import { fetchAll } from "#/cli/platform/client";
+import { fetchAll, getPlatformBaseUrl } from "#/cli/platform/client";
 import {
   fetchLatestToken,
   platformConfigFromProfile,
@@ -11,11 +11,15 @@ import {
 } from "#/cli/platform/context";
 import { cliDeps } from "#/cli/platform/deps";
 import { logger } from "#/cli/ui/logger";
+import ml from "#/utils/multiline";
 import type { ProfileInfo } from "#/cli/profile/types";
 
 export const updateCommand = defineAppCommand({
   name: "update",
   description: "Update profile properties.",
+  notes: ml`
+    With --user, --workspace-id, or --platform-url, the command checks that the user is logged in on the Platform the updated profile selects and that the workspace is among that user's workspaces there. Logins and workspaces belong to one Platform, so when --platform-url moves the profile to another Platform, including an empty string that clears it, also pass the --user and --workspace-id of that Platform.
+  `,
   args: z.strictObject({
     name: arg(z.string(), {
       positional: true,
@@ -107,8 +111,6 @@ export const updateCommand = defineAppCommand({
     };
     const finalPlatformConfig =
       Object.keys(finalPlatformConfigInput).length > 0 ? finalPlatformConfigInput : undefined;
-    const tokenLookupPlatformConfig =
-      args["platform-url"] === "" ? platformConfigFromProfile(profile) : finalPlatformConfig;
 
     if (
       (args["machine-user"] !== undefined || args["machine-user-override"] !== undefined) &&
@@ -139,11 +141,14 @@ export const updateCommand = defineAppCommand({
       args["platform-url"] !== undefined
     ) {
       // Check if user exists
+      const staysOnPlatform =
+        getPlatformBaseUrl(finalPlatformConfig) ===
+        getPlatformBaseUrl(platformConfigFromProfile(profile));
       const refreshed = await fetchLatestToken(
         config,
         newUser,
-        tokenLookupPlatformConfig,
-        args.name,
+        finalPlatformConfig,
+        staysOnPlatform ? args.name : undefined,
       );
       if (config.profiles[args.name] !== profile) {
         throw profileNotFoundError(args.name);

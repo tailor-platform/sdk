@@ -2028,6 +2028,54 @@ describe("unknown profile", () => {
   });
 });
 
+describe("a name every object inherits", () => {
+  const validUUID = "12345678-1234-4abc-8def-123456789012";
+  const inheritedNames = ["constructor", "toString", "hasOwnProperty", "__proto__"];
+
+  beforeEach(() => {
+    resetKeyringState();
+    writePlatformConfig({
+      version: 3,
+      min_sdk_version: "2.0.0",
+      users: {
+        "user-sub": {
+          storage: "file",
+          access_token: "user-token",
+          token_expires_at: new Date(Date.now() + 3600 * 1000).toISOString(),
+        },
+      },
+      profiles: {},
+      current_user: "user-sub",
+    });
+  });
+
+  test.each(inheritedNames)("%s is not a saved profile", async (profile) => {
+    await expect(loadAccessToken({ profile })).rejects.toMatchObject({
+      code: "PROFILE_NOT_FOUND",
+    });
+    await expect(loadWorkspaceId({ profile })).rejects.toMatchObject({
+      code: "PROFILE_NOT_FOUND",
+    });
+  });
+
+  test.each(inheritedNames)("%s is not a logged-in user", async (user) => {
+    const config = await readPlatformConfig();
+
+    await expect(fetchLatestToken(config, user)).rejects.toMatchObject({
+      code: "AUTH_USER_NOT_FOUND",
+    });
+  });
+
+  test.each(["constructor", "toString"])("selects a profile saved as %s", async (profile) => {
+    const config = await readPlatformConfig();
+    config.profiles[profile] = { user: "user-sub", workspace_id: validUUID };
+    writePlatformConfig(config);
+
+    await expect(loadAccessToken({ profile })).resolves.toBe("user-token");
+    await expect(loadWorkspaceId({ profile })).resolves.toBe(validUUID);
+  });
+});
+
 describe("loadConsoleBaseUrl", () => {
   beforeEach(() => {
     resetKeyringState();

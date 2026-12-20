@@ -1295,7 +1295,7 @@ export const cliErrorCodes = {
   },
   PROFILE_OPTIONS_INVALID: {
     description:
-      "the options of `tailor profile create` or `tailor profile update` are invalid: `--machine-user-override deny` would leave the profile without a machine user, or, for `create`, `--permission` is not `write` or `read`, or a platform or console URL is not a URL.",
+      "the options of `tailor profile create` or `tailor profile update` are invalid: `--machine-user-override deny` would leave the profile without a machine user, or, for `create`, `--permission` is not `write` or `read`, or a platform or console URL is not a URL. Also when the name of a profile to create, given to `tailor profile create` or as `--profile-name` of `tailor workspace create`, is `__proto__`, which cannot be saved.",
   },
   PROFILE_READONLY: {
     description:

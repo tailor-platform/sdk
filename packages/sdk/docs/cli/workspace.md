@@ -532,3 +532,7 @@ tailor profile update [options] <name>
 | `--console-url <CONSOLE_URL>`                     | -     | Console base URL for this profile. Pass an empty string to clear.                                                                                                                                               | No       | -       |
 
 See [Global Options](../cli-reference.md#global-options) for options available to all commands.
+
+**Notes**
+
+With --user, --workspace-id, or --platform-url, the command checks that the user is logged in on the Platform the updated profile selects and that the workspace is among that user's workspaces there. Logins and workspaces belong to one Platform, so when --platform-url moves the profile to another Platform, including an empty string that clears it, also pass the --user and --workspace-id of that Platform.

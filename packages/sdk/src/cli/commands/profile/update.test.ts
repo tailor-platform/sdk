@@ -287,6 +287,39 @@ describe("profile update --machine-user", () => {
   });
 });
 
+describe("profile update with a name every object inherits", () => {
+  test.each([
+    { name: "constructor", inherited: Object },
+    { name: "toString", inherited: Object.prototype.toString },
+    { name: "__proto__", inherited: Object.prototype },
+  ])(
+    "reports that the profile $name is not found and writes nothing",
+    async ({ name, inherited }) => {
+      onTestFinished(() => {
+        Reflect.deleteProperty(inherited, "user");
+        Reflect.deleteProperty(inherited, "workspace_id");
+      });
+      deps.initOperatorClient.mockResolvedValue(workspacesClient(validUUID));
+      writePlatformConfig({
+        version: 3,
+        min_sdk_version: "2.0.0",
+        users: { "u@example.com": storedLogin("user-token") },
+        profiles: {},
+        current_user: "u@example.com",
+      });
+
+      const result = await runCommand(
+        updateCommand,
+        [name, "--user", "u@example.com", "--workspace-id", validUUID],
+        { deps },
+      );
+
+      expect(result).toMatchObject({ success: false, error: { code: "PROFILE_NOT_FOUND" } });
+      expect(Object.hasOwn(inherited, "user")).toBe(false);
+    },
+  );
+});
+
 describe("profile update --platform", () => {
   function platformLogins() {
     return {
@@ -415,7 +448,7 @@ describe("profile update --platform", () => {
     expect(config.profiles.myprofile?.console_url).toBeUndefined();
   });
 
-  test("uses the existing platform URL for token lookup when clearing only platform-url", async () => {
+  test("validates against the default platform when clearing only platform-url", async () => {
     writePlatformConfig({
       version: 3,
       min_sdk_version: "2.0.0",
@@ -435,9 +468,68 @@ describe("profile update --platform", () => {
 
     await runCommand(updateCommand, ["myprofile", "--platform-url", ""], { deps });
 
-    expect(deps.initOperatorClient).toHaveBeenCalledWith("dev-token", {
+    expect(deps.initOperatorClient).toHaveBeenCalledExactlyOnceWith("default-token", {
       oauth2ClientId: "dev-client",
       consoleUrl: "https://console.dev.tailor.tech",
+    });
+  });
+
+  describe("with logins stored under each platform's user ID", () => {
+    const devWorkspace = "abcdef12-3456-4abc-8def-abcdef123456";
+    const devProfile = {
+      user: "dev-sub",
+      workspace_id: devWorkspace,
+      platform_url: "https://api.dev.tailor.tech",
+    };
+
+    aroundEach(async (runTest) => {
+      writePlatformConfig({
+        version: 3,
+        min_sdk_version: "2.0.0",
+        users: {
+          "default-sub": { ...storedLogin("default-token"), email: "u@example.com" },
+          "https://api.dev.tailor.tech|dev-sub": {
+            ...storedLogin("dev-token"),
+            email: "u@example.com",
+          },
+        },
+        profiles: { myprofile: devProfile },
+        current_user: null,
+      });
+      deps.initOperatorClient.mockImplementation(async (token) =>
+        workspacesClient(token === "default-token" ? validUUID : devWorkspace),
+      );
+      await runTest();
+    });
+
+    test("moves the profile to the default platform's user and workspace when clearing platform-url", async () => {
+      using _logger = silenceLogger("out", "success");
+
+      await runCommand(
+        updateCommand,
+        ["myprofile", "--user", "u@example.com", "--workspace-id", validUUID, "--platform-url", ""],
+        { deps },
+      );
+
+      expect(deps.initOperatorClient).toHaveBeenCalledExactlyOnceWith("default-token", undefined);
+      const config = await readPlatformConfig();
+      expect(config.profiles.myprofile).toEqual({ user: "default-sub", workspace_id: validUUID });
+    });
+
+    test("rejects clearing platform-url when the profile's user has no login on the default platform", async () => {
+      await expect(
+        runCommand(updateCommand, ["myprofile", "--platform-url", ""], { deps }),
+      ).resolves.toMatchObject({
+        success: false,
+        error: {
+          code: "AUTH_USER_NOT_FOUND",
+          next: { command: "tailor", args: ["login", "--help"] },
+        },
+      });
+
+      expect(deps.initOperatorClient).not.toHaveBeenCalled();
+      const config = await readPlatformConfig();
+      expect(config.profiles.myprofile).toEqual(devProfile);
     });
   });
 

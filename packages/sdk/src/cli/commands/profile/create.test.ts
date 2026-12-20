@@ -194,6 +194,77 @@ describe("profile create while another process updates the config", () => {
   });
 });
 
+describe("profile create with a name every object inherits", () => {
+  let deps: FakeCliDeps;
+
+  beforeEach(() => {
+    resetKeyringState();
+    vi.stubEnv("TAILOR_PLATFORM_PROFILE", undefined);
+    deps = fakeCliDeps({ client: mockOperatorClient({ listWorkspaces: listedWorkspaces }) });
+    writePlatformConfig({
+      version: 3,
+      min_sdk_version: "2.0.0",
+      users: {
+        "platform-user-sub": {
+          storage: "file",
+          access_token: "valid-access-token",
+          token_expires_at: new Date(Date.now() + 3600 * 1000).toISOString(),
+        },
+      },
+      profiles: {},
+      current_user: "platform-user-sub",
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  test.each(["constructor", "toString", "hasOwnProperty"])(
+    "creates a profile named %s",
+    async (name) => {
+      using _logger = silenceLogger("out", "success");
+
+      const result = await runCommand(
+        createCommand,
+        [name, "--user", "platform-user-sub", "--workspace-id", validUUID],
+        { deps },
+      );
+
+      expect(result.success).toBe(true);
+      expect((await readPlatformConfig()).profiles[name]).toEqual({
+        user: "platform-user-sub",
+        workspace_id: validUUID,
+      });
+    },
+  );
+
+  test("rejects the name __proto__, which the config cannot hold, before it reads or writes anything", async () => {
+    await expect(
+      createProfileWith(deps, {
+        name: "__proto__",
+        user: "platform-user-sub",
+        workspaceId: validUUID,
+      }),
+    ).rejects.toMatchObject({
+      code: "PROFILE_OPTIONS_INVALID",
+      message: 'profile name "__proto__" cannot be saved',
+    });
+    expect(deps.initOperatorClient).not.toHaveBeenCalled();
+  });
+
+  test.each(["constructor", "toString"])(
+    "does not take --user %s for a logged-in user",
+    async (user) => {
+      await expect(
+        runCommand(createCommand, ["myprofile", "--user", user, "--workspace-id", validUUID], {
+          deps,
+        }),
+      ).resolves.toMatchObject({ success: false, error: { code: "AUTH_USER_NOT_FOUND" } });
+    },
+  );
+});
+
 describe("createProfile with the platform taken from the environment", () => {
   let deps: FakeCliDeps;
 

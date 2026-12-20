@@ -4,6 +4,7 @@ import { defineAppCommand } from "#/cli/args/command";
 import { CLIError } from "#/cli/errors/errors";
 import { fetchAll, platformConfigFromEnv } from "#/cli/platform/client";
 import {
+  canSaveProfileName,
   fetchLatestToken,
   readPlatformConfig,
   withPlatformConfigLock,
@@ -36,6 +37,7 @@ export interface CreateProfileOptions {
 
 function assertOptionsValid(options: CreateProfileOptions) {
   const invalid = [
+    ...(canSaveProfileName(options.name) ? [] : [`profile name "${options.name}" cannot be saved`]),
     ...(options.permission !== undefined && !["write", "read"].includes(options.permission)
       ? [`permission "${options.permission}" is not "write" or "read"`]
       : []),

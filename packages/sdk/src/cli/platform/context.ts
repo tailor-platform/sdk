@@ -488,11 +488,38 @@ async function warnIfNewerConfigAvailable(config: WarnIfNewerConfigAvailableConf
   }
 }
 
+function withoutPrototype<T extends object>(record: T): T {
+  return Object.assign(Object.create(null) as T, record);
+}
+
+// A record with a prototype would answer for names it does not hold, such as `constructor`.
+function withOwnNamesOnly(config: PfConfig): PfConfig {
+  return {
+    ...config,
+    users: withoutPrototype(config.users),
+    profiles: withoutPrototype(config.profiles),
+  };
+}
+
+/**
+ * Check that the platform configuration can hold a profile under a name. Reading the
+ * configuration drops a `__proto__` key.
+ * @param name - Name for a new profile
+ * @returns False when a profile saved under the name would not be read back
+ */
+export function canSaveProfileName(name: string): boolean {
+  return name !== "__proto__";
+}
+
 /**
  * Read Tailor Platform CLI configuration, migrating from v1 if necessary.
- * @returns Parsed platform configuration
+ * @returns Parsed platform configuration, whose `users` and `profiles` have no prototype
  */
 export async function readPlatformConfig(): Promise<PfConfig> {
+  return withOwnNamesOnly(await readStoredPlatformConfig());
+}
+
+async function readStoredPlatformConfig(): Promise<PfConfig> {
   const configPath = requirePlatformConfigFile();
 
   if (!fs.existsSync(configPath)) {

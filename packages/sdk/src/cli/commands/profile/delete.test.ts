@@ -18,4 +18,15 @@ describe("profile delete", () => {
     expect(result.success).toBe(true);
     expect(JSON.parse(stdout.output)).toEqual({ changed: true, name: "dev" });
   });
+
+  test.each(["constructor", "toString", "hasOwnProperty", "__proto__"])(
+    "reports that the profile %s, a name every object inherits, is not found",
+    async (name) => {
+      platformLoginForTest({ profiles: { dev: { workspaceId: testWorkspaceId } } });
+
+      const result = await runCommand(deleteCommand, [name]);
+
+      expect(result).toMatchObject({ success: false, error: { code: "PROFILE_NOT_FOUND" } });
+    },
+  );
 });
