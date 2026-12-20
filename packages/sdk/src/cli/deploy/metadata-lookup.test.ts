@@ -117,6 +117,25 @@ describe("createMetadataLookupClient", () => {
     ]);
   });
 
+  test("lists by the id label deploy writes when the application id is in uppercase", async () => {
+    const appId = "0191b0f4-1c4e-7d3a-9f2b-8c5a4e6d7b82";
+    const client = mockOperatorClient({
+      listMetadata: { results: [], nextPageToken: "" },
+      getMetadata: { metadata: { labels: {} } },
+    });
+
+    await createMetadataLookupClient({
+      client,
+      workspaceId,
+      owners: [{ kind: "application", name: "billing", id: appId.toUpperCase() }],
+    });
+
+    expect(client.listMetadata.mock.calls.map(([request]) => request.labels)).toEqual([
+      { "sdk-name": "billing" },
+      { "sdk-app-id": `app-${appId}` },
+    ]);
+  });
+
   test("memoizes GetMetadata fallbacks without classifying ListMetadata misses", async () => {
     const client = mockOperatorClient({
       listMetadata: { results: [], nextPageToken: "" },

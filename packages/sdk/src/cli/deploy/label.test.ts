@@ -16,6 +16,7 @@ import { AppConfigSchema } from "#/parser/app-config/schema";
 import {
   addDependencyRecords,
   buildMetaRequest,
+  dependencyLabelWrite,
   hasMatchingSdkVersion,
   isOwnedBy,
   isOwnedByApp,
@@ -23,6 +24,7 @@ import {
   labelRefreshOf,
   resolverTrn,
   resourceTrn,
+  runAppIdsOf,
   tailorDBTypeTrn,
   withExtraLabels,
   withMetadataWriteBatch,
@@ -399,6 +401,48 @@ describe("config metadata against the platform's label rules", () => {
 
     expect(configAccepts(entries)).toBe(true);
     expect(platformAccepts(await labelsFor(entries))).toBe(false);
+  });
+});
+
+describe("an application id written in uppercase", () => {
+  const validator = createValidator({
+    registry: createRegistry(SetMetadataRequestSchema, ...usedTypes(SetMetadataRequestSchema)),
+  });
+  const trn = "trn:v1:workspace:c98794dd-9bf1-480f-a5c9-bf92b3679d42:application:my-app";
+  const id = "0191b0f4-1c4e-7d3a-9f2b-8c5a4e6d7b81";
+  const uppercase = id.toUpperCase();
+
+  test("is an id the config accepts", () => {
+    expect(AppConfigSchema.safeParse({ id: uppercase, name: "my-app" }).success).toBe(true);
+  });
+
+  test("is written as a label the platform accepts", async () => {
+    const { labels } = await buildMetaRequest({ trn, owner: appOwner("my-app", uppercase) });
+
+    expect(labels).toMatchObject({ "sdk-app-id": `app-${id}` });
+    const message = create(SetMetadataRequestSchema, { trn, labels });
+    expect(validator.validate(SetMetadataRequestSchema, message).kind).toBe("valid");
+  });
+
+  test("owns the resources an earlier deploy labelled with the id in lowercase", async () => {
+    const { labels } = await buildMetaRequest({ trn, owner: appOwner("my-app", id) });
+
+    expect(isOwnedBy(labels, appOwner("my-app", uppercase))).toBe(true);
+  });
+
+  test("takes part in the run under the id its dependency records hold", () => {
+    const runAppIds = runAppIdsOf([appOwner("my-app", uppercase), { kind: "workspace" }]);
+    const recordKey = `sdk-depended-by-app-${id}`;
+
+    expect([...runAppIds]).toEqual([id]);
+    expect(
+      dependencyLabelWrite({
+        existingLabels: { [recordKey]: "publish-events" },
+        dependentApps: undefined,
+        runAppIds,
+        pinned: false,
+      }),
+    ).toEqual({ labels: {}, remove: [recordKey] });
   });
 });
 

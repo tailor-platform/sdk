@@ -79,13 +79,13 @@ import {
 } from "./function-registry";
 import { planIdP } from "./idp";
 import {
-  applicationIdOf,
   buildMetaRequest,
   type DeployOwner,
   hasMatchingSdkVersion,
   isOwnedBy,
   labelCountViolation,
   resourceTrn,
+  runAppIdsOf,
   sdkNameLabelKey,
   sdkVersionLabelKey,
   sdkVersionLabelValue,
@@ -515,9 +515,7 @@ function collectDeployRunPlanInputs(
   assertRecordableDependencies(eventSubscriptions, writes);
   return {
     eventSubscriptions,
-    runAppIds: new Set(
-      targets.map((target) => applicationIdOf(target.owner)).filter((id) => id !== undefined),
-    ),
+    runAppIds: runAppIdsOf(targets.map((target) => target.owner)),
     expectedLocalStaticWebsiteNames: collectExpectedLocalStaticWebsiteNames(targets),
     externalAuthIdpConfigNames: collectExternalAuthIdpConfigNames(targets),
     plannedMachineUsers: collectPlannedMachineUsers(targets),

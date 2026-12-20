@@ -125,14 +125,15 @@ export type DeployOwner =
   | { kind: "application"; name: string; id: string | undefined }
   | { kind: "workspace" };
 
-// The metadata label value regex requires a leading lowercase letter, while
-// the auto-generated app id is a plain UUID (which may start with a digit).
-// The `app-` prefix is added at the metadata boundary so the user-facing id
-// in `tailor.config.ts` can stay a plain UUID.
+// The metadata label value regex requires a leading lowercase letter and allows
+// no uppercase one, while the app id is a plain UUID, which may start with a
+// digit and may be written in any letter case. The `app-` prefix and the
+// lowercasing are applied at the metadata boundary so the user-facing id in
+// `tailor.config.ts` can stay a plain UUID.
 const appIdLabelPrefix = "app-";
 
 export function sdkAppIdLabelValue(appId: string): string {
-  return `${appIdLabelPrefix}${appId}`;
+  return `${appIdLabelPrefix}${appId.toLowerCase()}`;
 }
 
 /**
@@ -204,6 +205,20 @@ export function applicationOwner(application: {
  */
 export function applicationIdOf(owner: DeployOwner): string | undefined {
   return owner.kind === "application" ? owner.id : undefined;
+}
+
+/**
+ * The ids of the applications taking part in a run, as dependency records hold them.
+ * @param owners - Owner of each config in the run
+ * @returns Lowercase application ids
+ */
+export function runAppIdsOf(owners: ReadonlyArray<DeployOwner>): Set<string> {
+  return new Set(
+    owners.flatMap((owner) => {
+      const id = applicationIdOf(owner);
+      return id === undefined ? [] : [id.toLowerCase()];
+    }),
+  );
 }
 
 /**
