@@ -301,9 +301,11 @@ export function buildAddNamedImportEdit(options: AddNamedImportEditOptions): Edi
     return namedImports.replace(`{ ${nextSpecTexts.join(", ")} }`);
   }
 
-  const pos = insertionIndex(root, imports, source);
+  // An edit before the root node, which starts after leading whitespace and a BOM, aborts commitEdits.
+  const rootStart = root.range().start.index;
+  const pos = Math.max(insertionIndex(root, imports, source), rootStart);
   const insertedText =
-    pos === 0 || source[pos - 1] === "\n"
+    pos === rootStart || source[pos - 1] === "\n"
       ? `import { ${importName} } from "${moduleName}";\n\n`
       : `\nimport { ${importName} } from "${moduleName}";`;
   return { startPos: pos, endPos: pos, insertedText };

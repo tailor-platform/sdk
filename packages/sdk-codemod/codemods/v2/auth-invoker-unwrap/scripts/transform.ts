@@ -93,6 +93,11 @@ function buildAuthImportRemovalEdit(source: string, importStmt: SgNode): Edit | 
   if (specs.length === 1) {
     const r = importStmt.range();
     let end = r.end.index;
+    let lineEnd = end;
+    while (source[lineEnd] === " " || source[lineEnd] === "\t") lineEnd++;
+    if (lineEnd === source.length || source[lineEnd] === "\n" || source[lineEnd] === "\r") {
+      end = lineEnd;
+    }
     while (end < source.length && (source[end] === "\n" || source[end] === "\r")) end++;
     return {
       startPos: r.start.index,
@@ -303,12 +308,9 @@ export function transformAuthInvoker(
     }
   }
 
-  let result = edits.length === 0 ? source : root.commitEdits(edits);
+  if (edits.length === 0) return null;
 
-  // Normalize: drop the leading blank line that an import removal at the top
-  // of the file leaves behind, and collapse runs of 3+ newlines.
-  result = result.replace(/^[\t ]*\n+/, "").replace(/\n{3,}/g, "\n\n");
-
+  const result = root.commitEdits(edits);
   return result === source ? null : result;
 }
 

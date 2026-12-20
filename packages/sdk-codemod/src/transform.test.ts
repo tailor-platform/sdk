@@ -2,9 +2,13 @@ import * as fs from "node:fs";
 import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { describe, expect, test } from "vitest";
+import unwrapAuthInvoker from "../codemods/v2/auth-invoker-unwrap/scripts/transform";
 import migrateGenerators from "../codemods/v2/define-generators-to-plugins/scripts/transform";
 import normalizePluginExport from "../codemods/v2/plugin-export-name-normalize/scripts/transform";
+import unifyPrincipal from "../codemods/v2/principal-unify/scripts/transform";
 import renameBin from "../codemods/v2/rename-bin/scripts/transform";
+import optInRuntimeGlobals from "../codemods/v2/runtime-globals-opt-in/scripts/transform";
+import { createProject, runOnProject } from "./test-helpers/project";
 import { countChildNodes } from "./test-helpers/sg-node";
 import type { TransformFn } from "./runner";
 
@@ -451,6 +455,31 @@ export function read(plugins: unknown) { return generators; }
     await expect(runFixtureCases("v2/principal-unify")).resolves.toBeUndefined();
   });
 
+  test("v2/principal-unify removes an SDK import without touching blank lines elsewhere", () => {
+    const rest = ["", "export const BODY = `first paragraph", "", "", "second paragraph`;", "", ""];
+    const source = [
+      'import { z } from "zod";',
+      'import { unauthenticatedTailorUser } from "@tailor-platform/sdk";',
+      ...rest,
+      "export const fallback = unauthenticatedTailorUser;",
+      "",
+    ].join("\n");
+    expect(unifyPrincipal(source)).toBe(
+      ['import { z } from "zod";', ...rest, "export const fallback = null;", ""].join("\n"),
+    );
+  });
+
+  test("v2/principal-unify leaves no blank lines where it removed the imports a file starts with", () => {
+    const source = [
+      'import { unauthenticatedTailorUser } from "@tailor-platform/sdk";',
+      'import { unauthenticatedTailorUser as anonymous } from "@tailor-platform/sdk";',
+      "",
+      "export const users = [unauthenticatedTailorUser, anonymous];",
+      "",
+    ].join("\n");
+    expect(unifyPrincipal(source)).toBe("export const users = [null, null];\n");
+  });
+
   test("v2/erd-site-to-plugin transforms correctly", async () => {
     await expect(runFixtureCases("v2/erd-site-to-plugin")).resolves.toBeUndefined();
   });
@@ -479,6 +508,76 @@ export function read(plugins: unknown) { return generators; }
     await expect(runFixtureCases("v2/auth-invoker-unwrap")).resolves.toBeUndefined();
   });
 
+  test("v2/auth-invoker-unwrap leaves a file it migrates nothing in unchanged", () => {
+    const source = "// forwards authInvoker to the platform call\n\n\nexport const x = 1;\n";
+    expect(unwrapAuthInvoker(source, "/project/src/x.ts")).toBeNull();
+  });
+
+  test("v2/auth-invoker-unwrap keeps the blank lines of the code it does not migrate", () => {
+    const rest = [
+      "",
+      "const BODY = `first paragraph",
+      "",
+      "",
+      "second paragraph`;",
+      "",
+      "",
+      "export default createResolver({",
+      '  name: "r",',
+      "  body: () => BODY,",
+    ];
+    const source = [
+      'import { auth } from "../tailor.config";',
+      'import { createResolver } from "@tailor-platform/sdk";',
+      ...rest,
+      '  authInvoker: auth.invoker("kiosk"),',
+      "});",
+      "",
+    ].join("\n");
+    expect(unwrapAuthInvoker(source, "/project/src/r.ts")).toBe(
+      [
+        'import { createResolver } from "@tailor-platform/sdk";',
+        ...rest,
+        '  invoker: "kiosk",',
+        "});",
+        "",
+      ].join("\n"),
+    );
+  });
+
+  test("v2/auth-invoker-unwrap removes the spaces that follow an auth import it removes", () => {
+    const resolver = (invoker: string) =>
+      `export default createResolver({ name: "r", ${invoker} });\n`;
+    const source = `import { auth } from "../tailor.config"; \n\n${resolver('authInvoker: auth.invoker("kiosk")')}`;
+    expect(unwrapAuthInvoker(source, "/project/src/r.ts")).toBe(resolver('invoker: "kiosk"'));
+  });
+
+  test("v2/auth-invoker-call-unwrap leaves the output of v2/workflow-trigger-rename unchanged when run again", async () => {
+    const codemods = ["v2/auth-invoker-call-unwrap", "v2/workflow-trigger-rename"];
+    const body = (call: string) =>
+      [
+        "export async function kick() {",
+        "  const text = `first paragraph",
+        "",
+        "",
+        "second paragraph`;",
+        `  await tailor.workflow.${call};`,
+        "}",
+        "",
+      ].join("\n");
+    const project = createProject({
+      "src/kick.ts": body('triggerWorkflow("wf", { text }, { invoker: "kiosk" })'),
+    });
+
+    await runOnProject(codemods, project);
+    const migrated = body('startWorkflow("wf", { text }, { authInvoker: "kiosk" })');
+    expect(project.read("src/kick.ts")).toBe(migrated);
+
+    const rerun = await runOnProject(codemods, project);
+    expect(rerun.filesModified).toEqual([]);
+    expect(project.read("src/kick.ts")).toBe(migrated);
+  });
+
   test("v2/auth-connection-token-helper transforms correctly", async () => {
     await expect(runFixtureCases("v2/auth-connection-token-helper")).resolves.toBeUndefined();
   });
@@ -494,6 +593,25 @@ export function read(plugins: unknown) { return generators; }
   test("v2/runtime-globals-opt-in transforms correctly", async () => {
     await expect(runFixtureCases("v2/runtime-globals-opt-in")).resolves.toBeUndefined();
   });
+
+  test.each([
+    ["a byte order mark", "\uFEFF"],
+    ["a blank line", "\n"],
+    ["a space", " "],
+  ])(
+    "v2/runtime-globals-opt-in adds the import to a file without imports that starts with %s",
+    (_name, prefix) => {
+      const body = (client: string) =>
+        `export const client = new ${client}({ namespace: "default" });\n`;
+      const migrated = optInRuntimeGlobals(
+        `${prefix}${body("tailor.idp.Client")}`,
+        "/project/src/users.ts",
+      );
+      expect(migrated).toBe(
+        `import { idp } from "@tailor-platform/sdk/runtime";\n\n${body("idp.Client")}`,
+      );
+    },
+  );
 
   test("v2/execute-script-arg transforms correctly", async () => {
     await expect(runFixtureCases("v2/execute-script-arg")).resolves.toBeUndefined();

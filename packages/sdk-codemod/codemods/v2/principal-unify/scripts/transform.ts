@@ -2843,6 +2843,27 @@ export function reviewFindings(
   return findings;
 }
 
+function removedImportPlaceholder(source: string): string {
+  let placeholder = "\0";
+  while (source.includes(placeholder)) placeholder += "\0";
+  return placeholder;
+}
+
+/**
+ * Drop the placeholders of removed import statements, with the blank lines at the top of the
+ * file and the third and later newlines in a row that their removal leaves.
+ */
+function dropRemovedImports(text: string, placeholder: string): string {
+  const removedAtStart = text.startsWith(placeholder);
+  const joined = text.replace(new RegExp(`(?:${placeholder}\\n*)+`, "g"), (run, offset: number) => {
+    let before = 0;
+    while (text[offset - 1 - before] === "\n") before++;
+    const after = run.split("\n").length - 1;
+    return "\n".repeat(Math.max(0, Math.min(after, 2 - before)));
+  });
+  return removedAtStart ? joined.replace(/^[\t ]*\n+/, "") : joined;
+}
+
 /**
  * Migrate user/actor/invoker types and identifiers to the unified TailorPrincipal.
  *
@@ -2933,6 +2954,7 @@ export default function transform(source: string): string | null {
   );
 
   let importRemoved = false;
+  const removedImport = removedImportPlaceholder(source);
   const globalEmittedRenamed = new Set<string>();
   // Populated only with names actually imported from the SDK (canonical or
   // alias). A file with a local `unauthenticatedTailorUser` declaration that
@@ -2947,7 +2969,7 @@ export default function transform(source: string): string | null {
       actorTypeAliasLocalNames,
     );
     if (!touched) continue;
-    edits.push(importStmt.replace(newText));
+    edits.push(importStmt.replace(newText === "" ? removedImport : newText));
     if (newText === "") importRemoved = true;
   }
 
@@ -3145,10 +3167,6 @@ export default function transform(source: string): string | null {
   }
 
   if (edits.length === 0) return null;
-  let result = tree.commitEdits(edits);
-
-  if (importRemoved) {
-    result = result.replace(/^[\t ]*\n+/, "").replace(/\n{3,}/g, "\n\n");
-  }
-  return result;
+  const result = tree.commitEdits(edits);
+  return importRemoved ? dropRemovedImports(result, removedImport) : result;
 }
