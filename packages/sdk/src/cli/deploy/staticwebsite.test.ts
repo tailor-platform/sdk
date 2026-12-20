@@ -742,6 +742,37 @@ describe("planStaticWebsite custom domain transfers", () => {
     );
   });
 
+  test("the site that accepts an offer made in its own workspace does not withdraw it", async () => {
+    const client = createMockClient(
+      [
+        { name: "site-a", label: appName, customDomains: [{ domain: "example.com" }] },
+        { name: "site-b", label: appName },
+      ],
+      [
+        {
+          domain: "example.com",
+          status: CustomDomainTransferStatus.PENDING,
+          targetWorkspaceId: workspaceId,
+          sourceStaticWebsiteName: "site-a",
+        },
+      ],
+    );
+    const app = {
+      name: appName,
+      id: "test-id",
+      staticWebsiteServices: [
+        { name: "site-a", customDomains: [transferTo("example.com", workspaceId)] },
+        { name: "site-b", customDomains: ["example.com"] },
+      ],
+    } as unknown as Application;
+    const result = await planStaticWebsite(createContext(client, app));
+
+    expect(
+      result.customDomainChangeSet.creates.map((add) => add.request.staticWebsiteName),
+    ).toEqual(["site-b"]);
+    expect(result.customDomainTransferChangeSet.deletes).toEqual([]);
+  });
+
   test("an inbound offer is never cancelled by the source lane", async () => {
     const client = createMockClient(site([{ domain: "example.com", sdkManaged: true }]), [
       {

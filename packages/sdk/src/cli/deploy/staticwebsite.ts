@@ -529,7 +529,7 @@ export async function planStaticWebsite(context: PlanContext) {
 
       if (target === undefined) {
         // Reverted to a plain string: withdraw the offer, keep the domain.
-        if (offer) {
+        if (offer?.sourceStaticWebsiteName === name) {
           customDomainTransferChangeSet.deletes.push({
             name: domain,
             staticWebsiteName: name,
