@@ -1183,7 +1183,7 @@ interface RenameQuestion {
   keyOf: (name: string) => string;
   claimed: Set<string>;
   dropped: ReadonlySet<string>;
-  kind: "table" | "field" | "member";
+  kind: "field" | "member";
   record: (newName: string) => void;
 }
 
@@ -1211,10 +1211,36 @@ async function resolveRenames(
   const fieldRenames = [...specs.fieldRenames];
   const typeRenames = [...specs.typeRenames];
   const nestedMemberRenames = [...specs.nestedMemberRenames];
-  const claimedTypes = new Set(
-    typeRenames.flatMap((spec) => [spec.previousTableName, spec.tableName]),
-  );
-  const droppedTypes = new Set(specs.typeDrops.map((spec) => spec.tableName));
+  const typeDrops = [...specs.typeDrops];
+  const settledTables = { typeRenames, typeDrops };
+  const unresolved: UnresolvedRenameCandidate[] = [];
+  let tableCandidates = findTypeRenameCandidates(diff, settledTables);
+  if (chooseRename) {
+    while (tableCandidates[0]) {
+      const { removed, added } = tableCandidates[0];
+      const oldName = removed.tableName;
+      const newName = await chooseRename({
+        label: oldName,
+        oldName,
+        kind: "table",
+        targets: added.map((change) => change.tableName),
+      });
+      if (newName) {
+        typeRenames.push({ previousTableName: oldName, tableName: newName });
+      } else {
+        typeDrops.push({ tableName: oldName });
+      }
+      tableCandidates = findTypeRenameCandidates(diff, settledTables);
+    }
+  } else {
+    for (const { removed, added } of tableCandidates) {
+      unresolved.push({
+        namespace: diff.namespace,
+        label: removed.tableName,
+        targets: added.map((change) => change.tableName),
+      });
+    }
+  }
   const claimedFields = new Set(
     fieldRenames.flatMap((spec) => [
       fieldKey(spec.tableName, spec.previousFieldName),
@@ -1233,22 +1259,7 @@ async function resolveRenames(
   const droppedMembers = new Set(specs.nestedMemberDrops.map((spec) => nestedMemberKey(spec)));
 
   const questions: RenameQuestion[] = [
-    ...findTypeRenameCandidates(diff, specs).map((candidate): RenameQuestion => {
-      const { removed, added } = candidate;
-      return {
-        label: removed.tableName,
-        oldName: removed.tableName,
-        added: added.map((change) => change.tableName),
-        keyOf: (name) => name,
-        claimed: claimedTypes,
-        dropped: droppedTypes,
-        kind: "table",
-        record: (tableName) => {
-          typeRenames.push({ previousTableName: removed.tableName, tableName });
-        },
-      };
-    }),
-    ...findRenameCandidates(diff, specs).map((candidate): RenameQuestion => {
+    ...findRenameCandidates(diff, settledTables).map((candidate): RenameQuestion => {
       const { tableName, removed, added } = candidate;
       return {
         label: fieldKey(tableName, removed.fieldName),
@@ -1290,7 +1301,6 @@ async function resolveRenames(
       availableTargets(question).length > 0,
   );
 
-  const unresolved: UnresolvedRenameCandidate[] = [];
   if (!chooseRename) {
     for (const question of pending) {
       unresolved.push({

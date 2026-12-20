@@ -898,6 +898,27 @@ describe("tailordb migration generate with a foreign key to a renamed table", ()
         { parent: "Client", order: "Purchase", field: "customerId" },
       );
 
+    test("skips the dependent rename prompt after the referenced table rename is declined", async () => {
+      const entry = addBothRenamed();
+      vi.mocked(canPrompt).mockReturnValue(true);
+      vi.mocked(prompt.confirm).mockResolvedValue(true).mockResolvedValueOnce(false);
+      vi.mocked(prompt.text).mockResolvedValue("The old table is no longer needed");
+
+      const result = await runCommand(generateCommand, []);
+
+      expect(result.success).toBe(true);
+      expect(prompt.confirm).toHaveBeenCalledWith({
+        message:
+          "Customer was removed and Client was added with a compatible schema. Was it renamed to Client?",
+        default: true,
+      });
+      expect(prompt.confirm).not.toHaveBeenCalledWith(
+        expect.objectContaining({ message: expect.stringContaining("Order was removed") }),
+      );
+      const diff = loadDiff(path.join(entry.migrationsDir, "0001", "diff.json"));
+      expect(diff.changes.every((change) => !change.kind.endsWith("_renamed"))).toBe(true);
+    });
+
     test("records both renames with a --rename for each", async () => {
       const entry = addBothRenamed();
 
@@ -951,6 +972,27 @@ describe("tailordb migration generate with a foreign key to a renamed table", ()
         { parent: "Person", order: "Order", field: "personId" },
       );
 
+    test("skips the dependent rename prompt after the referenced table rename is declined", async () => {
+      const entry = addFieldRenamed();
+      vi.mocked(canPrompt).mockReturnValue(true);
+      vi.mocked(prompt.confirm).mockResolvedValue(true).mockResolvedValueOnce(false);
+      vi.mocked(prompt.text).mockResolvedValue("The old table is no longer needed");
+
+      const result = await runCommand(generateCommand, []);
+
+      expect(result.success).toBe(true);
+      expect(prompt.confirm).toHaveBeenCalledWith({
+        message:
+          "User was removed and Person was added with a compatible schema. Was it renamed to Person?",
+        default: true,
+      });
+      expect(prompt.confirm).not.toHaveBeenCalledWith(
+        expect.objectContaining({ message: expect.stringContaining("Order.userId was removed") }),
+      );
+      const diff = loadDiff(path.join(entry.migrationsDir, "0001", "diff.json"));
+      expect(diff.changes.every((change) => !change.kind.endsWith("_renamed"))).toBe(true);
+    });
+
     test("records the field rename next to the table rename", async () => {
       const entry = addFieldRenamed();
 
@@ -964,6 +1006,8 @@ describe("tailordb migration generate with a foreign key to a renamed table", ()
 
       expect(result.success).toBe(true);
       const diff = loadDiff(path.join(entry.migrationsDir, "0001", "diff.json"));
+      const script = fs.readFileSync(path.join(entry.migrationsDir, "0001", "migrate.ts"), "utf8");
+      expect(script).toContain('renameOrderPersonId: { dependsOn: ["copyUserToPerson"]');
       expect(diff.changes).toEqual([
         expect.objectContaining({ kind: "table_renamed", previousTableName: "User" }),
         expect.objectContaining({
