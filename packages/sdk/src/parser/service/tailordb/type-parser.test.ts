@@ -50,6 +50,69 @@ describe("parseTypes", () => {
     });
   });
 
+  describe("modifiers on a field cloned into another array shape", () => {
+    test.each([
+      [
+        "serial on an integer field",
+        () => db.int().serial({ start: 1 }).clone({ array: true }),
+        "serial can only be set on non-array integer or string fields",
+      ],
+      [
+        "serial on a string field",
+        () => db.string().serial({ start: 1, format: "ORD_%d" }).clone({ array: true }),
+        "serial can only be set on non-array integer or string fields",
+      ],
+      [
+        "vector",
+        () => db.string().vector().clone({ array: true }),
+        "vector can only be set on non-array string fields",
+      ],
+      [
+        "a scalar default",
+        () => db.string().default("open").clone({ array: true }),
+        "the default of an array field must be an array",
+      ],
+      [
+        "an array default",
+        () => db.string({ array: true }).default(["open"]).clone({ array: false }),
+        "the default of a non-array field cannot be an array",
+      ],
+    ] as const)("rejects %s", (_label, buildField, message) => {
+      const testType = db.table("Test", { value: buildField() });
+
+      expect(() => parseTypes(toSchemaOutputs({ Test: testType }), "test-namespace")).toThrow(
+        `Field "value" on table "Test": ${message}`,
+      );
+    });
+
+    test("rejects a table built from fields picked as arrays", () => {
+      const order = db.table("Order", { number: db.int().serial({ start: 1 }) });
+      const history = db.table("OrderHistory", {
+        ...order.pickFields(["number"], { array: true }),
+      });
+
+      expect(() =>
+        parseTypes(toSchemaOutputs({ OrderHistory: history }), "test-namespace"),
+      ).toThrow(
+        'Field "number" on table "OrderHistory": serial can only be set on non-array integer or string fields',
+      );
+    });
+
+    test("allows a default whose shape matches the field", () => {
+      const testType = db.table("Test", {
+        status: db.string().default("open"),
+        tags: db.string({ array: true }).default(["new"]),
+        kept: db.string({ array: true }).default(["new"]).clone({ array: true }),
+      });
+
+      const result = parseTypes(toSchemaOutputs({ Test: testType }), "test-namespace");
+
+      expect(result.Test!.fields.status!.config.default).toBe("open");
+      expect(result.Test!.fields.tags!.config.default).toEqual(["new"]);
+      expect(result.Test!.fields.kept!.config.default).toEqual(["new"]);
+    });
+  });
+
   describe("nested type field validation", () => {
     test.each(["index", "unique"] as const)("rejects %s on a nested type field", (modifier) => {
       const testType = db.table("Test", {

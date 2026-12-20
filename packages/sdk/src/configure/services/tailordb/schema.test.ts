@@ -326,6 +326,13 @@ describe("TailorDBField type error message tests", () => {
     expectTypeOf(db.string({ optional: true }).default).toEqualTypeOf<
       TypeLevelError<"default cannot be set on optional fields">
     >();
+
+    expectTypeOf(db.string().default("hello").serial).toEqualTypeOf<
+      TypeLevelError<"serial cannot be set on fields with a default">
+    >();
+    expectTypeOf(db.int().default(1).serial).toEqualTypeOf<
+      TypeLevelError<"serial cannot be set on fields with a default">
+    >();
   });
 
   test("field types stay assignable when a module helper erases fields via an unresolved generic", () => {
@@ -1879,6 +1886,20 @@ describe("TailorDBField clone tests", () => {
 
     expectTypeOf<output<(typeof picked)["role"]>>().toEqualTypeOf<("admin" | "member")[]>();
     expectTypeOf<output<(typeof picked)["profile"]>>().toEqualTypeOf<{ name: string }[] | null>();
+  });
+
+  test("pickFields with options keeps the declared fields of an object field", () => {
+    const Shop = db.table("Shop", {
+      address: db.object({ city: db.string(), zip: db.string() }),
+    });
+
+    const picked = Shop.pickFields(["address"], { optional: true });
+
+    expectTypeOf(picked.address.fields).toEqualTypeOf(
+      Shop.fields.address.clone({ optional: true }).fields,
+    );
+    expectTypeOf<keyof typeof picked.address.fields>().toEqualTypeOf<"city" | "zip">();
+    expect(Object.keys(picked.address.fields)).toEqual(["city", "zip"]);
   });
 
   test("pickFields throws a clear error for a field that doesn't exist on the table yet", () => {

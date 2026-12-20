@@ -20,28 +20,45 @@ import type {
 import type { EffectiveDateDefault } from "#/runtime/types";
 import type { TailorDBTypeRaw as TailorDBTypeSchemaOutput } from "#/types/tailordb.generated";
 
-function assertNoUnsupportedUniqueOrIndex(
+function unsupportedModifierReason(
+  fieldConfig: OperatorFieldConfig,
+  insideArray: boolean,
+): string | undefined {
+  for (const modifier of ["unique", "index"] as const) {
+    if (!fieldConfig[modifier]) continue;
+    if (fieldConfig.array) return `${modifier} cannot be set on array fields`;
+    if (fieldConfig.type === "nested") return `${modifier} cannot be set on nested type fields`;
+    if (insideArray) return `${modifier} cannot be set on a field inside an array of objects`;
+  }
+  if (fieldConfig.array && fieldConfig.serial) {
+    return "serial can only be set on non-array integer or string fields";
+  }
+  if (fieldConfig.array && fieldConfig.vector) {
+    return "vector can only be set on non-array string fields";
+  }
+  if (fieldConfig.default !== undefined) {
+    const arrayDefault = Array.isArray(fieldConfig.default);
+    if (fieldConfig.array && !arrayDefault) return "the default of an array field must be an array";
+    if (!fieldConfig.array && arrayDefault) {
+      return "the default of a non-array field cannot be an array";
+    }
+  }
+  return undefined;
+}
+
+function assertNoUnsupportedModifiers(
   fieldConfig: OperatorFieldConfig,
   path: readonly string[],
   tableName: string,
   insideArray = false,
 ): void {
-  for (const modifier of ["unique", "index"] as const) {
-    if (!fieldConfig[modifier]) continue;
-    const reason = fieldConfig.array
-      ? `${modifier} cannot be set on array fields`
-      : fieldConfig.type === "nested"
-        ? `${modifier} cannot be set on nested type fields`
-        : insideArray
-          ? `${modifier} cannot be set on a field inside an array of objects`
-          : undefined;
-    if (reason) {
-      throw new Error(`Field "${path.join(".")}" on table "${tableName}": ${reason}`);
-    }
+  const reason = unsupportedModifierReason(fieldConfig, insideArray);
+  if (reason) {
+    throw new Error(`Field "${path.join(".")}" on table "${tableName}": ${reason}`);
   }
   const underArray = insideArray || fieldConfig.array === true;
   for (const [memberName, member] of Object.entries(fieldConfig.fields ?? {})) {
-    assertNoUnsupportedUniqueOrIndex(member, [...path, memberName], tableName, underArray);
+    assertNoUnsupportedModifiers(member, [...path, memberName], tableName, underArray);
   }
 }
 
@@ -120,7 +137,7 @@ function parseTailorDBType(
 
     fieldConfig = applyNestedRelationMetadata(fieldConfig, context);
 
-    assertNoUnsupportedUniqueOrIndex(fieldConfig, [fieldName], type.name);
+    assertNoUnsupportedModifiers(fieldConfig, [fieldName], type.name);
 
     const parsedField: ParsedField = { name: fieldName, config: fieldConfig };
 

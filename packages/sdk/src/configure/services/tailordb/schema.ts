@@ -498,15 +498,17 @@ type DBFieldSerialMethod<
       ? TypeLevelError<".serial() has already been set">
       : Defined extends { serial: false }
         ? TypeLevelError<"serial cannot be set after hooks">
-        : IsAny<Output> extends true
-          ? Defined extends { type: "integer" | "string"; array: false }
-            ? DBFieldSerialFn<Defined, Output, Nested>
-            : TypeLevelError<"serial can only be set on non-array integer or string fields">
-          : null extends Output
-            ? TypeLevelError<"serial can only be set on non-array integer or string fields">
-            : Defined extends { type: "integer" | "string"; array: false }
+        : Defined extends { default: unknown }
+          ? TypeLevelError<"serial cannot be set on fields with a default">
+          : IsAny<Output> extends true
+            ? Defined extends { type: "integer" | "string"; array: false }
               ? DBFieldSerialFn<Defined, Output, Nested>
-              : TypeLevelError<"serial can only be set on non-array integer or string fields">;
+              : TypeLevelError<"serial can only be set on non-array integer or string fields">
+            : null extends Output
+              ? TypeLevelError<"serial can only be set on non-array integer or string fields">
+              : Defined extends { type: "integer" | "string"; array: false }
+                ? DBFieldSerialFn<Defined, Output, Nested>
+                : TypeLevelError<"serial can only be set on non-array integer or string fields">;
 type DBFieldDefaultFn<
   Defined extends DefinedDBFieldMetadata,
   Output,
@@ -747,8 +749,8 @@ export interface TailorDBType<
     keys: K[],
     options: Opt & DBFieldsCloneOptionsGuard<Fields, K, Opt>,
   ): {
-    [P in K]: Fields[P] extends TailorDBField<infer D, infer O>
-      ? TailorDBField<WithDBFieldCloneOptions<D, Opt>, DBFieldCloneOutput<O, Opt>>
+    [P in K]: Fields[P] extends TailorDBField<infer D, infer O, infer N>
+      ? TailorDBField<WithDBFieldCloneOptions<D, Opt>, DBFieldCloneOutput<O, Opt>, N>
       : never;
   };
   omitFields<K extends keyof Fields>(keys: K[]): Omit<Fields, K>;
@@ -1322,8 +1324,8 @@ function createTailorDBType<
     keys: K[],
     options: Opt & DBFieldsCloneOptionsGuard<Fields, K, Opt>,
   ): {
-    [P in K]: Fields[P] extends TailorDBField<infer D, infer O>
-      ? TailorDBField<WithDBFieldCloneOptions<D, Opt>, DBFieldCloneOutput<O, Opt>>
+    [P in K]: Fields[P] extends TailorDBField<infer D, infer O, infer N>
+      ? TailorDBField<WithDBFieldCloneOptions<D, Opt>, DBFieldCloneOutput<O, Opt>, N>
       : never;
   };
   function pickFields(

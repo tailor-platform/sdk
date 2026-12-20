@@ -261,6 +261,21 @@ describe("parseFieldConfig nested inner field restrictions", () => {
 });
 
 describe("parseFieldConfig serial", () => {
+  test("throws when a serial field also has a default", () => {
+    const field = {
+      type: "integer" as const,
+      fields: {},
+      rawRelation: undefined,
+      metadata: { default: 1, serial: { start: 1000 } },
+    };
+
+    expect(() =>
+      parseFieldConfig(field as never, { tableName: "Invoice", fieldPath: ["number"] }),
+    ).toThrow(
+      'Field "number" on table "Invoice": .default() cannot be used together with .serial()',
+    );
+  });
+
   test("carries gapless from the serial definition", () => {
     const type = db.table("Invoice", {
       number: db.int().serial({ start: 1, gapless: true }),

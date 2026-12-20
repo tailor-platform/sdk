@@ -299,6 +299,12 @@ export function parseFieldConfig(
     );
   }
 
+  if (metadata.default !== undefined && metadata.serial) {
+    throw new Error(
+      `${formatFieldLocation(context)}.default() cannot be used together with .serial()`,
+    );
+  }
+
   if (fieldType === "enum" && (metadata.allowedValues ?? []).length === 0) {
     throw new Error(
       `${formatFieldLocation(context)}enum fields must define at least one allowed value`,
