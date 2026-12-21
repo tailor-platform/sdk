@@ -7,6 +7,38 @@ minimumReleaseAgeStrict: true
 minimumReleaseAgeIgnoreMissingTime: false
 minimumReleaseAgeExclude:
   - "@tailor-platform/*"
+  # Renovate security update: postcss@8.5.23
+  - postcss@8.5.23
+  # Renovate security update: brace-expansion@5.0.9 || 5.0.10 || 5.0.11 || 5.0.12
+  - brace-expansion@5.0.9 || 5.0.10 || 5.0.11 || 5.0.12
+  # Renovate security update: nanoid@3.3.18
+  - nanoid@3.3.18
+  # Renovate security update: vitest@4.1.11
+  - vitest@4.1.11
+  # Renovate security update: @vitest/mocker@4.1.11 || 4.1.12
+  - '@vitest/mocker@4.1.11 || 4.1.12'
+  # Renovate security update: smol-toml@1.7.1 || 1.8.1
+  - smol-toml@1.7.1 || 1.8.1
+  # Renovate security update: source-map-js@1.2.2
+  - source-map-js@1.2.2
+  # Renovate security update: tinypool@2.1.1 || 2.1.2
+  - tinypool@2.1.1 || 2.1.2
+  # Renovate security update: shell-quote@1.11.0
+  - shell-quote@1.11.0
+  # Renovate security update: vite@8.1.6 || 8.1.7
+  - vite@8.1.6 || 8.1.7
+  # Renovate security update: launch-editor@2.14.2
+  - launch-editor@2.14.2
+  # Renovate security update: zod@4.6.6
+  - zod@4.6.6
+  # Renovate security update: minimatch@11.0.1 || 11.0.8
+  - minimatch@11.0.1 || 11.0.8
+  # Renovate security update: glob@13.0.7 || 14.0.6
+  - glob@13.0.7 || 14.0.6
+  # Renovate security update: cross-spawn@7.1.0 || 7.1.1
+  - cross-spawn@7.1.0 || 7.1.1
+  # Renovate security update: semver@7.8.6
+  - semver@7.8.6
 
 blockExoticSubdeps: true
 trustPolicy: no-downgrade
@@ -38,6 +70,10 @@ allowBuilds:
 
 overrides:
   esbuild@>=0.17.0 <0.28.1: 0.28.1
+  glob@>=13.0.5 <=14.0.5: ^14.0.6
+  minimatch@>=7.0.0 <11.0.1: ^11.0.1
+  minimatch@>=7.4.0 <=11.0.7: ^11.0.8
+  tinypool@<2.1.2: ^2.1.2
 
 peerDependencyRules:
   allowedVersions:
