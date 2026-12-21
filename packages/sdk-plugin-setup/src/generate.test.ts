@@ -82,9 +82,47 @@ const previewBase = {
   region: "us-west",
 } as const;
 
+const PACKAGE_ROOT = path.resolve(import.meta.dirname, "..");
+
+function builtSdkVersion(): string {
+  const sdk = path.join(PACKAGE_ROOT, "node_modules/@tailor-platform/sdk");
+  if (!fs.existsSync(path.join(sdk, "dist"))) {
+    throw new Error(
+      "@tailor-platform/sdk is not built. Run `pnpm --filter @tailor-platform/sdk build` first.",
+    );
+  }
+  return (
+    JSON.parse(fs.readFileSync(path.join(sdk, "package.json"), "utf-8")) as { version: string }
+  ).version;
+}
+
 type GeneratedWorkflow = {
   jobs: Record<string, { if?: string; steps: Array<Record<string, unknown>> }>;
 };
+
+function erdBuildNodeHeredoc(command: string): string {
+  const { content } = renderBranchWorkflow({
+    ...branchBase,
+    erdPreview: { namespaces: ["tailordb"] },
+  });
+  const run = String(
+    (parseYAML(content) as GeneratedWorkflow).jobs["tailor-erd-preview"]?.steps.find(
+      (step) => step.id === "tailor-build-erd-preview",
+    )?.run,
+  );
+  return run.split(`${command} <<'NODE'\n`)[1]?.split("\nNODE\n")[0] ?? "";
+}
+
+const TAILOR_CLI_BIN_RESOLVER = erdBuildNodeHeredoc("run_head_node -");
+
+function resolveTailorCliBin(githubWorkspace: string, appDir: string): string {
+  return execFileSync(process.execPath, ["-"], {
+    input: TAILOR_CLI_BIN_RESOLVER,
+    env: { GITHUB_WORKSPACE: githubWorkspace, APP_DIR: appDir },
+    encoding: "utf-8",
+    stdio: "pipe",
+  });
+}
 
 // Evaluates each `${{ }}` of a generated value for the given `github` context.
 const expandExpressions = (template: string, github: unknown): string =>
@@ -514,11 +552,22 @@ describe("renderBranchWorkflow", () => {
     expect(restoreStep).toContain("package-manager: pnpm");
   });
 
-  test("runs ERD base export through the base package loader and head SDK bin", () => {
+  test("runs ERD base export through the base package loader, with the head SDK's tailor bin", () => {
     const { content } = renderBranchWorkflow({
       ...branchBase,
       erdPreview: { namespaces: ["tailordb"] },
     });
+    const sdkVersion = builtSdkVersion();
+    using tmp = tempDir("erd-cli-bin-");
+    const headCliRunner = path.join(tmp.dir, "run-head-cli.mjs");
+    fs.writeFileSync(headCliRunner, erdBuildNodeHeredoc('cat > "$head_cli_runner"'));
+    const tailorCliBin = resolveTailorCliBin(PACKAGE_ROOT, ".");
+    const version = execFileSync(process.execPath, [headCliRunner, "--version"], {
+      env: { PATH: process.env.PATH, TAILOR_CLI_BIN: tailorCliBin, TAILOR_CLI_CWD: tmp.dir },
+      encoding: "utf-8",
+    });
+
+    expect(version.trim()).toBe(sdkVersion);
     const start = content.indexOf("id: tailor-build-erd-preview");
     const end = content.indexOf("id: tailor-upload-erd-viewer");
     const buildStep = content.slice(start, end);
@@ -539,6 +588,32 @@ describe("renderBranchWorkflow", () => {
     expect(buildStep).toContain('cd "$command_cwd"');
     expect(buildStep).toContain(
       'run_base_tailor_cli_bin "$GITHUB_WORKSPACE/.tailor-erd-base/$BASE_APP_DIR" tailordb erd export --config "$base_config"',
+    );
+  });
+
+  test("takes the tailor bin of the app directory's SDK before the repository root's, and names the SDK when neither has it", () => {
+    using tmp = tempDir("erd-cli-bin-");
+    const fakeSdk = (dir: string, tailorBin: string) => {
+      const sdk = path.join(tmp.dir, dir, "node_modules/@tailor-platform/sdk");
+      fs.mkdirSync(sdk, { recursive: true });
+      fs.writeFileSync(
+        path.join(sdk, "package.json"),
+        JSON.stringify({
+          name: "@tailor-platform/sdk",
+          exports: { "./cli": "./cli.js" },
+          bin: { tailor: tailorBin },
+        }),
+      );
+      fs.writeFileSync(path.join(sdk, "cli.js"), "");
+      return sdk;
+    };
+    const appSdk = fakeSdk("apps/api", "./app-bin.mjs");
+    fakeSdk(".", "./root-bin.mjs");
+
+    expect(resolveTailorCliBin(tmp.dir, "apps/api")).toBe(path.join(appSdk, "app-bin.mjs"));
+    using empty = tempDir("erd-cli-bin-");
+    expect(() => resolveTailorCliBin(empty.dir, "apps/api")).toThrow(
+      /Cannot find module '@tailor-platform\/sdk\/cli'/,
     );
   });
 

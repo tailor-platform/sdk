@@ -401,6 +401,7 @@ jobs:
 
           tailor_cli_bin="$(
             run_head_node - <<'NODE'
+          const fs = require("node:fs");
           const path = require("node:path");
           const { createRequire } = require("node:module");
           const appDir = process.env.APP_DIR || ".";
@@ -409,25 +410,28 @@ jobs:
             throw new Error("GITHUB_WORKSPACE is required.");
           }
 
+          let sdkCli;
           let lastError;
           for (const manifestPath of [
             path.join(githubWorkspace, appDir, "package.json"),
             path.join(githubWorkspace, "package.json"),
           ]) {
             try {
-              const requireFromManifest = createRequire(manifestPath);
-              process.stdout.write(
-                path.join(
-                  path.dirname(requireFromManifest.resolve("@tailor-platform/sdk/cli")),
-                  "index.mjs",
-                ),
-              );
-              process.exit(0);
+              sdkCli = createRequire(manifestPath).resolve("@tailor-platform/sdk/cli");
+              break;
             } catch (error) {
               lastError = error;
             }
           }
-          throw lastError || new Error("Failed to resolve @tailor-platform/sdk/cli.");
+          if (!sdkCli) {
+            throw lastError;
+          }
+          let sdkRoot = path.dirname(sdkCli);
+          while (!fs.existsSync(path.join(sdkRoot, "package.json"))) {
+            sdkRoot = path.dirname(sdkRoot);
+          }
+          const { bin } = JSON.parse(fs.readFileSync(path.join(sdkRoot, "package.json"), "utf8"));
+          process.stdout.write(path.join(sdkRoot, bin.tailor));
           NODE
           )"
 
