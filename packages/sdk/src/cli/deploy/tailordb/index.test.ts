@@ -1795,6 +1795,47 @@ describe("planTailorDB (service level)", () => {
         });
       });
 
+      test("names the deploy's workspace, profile, and config in the recovery a skip gets once the earlier run is gone", async () => {
+        using _stderr = captureStderr();
+        fs.writeFileSync(
+          path.join(migrationsDir, "0001", "migrate.ts"),
+          "export const steps = { backfill: { run: async () => {} }, recompute: { run: async () => {} } };\n",
+        );
+        const configPath = path.join(migrationsDir, "tailor.config.ts");
+
+        const error = await planTailorDB({
+          client: createMockClient([], {
+            getMetadata: {
+              metadata: {
+                labels: { "sdk-migration": "m0000", "sdk-migration-in-progress": "m0001" },
+              },
+            },
+            listWorkflowExecutions: () => Promise.reject(new ConnectError("gone", Code.NotFound)),
+          }),
+          workspaceId,
+          application: {
+            ...createMockApplication([createMockTailorDBService("test-tailordb")]),
+            authServices: [{ name: "auth", machineUsers: { migrator: {} } }],
+          } as unknown as Application,
+          applications: [],
+          owner: { kind: "application", name: appName, id: undefined },
+          forRemoval: false,
+          config: {
+            path: configPath,
+            name: appName,
+            db: { "test-tailordb": { migration: { directory: "." } } },
+          } as unknown as LoadedConfig,
+          noSchemaCheck: true,
+          migrationRecoveryProfile: "staging",
+          migrationSkipSteps: new Map([["test-tailordb", ["backfill"]]]),
+        }).catch((rejection: unknown) => rejection);
+
+        expect(error).toMatchObject({ code: "MIGRATION_SKIP_STEPS_INVALID" });
+        expect((error as { suggestion?: string }).suggestion).toContain(
+          `then run \`tailor tailordb migration resolve --complete --namespace test-tailordb --config=${path.relative(process.cwd(), configPath)} --workspace-id=${workspaceId} --profile=staging\` instead of deploying.`,
+        );
+      });
+
       test("stops before applying a migration that became pending after planning", async () => {
         using _stderr = captureStderr();
         const result = await planWithScript({

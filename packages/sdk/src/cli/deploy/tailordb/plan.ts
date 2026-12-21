@@ -19,6 +19,7 @@ import { byName } from "#/cli/platform/apply-concurrency";
 import { fetchAllTolerant, type OperatorClient } from "#/cli/platform/client";
 import { getNamespacesWithMigrations } from "#/cli/tailordb/migrate/config";
 import { captureMigrationFileState } from "#/cli/tailordb/migrate/file-state";
+import { migrationCommandContext } from "#/cli/tailordb/migrate/hints";
 import { getTablesDeletedAfterCheckpoint } from "#/cli/tailordb/migrate/pre-migration-schema";
 import {
   toTailorDBDeployInput,
@@ -232,6 +233,11 @@ export async function planTailorDB(context: PlanContext) {
       ),
       pendingMigrations: detected.pendingMigrations,
       inProgressByNamespace: detected.inProgressMigrations,
+      commandContext: migrationCommandContext({
+        workspaceId,
+        profile: migrationRecoveryProfile,
+        configPath: config.path,
+      }),
       source: context,
     });
     logMigrationPlanNotices(detected);

@@ -97,6 +97,7 @@ import {
   executeMigrationAsWorkflow,
   executeMigrationStepsAsWorkflow,
   formatMigrationExecutionsHint,
+  keepStepsFromRunningAgainAdvice,
   migrationStepRunnerName,
   migrationWorkflowResourceName,
   removeMigrationWorkflowResources,
@@ -931,12 +932,18 @@ function canceledRunAdvice(namespace: string, completedSteps: readonly string[])
     : "The run was canceled, so the next deploy runs every step again; each step must be safe to run twice.";
 }
 
+/** What a steps run left, as the error reporting a partially applied migration describes it. */
+interface PartialApplication extends Pick<
+  MigrationStepsWorkflowResult,
+  "completedSteps" | "failedSteps" | "executionId" | "runEnded" | "canceled"
+> {
+  /** Whether this deploy removed the earlier run and stopped before a new one started. */
+  earlierRunRemoved?: boolean | undefined;
+}
+
 function partiallyAppliedError(
   migration: PendingMigration,
-  result: Pick<
-    MigrationStepsWorkflowResult,
-    "completedSteps" | "failedSteps" | "executionId" | "runEnded" | "canceled"
-  >,
+  result: PartialApplication,
   cause: unknown,
   options: Pick<MigrationExecutionOptions, "maintenanceMode" | "commandContext">,
 ): Error {
@@ -946,21 +953,29 @@ function partiallyAppliedError(
     result.completedSteps.length > 0
       ? ` after ${result.completedSteps.join(", ")} completed`
       : " after some steps may have completed";
+  const ownSuggestion = isCLIError(cause) ? cause.suggestion : undefined;
   return CLIError({
     code: "MIGRATION_PARTIALLY_APPLIED",
     message: `Migration ${migrationLabel} failed${failed}${completed}: ${
       cause instanceof Error ? cause.message : String(cause)
     }`,
     suggestion: withMaintenanceModeNote(
-      isCLIError(cause) && cause.suggestion
-        ? cause.suggestion
-        : isDeployAbortReason(cause)
-          ? `This deploy stopped before running the steps. Deploy again to run them; ${COMPLETED_STEPS_ON_RESUME}.`
-          : result.canceled
-            ? canceledRunAdvice(migration.namespace, result.completedSteps)
-            : result.runEnded === false
-              ? `Run ${formatMigrationExecutionsHint(migration.namespace, migration.number, options.commandContext)} until its execution has finished, then deploy again; ${COMPLETED_STEPS_ON_RESUME}.`
-              : `Fix the failing step in migrate.ts and deploy again; ${COMPLETED_STEPS_ON_RESUME}.`,
+      result.earlierRunRemoved
+        ? [
+            ownSuggestion,
+            "This deploy stopped after it removed what was left of the migration's earlier run and before it started a new one, so the next deploy runs every step again, including any that already succeeded, and cannot skip any.",
+            keepStepsFromRunningAgainAdvice(migration.namespace, options.commandContext),
+          ]
+            .filter(Boolean)
+            .join(" ")
+        : ownSuggestion ||
+            (isDeployAbortReason(cause)
+              ? `This deploy stopped before running the steps. Deploy again to run them; ${COMPLETED_STEPS_ON_RESUME}.`
+              : result.canceled
+                ? canceledRunAdvice(migration.namespace, result.completedSteps)
+                : result.runEnded === false
+                  ? `Run ${formatMigrationExecutionsHint(migration.namespace, migration.number, options.commandContext)} until its execution has finished, then deploy again; ${COMPLETED_STEPS_ON_RESUME}.`
+                  : `Fix the failing step in migrate.ts and deploy again; ${COMPLETED_STEPS_ON_RESUME}.`),
       migration.namespace,
       options.maintenanceMode,
     ),
@@ -1233,6 +1248,7 @@ async function executeStepsMigration(
   const notify = notifyOf(migration);
   let mayBeRecorded = inProgress !== undefined;
   let started = inProgress !== undefined;
+  let earlierRunRemoved = false;
   let result: MigrationStepsWorkflowResult;
   try {
     result = await executeMigrationStepsAsWorkflow({
@@ -1256,8 +1272,12 @@ async function executeStepsMigration(
           kind: "steps",
         });
       },
+      onRemovingLeftovers: () => {
+        earlierRunRemoved = true;
+      },
       onExecutionStarted: async (executionId) => {
         started = true;
+        earlierRunRemoved = false;
         await writeMigrationInProgress(client, workspaceId, migration.namespace, {
           number: migration.number,
           executionId,
@@ -1277,7 +1297,7 @@ async function executeStepsMigration(
     if (started || anotherRunActive) {
       throw partiallyAppliedError(
         migration,
-        { completedSteps: [], failedSteps: [] },
+        { completedSteps: [], failedSteps: [], earlierRunRemoved },
         error,
         options,
       );

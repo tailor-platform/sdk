@@ -308,6 +308,17 @@ export async function listAllTemporaryWorkflowExecutions(
   });
 }
 
+/** Leftovers {@link reclaimTemporaryWorkflow} removes. */
+export interface ReclaimTemporaryWorkflowParams extends Omit<
+  TeardownTemporaryWorkflowParams,
+  "workflowId"
+> {
+  /** Stops the reclaim before it removes anything, rejecting with the signal's reason. */
+  signal?: AbortSignal | undefined;
+  /** Called once the workflow has been looked up, before anything is removed. */
+  onRemoving?: (() => void) | undefined;
+}
+
 /**
  * Remove any leftovers from an earlier interrupted run under the same name.
  *
@@ -317,11 +328,18 @@ export async function listAllTemporaryWorkflowExecutions(
  * @param params - Resources to remove
  */
 export async function reclaimTemporaryWorkflow(
-  params: Omit<TeardownTemporaryWorkflowParams, "workflowId">,
+  params: ReclaimTemporaryWorkflowParams,
 ): Promise<void> {
-  const workflowId = await findTemporaryWorkflowId(params.client, params.workspaceId, params.name);
+  const { signal, onRemoving, ...removal } = params;
+  const workflowId = await findTemporaryWorkflowId(
+    removal.client,
+    removal.workspaceId,
+    removal.name,
+  );
+  signal?.throwIfAborted();
+  onRemoving?.();
   // A removal given up on can still land after the create that follows and remove the new resource.
-  await removeTemporaryResources({ ...params, workflowId }, "waitForAnswer");
+  await removeTemporaryResources({ ...removal, workflowId }, "waitForAnswer");
 }
 
 export interface CreateTemporaryWorkflowParams extends TemporaryResourceOwner {

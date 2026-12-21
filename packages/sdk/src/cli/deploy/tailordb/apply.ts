@@ -347,6 +347,7 @@ async function validateTailorDBMigrationState(
     ),
     pendingMigrations: validation.pendingMigrations,
     inProgressByNamespace: validation.inProgressMigrations,
+    commandContext: deployCommandContext(context),
   });
   return {
     ...validation,

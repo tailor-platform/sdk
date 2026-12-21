@@ -1019,7 +1019,7 @@ export const cliErrorCodes = {
   },
   MIGRATION_SKIP_STEPS_INVALID: {
     description:
-      "a `--migration-skip-steps` entry of `tailor deploy` or `tailor tailordb migration validate` names a namespace that the config does not define or that has no partially applied multi-step migration, or a step that is not in the migration, that has no earlier run, or that did not succeed in the earlier run. `error.context.namespace` names the namespace.",
+      "a `--migration-skip-steps` entry of `tailor deploy` or `tailor tailordb migration validate` names a namespace that the config does not define or that has no partially applied multi-step migration, or a step that is not in the migration, whose migration's earlier run is no longer available, or that did not succeed in the earlier run. `error.context.namespace` names the namespace.",
     beta: true,
   },
   MIGRATION_SKIP_STEPS_UNVERIFIED: {

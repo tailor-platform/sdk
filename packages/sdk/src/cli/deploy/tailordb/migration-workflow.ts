@@ -52,6 +52,7 @@ import type { OperatorClient } from "#/cli/platform/client";
 import type {
   CreatedTemporaryWorkflow,
   PollExecutionOptions,
+  ReclaimTemporaryWorkflowParams,
 } from "#/cli/workflow/temporary-workflow";
 import type { AuthInvoker } from "@tailor-platform/tailor-proto/auth_resource_pb";
 import type {
@@ -206,6 +207,7 @@ async function reclaimLeftovers(
   workspaceId: string,
   name: string,
   jobFunctionNames: readonly string[] = [name],
+  removal: Pick<ReclaimTemporaryWorkflowParams, "signal" | "onRemoving"> = {},
 ): Promise<void> {
   await reclaimTemporaryWorkflow({
     client,
@@ -214,6 +216,7 @@ async function reclaimLeftovers(
     jobFunctionNames,
     subject: MIGRATION_SUBJECT,
     leftoverNote: MIGRATION_LEFTOVER_NOTE,
+    ...removal,
   });
 }
 
@@ -749,6 +752,8 @@ export interface MigrationStepsWorkflowOptions extends LongRunningMigrationOptio
   notify: (level: "info" | "warn", message: string, suggestion?: string) => void;
   /** Called while waiting, with the number of steps that have completed. */
   onStepsCompleted?: ((completedSteps: number, totalSteps: number) => void) | undefined;
+  /** Called once the workflow an earlier run left has been looked up, before it is removed. */
+  onRemovingLeftovers?: (() => void) | undefined;
 }
 
 export interface MigrationStepsWorkflowResult {
@@ -850,7 +855,7 @@ type SkipRejection = "unknown_step" | "no_earlier_run" | "not_succeeded" | "unve
 
 const SKIP_REJECTION_REASONS: Record<SkipRejection, string> = {
   unknown_step: "is not a step of this migration",
-  no_earlier_run: "has no earlier run to have succeeded in",
+  no_earlier_run: "cannot be checked because the migration's earlier run is no longer available",
   not_succeeded: "did not succeed in the earlier run",
   unverified: "could not be verified because the earlier run's step results could not be read",
 };
@@ -862,10 +867,12 @@ export interface SkippableStepsOptions {
   migrationNumber: number;
   /** Step names of the migration, in execution order. */
   order: readonly string[];
-  /** What an earlier deploy recorded for this migration, if anything. */
-  inProgress: { executionId?: string | undefined } | undefined;
+  /** What an earlier deploy recorded for this migration. */
+  inProgress: { executionId?: string | undefined };
   /** Steps the caller asked to skip. */
   requested: readonly string[];
+  /** Config and workspace selection of the run, kept in the commands its errors suggest. */
+  commandContext: MigrationCommandContext;
 }
 
 function skipSuggestion(succeededSteps: readonly string[], order: readonly string[]): string {
@@ -880,6 +887,23 @@ function skipSuggestion(succeededSteps: readonly string[], order: readonly strin
 }
 
 /**
+ * Say how to keep the steps of a migration in progress from running again when its earlier run is
+ * gone, so the next deploy runs every step again.
+ * @param namespace - TailorDB namespace
+ * @param context - Config and workspace selection of the current run
+ * @returns The advice, as one sentence
+ */
+export function keepStepsFromRunningAgainAdvice(
+  namespace: string,
+  context: MigrationCommandContext,
+): string {
+  return (
+    "To keep a step that is not safe to run twice from running again, apply what the steps that have not completed do yourself (for example with `tailor query --engine sql`), " +
+    `then run ${formatMigrationResolveHint("complete", namespace, context)} instead of deploying.`
+  );
+}
+
+/**
  * Reject a request to skip steps that did not succeed in the migration's
  * earlier run, before anything of the migration runs.
  * @param options - The requested steps and where the earlier run is recorded
@@ -887,9 +911,7 @@ function skipSuggestion(succeededSteps: readonly string[], order: readonly strin
 export async function assertSkippableSteps(options: SkippableStepsOptions): Promise<void> {
   const { client, workspaceId, namespace, migrationNumber, order, inProgress, requested } = options;
   const name = migrationWorkflowResourceName(namespace, migrationNumber);
-  const execution = inProgress
-    ? await findRecordedExecution(client, workspaceId, name, inProgress.executionId)
-    : undefined;
+  const execution = await findRecordedExecution(client, workspaceId, name, inProgress.executionId);
   const { steps: succeededSteps, unreadable } = execution
     ? await readSucceededStepNames(client, workspaceId, execution, migrationStepRunnerName(name))
     : { steps: [], unreadable: 0 };
@@ -916,7 +938,10 @@ export async function assertSkippableSteps(options: SkippableStepsOptions): Prom
       ".",
     suggestion: onlyUnverified
       ? "Run the command again to retry reading the earlier run; if it keeps failing, check connectivity to the platform."
-      : skipSuggestion(succeededSteps, order),
+      : execution
+        ? skipSuggestion(succeededSteps, order)
+        : `Remove this migration's entries from ${MIGRATION_SKIP_STEPS_OPTION}: the next deploy runs every step again. ` +
+          keepStepsFromRunningAgainAdvice(namespace, options.commandContext),
     context: {
       namespace,
       migrationNumber,
@@ -1246,6 +1271,7 @@ export async function executeMigrationStepsAsWorkflow(
   const plan = migrationPlanFingerprint(order);
   const { notify } = options;
 
+  let rerunNotice: { message: string; suggestion: string } | undefined;
   if (options.inProgress) {
     let waited = false;
     const execution = await findRecordedExecution(
@@ -1294,7 +1320,7 @@ export async function executeMigrationStepsAsWorkflow(
     const succeeded = latest
       ? await readSucceededStepNames(client, workspaceId, latest, runnerName)
       : { steps: [], unreadable: 0 };
-    const { message, suggestion } = describeRerun({
+    rerunNotice = describeRerun({
       migrationLabel,
       namespace,
       reason,
@@ -1302,12 +1328,16 @@ export async function executeMigrationStepsAsWorkflow(
       order,
       skipped: options.skipSteps ?? [],
     });
-    notify("warn", message, suggestion);
   }
 
   await assertNoActiveExecution(client, workspaceId, name, migrationLabel);
+  options.signal?.throwIfAborted();
+  if (rerunNotice) notify("warn", rerunNotice.message, rerunNotice.suggestion);
   await options.onBeforeStart();
-  await reclaimLeftovers(client, workspaceId, name, jobFunctionNames);
+  await reclaimLeftovers(client, workspaceId, name, jobFunctionNames, {
+    signal: options.signal,
+    onRemoving: options.onRemovingLeftovers,
+  });
 
   const created: CreatedTemporaryWorkflow = {};
   let workflowId: string;

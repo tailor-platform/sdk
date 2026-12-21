@@ -468,6 +468,7 @@ async function reportPendingScripts(check: NamespaceScriptsCheck): Promise<Names
       requested: selectSkipStepsOfNamespaces(checks.skipSteps, [namespace]),
       pendingMigrations: pending,
       inProgressByNamespace: resumed ? { [namespace]: resumed } : {},
+      commandContext: checks.commandContext,
       source: { application: checks.application, config: checks.config },
     });
   } catch (caught) {
