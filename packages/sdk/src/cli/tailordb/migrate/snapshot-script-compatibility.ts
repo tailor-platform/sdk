@@ -148,3 +148,50 @@ export function sameTableScripts(left: TypeScripts, right: TypeScripts): boolean
     sameScriptExpression(left.typeValidate?.update?.expr, right.typeValidate?.update?.expr)
   );
 }
+
+function adoptFieldScripts(
+  local: Record<string, SnapshotFieldConfig>,
+  recorded: Record<string, SnapshotFieldConfig>,
+): Record<string, SnapshotFieldConfig> {
+  return Object.fromEntries(
+    Object.entries(local).map(([name, field]) => {
+      const recordedField = recorded[name];
+      if (!recordedField) return [name, field];
+      return [
+        name,
+        {
+          ...field,
+          hooks: recordedField.hooks,
+          validate: recordedField.validate,
+          ...(field.fields &&
+            recordedField.fields && {
+              fields: adoptFieldScripts(field.fields, recordedField.fields),
+            }),
+        },
+      ];
+    }),
+  );
+}
+
+/**
+ * Take the scripts of a recorded table when the local table's scripts only print differently.
+ * Everything downstream, such as comparing, writing and restoring the table, then keeps the
+ * spelling whose hash the workspace already holds.
+ * @param local - Table from the local definitions
+ * @param recorded - The same table as the migration history recorded it
+ * @returns The local table carrying the recorded scripts, or the local table when its scripts differ in syntax
+ */
+export function adoptRecordedScripts(
+  local: TailorDBSnapshotType,
+  recorded: TailorDBSnapshotType,
+): TailorDBSnapshotType {
+  if (!sameTableScripts(buildSnapshotTableScripts(local), buildSnapshotTableScripts(recorded))) {
+    return local;
+  }
+  return {
+    ...local,
+    fields: adoptFieldScripts(local.fields, recorded.fields),
+    typeHookExpr: recorded.typeHookExpr,
+    typeValidateExpr: recorded.typeValidateExpr,
+  };
+}

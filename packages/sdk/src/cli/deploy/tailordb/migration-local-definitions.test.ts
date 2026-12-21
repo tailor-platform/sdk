@@ -13,6 +13,7 @@ import {
 } from "#/cli/commands/tailordb/migrate/test-helpers/platform-errors";
 import { errorToJson } from "#/cli/errors/error-json";
 import { reconstructSnapshotFromMigrations } from "#/cli/tailordb/migrate/snapshot";
+import { buildSnapshotTableScripts } from "#/cli/tailordb/migrate/snapshot-script-compatibility";
 import { captureStderr, captureStdoutStream } from "#/cli/test-helpers/capture-output";
 import { withDeployProgress } from "../progress";
 import * as migrationModule from "./migration";
@@ -650,5 +651,37 @@ describe("migration flow: local definitions that no pending migration includes",
       expect.objectContaining({ type: "localDefinitionsApplied" }),
     );
     expect(fieldNames(writesOf(client, "Post").at(-1))).toEqual(["title"]);
+  });
+
+  test("keeps the recorded script spelling when a local script differs only in how it is printed", async () => {
+    const hooked = (expr: string) =>
+      snapshotTable("Post", {
+        title: { type: "string", required: true, hooks: { create: { expr } } },
+      });
+    const recordedPost = hooked("(_value.trim())");
+    snapshotState.tablesByVersion = {
+      0: { User: user, Post: recordedPost },
+      1: { User: user, Post: recordedPost },
+    };
+    const client = createMockClient();
+    const planResult = createMockPlanResult({
+      local: [user, hooked("_value.trim()")],
+      unchanged: ["User", "Post"],
+    });
+    planResult.context.pendingMigrations = checkpoint.mockPending([
+      mkPendingMigration([], { hasScript: true }),
+    ]);
+    const progress = vi.fn<(event: DeployProgressEvent) => void>();
+
+    await withDeployProgress(progress, () => applyTailorDB(client, planResult, "create-update"));
+
+    expect(progress).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: "localDefinitionsApplied" }),
+    );
+    const recordedHook = buildSnapshotTableScripts(recordedPost).typeHook?.create?.expr;
+    expect(recordedHook).toBeDefined();
+    for (const write of writesOf(client, "Post")) {
+      expect(write.tailordbType.schema?.typeHook?.create?.expr).toBe(recordedHook);
+    }
   });
 });
