@@ -120,11 +120,10 @@ setInterval(() => {}, 1000);
 
 test("stops the process when the parent exits, so it does not keep writing with nobody reading", async () => {
   const dir = tempDirForTest("seed-apply-parent-exit-");
-  const pidFile = path.join(dir, "child.pid");
+  const beat = path.join(dir, "beat");
   const entry = entryPrinting(`
-import { writeFileSync } from "node:fs";
-writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
-setInterval(() => {}, 1000);
+import { appendFileSync } from "node:fs";
+setInterval(() => appendFileSync(${JSON.stringify(beat)}, "x"), 20);
 `);
   const parent = path.join(dir, "parent.mjs");
   writeFileSync(
@@ -133,23 +132,17 @@ setInterval(() => {}, 1000);
 import { existsSync } from "node:fs";
 import { runSeedApplyProcess } from ${JSON.stringify(fileURLToPath(new URL("./apply-process.ts", import.meta.url)))};
 void runSeedApplyProcess({ entry: ${JSON.stringify(entry)}, args: [], env: {} });
-while (!existsSync(${JSON.stringify(pidFile)})) await new Promise((resolve) => setTimeout(resolve, 20));
+while (!existsSync(${JSON.stringify(beat)})) await new Promise((resolve) => setTimeout(resolve, 20));
 process.exit(130);
 `,
   );
   const exited = spawnSync(process.execPath, [parent], { encoding: "utf8" });
   expect(exited.status).toBe(130);
-  const pid = Number(readFileSync(pidFile, "utf8"));
-  const alive = () => {
-    try {
-      process.kill(pid, 0);
-      return true;
-    } catch {
-      return false;
-    }
-  };
-  for (let i = 0; i < 40 && alive(); i++) await new Promise((resolve) => setTimeout(resolve, 50));
-  expect(alive()).toBe(false);
+  const size = () => readFileSync(beat, "utf8").length;
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  const settled = size();
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  expect(size()).toBe(settled);
 });
 
 test.skipIf(process.platform === "win32")(
