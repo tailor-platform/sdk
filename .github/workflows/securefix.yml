@@ -54,6 +54,8 @@ jobs:
               - pnpm-lock.yaml
             skills:
               - packages/sdk/agent-skills/**
+              - skills/**
+              - .github/workflows/skills-sync-check.yml
               - .github/workflows/securefix.yml
 
   regenerate:
@@ -90,6 +92,7 @@ jobs:
       - name: Sync skills to root
         if: needs.plan.outputs.skills == 'true'
         run: |
+          rm -rf skills
           for skill_dir in packages/sdk/agent-skills/*/; do
             skill_name=$(basename "$skill_dir")
             mkdir -p "skills/$skill_name"
@@ -139,14 +142,13 @@ jobs:
           path: ${{ runner.temp }}/patch
 
       # The patch comes from a job that ran the branch's dependencies, so it is
-      # untrusted input. The check is a denylist of what could change how CI or
-      # installs behave (workflows, hooks, package manager and tool settings,
-      # manifests). Only plain file additions and edits are accepted: no
-      # symlinks, no new executables.
+      # untrusted input. Only the outputs the generators write are accepted, and
+      # only as plain file additions and edits: no symlinks, no new executables.
+      # Anything else fails the job, so the fix is committed by hand.
       - name: Check the patch
         run: |
           set -euo pipefail
-          denied='^(\.github|\.claude|\.agents|\.husky|\.changeset|\.vscode|\.devcontainer)/|^(lefthook(-local)?\.yml|renovate\.json|aqua\.yaml|pnpm-lock\.yaml|\.gitattributes|\.gitignore|\.gitmodules|\.mcp\.json|\.nvmrc|\.node-version|\.tool-versions|CLAUDE\.md|AGENTS\.md|\.pnpmfile\..*|\.oxfmtrc.*|oxlint[^/]*\.json)$|(^|/)(package\.json|\.gitattributes|\.gitignore|\.npmrc|pnpm-workspace\.yaml|\.pnpmfile\.[cm]?js|CLAUDE\.md|AGENTS\.md|tsconfig[^/]*\.json|\.oxlintrc[^/]*)$'
+          allowed='^(packages/sdk/src/types/[^/]+\.generated\.ts|example/seed/.+|example/tests/fixtures/expected/.+|packages/create-sdk/templates/[^/]+/(tailor\.d\.ts|src/seed/exec\.mjs)|packages/sdk-plugin-tailordb-erd/bin/cli\.mjs|skills/.+)$'
           git apply --index "$RUNNER_TEMP/patch/regenerated.patch"
           git diff --cached --raw -z --no-renames > "$RUNNER_TEMP/changes.raw"
           bad=0
@@ -159,8 +161,8 @@ jobs:
               D) ;;
               *) echo "::error::Unexpected status $status for $path"; bad=1 ;;
             esac
-            if [[ $path =~ $denied ]]; then
-              echo "::error::Change to a protected path: $path"
+            if ! [[ $path =~ $allowed ]]; then
+              echo "::error::Change outside the generated outputs: $path"
               bad=1
             fi
           done < "$RUNNER_TEMP/changes.raw"

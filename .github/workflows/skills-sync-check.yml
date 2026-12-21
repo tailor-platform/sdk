@@ -38,6 +38,7 @@ jobs:
           # single entry (the repo-root mirror). Root `skills/` is what both
           # `gh skill install` and `npx skills add <repo>` actually pick up.
 
+          rm -rf skills
           for skill_dir in packages/sdk/agent-skills/*/; do
             skill_name=$(basename "$skill_dir")
             mkdir -p "skills/$skill_name"
