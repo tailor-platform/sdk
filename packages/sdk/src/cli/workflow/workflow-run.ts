@@ -21,13 +21,13 @@ import { recoveryContextArgs } from "#/cli/args/args";
 import { resourceTrn, sdkAppIdLabelKey, sdkNameLabelKey } from "#/cli/deploy/label";
 import { CLIError, formatCommandHint, isCLIError } from "#/cli/errors/errors";
 import {
+  activeFunctionExecutionFilter,
   isFunctionExecutionTerminalStatus,
   joinFunctionLogMessages,
 } from "#/cli/function/function-execution";
 import { fetchPaged, getOrNull, isNotFoundError } from "#/cli/platform/client";
 import { pollUntil } from "#/cli/platform/poll-until";
 import { MAX_DEADLINE_DELAY_MS } from "#/cli/platform/read-within-deadline";
-import { statusNotInFilter } from "#/cli/platform/status-filter";
 import { logger } from "#/cli/ui/logger";
 import {
   assertMachineUserExists,
@@ -775,16 +775,12 @@ async function hasActiveFunctionRunExecution(
   workspaceId: string,
   name: string,
 ): Promise<boolean> {
-  const finished = Object.values(FunctionExecution_Status).filter(
-    (status): status is FunctionExecution_Status =>
-      typeof status === "number" && isFunctionExecutionTerminalStatus(status),
-  );
   const { executions } = await client.listFunctionExecutions({
     workspaceId,
     pageSize: 1,
     pageDirection: PageDirection.DESC,
     filter: create(FilterSchema, {
-      and: [scriptNameFilter(name), statusNotInFilter(finished)],
+      and: [scriptNameFilter(name), activeFunctionExecutionFilter()],
     }),
   });
   return executions.length > 0;

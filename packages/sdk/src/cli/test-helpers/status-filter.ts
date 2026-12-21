@@ -1,3 +1,4 @@
+import { Condition_Operator } from "@tailor-platform/tailor-proto/resource_pb";
 import { internalError } from "#/cli/errors/errors";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { FilterSchema } from "@tailor-platform/tailor-proto/resource_pb";
@@ -18,8 +19,11 @@ export function matchesStatusFilter(
   if (condition) {
     if (condition.field !== "status") return true;
     const kind = condition.value?.kind;
-    if (kind?.case !== "numberValue") throw internalError("Unsupported status condition");
+    if (condition.operator !== Condition_Operator.NE || kind?.case !== "numberValue") {
+      throw internalError("Unsupported status condition");
+    }
     return status !== kind.value;
   }
+  if (filter.or?.length) throw internalError("Unsupported status condition");
   return (filter.and ?? []).every((item) => matchesStatusFilter(item, status));
 }

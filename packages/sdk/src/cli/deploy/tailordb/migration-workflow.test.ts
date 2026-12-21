@@ -285,7 +285,9 @@ describe("executeMigrationAsWorkflow", () => {
       leftoverExecutions: [{ id: "exec-0", status: WorkflowExecution_Status.RUNNING }],
     });
 
-    await expect(run(client, true)).rejects.toBeDefined();
+    await expect(run(client, true)).rejects.toMatchObject({
+      code: "MIGRATION_OUTCOME_UNKNOWN",
+    });
 
     expect(client.listWorkflowExecutions).toHaveBeenCalledWith(
       expect.objectContaining({ pageSize: 1, filter: activeWorkflowExecutionFilter() }),

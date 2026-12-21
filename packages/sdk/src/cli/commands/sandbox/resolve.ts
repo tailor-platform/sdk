@@ -13,6 +13,7 @@ import {
 } from "@tailor-platform/tailor-proto/sandbox_resource_pb";
 import { CLIError } from "#/cli/errors/errors";
 import { parseProtoEnumName, protoEnumNames } from "#/cli/platform/proto-enum";
+import { statusNotInFilter } from "#/cli/platform/status-filter";
 import type { OperatorClient } from "#/cli/platform/client";
 
 /** A sandbox, given by its ID or by the name it was created with. */
@@ -58,7 +59,7 @@ export function statusFilter(value: number): Filter {
  * @returns Filter on the status field
  */
 export function liveSandboxFilter(): Filter {
-  return statusCondition(Condition_Operator.NE, Sandbox_Status.DESTROYED);
+  return statusNotInFilter([Sandbox_Status.DESTROYED]);
 }
 
 /**
