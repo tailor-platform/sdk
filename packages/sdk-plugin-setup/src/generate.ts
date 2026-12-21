@@ -686,26 +686,25 @@ async function resolve(options: SetupTargetOptions): Promise<Resolved> {
   if (multi) assertMultiDirTarget(options, dirs);
   const dir = multi ? "." : (dirs[0] ?? ".");
   const extraPaths = resolveExtraPaths(options, dirs);
+  // Reject the --ghes conflicts first: adding --erd-preview cannot resolve them.
+  if (options.kind === "branch" && options.prArtifacts && options.ghes) {
+    throw new Error(
+      "--pr-artifacts cannot be used with --ghes: pull request artifacts are available on GitHub.com only.",
+    );
+  }
+  if (options.kind === "branch" && options.architecturePreview && options.ghes) {
+    throw new Error(
+      "--architecture-preview cannot be used with --ghes: pull request artifacts are available on GitHub.com only.",
+    );
+  }
   if (options.kind === "branch" && options.ghes && !options.erdPreview) {
     throw new Error(
       "--ghes has no effect without --erd-preview: it only changes how the ERD preview uploads its viewers.",
     );
   }
-  if (options.kind === "branch" && options.prArtifacts) {
-    if (!options.erdPreview) {
-      throw new Error(
-        "--pr-artifacts has no effect without --erd-preview: it publishes the ERD preview to the pull request.",
-      );
-    }
-    if (options.ghes) {
-      throw new Error(
-        "--pr-artifacts cannot be used with --ghes: pull request artifacts are available on GitHub.com only.",
-      );
-    }
-  }
-  if (options.kind === "branch" && options.architecturePreview && options.ghes) {
+  if (options.kind === "branch" && options.prArtifacts && !options.erdPreview) {
     throw new Error(
-      "--architecture-preview cannot be used with --ghes: pull request artifacts are available on GitHub.com only.",
+      "--pr-artifacts has no effect without --erd-preview: it publishes the ERD preview to the pull request.",
     );
   }
   const workingDirectory = dir !== "." ? dir : undefined;

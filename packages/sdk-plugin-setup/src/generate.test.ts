@@ -3532,7 +3532,11 @@ export default defineConfig({
 
     test.each([
       ["without --erd-preview", { erdPreview: false }, /--pr-artifacts .*--erd-preview/],
-      ["with --ghes", { ghes: true }, /--pr-artifacts .*--ghes/],
+      [
+        "with --ghes, even without --erd-preview",
+        { ghes: true, erdPreview: false },
+        /--pr-artifacts .*--ghes/,
+      ],
     ])("is rejected %s, before anything is written", async (_case, overrides, message) => {
       await expect(setupTarget(options({ prArtifacts: true, ...overrides }))).rejects.toThrow(
         message,
@@ -3553,16 +3557,10 @@ export default defineConfig({
       expect(readLock(testDir)?.targets[0]?.inputs).toMatchObject({ architecturePreview: true });
     });
 
-    test("is rejected with --ghes, before anything is written", async () => {
+    test("is rejected with --ghes, even without --erd-preview, before anything is written", async () => {
       await expect(
         setupTarget(
-          baseOptions({
-            workspaceName: "my-app",
-            architecturePreview: true,
-            erdPreview: true,
-            ghes: true,
-            loadErdNamespaces: async () => ["tailordb"],
-          }),
+          baseOptions({ workspaceName: "my-app", architecturePreview: true, ghes: true }),
         ),
       ).rejects.toThrow(
         "--architecture-preview cannot be used with --ghes: pull request artifacts are available on GitHub.com only.",
