@@ -480,17 +480,23 @@ type ObserveRunParams = CollectJobOutcomesOptions & {
  * @param client - Operator client instance
  * @param workspaceId - Workspace ID
  * @param executionId - Function execution id
+ * @param signal - Stops the read, rejecting with its reason
  * @returns Whether the start was logged, or undefined when the logs could not be read
  */
 async function hasLoggedScriptStart(
   client: OperatorClient,
   workspaceId: string,
   executionId: string,
+  signal: AbortSignal | undefined,
 ): Promise<boolean | undefined> {
   try {
-    const { execution } = await client.getFunctionExecution({ workspaceId, executionId });
+    const { execution } = await client.getFunctionExecution(
+      { workspaceId, executionId },
+      { signal },
+    );
     return execution?.logEntries.some((entry) => entry.message === MIGRATION_SCRIPT_STARTED_LOG);
   } catch (error) {
+    signal?.throwIfAborted();
     logger.debug(
       `Could not read the logs of migration job execution '${executionId}': ${
         error instanceof Error ? error.message : String(error)
@@ -539,7 +545,9 @@ async function observeRun(
             continue;
           const id = job.executionId;
           if (!started.has(id)) {
-            const logged = id ? await hasLoggedScriptStart(client, workspaceId, id) : undefined;
+            const logged = id
+              ? await hasLoggedScriptStart(client, workspaceId, id, options.signal)
+              : undefined;
             if (logged) started.add(id);
             else if (logged === undefined) next = "unknown";
           }

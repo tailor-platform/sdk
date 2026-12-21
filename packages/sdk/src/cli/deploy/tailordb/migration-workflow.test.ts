@@ -1074,6 +1074,40 @@ describe("observing when the migration script runs", () => {
     expect(client.getFunctionExecution).toHaveBeenCalledTimes(1);
   });
 
+  test("stops a log read that does not answer when the signal aborts while the run is polled", async () => {
+    const { client } = observedClient(
+      [
+        {
+          status: WorkflowExecution_Status.RUNNING,
+          jobs: [{ executionId: "fn-1", status: running }],
+        },
+      ],
+      {},
+    );
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    client.getFunctionExecution.mockImplementation((_request, options) => {
+      const read = new Promise<never>((_resolve, reject) => {
+        const signal = options?.signal;
+        signal?.addEventListener("abort", () => reject(ConnectError.from(signal.reason)));
+      });
+      controller.abort(reason);
+      return read;
+    });
+
+    const { result, events } = runObserved(client, controller.signal);
+
+    await expect(result).rejects.toMatchObject({
+      code: "MIGRATION_OUTCOME_UNKNOWN",
+      cause: reason,
+    });
+    expect(events).toEqual(["waiting"]);
+    expect(client.getFunctionExecution).toHaveBeenCalledWith(
+      { workspaceId: "ws-1", executionId: "fn-1" },
+      { signal: controller.signal },
+    );
+  });
+
   test("does not reread the logs of a failed run", async () => {
     const { client } = observedClient(
       [
