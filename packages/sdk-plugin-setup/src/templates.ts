@@ -145,6 +145,10 @@ export type RenderBranchParams = {
   erdPreview: { namespaces: string[] } | null;
   /** Upload the ERD preview the way GitHub Enterprise Server supports (default: false). */
   ghes?: boolean;
+  /** Also publish the ERD preview to the pull request's Artifacts tab (default: false). */
+  prArtifacts?: boolean;
+  /** Publish each app's architecture viewer to the pull request's Artifacts tab (default: false). */
+  architecturePreview?: boolean;
   /** Add the label-triggered migration test job (ignored with `apps`). */
   migrationTest?: RenderMigrationTestParams;
   /** Deploy on manual dispatch only from the target branch. */
@@ -618,6 +622,62 @@ function appendResultJob(rendered: RenderResult, resultJob: string): RenderResul
   };
 }
 
+// Sets `published` to the artifact's number. A newer head ends the step: its own run publishes.
+const PR_ARTIFACT_PUT = String.raw`publish_deadline=$((SECONDS + 180))
+put_pr_artifact() {
+  local name=$1 type=$2 file=$3 attempt head
+  jq -n --arg type "$type" --arg sha "$HEAD_SHA" --rawfile body "$file" \
+    '{type: $type, commit_oid: $sha, body: $body}' >"$RUNNER_TEMP/tailor-pr-artifact.json" || return 1
+  for attempt in 1 2 3; do
+    [ "$attempt" -eq 1 ] || sleep 5
+    [ "$SECONDS" -lt "$publish_deadline" ] || return 1
+    head=$(timeout 20 gh api "repos/$REPO/pulls/$PR_NUMBER" --jq '.head.sha') || continue
+    if [ "$head" != "$HEAD_SHA" ]; then
+      echo "Skipping stale pull request artifacts for $HEAD_SHA; current head is $head."
+      exit 0
+    fi
+    if published=$(timeout 60 gh api --method PUT -H "X-GitHub-Api-Version: 2026-03-10" \
+      "repos/$REPO/pulls/$PR_NUMBER/artifacts/$(jq -rn --arg name "$name" '$name | @uri')" \
+      --input "$RUNNER_TEMP/tailor-pr-artifact.json" --jq '.number'); then
+      return 0
+    fi
+  done
+  return 1
+}`;
+
+type ArchitectureViewer = { step: string; dir: string; file: string; name: string };
+
+function architectureViewers(params: RenderBranchParams): ArchitectureViewer[] {
+  if (!params.apps) {
+    const dir = params.workingDirectory ?? ".";
+    return [
+      {
+        step: "tailor-export-architecture",
+        dir,
+        file: appSlug(dir),
+        name: `architecture ${params.workspaceName}`,
+      },
+    ];
+  }
+  // A slug may start or end with `-`, which cannot start or end a name.
+  return params.apps.map(({ dir }) => ({
+    step: `tailor-export-architecture-${appSlug(dir)}`,
+    dir,
+    file: appSlug(dir),
+    name: `architecture ${appSlug(dir)} ${params.workspaceName}`,
+  }));
+}
+
+function architectureExportSteps(viewers: readonly ArchitectureViewer[]): string {
+  return viewers
+    .flatMap((viewer) => [
+      `- id: ${viewer.step}`,
+      `  run: __TAILOR_CLI__ architecture export --html --output "$RUNNER_TEMP/tailor-architecture/${viewer.file}.html"`,
+      ...(viewer.dir === "." ? [] : [`  working-directory: ${viewer.dir}`]),
+    ])
+    .join("\n");
+}
+
 /**
  * Render the branch-target deploy workflow.
  * @param params - Workspace and rendering configuration
@@ -630,6 +690,10 @@ export function renderBranchWorkflow(params: RenderBranchParams): RenderResult {
   const seed = params.apps ? undefined : params.seed;
   const erdPreview = params.erdPreview;
   const ghes = params.ghes ?? false;
+  const prArtifacts = params.prArtifacts ?? false;
+  const architectureViewersToPublish = params.architecturePreview
+    ? architectureViewers(params)
+    : [];
   const migrationTest = params.apps ? undefined : params.migrationTest;
 
   let out = branchTemplate;
@@ -638,15 +702,28 @@ export function renderBranchWorkflow(params: RenderBranchParams): RenderResult {
   out = block(out, "ERD_PREVIEW_COMMENT_JOB", erdPreview !== null);
   out = block(out, "ERD_GITHUB_COM_UPLOAD", !ghes);
   out = block(out, "ERD_GHES_UPLOAD", ghes);
+  out = block(out, "ERD_PR_ARTIFACTS", prArtifacts);
   out = line(
     out,
     "ERD_COMMENT_NEEDS",
-    ghes ? "needs: [tailor-erd-preview-matrix, tailor-erd-preview]" : "needs: tailor-erd-preview",
+    ghes || prArtifacts
+      ? "needs: [tailor-erd-preview-matrix, tailor-erd-preview]"
+      : "needs: tailor-erd-preview",
   );
   out = block(out, "ERD_GITHUB_COM_ACTIONS_READ", !ghes);
-  out = block(out, "ERD_GHES_NAMESPACES", ghes);
+  out = block(out, "ERD_COMMENT_NAMESPACES", ghes || prArtifacts);
   out = block(out, "ERD_GITHUB_COM_LINKS", !ghes);
   out = block(out, "ERD_GHES_LINKS", ghes);
+  out = block(out, "ARCHITECTURE_PREVIEW_JOB", architectureViewersToPublish.length > 0);
+  out = line(out, "ARCHITECTURE_EXPORT", architectureExportSteps(architectureViewersToPublish));
+  out = line(
+    out,
+    "ARCHITECTURE_PUBLISH",
+    architectureViewersToPublish
+      .map((viewer) => `publish_viewer "${viewer.name}" ${viewer.file}`)
+      .join("\n"),
+  );
+  out = line(out, "PR_ARTIFACT_PUT", PR_ARTIFACT_PUT);
   out = block(out, "PULL_REQUEST", true);
   out = block(out, "DISPATCH_INPUTS", true);
   out = block(out, "MIGRATION_TEST_JOB", migrationTest !== undefined);
@@ -676,6 +753,14 @@ export function renderBranchWorkflow(params: RenderBranchParams): RenderResult {
     ),
   );
   out = line(out, "ERD_MATRIX_IF", gateOnChanges(`if: ${pullRequest}`, patterns));
+  out = line(
+    out,
+    "ARCHITECTURE_PREVIEW_IF",
+    gateOnChanges(
+      `if: ${pullRequest} && github.event.pull_request.head.repo.full_name == github.repository`,
+      patterns,
+    ),
+  );
   out = line(
     out,
     "DEPLOY_IF",
@@ -758,8 +843,29 @@ export function renderBranchWorkflow(params: RenderBranchParams): RenderResult {
       "tailor-erd-preview/tailor-restore-head-setup",
       "tailor-erd-preview/tailor-build-erd-preview",
       "tailor-erd-preview/tailor-upload-erd-viewer",
+      ...(prArtifacts ? ["tailor-erd-preview/tailor-upload-erd-diff"] : []),
       "tailor-erd-preview-comment",
+      ...(prArtifacts
+        ? [
+            "tailor-erd-preview-comment/tailor-download-erd-viewers",
+            "tailor-erd-preview-comment/tailor-download-erd-diffs",
+          ]
+        : []),
       "tailor-erd-preview-comment/tailor-comment-erd-preview",
+    );
+  }
+  if (architectureViewersToPublish.length > 0) {
+    generatedIds.push(
+      "tailor-architecture-preview",
+      ...changesGuardIds("tailor-architecture-preview", patterns),
+      "tailor-architecture-preview/tailor-checkout",
+      "tailor-architecture-preview/tailor-setup",
+      "tailor-architecture-preview/tailor-install",
+      ...architectureViewersToPublish.map((viewer) => `tailor-architecture-preview/${viewer.step}`),
+      "tailor-architecture-preview/tailor-upload-architecture-viewers",
+      "tailor-architecture-preview-publish",
+      "tailor-architecture-preview-publish/tailor-download-architecture-viewers",
+      "tailor-architecture-preview-publish/tailor-publish-architecture-preview",
     );
   }
   if (migrationTest) {
