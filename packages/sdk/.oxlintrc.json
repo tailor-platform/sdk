@@ -428,6 +428,7 @@
       "files": ["src/cli/**/*.ts"],
       "rules": {
         "local/no-plain-error": "error",
+        "local/no-await-in-abort-guarded-call": "error",
         "local/no-raw-zod-error": "error",
         "local/no-hand-built-context-args": "error",
         "local/no-computed-abort-timeout": "error"
@@ -476,6 +477,7 @@
       "rules": {
         "typescript/no-non-null-assertion": "off",
         "local/no-plain-error": "off",
+        "local/no-await-in-abort-guarded-call": "off",
         "local/no-raw-zod-error": "off",
         "local/no-hand-built-context-args": "off",
         "local/no-computed-abort-timeout": "off"
