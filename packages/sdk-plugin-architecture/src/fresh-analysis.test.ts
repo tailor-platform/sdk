@@ -1,4 +1,8 @@
 import * as fs from "node:fs";
+import {
+  isProcessRunning,
+  waitForPidFile,
+} from "@tailor-platform/shared/test-helpers/child-process";
 import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { beforeEach, describe, expect, test, vi } from "vitest";
@@ -15,15 +19,6 @@ describe("analyzeInChildProcess", () => {
     const file = path.join(tempDir, name);
     fs.writeFileSync(file, source);
     return file;
-  }
-
-  function isRunning(pid: number): boolean {
-    try {
-      process.kill(pid, 0);
-      return true;
-    } catch {
-      return false;
-    }
   }
 
   const outputPrelude = [
@@ -115,13 +110,13 @@ describe("analyzeInChildProcess", () => {
       () => undefined,
       (error: unknown) => error,
     );
-    await vi.waitFor(() => expect(fs.existsSync(pidFile)).toBe(true), { timeout: 5000 });
-    const pid = Number(fs.readFileSync(pidFile, "utf8"));
+    const pid = await waitForPidFile(pidFile);
+    expect(isProcessRunning(pid)).toBe(true);
 
     abandoned.abort();
 
     expect(await outcome).toMatchObject({ name: "AbortError" });
-    await vi.waitFor(() => expect(isRunning(pid)).toBe(false), { timeout: 5000 });
+    await vi.waitFor(() => expect(isProcessRunning(pid)).toBe(false), { timeout: 5000 });
   }, 12_000);
 
   test("settles an aborted analysis only after the child has exited", async () => {
@@ -141,13 +136,12 @@ describe("analyzeInChildProcess", () => {
       () => undefined,
       (error: unknown) => error,
     );
-    await vi.waitFor(() => expect(fs.existsSync(pidFile)).toBe(true), { timeout: 5000 });
-    const pid = Number(fs.readFileSync(pidFile, "utf8"));
+    const pid = await waitForPidFile(pidFile);
 
     abandoned.abort();
 
     expect(await outcome).toMatchObject({ name: "AbortError" });
     expect(fs.existsSync(exitedFile)).toBe(true);
-    expect(isRunning(pid)).toBe(false);
+    expect(isProcessRunning(pid)).toBe(false);
   }, 8_000);
 });
