@@ -120,30 +120,41 @@ preview namespaces no longer match the current config.
 
 #### Publishing to the pull request's Artifacts tab
 
-Also pass `--pr-artifacts` to publish each viewer, and a Markdown summary of
-its changes, to the pull request's **Artifacts** tab:
+Pass `--pr-artifacts` to also publish the whole plan to the pull request's
+**Artifacts** tab, and with `--erd-preview`, each ERD viewer and a Markdown
+summary of its changes:
 
 ```bash
 tailor setup ci branch --name my-app-stg --erd-preview --pr-artifacts
 ```
 
-The ERD preview job also uploads each namespace's changes as a
-`<namespace>-diff.json` Actions artifact. The comment job publishes the viewers
-and summaries as `erd-viewer <workspace> <namespace>` and
-`erd-summary <workspace> <namespace>`, and the PR comment links them beside each
-viewer artifact. Each push that runs the ERD preview publishes new versions for
-the head commit, and the tab marks those of earlier commits as outdated.
+The plan job publishes the plan as `plan <workspace>`, and the plan comment
+links it below the plan, which the comment still cuts short when it is long.
+With `--pr-artifacts`, the plan job keeps one plan comment and updates it each
+time it plans, instead of hiding the previous comment and posting a new one.
+When a check before the plan fails, the comment keeps the previous plan.
+
+With `--erd-preview`, the ERD preview job also uploads each namespace's changes
+as a `<namespace>-diff.json` Actions artifact. The comment job publishes the
+viewers and summaries as `erd-viewer <workspace> <namespace>` and
+`erd-summary <workspace> <namespace>`, and the ERD comment links them beside
+each viewer artifact.
+
+Each push that runs the plan or the ERD preview publishes new versions for the
+head commit, and the tab marks those of earlier commits as outdated. A link in
+the comment opens the newest version.
 `setup update` keeps `--pr-artifacts`; pass it again whenever you re-run
 `setup ci branch`, or the workflow stops publishing.
 
 [Pull request artifacts](https://docs.github.com/en/pull-requests/reference/pull-request-artifacts)
 are a GitHub.com feature in public preview, so the workflow keeps the Actions
-artifacts and the comment:
+artifacts and the comments:
 
 - Only people who enabled **Pull Request Artifacts** under **Feature preview**
   in their GitHub account see the tab.
 - GitHub Enterprise Server does not have it, so `--pr-artifacts` cannot be
-  combined with `--ghes`.
+  combined with `--ghes`. Leave it out there without `--erd-preview` too, or
+  each plan logs a warning that nothing was published.
 - Fork pull requests publish nothing, as their token cannot write to the pull
   request.
 - GitHub shows an HTML artifact as source until you select **Preview**, or turn
@@ -151,10 +162,10 @@ artifacts and the comment:
   With an older `@tailor-platform/sdk-plugin-tailordb-erd`, the preview shows
   the viewer without its diagram: update the plugin.
 - When publishing fails, for example while the service is unavailable, the job
-  logs a warning instead of failing, and the comment names what was not
-  published.
-- On a self-hosted runner, the comment job needs `gh`, `timeout` (GNU
-  coreutils), and jq 1.6 or later on `PATH`.
+  logs a warning instead of failing, and the comment leaves out the link or
+  names what was not published.
+- On a self-hosted runner, publishing needs `gh` and jq 1.6 or later on `PATH`,
+  and the ERD comment job also needs `timeout` (GNU coreutils).
 
 #### Architecture preview on the pull request's Artifacts tab
 
@@ -434,6 +445,36 @@ When `tailor setup update` regenerates a preview target generated before
 second now also deploys a labeled draft. To deploy drafts as well, run
 `tailor setup ci preview` again without `--require`.
 
+#### Publishing the preview to the pull request's Artifacts tab
+
+Pass `--pr-artifacts` to also publish each preview's details to the pull
+request's **Artifacts** tab:
+
+```bash
+tailor setup ci preview --name my-app --region asia-northeast --pr-artifacts
+```
+
+When the deploy job succeeds, it publishes the preview comment's table of URLs
+as `preview <preview workspace>`, such as `preview my-app-pr-12`, together with
+the changes the deploy applied, and the preview comment links it. With
+`--pr-artifacts`, the preview workspace's comment is updated in place after each
+deploy and when the pull request closes, instead of hiding the previous comment
+and posting a new one. A run that fails before it has a preview workspace posts
+its failure in a separate comment. `setup update` keeps `--pr-artifacts`; pass
+it again whenever you re-run `setup ci preview`, or the workflow stops
+publishing.
+
+The comment loses the link when a later run fails or the pull request closes.
+The last published version stays in the tab, but its URLs stop working once the
+workspace is deleted.
+
+As with the [branch target](#publishing-to-the-pull-requests-artifacts-tab),
+only people who enabled the feature preview see the tab, a self-hosted runner
+needs `gh` and jq 1.6 or later, and a failed publish logs a warning instead of
+failing the job and leaves the link out of the comment. GitHub Enterprise Server does not have the tab, and `setup ci preview`
+cannot tell a server's repository: leave out `--pr-artifacts` there, or each
+deploy logs a warning that nothing was published.
+
 ## Committing generated files to pull requests
 
 Each deploy workflow checks that the files `tailor generate` writes, such as
@@ -695,8 +736,9 @@ you can distinguish multiple workspaces in the Actions UI.
 Every checkout in the workflow sets `persist-credentials: false`, so the GitHub
 token is not left in `.git/config` while the job installs and runs your
 project's code. The tag guard step passes the job token only to its
-`git fetch`, and the plan step passes it to its `git fetch` and to the step that
-posts the plan comment on the pull request; neither writes it to `.git/config`.
+`git fetch`, and the plan step passes it to its `git fetch` and to the steps
+that build and post the plan comment on the pull request; neither writes it to
+`.git/config`.
 If installing your dependencies fetches git repositories
 that require authentication, configure the credentials in your own step.
 

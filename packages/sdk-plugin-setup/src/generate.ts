@@ -126,7 +126,7 @@ export type BranchSetupInputs = CommonSetupInputs & {
   erdPreview: boolean;
   /** Upload the ERD preview the way GitHub Enterprise Server supports; requires `erdPreview`. */
   ghes?: boolean;
-  /** Also publish the ERD preview to the pull request's Artifacts tab; requires `erdPreview`, not with `ghes`. */
+  /** Also publish the plan, and the ERD preview when set, to the pull request's Artifacts tab; not with `ghes`. */
   prArtifacts?: boolean;
   /** Publish each app's architecture viewer to the pull request's Artifacts tab; not with `ghes`. */
   architecturePreview?: boolean;
@@ -161,6 +161,8 @@ export type PreviewSetupInputs = CommonSetupInputs & {
    * Default none: every PR, drafts included.
    */
   require?: PreviewRequirement;
+  /** Also publish, to the pull request's Artifacts tab, each successful preview's URLs and applied changes. */
+  prArtifacts?: boolean;
 };
 
 export type BranchSetupOptions = BranchSetupInputs & SetupRun;
@@ -691,11 +693,6 @@ function assertBranchPreviewFlags(options: SetupTargetOptions): void {
       "--ghes has no effect without --erd-preview: it only changes how the ERD preview uploads its viewers.",
     );
   }
-  if (prArtifacts && !erdPreview) {
-    throw new Error(
-      "--pr-artifacts has no effect without --erd-preview: it publishes the ERD preview to the pull request.",
-    );
-  }
 }
 
 /** What a target of any kind derives from its options before its workflow is rendered. */
@@ -882,7 +879,7 @@ function resolvePreviewTarget(
   options: PreviewSetupInputs & SetupRun,
   base: TargetBase,
 ): KindTarget {
-  const { region, require } = options;
+  const { region, require, prArtifacts } = options;
   const branch = options.branch ?? detectDefaultBranch(options.outputDir, options.gitRunner);
   validateBranch(branch);
   validateRegion(region);
@@ -895,16 +892,18 @@ function resolvePreviewTarget(
       extraPaths: base.extraPaths,
       region,
       require,
+      prArtifacts,
     }),
     cleanup: {
       file: workflowFilePath("preview-cleanup", base.common.workspaceName),
-      render: renderPreviewCleanupWorkflow({ ...base.common, branch, apps }),
+      render: renderPreviewCleanupWorkflow({ ...base.common, branch, apps, prArtifacts }),
     },
     inputs: {
       branch,
       branchAutoDetected: options.branch === undefined,
       region,
       require: require ?? null,
+      prArtifacts: prArtifacts || undefined,
       apps,
     },
   };

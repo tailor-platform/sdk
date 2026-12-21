@@ -13,8 +13,8 @@ import tagTemplate from "./tag.workflow.yml";
 // Released template fingerprint: 38d6a5c626d4f3f1ad7e0d1c4f807d95ec9063b44856a5dac1bf594fc08f2726
 const RELEASED_TEMPLATE_VERSION = 41;
 const TEMPLATE_CHANGED_SINCE_RELEASE = true;
-export const ACTIONS_SHA = "72e1af9e74b46c146562e34512e295ae047daa8b";
-export const ACTIONS_VERSION = "v2.12.0";
+export const ACTIONS_SHA = "d44cfade165fb7d165d182e47451106671075b0f";
+export const ACTIONS_VERSION = "v2.13.0";
 
 /** Template schema version, tracked per target in the lock file. */
 export const TEMPLATE_VERSION =
@@ -145,7 +145,10 @@ export type RenderBranchParams = {
   erdPreview: { namespaces: string[] } | null;
   /** Upload the ERD preview the way GitHub Enterprise Server supports (default: false). */
   ghes?: boolean;
-  /** Also publish the ERD preview to the pull request's Artifacts tab (default: false). */
+  /**
+   * Also publish the plan, and the ERD preview when set, to the pull request's Artifacts tab, and
+   * keep one plan comment updated in place (default: false).
+   */
   prArtifacts?: boolean;
   /** Publish each app's architecture viewer to the pull request's Artifacts tab (default: false). */
   architecturePreview?: boolean;
@@ -204,6 +207,11 @@ export type RenderPreviewParams = {
   require?: PreviewRequirement;
   /** Reseed the preview workspace after each deploy (single-app targets only). */
   seed?: RenderSeed;
+  /**
+   * Also publish, to the pull request's Artifacts tab, each successful preview's URLs and applied
+   * changes, and update the preview comment in place (default: false).
+   */
+  prArtifacts?: boolean;
 };
 
 export type RenderResult = {
@@ -622,6 +630,9 @@ function appendResultJob(rendered: RenderResult, resultJob: string): RenderResul
   };
 }
 
+const STICKY_COMMENT_INPUT = 'sticky: "true"';
+const PR_ARTIFACT_COMMENT_INPUTS = `pr-artifact: "true"\n${STICKY_COMMENT_INPUT}`;
+
 // Sets `published` to the artifact's number. A newer head ends the step: its own run publishes.
 const PR_ARTIFACT_PUT = String.raw`publish_deadline=$((SECONDS + 180))
 put_pr_artifact() {
@@ -724,6 +735,7 @@ export function renderBranchWorkflow(params: RenderBranchParams): RenderResult {
       .join("\n"),
   );
   out = line(out, "PR_ARTIFACT_PUT", PR_ARTIFACT_PUT);
+  out = line(out, "PLAN_PR_ARTIFACT", prArtifacts ? PR_ARTIFACT_COMMENT_INPUTS : undefined);
   out = block(out, "PULL_REQUEST", true);
   out = block(out, "DISPATCH_INPUTS", true);
   out = block(out, "MIGRATION_TEST_JOB", migrationTest !== undefined);
@@ -999,6 +1011,13 @@ export function renderPreviewWorkflow(params: RenderPreviewParams): RenderResult
     ...(requireReady ? ["ready_for_review"] : []),
   ];
   out = line(out, "PR_TYPES", `types: [${types.join(", ")}]`);
+  out = line(
+    out,
+    "PREVIEW_PR_ARTIFACT",
+    params.prArtifacts
+      ? `${PR_ARTIFACT_COMMENT_INPUTS}\ndeploy-result: \${{ steps.tailor-preview-deploy.outputs.result }}`
+      : undefined,
+  );
 
   // Deploy job if condition. Fork PRs don't have access to secrets/vars, so guard them out.
   const deployConditions = [
@@ -1049,7 +1068,13 @@ export function renderPreviewWorkflow(params: RenderPreviewParams): RenderResult
 
 export type RenderPreviewCleanupParams = Pick<
   RenderPreviewParams,
-  "workspaceName" | "branch" | "workingDirectory" | "apps" | "environment" | "packageManager"
+  | "workspaceName"
+  | "branch"
+  | "workingDirectory"
+  | "apps"
+  | "environment"
+  | "packageManager"
+  | "prArtifacts"
 >;
 
 /**
@@ -1060,9 +1085,14 @@ export type RenderPreviewCleanupParams = Pick<
  * @returns Rendered YAML and the list of managed job/step ids
  */
 export function renderPreviewCleanupWorkflow(params: RenderPreviewCleanupParams): RenderResult {
-  const rendered = applyCommon(previewCleanupTemplate, params).replaceAll(
+  let rendered = applyCommon(previewCleanupTemplate, params).replaceAll(
     "__BRANCH__",
     () => params.branch,
+  );
+  rendered = line(
+    rendered,
+    "CLEANUP_STICKY",
+    params.prArtifacts ? STICKY_COMMENT_INPUT : undefined,
   );
   // The cleanup action reads the organization only to prune expired workspaces.
   const { content, idsOf } = applyEnvChecks(rendered, {

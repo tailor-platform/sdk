@@ -138,11 +138,17 @@ describe("setup ci subcommand nesting", () => {
   });
 
   test("ci preview dispatches to setupTarget with kind preview", async () => {
-    const result = await runCommand(setupCommand, ["ci", "preview", "--region", "us-west"]);
+    const result = await runCommand(setupCommand, [
+      "ci",
+      "preview",
+      "--region",
+      "us-west",
+      "--pr-artifacts",
+    ]);
 
     expect(result.success).toBe(true);
     expect(setupTarget).toHaveBeenCalledWith(
-      expect.objectContaining({ kind: "preview", region: "us-west" }),
+      expect.objectContaining({ kind: "preview", region: "us-west", prArtifacts: true }),
     );
   });
 
