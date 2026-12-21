@@ -59,6 +59,23 @@ describe("snapshot-manifest", () => {
       expect(planned.schema?.settings?.publishRecordEvents).toBe(true);
     });
 
+    test("uses the local scripts when they differ from the recorded ones beyond printing", () => {
+      const recorded = createTestSnapshotType("User", {
+        typeHookExpr: { create: "(({ input })=>({ name: input.name }))({ input: _input })" },
+      });
+      const local = createTestSnapshotType("User", {
+        typeHookExpr: { create: "(({ input }) => ({ name: input.title }))({ input: _input })" },
+      });
+
+      const planned = generateTailorDBTypeManifestFromSnapshot(local, {
+        checkedScriptSource: recorded,
+      });
+
+      expect(planned.schema?.typeHook).toEqual(
+        generateTailorDBTypeManifestFromSnapshot(local).schema?.typeHook,
+      );
+    });
+
     test("generates basic type manifest with required fields", () => {
       const snapshotType = createTestSnapshotType("User", {
         fields: {

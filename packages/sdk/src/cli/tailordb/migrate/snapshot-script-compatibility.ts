@@ -1,5 +1,6 @@
 import { findUndefinedReferences } from "#/cli/bundler/free-variables";
-import { assertParsableExpression } from "#/utils/script-expr";
+import { buildTypeScripts, type TypeScripts } from "#/parser/service/tailordb/type-script";
+import { assertParsableExpression, sameScriptExpression } from "#/utils/script-expr";
 import type {
   SnapshotFieldConfig,
   SnapshotValidation,
@@ -102,9 +103,7 @@ function normalizeField(
  * @param table - Table whose field scripts will be compiled
  * @returns Table with legacy field scripts adapted in memory
  */
-export function normalizeTableScriptCompatibility(
-  table: TailorDBSnapshotType,
-): TailorDBSnapshotType {
+function normalizeTableScriptCompatibility(table: TailorDBSnapshotType): TailorDBSnapshotType {
   return {
     ...table,
     fields: Object.fromEntries(
@@ -120,4 +119,32 @@ export function normalizeTableScriptCompatibility(
       ]),
     ),
   };
+}
+
+/**
+ * Build the table-level scripts a deploy writes for a snapshot table.
+ * @param table - Snapshot table whose field and table scripts are compiled
+ * @returns The hook and validate scripts, each ending in its source hash
+ */
+export function buildSnapshotTableScripts(table: TailorDBSnapshotType): TypeScripts {
+  return buildTypeScripts(normalizeTableScriptCompatibility(table).fields, {
+    sourceFields: table.fields,
+    typeHookExpr: table.typeHookExpr,
+    typeValidateExpr: table.typeValidateExpr,
+  });
+}
+
+/**
+ * Whether two sets of table scripts differ only in how a loader printed them.
+ * @param left - Scripts of one side
+ * @param right - Scripts of the other side
+ * @returns True when every hook and validate script parses to the same syntax tree
+ */
+export function sameTableScripts(left: TypeScripts, right: TypeScripts): boolean {
+  return (
+    sameScriptExpression(left.typeHook?.create?.expr, right.typeHook?.create?.expr) &&
+    sameScriptExpression(left.typeHook?.update?.expr, right.typeHook?.update?.expr) &&
+    sameScriptExpression(left.typeValidate?.create?.expr, right.typeValidate?.create?.expr) &&
+    sameScriptExpression(left.typeValidate?.update?.expr, right.typeValidate?.update?.expr)
+  );
 }

@@ -62,7 +62,7 @@ import type {
 import type { JsonValue } from "type-fest";
 
 export type ValidateAndDetectResult = {
-  /** Script sources from the migration history checked against the local schema. */
+  /** Script sources recorded by each namespace's migration history. */
   checkedScriptSources?: ReadonlyMap<string, Record<string, TailorDBSnapshotType>>;
   pendingMigrations: PendingMigration[];
   checkpointRepairs: MigrationCheckpointRepair[];
@@ -414,7 +414,7 @@ export async function validateAndDetectMigrations(
     for (const { namespace, migrationsDir } of namespacesWithMigrations) {
       assertValidMigrationFiles(migrationsDir, namespace, config.path);
       const snapshot = reconstructSnapshotFromMigrations(migrationsDir);
-      if (snapshot && !noSchemaCheck) checkedScriptSources.set(namespace, snapshot.tables);
+      if (snapshot) checkedScriptSources.set(namespace, snapshot.tables);
       const rebaseline = snapshot?.rebaseline;
       rebaselines.set(namespace, rebaseline);
       migrationHistoryIds[namespace] = rebaseline?.historyId ?? null;

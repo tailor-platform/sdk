@@ -1445,6 +1445,46 @@ describe("snapshot", () => {
       expect(drifts.some((d) => d.kind === "script_mismatch")).toBe(true);
     });
 
+    test("accepts remote scripts that differ from the snapshot only in how they are printed", () => {
+      const snapshot: SchemaSnapshot = {
+        version: SCHEMA_SNAPSHOT_VERSION,
+        namespace,
+        createdAt: new Date().toISOString(),
+        tables: {
+          User: {
+            name: "User",
+            pluralForm: "Users",
+            fields: {
+              id: { type: "uuid", required: true },
+              name: {
+                type: "string",
+                required: true,
+                hooks: { create: { expr: "_value.trim()" } },
+              },
+            },
+          },
+        },
+      };
+      const { typeHook } = buildTypeScripts({
+        name: {
+          type: "string",
+          required: true as const,
+          hooks: { create: { expr: "(_value.trim())" } },
+        },
+      });
+
+      const remoteTypes = [
+        createMockRemoteType(
+          "User",
+          { id: { type: "uuid", required: true }, name: { type: "string", required: true } },
+          { typeHook },
+        ),
+      ];
+
+      const drifts = compareRemoteWithSnapshot(remoteTypes, snapshot);
+      expect(drifts.some((d) => d.kind === "script_mismatch")).toBe(false);
+    });
+
     test("reports a conflicting-hash detail (not a missing-hash one) when remote script expressions disagree", () => {
       const snapshotFields = {
         name: {
