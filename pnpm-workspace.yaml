@@ -39,7 +39,7 @@ overrides:
   # Remove once zinfer drops its typescript peer: lockfile.format v13 cannot write a peer that is also aliased as typescript-native.
   zinfer@0.5.4>typescript: "-"
   esbuild@>=0.17.0 <0.28.1: 0.28.2
-  tar@<8.0.0: 8.1.8
+  tar@<8.0.0: 8.1.9
 
 packageExtensions:
   # make-synchronized (via @ark/attest) imports prettier without declaring it.
