@@ -19,7 +19,7 @@ import { CLIError, internalError, isCLIError, toError } from "#/cli/errors/error
 import { invalidDataError } from "#/cli/errors/validation-errors";
 import { logger } from "#/cli/ui/logger";
 import { createApplyLimiter } from "./apply-concurrency";
-import { markGated, sendGateInterceptor } from "./call-signal";
+import { markGated, resendGate, sendGateInterceptor } from "./call-signal";
 import { userAgent } from "./user-agent";
 import { sleep, untilAborted } from "./wait-error";
 import type { OperatorService } from "@tailor-platform/tailor-proto/service_pb";
@@ -578,7 +578,7 @@ async function currentAccessToken(source: AccessTokenSource, signal: AbortSignal
  * `REPEATABLE_METHODS`, and on `Aborted`/`Internal` only when declared
  * side-effect-free or idempotent.
  * A request that never reached the server (see `isUnsentRequest`) is retried for
- * every unary method.
+ * every unary method; its backoff also ends when its `resendGate` signal aborts.
  * When `createsPlannedResources` is set, a post-retry `AlreadyExists` from an
  * allowlisted Create (see `RETRY_SAFE_CREATE_METHODS`) is treated as success,
  * since it means a prior attempt already committed the resource server-side, and
@@ -599,9 +599,10 @@ export function retryInterceptor(
 
     let lastError: unknown;
     let priorAttemptMayHaveCommitted = false;
+    let resend: AbortSignal | undefined;
     for (let i = 0; i < MAX_RETRY_ATTEMPTS; i++) {
       if (i > 0) {
-        await waitRetryBackoff(i, req.signal);
+        await waitRetryBackoff(i, resend ? AbortSignal.any([req.signal, resend]) : req.signal);
       }
 
       try {
@@ -628,6 +629,7 @@ export function retryInterceptor(
         if (unsentRequest || isRetriable(error, req.method)) {
           lastError = error;
           priorAttemptMayHaveCommitted ||= !unsentRequest;
+          resend = priorAttemptMayHaveCommitted ? undefined : req.contextValues.get(resendGate)?.();
           logger.debug(
             `retry: ${req.method.name} attempt ${i + 1} failed with ` +
               `${retryErrorCodeName(error)}; retrying`,

@@ -16,7 +16,7 @@ import { errorToJson } from "#/cli/errors/error-json";
 import { CLIError } from "#/cli/errors/errors";
 import { listSourceFiles } from "#/cli/test-helpers/source-files";
 import { logger } from "#/cli/ui/logger";
-import { sendGate } from "./call-signal";
+import { resendGate, sendGate } from "./call-signal";
 import {
   alreadyExistsExpected,
   closeConnectionPool,
@@ -1432,6 +1432,47 @@ describe("retryInterceptor", () => {
       expect(next).toHaveBeenCalledTimes(2);
     },
   );
+
+  test("stops waiting to retry a request no attempt of which reached the server once its resend signal aborts", async () => {
+    const stop = new AbortController();
+    const next = vi
+      .fn()
+      .mockRejectedValueOnce(connectionRefused())
+      .mockResolvedValueOnce(okResponse);
+    const req = makeUnaryReq(
+      OperatorService.method.deleteWorkspace,
+      createContextValues().set(resendGate, () => stop.signal),
+    );
+    let settled: unknown = "pending";
+    void retryInterceptor()(next)(req).then(
+      () => (settled = "resolved"),
+      (error: unknown) => (settled = error),
+    );
+
+    await vi.advanceTimersByTimeAsync(100);
+    stop.abort("stopped");
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(settled).toBe("stopped");
+    expect(next).toHaveBeenCalledOnce();
+  });
+
+  test("retries without its resend gate once an attempt may have reached the server", async () => {
+    const resend = vi.fn(() => AbortSignal.abort("stopped"));
+    const next = vi
+      .fn()
+      .mockRejectedValueOnce(new ConnectError("unavailable", Code.Unavailable))
+      .mockRejectedValueOnce(connectionRefused())
+      .mockResolvedValueOnce(okResponse);
+    const req = makeUnaryReq(
+      OperatorService.method.createTailorDBType,
+      createContextValues().set(resendGate, resend),
+    );
+
+    await expect(settle(retryInterceptor()(next)(req))).resolves.toBe(okResponse);
+    expect(resend).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalledTimes(3);
+  });
 
   test("retries ExecScript when a refused connection is nested deeper in the cause chain", async () => {
     const refused = Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:443"), {

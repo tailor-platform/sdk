@@ -9,7 +9,8 @@ import {
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { neverAnswers } from "#/cli/test-helpers/deadline-read";
 import { mockOperatorClient, withSendGate } from "#/cli/test-helpers/operator-client";
-import { withCallSignal, withReadSignal } from "./call-signal";
+import { logger } from "#/cli/ui/logger";
+import { markGated, withCallSignal, withReadSignal } from "./call-signal";
 import { initOperatorClient, registerAccessTokenSource } from "./client";
 import type { AddressInfo } from "node:net";
 
@@ -376,6 +377,15 @@ describe.each([
 });
 
 describe("changes through a client that checks them as they are sent", () => {
+  const sendGateById: ContextKey<(() => void) | undefined> = {
+    id: Symbol.for("@tailor-platform/sdk/send-gate"),
+    defaultValue: undefined,
+  };
+  const resendGateById: ContextKey<(() => AbortSignal) | undefined> = {
+    id: Symbol.for("@tailor-platform/sdk/resend-gate"),
+    defaultValue: undefined,
+  };
+
   function finishUnlessCutOff(options: CallOptions | undefined, release: Promise<void>) {
     return new Promise<object>((resolve, reject) => {
       if (options?.signal?.aborted) reject(new Error("cut off"));
@@ -391,14 +401,10 @@ describe("changes through a client that checks them as they are sent", () => {
     "checks a change through a client another copy of the SDK built right before it is sent, when the signal aborts $when",
     async ({ abortFirst, settled }) => {
       const controller = new AbortController();
-      const sendGateOfOtherCopy: ContextKey<(() => void) | undefined> = {
-        id: Symbol.for("@tailor-platform/sdk/send-gate"),
-        defaultValue: undefined,
-      };
       const client = mockOperatorClient({
         deleteWorkspace: async (_request, options) => {
           if (abortFirst) controller.abort("stopped");
-          const gate = options?.contextValues?.get(sendGateOfOtherCopy);
+          const gate = options?.contextValues?.get(sendGateById);
           gate?.();
           controller.abort("stopped");
           return {};
@@ -439,6 +445,258 @@ describe("changes through a client that checks them as they are sent", () => {
       timeoutMs: options?.timeoutMs,
       own: options?.contextValues?.get(own),
     }).toEqual({ timeoutMs: 1234, own: "given" });
+  });
+
+  /**
+   * Send a change as a client from `initOperatorClient()` of any copy of the SDK does: check it.
+   * @param options - Options of the change
+   * @returns The change's response
+   */
+  function sendOnce(options: CallOptions | undefined) {
+    const send = options?.contextValues?.get(sendGateById);
+    send?.();
+    return {};
+  }
+
+  /**
+   * Send a change as a client from `initOperatorClient()` of any copy of the SDK does when its
+   * attempts never reach the Platform: check it, then for each retry prepare it, wait, and check it
+   * again.
+   * @param options - Options of the change
+   * @param beforeRetries - Each runs after an attempt fails and before the next one is checked
+   * @returns The change's response
+   */
+  async function sendAgain(
+    options: CallOptions | undefined,
+    ...beforeRetries: Array<() => unknown>
+  ) {
+    const send = options?.contextValues?.get(sendGateById);
+    const resend = options?.contextValues?.get(resendGateById);
+    send?.();
+    for (const beforeRetry of beforeRetries) {
+      resend?.();
+      await beforeRetry();
+      send?.();
+    }
+    return {};
+  }
+
+  test.each([
+    { when: "before its retry is prepared", abortBeforeResend: true },
+    { when: "while its retry waits", abortBeforeResend: false },
+  ])(
+    "refuses to send again a first change that never reached the Platform, aborting the call's reads, when the signal aborts $when",
+    async ({ abortBeforeResend }) => {
+      const controller = new AbortController();
+      const release = Promise.withResolvers<void>();
+      const client = markGated(
+        mockOperatorClient({
+          getWorkspace: (_request, options) => finishUnlessCutOff(options, release.promise),
+          deleteWorkspace: async (_request, options) => {
+            const send = options?.contextValues?.get(sendGateById);
+            const resend = options?.contextValues?.get(resendGateById);
+            send?.();
+            if (abortBeforeResend) controller.abort("stopped");
+            const stop = resend?.();
+            controller.abort("stopped");
+            expect(stop?.aborted).toBe(true);
+            send?.();
+            return {};
+          },
+        }),
+      );
+      let read: Promise<unknown> = Promise.resolve();
+
+      const call = withCallSignal(controller.signal, async (scope) => {
+        const bound = scope.bind(client);
+        read = bound.getWorkspace({}).catch((error: unknown) => error);
+        return await bound.deleteWorkspace({});
+      });
+
+      await expect(call).rejects.toBe("stopped");
+      release.resolve();
+      await expect(read).resolves.toBe("stopped");
+    },
+  );
+
+  test("sends again a change that never reached the Platform after the call sent another, though the signal aborted", async () => {
+    const controller = new AbortController();
+    const client = markGated(
+      mockOperatorClient({
+        createWorkspace: async (_request, options) => sendOnce(options),
+        deleteWorkspace: async (_request, options) =>
+          await sendAgain(options, () => controller.abort("stopped")),
+      }),
+    );
+
+    const call = withCallSignal(controller.signal, async (scope) => {
+      const bound = scope.bind(client);
+      await bound.createWorkspace({});
+      return await bound.deleteWorkspace({});
+    });
+
+    await expect(call).resolves.toEqual({});
+  });
+
+  test("sends again a first change that never reached the Platform once the call sent another between its attempts, though the signal aborted", async () => {
+    const controller = new AbortController();
+    const firstRetry = Promise.withResolvers<void>();
+    const secondRetry = Promise.withResolvers<void>();
+    const secondRetryWaits = Promise.withResolvers<void>();
+    const client = markGated(
+      mockOperatorClient({
+        createWorkspace: async (_request, options) => sendOnce(options),
+        deleteWorkspace: async (_request, options) =>
+          await sendAgain(
+            options,
+            () => firstRetry.promise,
+            () => {
+              secondRetryWaits.resolve();
+              return secondRetry.promise;
+            },
+          ),
+      }),
+    );
+
+    const call = withCallSignal(controller.signal, async (scope) => {
+      const bound = scope.bind(client);
+      const first = bound.deleteWorkspace({});
+      await bound.createWorkspace({});
+      firstRetry.resolve();
+      await secondRetryWaits.promise;
+      controller.abort("stopped");
+      secondRetry.resolve();
+      return await first;
+    });
+
+    await expect(call).resolves.toEqual({});
+  });
+
+  test.each([
+    { first: "the call's first change", inStep: false, read: "stopped", changes: 0 },
+    { first: "a step's first change after the call sent one", inStep: true, read: {}, changes: 1 },
+  ])(
+    "stops later changes once it refused to send $first again, settling a read in flight as $read",
+    async ({ inStep, read: readSettled, changes }) => {
+      const controller = new AbortController();
+      const retry = Promise.withResolvers<void>();
+      const client = markGated(
+        mockOperatorClient({
+          createWorkspace: async (_request, options) => sendOnce(options),
+          deleteWorkspace: async (_request, options) =>
+            await sendAgain(options, () => retry.promise),
+          getWorkspace: (_request, options) => finishUnlessCutOff(options, retry.promise),
+        }),
+      );
+      let read: Promise<unknown> = Promise.resolve();
+
+      const call = withReadSignal(controller.signal, async (scope) => {
+        const bound = scope.bind(client);
+        if (inStep) await bound.createWorkspace({});
+        const run = async () => {
+          const first = bound.deleteWorkspace({}).catch(() => undefined);
+          read = bound.getWorkspace({}).catch((error: unknown) => error);
+          controller.abort("stopped");
+          retry.resolve();
+          await first;
+          await bound.createWorkspace({});
+        };
+        await (inStep ? scope.step(run) : run());
+      });
+
+      await expect(call).rejects.toBe("stopped");
+      await expect(read).resolves.toEqual(readSettled);
+      expect(client.createWorkspace).toHaveBeenCalledTimes(changes);
+    },
+  );
+
+  test("sends again a change of the call during a later step, though the signal aborts during the step", async () => {
+    const controller = new AbortController();
+    const retry = Promise.withResolvers<void>();
+    const client = markGated(
+      mockOperatorClient({
+        createWorkspace: async (_request, options) => sendOnce(options),
+        deleteWorkspace: async (_request, options) => await sendAgain(options, () => retry.promise),
+      }),
+    );
+
+    const call = withReadSignal(controller.signal, async (scope) => {
+      const bound = scope.bind(client);
+      await bound.createWorkspace({});
+      const deleted = bound.deleteWorkspace({});
+      await scope.step(async () => {
+        controller.abort("stopped");
+        retry.resolve();
+        await deleted;
+      });
+      return await deleted;
+    });
+
+    await expect(call).resolves.toEqual({});
+  });
+
+  test("keeps a step's first change from being sent once the signal aborted, though a change of the call was sent again during the step", async () => {
+    const controller = new AbortController();
+    const retry = Promise.withResolvers<void>();
+    const client = markGated(
+      mockOperatorClient({
+        createWorkspace: async (_request, options) => sendOnce(options),
+        deleteWorkspace: async (_request, options) => await sendAgain(options, () => retry.promise),
+      }),
+    );
+
+    const call = withReadSignal(controller.signal, async (scope) => {
+      const bound = scope.bind(client);
+      await bound.createWorkspace({});
+      const deleted = bound.deleteWorkspace({});
+      await scope.step(async () => {
+        retry.resolve();
+        await deleted;
+        controller.abort("stopped");
+        await bound.createWorkspace({});
+      });
+    });
+
+    await expect(call).rejects.toBe("stopped");
+    expect(client.createWorkspace).toHaveBeenCalledOnce();
+  });
+
+  test("keeps the error of a first change sent again, though the signal aborts once it went out", async () => {
+    const controller = new AbortController();
+    const failure = new Error("failed");
+    const client = markGated(
+      mockOperatorClient({
+        deleteWorkspace: async (_request, options) => {
+          await sendAgain(options, () => undefined);
+          controller.abort("stopped");
+          throw failure;
+        },
+      }),
+    );
+
+    const call = withCallSignal(controller.signal, async (scope) =>
+      scope.bind(client).deleteWorkspace({}),
+    );
+
+    await expect(call).rejects.toBe(failure);
+  });
+
+  test("refuses to send again a change for a call inside another once that call's signal aborted", async () => {
+    const inner = new AbortController();
+    const client = markGated(
+      mockOperatorClient({
+        deleteWorkspace: async (_request, options) =>
+          await sendAgain(options, () => inner.abort("stopped")),
+      }),
+    );
+
+    const call = withCallSignal(new AbortController().signal, async (outer) =>
+      withCallSignal(inner.signal, async (scope) =>
+        scope.bind(outer.bind(client)).deleteWorkspace({}),
+      ),
+    );
+
+    await expect(call).rejects.toBe("stopped");
   });
 
   test("finishes a change in flight once it was sent, though the signal aborts", async () => {
@@ -539,10 +797,51 @@ describe("changes through a client that checks them as they are sent", () => {
 
 describe("changes through a client initOperatorClient builds", () => {
   const workspaceId = "11111111-2222-4333-8444-555555555555";
-  let server: http2.Http2Server;
-  let platformUrl = "";
-  const sessions = new Set<http2.ServerHttp2Session>();
-  const received: string[] = [];
+
+  type Platform = { url: string; received: string[]; close: () => Promise<void> };
+
+  type PlatformOptions = {
+    /** Port to listen on; a free one when undefined */
+    port?: number | undefined;
+    /** Runs as each request arrives; its answer waits for the promise this returns */
+    answer?: ((method: string) => Promise<void> | undefined) | undefined;
+  };
+
+  async function startPlatform(options: PlatformOptions = {}): Promise<Platform> {
+    const received: string[] = [];
+    const sessions = new Set<http2.ServerHttp2Session>();
+    const server = http2.createServer((req, res) => {
+      const method = req.url.split("/").at(-1) ?? "";
+      received.push(method);
+      const answered = options.answer?.(method);
+      req.on("data", () => {});
+      req.on("end", () => {
+        void Promise.resolve(answered).then(() => {
+          res.writeHead(200, { "content-type": "application/proto" });
+          res.end();
+        });
+      });
+    });
+    server.on("session", (session) => sessions.add(session));
+    await new Promise<void>((resolve) => server.listen(options.port ?? 0, "127.0.0.1", resolve));
+    return {
+      url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+      received,
+      close: async () => {
+        // Node 22's server.close() waits for the clients' idle sessions to close.
+        for (const session of sessions) session.destroy();
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      },
+    };
+  }
+
+  async function unusedPort(): Promise<number> {
+    const { url, close } = await startPlatform();
+    await close();
+    return Number(new URL(url).port);
+  }
+
+  let platform: Platform;
   const arrivals = new Map<string, () => void>();
   const arrival = (method: string) =>
     new Promise<void>((resolve) => {
@@ -550,33 +849,22 @@ describe("changes through a client initOperatorClient builds", () => {
     });
 
   beforeAll(async () => {
-    server = http2.createServer((req, res) => {
-      const method = req.url.split("/").at(-1) ?? "";
-      received.push(method);
-      arrivals.get(method)?.();
-      req.on("data", () => {});
-      req.on("end", () => {
-        const delay = req.url.endsWith("/GetWorkspace") ? 150 : 0;
-        setTimeout(() => {
-          res.writeHead(200, { "content-type": "application/proto" });
-          res.end();
-        }, delay);
-      });
+    platform = await startPlatform({
+      answer: (method) => {
+        arrivals.get(method)?.();
+        if (method !== "GetWorkspace") return undefined;
+        return new Promise((resolve) => setTimeout(resolve, 150));
+      },
     });
-    server.on("session", (session) => sessions.add(session));
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
-    platformUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   });
 
   afterAll(async () => {
-    // Node 22's server.close() waits for the clients' idle sessions to close.
-    for (const session of sessions) session.destroy();
-    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await platform.close();
   });
 
   async function gatedClient(token: string) {
-    received.length = 0;
-    return await initOperatorClient(token, { platformUrl });
+    platform.received.length = 0;
+    return await initOperatorClient(token, { platformUrl: platform.url });
   }
 
   test("keeps a change from being sent when the signal aborts while its access token renews", async () => {
@@ -595,7 +883,7 @@ describe("changes through a client initOperatorClient builds", () => {
     );
 
     await expect(call).rejects.toBe("stopped");
-    expect(received).toEqual([]);
+    expect(platform.received).toEqual([]);
   });
 
   test("keeps a change from being sent when the signal aborts while it waits for a request slot", async () => {
@@ -617,7 +905,7 @@ describe("changes through a client initOperatorClient builds", () => {
     });
 
     await expect(call).rejects.toBe("stopped");
-    expect(received).toEqual(["GetWorkspace"]);
+    expect(platform.received).toEqual(["GetWorkspace"]);
   });
 
   test("keeps a step's change from being sent when the signal aborts while its token renews", async () => {
@@ -640,7 +928,7 @@ describe("changes through a client initOperatorClient builds", () => {
     });
 
     await expect(call).rejects.toBe("stopped");
-    expect(received).toEqual(["CreateWorkspace"]);
+    expect(platform.received).toEqual(["CreateWorkspace"]);
   });
 
   test("lets the enclosing call finish once a call inside it sent a change", async () => {
@@ -658,6 +946,93 @@ describe("changes through a client initOperatorClient builds", () => {
     });
 
     await expect(call).resolves.toBeDefined();
-    expect(received).toEqual(["DeleteWorkspace", "GetWorkspace"]);
+    expect(platform.received).toEqual(["DeleteWorkspace", "GetWorkspace"]);
+  });
+
+  test.each([
+    { when: "the signal aborts", abort: true, settled: { rejected: "stopped" }, reached: [] },
+    {
+      when: "the signal does not abort",
+      abort: false,
+      settled: { resolved: {} },
+      reached: ["DeleteWorkspace"],
+    },
+  ])(
+    "retries a change that never reached the Platform only while the signal has not aborted, when $when during the retry's wait",
+    async ({ abort, settled, reached }) => {
+      const port = await unusedPort();
+      const controller = new AbortController();
+      const late = Promise.withResolvers<Platform>();
+      using _debug = vi.spyOn(logger, "debug").mockImplementation((message) => {
+        if (!message.startsWith("retry: DeleteWorkspace attempt 1 ")) return;
+        late.resolve(startPlatform({ port }));
+        setTimeout(() => {
+          if (abort) controller.abort("stopped");
+        }, 100);
+      });
+      const client = await initOperatorClient("gate-unsent", {
+        platformUrl: `http://127.0.0.1:${port}`,
+      });
+
+      const call = withCallSignal(controller.signal, async (scope) =>
+        scope.bind(client).deleteWorkspace({ workspaceId }),
+      );
+
+      const { received, close } = await late.promise;
+      try {
+        await expect(
+          call.then(
+            (resolved) => ({ resolved }),
+            (rejected: unknown) => ({ rejected }),
+          ),
+        ).resolves.toMatchObject(settled);
+        expect(received).toEqual(reached);
+      } finally {
+        await close();
+      }
+    },
+  );
+
+  test("keeps a change that never reached the Platform from being sent again when the signal aborts while its retry waits for a request slot", async () => {
+    vi.stubEnv("TAILOR_APPLY_CONCURRENCY", "1");
+    const port = await unusedPort();
+    const client = await initOperatorClient("gate-unsent-slot", {
+      platformUrl: `http://127.0.0.1:${port}`,
+    });
+    vi.unstubAllEnvs();
+    const controller = new AbortController();
+    const readAnswered = Promise.withResolvers<void>();
+    const late = Promise.withResolvers<Platform>();
+    const read = Promise.withResolvers<unknown>();
+    let bound: typeof client | undefined;
+    using _debug = vi.spyOn(logger, "debug").mockImplementation((message) => {
+      if (!message.startsWith("retry: DeleteWorkspace attempt 1 ")) return;
+      const answer = (method: string) =>
+        method === "GetWorkspace" ? readAnswered.promise : undefined;
+      late.resolve(
+        startPlatform({ port, answer }).then((started) => {
+          read.resolve(bound?.getWorkspace({ workspaceId }));
+          return started;
+        }),
+      );
+      setTimeout(() => {
+        controller.abort("stopped");
+        readAnswered.resolve();
+      }, 800);
+    });
+
+    const call = withCallSignal(controller.signal, async (scope) => {
+      bound = scope.bind(client);
+      return await bound.deleteWorkspace({ workspaceId });
+    });
+
+    const { received, close } = await late.promise;
+    try {
+      await expect(call).rejects.toBe("stopped");
+      await expect(read.promise).rejects.toBe("stopped");
+      expect(received).toEqual(["GetWorkspace"]);
+    } finally {
+      await close();
+    }
   });
 });

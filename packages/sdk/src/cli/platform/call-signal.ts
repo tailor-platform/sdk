@@ -28,6 +28,16 @@ export const sendGate: ContextKey<(() => void) | undefined> = {
   defaultValue: undefined,
 };
 
+/**
+ * Prepare to send again a request no attempt of which reached the Platform. The signal it returns
+ * aborts once the request may not be sent again, for the wait before the next attempt, whose
+ * {@link sendGate} then refuses it.
+ */
+export const resendGate: ContextKey<(() => AbortSignal) | undefined> = {
+  id: Symbol.for("@tailor-platform/sdk/resend-gate"),
+  defaultValue: undefined,
+};
+
 const gatedClient = Symbol.for("@tailor-platform/sdk/gated-client");
 
 /**
@@ -51,17 +61,27 @@ export function sendGateInterceptor(): Interceptor {
   };
 }
 
-function withGate(values: ContextValues | undefined, gate: () => void): ContextValues {
+type Gates = { send: () => void; resend: () => AbortSignal };
+
+function withGates(values: ContextValues | undefined, gates: Gates): ContextValues {
   const own = values ?? createContextValues();
-  const nested = own.get(sendGate);
-  const gates = nested
+  const nestedSend = own.get(sendGate);
+  const nestedResend = own.get(resendGate);
+  const send = nestedSend
     ? () => {
-        gate();
-        nested();
+        gates.send();
+        nestedSend();
       }
-    : gate;
+    : gates.send;
+  const resend = nestedResend
+    ? () => AbortSignal.any([gates.resend(), nestedResend()])
+    : gates.resend;
   return {
-    get: <T>(key: ContextKey<T>): T => (key.id === sendGate.id ? (gates as T) : own.get(key)),
+    get: <T>(key: ContextKey<T>): T => {
+      if (key.id === sendGate.id) return send as T;
+      if (key.id === resendGate.id) return resend as T;
+      return own.get(key);
+    },
     set(key, value) {
       own.set(key, value);
       return this;
@@ -114,6 +134,8 @@ type OpenedCall = {
 
 type Step = { changeSent: boolean; unsentChanges: AbortController };
 
+type Resend = { refusable: () => boolean; refuse: () => void };
+
 const newStep = (): Step => ({ changeSent: false, unsentChanges: new AbortController() });
 
 async function openCall(signal: AbortSignal): Promise<OpenedCall> {
@@ -121,9 +143,14 @@ async function openCall(signal: AbortSignal): Promise<OpenedCall> {
   signal.throwIfAborted();
   const reads = new AbortController();
   let changeSent = false;
+  let sends = 0;
   let current = newStep();
   let settled = false;
+  const resends = new Set<Resend>();
   const stopUnsent = (): void => {
+    for (const resend of resends) {
+      if (resend.refusable()) resend.refuse();
+    }
     if (!changeSent) reads.abort(signal.reason);
     if (!current.changeSent) current.unsentChanges.abort(signal.reason);
   };
@@ -131,11 +158,7 @@ async function openCall(signal: AbortSignal): Promise<OpenedCall> {
   const markSent = (): void => {
     changeSent = true;
     current.changeSent = true;
-  };
-  const gate = (): void => {
-    if (current.changeSent) return;
-    signal.throwIfAborted();
-    markSent();
+    sends += 1;
   };
 
   const stoppable = (
@@ -143,12 +166,58 @@ async function openCall(signal: AbortSignal): Promise<OpenedCall> {
     request: unknown,
     options: CallOptions,
     stop: AbortSignal,
+    refused: () => boolean = () => false,
   ): unknown => {
     const response = method(request, readOptions(options, stop, signal));
     if (!(response instanceof Promise)) return response;
     return response.catch((error: unknown) => {
-      throw stop.aborted ? signal.reason : error;
+      throw stop.aborted || refused() ? signal.reason : error;
     });
+  };
+
+  const sendGated = (method: Method, request: unknown, options: CallOptions | undefined) => {
+    let ownStep: Step | undefined;
+    let first = false;
+    let firstOfCall = false;
+    let sendsAfterOwn = 0;
+    let stopResend: AbortController | undefined;
+    const resend: Resend = {
+      refusable: () => first && sendsAfterOwn === sends,
+      refuse: () => {
+        stopResend?.abort(signal.reason);
+        if (ownStep) ownStep.changeSent = false;
+        if (firstOfCall) changeSent = false;
+      },
+    };
+    const send = (): void => {
+      if (stopResend) {
+        resends.delete(resend);
+        stopResend.signal.throwIfAborted();
+      }
+      if (ownStep) return;
+      if (!current.changeSent) {
+        signal.throwIfAborted();
+        first = true;
+        firstOfCall = !changeSent;
+      }
+      ownStep = current;
+      markSent();
+      sendsAfterOwn = sends;
+    };
+    const prepareResend = (): AbortSignal => {
+      stopResend = new AbortController();
+      resends.add(resend);
+      if (signal.aborted) stopUnsent();
+      return stopResend.signal;
+    };
+    const contextValues = withGates(options?.contextValues, { send, resend: prepareResend });
+    return stoppable(
+      method,
+      request,
+      { ...options, contextValues },
+      current.unsentChanges.signal,
+      () => stopResend?.signal.aborted === true,
+    );
   };
 
   const bindMethod = (method: Method, read: boolean, gated: boolean): Method => {
@@ -156,10 +225,7 @@ async function openCall(signal: AbortSignal): Promise<OpenedCall> {
       if (settled) return method(request, options);
       if (read) return stoppable(method, request, options ?? {}, reads.signal);
       if (!current.changeSent && signal.aborted) return rejectWithReason(signal);
-      if (gated) {
-        const gatedOptions = { ...options, contextValues: withGate(options?.contextValues, gate) };
-        return stoppable(method, request, gatedOptions, current.unsentChanges.signal);
-      }
+      if (gated) return sendGated(method, request, options);
       markSent();
       return method(request, options);
     };
@@ -211,8 +277,10 @@ const unstoppable: CallScope = {
  * abort aborts its reads in flight, keeps its changes from being sent, and makes the call reject
  * with the signal's reason, however the run settles. Once a change is sent, the call finishes:
  * neither that change nor any request after it is cut off, apart from the first change of a later
- * {@link CallScope.step}. Clients bound to the call pass every request through unchanged once it
- * settles.
+ * {@link CallScope.step}, and the retry of the call's or a step's first change while no attempt
+ * delivered it to the Platform and the call sent no other change since. A refused retry counts its
+ * change as not sent by its step, and by the call when it was the call's first, while that step
+ * runs. Clients bound to the call pass every request through unchanged once it settles.
  * @param signal - Signal of the call, or undefined when it cannot be stopped
  * @param run - The call, which binds each Operator client it creates
  * @returns What the call returns
