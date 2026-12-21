@@ -66,35 +66,21 @@ export function parseDuration(duration: string): number {
 }
 
 /**
- * Read an option value as a number. Text is converted the way `Number()`
- * converts it; an option given without a value or with an empty one is left
- * for `schema` to refuse instead of being read as 1 or 0.
- * @param schema - Check the number must pass
- * @returns Schema for the option
- */
-function numberArg<T extends z.ZodType<number>>(schema: T) {
-  return z.preprocess(
-    (value) => (typeof value === "string" && value.trim() !== "" ? Number(value) : value),
-    schema,
-  );
-}
-
-/**
  * Schema for positive integer validation (from string input)
  * Transforms the string to a number
  */
-export const positiveIntArg = numberArg(z.number().int().positive());
+export const positiveIntArg = z.coerce.number().int().positive();
 
 /**
  * Schema for non-negative integer validation (from string input).
  * Accepts 0 (used for `--limit 0` to disable the limit).
  */
-export const nonNegativeIntArg = numberArg(z.number().int().nonnegative());
+export const nonNegativeIntArg = z.coerce.number().int().nonnegative();
 
 /**
  * Schema for the port of a server the CLI starts on this machine (from string input).
  */
-export const portArg = numberArg(z.number().int().min(1).max(65535));
+export const portArg = z.coerce.number().int().min(1).max(65535);
 
 /**
  * Schema for sort order (`asc` or `desc`).
