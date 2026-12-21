@@ -901,11 +901,11 @@ describe("deploy() for API callers", () => {
   );
 
   test.each([
-    { when: "aborts during its last hook", aborts: true, reclaims: 0 },
-    { when: "does not abort", aborts: false, reclaims: 1 },
+    { when: "aborts during its last hook", aborts: true, reclaims: 0, received: 1 },
+    { when: "does not abort", aborts: false, reclaims: 1, received: 0 },
   ])(
-    "returns the result of a deploy whose signal $when, reclaiming finished workflow runs only without an abort",
-    async ({ aborts, reclaims }) => {
+    "returns the result of a deploy whose signal $when, reclaiming finished workflow runs only without an abort and reporting each abort it receives",
+    async ({ aborts, reclaims, received }) => {
       const listWorkflows = vi.fn(async () => ({ workflows: [], nextPageToken: "" }));
       Object.assign(client, {
         listWorkflows,
@@ -916,15 +916,30 @@ describe("deploy() for API callers", () => {
         Reflect.deleteProperty(client, "listWorkflowJobFunctions");
       });
       const controller = new AbortController();
-      register(() => {
-        if (aborts) controller.abort(new Error("stop"));
+      const hookRuns = Promise.withResolvers<void>();
+      const hookEnds = Promise.withResolvers<void>();
+      register(async () => {
+        hookRuns.resolve();
+        await hookEnds.promise;
         return { outputs: { done: true } };
       });
+      const events: DeployProgressEvent[] = [];
+      const abortsReceived = () => events.filter((event) => event.type === "abortReceived");
 
-      await expect(deploy({ validate: false, signal: controller.signal })).resolves.toMatchObject({
-        status: "applied",
+      const deploying = deploy({
+        validate: false,
+        signal: controller.signal,
+        onProgress: (event) => events.push(event),
       });
+      await hookRuns.promise;
+      if (aborts) controller.abort(new Error("stop"));
+      hookEnds.resolve();
+
+      await expect(deploying).resolves.toMatchObject({ status: "applied" });
       expect(listWorkflows).toHaveBeenCalledTimes(reclaims);
+      expect(abortsReceived()).toHaveLength(received);
+      controller.abort(new Error("after the deploy"));
+      expect(abortsReceived()).toHaveLength(received);
     },
   );
 

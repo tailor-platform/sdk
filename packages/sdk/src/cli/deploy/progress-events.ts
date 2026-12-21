@@ -205,6 +205,7 @@ export type TailorDBMigrationProgressEvent =
 
 /**
  * What a deploy reports while it runs, discriminated by `type`:
+ * - `abortReceived`: the deploy's `signal` aborted while it runs; it stops as `signal` describes.
  * - `workspaceResolved`: the deploy chose its workspace; `selection` says how.
  * - `workspaceDefaultsApplied`: a workspace is about to be created in the organization (and
  *   folder) `tailor user update` set as the default.
@@ -255,6 +256,7 @@ export type TailorDBMigrationProgressEvent =
  * - `maintenanceModeEnded`: TailorDB tables left maintenance mode; `report` says for how long.
  */
 export type DeployProgressEvent =
+  | { type: "abortReceived" }
   | DeployWorkspaceProgressEvent
   | DeployBuildProgressEvent
   | DeployApplyProgressEvent
