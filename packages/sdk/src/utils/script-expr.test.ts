@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { assertParsableExpression } from "./script-expr";
+import { assertParsableExpression, sameScriptExpression } from "./script-expr";
 
 describe("assertParsableExpression", () => {
   test("returns the expression when it parses", () => {
@@ -33,5 +33,36 @@ describe("assertParsableExpression", () => {
 
     expect(() => assertParsableExpression(expr, "hooks")).toThrow(/Generated code \(truncated/);
     expect(() => assertParsableExpression(expr, "hooks")).not.toThrow(longSegment);
+  });
+});
+
+describe("sameScriptExpression", () => {
+  test("treats redundant parentheses as the same expression", () => {
+    expect(sameScriptExpression("v => (v.length > 5)", "v => v.length > 5")).toBe(true);
+  });
+
+  test("treats different spellings of the same number as the same expression", () => {
+    expect(sameScriptExpression("999999999999", "0xe8d4a50fff")).toBe(true);
+  });
+
+  test("treats different quoting of the same string as the same expression", () => {
+    expect(sameScriptExpression(`'a'`, `"a"`)).toBe(true);
+  });
+
+  test("distinguishes different numbers", () => {
+    expect(sameScriptExpression("1", "2")).toBe(false);
+  });
+
+  test("distinguishes null from a non-finite number", () => {
+    expect(sameScriptExpression("null", "Infinity")).toBe(false);
+    expect(sameScriptExpression("null", "1e999")).toBe(false);
+  });
+
+  test("keeps whitespace inside template literals significant", () => {
+    expect(sameScriptExpression("`a  b`", "`a b`")).toBe(false);
+  });
+
+  test("distinguishes different operators", () => {
+    expect(sameScriptExpression("v => v > 5", "v => v < 5")).toBe(false);
   });
 });

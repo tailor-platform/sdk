@@ -33,6 +33,14 @@ export function assertParsableExpression(expr: string, context: string): string 
   );
 }
 
+function isLiteralNode(
+  value: unknown,
+): value is { type: "Literal"; raw?: string; value?: unknown } {
+  return (
+    typeof value === "object" && value !== null && (value as { type?: unknown }).type === "Literal"
+  );
+}
+
 /**
  * Compare snapshot expressions across TypeScript printers without rewriting stored scripts.
  * @param before - Expression recorded in a migration
@@ -47,12 +55,21 @@ export function sameScriptExpression(
   if (!before || !after) return false;
 
   function syntax(expr: string): string | undefined {
-    const { program, errors } = parseSync("snapshot-expr.js", `(${expr}\n);`);
+    const { program, errors } = parseSync("snapshot-expr.js", `(${expr}\n);`, {
+      preserveParens: false,
+    });
     if (errors.length) return undefined;
-    // Keep literal contents (including template whitespace) and statement boundaries.
+    // Template element raw text stays; ordinary literal spelling (`raw`) is printer-dependent.
     return JSON.stringify(program, (key, value: unknown) => {
       if (key === "start" || key === "end") return undefined;
-      return typeof value === "bigint" ? value.toString() : value;
+      if (typeof value === "bigint") return value.toString();
+      if (isLiteralNode(value)) {
+        const { raw: _raw, ...rest } = value;
+        // JSON.stringify turns Infinity into null, which would equal a `null` literal.
+        const nonFinite = typeof rest.value === "number" && !Number.isFinite(rest.value);
+        return nonFinite ? { ...rest, value: String(rest.value) } : rest;
+      }
+      return value;
     });
   }
 
