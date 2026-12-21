@@ -149,7 +149,7 @@ function streamOf(bytes: Uint8Array): ReadableStream<Uint8Array> {
  * test("runs a command", async () => {
  *   using sb = mockSandbox();
  *   sb.onExec((argv) => ({ stdout: argv.join(" ") }));
- *   const box = await tailor.sandbox.create({ template: "guest" });
+ *   const box = await tailor.sandbox.create({ template: "universal" });
  *   const result = await box.exec(["echo", "hi"]);
  *   expect(result.stdout).toBe("echo hi");
  * });

@@ -18,28 +18,28 @@ describe("@tailor-platform/sdk/runtime/sandbox", () => {
   test("create delegates to tailor.sandbox.create and returns Promise<Sandbox>", async () => {
     using sb = mockSandbox();
 
-    const promise = sandbox.create({ template: "guest", name: "dev" });
+    const promise = sandbox.create({ template: "universal", name: "dev" });
 
     expectTypeOf(promise).toEqualTypeOf<Promise<Sandbox>>();
     const created = await promise;
     expect(created.name).toBe("dev");
-    expect(sb.create.mock.calls).toEqual([[{ template: "guest", name: "dev" }]]);
+    expect(sb.create.mock.calls).toEqual([[{ template: "universal", name: "dev" }]]);
   });
 
   test("getOrCreate delegates and returns the existing sandbox on the second call", async () => {
     using sb = mockSandbox();
 
-    const first = await sandbox.getOrCreate({ name: "dev", template: "guest" });
-    const second = await sandbox.getOrCreate({ name: "dev", template: "guest" });
+    const first = await sandbox.getOrCreate({ name: "dev", template: "universal" });
+    const second = await sandbox.getOrCreate({ name: "dev", template: "universal" });
 
     expect(second.id).toBe(first.id);
     expect(sb.getOrCreate).toHaveBeenCalledTimes(2);
-    expect(sb.getOrCreate.mock.calls[0]).toEqual([{ name: "dev", template: "guest" }]);
+    expect(sb.getOrCreate.mock.calls[0]).toEqual([{ name: "dev", template: "universal" }]);
   });
 
   test("get delegates with the sandbox id", async () => {
     using sb = mockSandbox();
-    const created = await sandbox.create({ template: "guest" });
+    const created = await sandbox.create({ template: "universal" });
 
     await expect(sandbox.get(created.id)).resolves.toBe(created);
     expect(sb.get.mock.calls).toEqual([[created.id]]);
@@ -47,7 +47,7 @@ describe("@tailor-platform/sdk/runtime/sandbox", () => {
 
   test("getByName delegates with the sandbox name", async () => {
     using sb = mockSandbox();
-    const created = await sandbox.create({ template: "guest", name: "dev" });
+    const created = await sandbox.create({ template: "universal", name: "dev" });
 
     await expect(sandbox.getByName("dev")).resolves.toBe(created);
     expect(sb.getByName.mock.calls).toEqual([["dev"]]);
