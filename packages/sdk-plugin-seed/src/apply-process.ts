@@ -58,13 +58,11 @@ export function runSeedApplyProcess(input: SeedApplyProcessInput): Promise<SeedA
         child.kill("SIGKILL");
       }
     };
-    input.signal?.addEventListener(
-      "abort",
-      () => {
-        killTimer = setTimeout(forceKill, input.killAfterMs ?? DEFAULT_KILL_AFTER_MS);
-      },
-      { once: true },
-    );
+    const armForceKill = () => {
+      killTimer = setTimeout(forceKill, input.killAfterMs ?? DEFAULT_KILL_AFTER_MS);
+    };
+    if (input.signal?.aborted) armForceKill();
+    else input.signal?.addEventListener("abort", armForceKill, { once: true });
     const stopWithParent = () => {
       child.kill();
     };

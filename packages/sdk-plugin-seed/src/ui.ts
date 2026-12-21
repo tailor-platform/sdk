@@ -227,6 +227,7 @@ export function createSeedUiHandler(options: SeedUiOptions) {
         signal: stopApply.signal,
       });
       if (checked.exitCode !== 0) return { ...checked, stage: "validate" as const };
+      if (stopApply.signal.aborted) return { exitCode: null, output: checked.output };
       return runApply({
         args: [
           "apply",

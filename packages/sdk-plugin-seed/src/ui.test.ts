@@ -593,6 +593,29 @@ test("stops a running apply on close when the user chooses to stop it", async ()
   await request;
 });
 
+test("does not start the apply when the user stops it while the validation is still running", async () => {
+  let finishValidation = () => {};
+  const runValidate = vi.fn<RunApply>().mockImplementation(
+    () =>
+      new Promise<SeedApplyProcessResult>((resolve) => {
+        finishValidation = () => resolve({ exitCode: 0, output: "valid" });
+      }),
+  );
+  const runApply = vi.fn<RunApply>().mockResolvedValue({ exitCode: 0, output: "" });
+  const { applying, post, tokenOf } = applyingHandler(
+    { profile: "dev" },
+    { runApply, runValidate, confirmStop: async () => true },
+  );
+  const request = post({ dataset: "base", profile: "dev", token: await tokenOf() });
+  await vi.waitFor(() => expect(runValidate).toHaveBeenCalledTimes(1));
+  const closing = applying.close();
+  await vi.waitFor(() => expect(runValidate.mock.calls[0]?.[0].signal?.aborted).toBe(true));
+  finishValidation();
+  await closing;
+  await request;
+  expect(runApply).not.toHaveBeenCalled();
+});
+
 test("waits for a running apply to finish on close when the user chooses to wait", async () => {
   const running = pendingApply();
   const confirmStop = vi.fn().mockResolvedValue(false);
