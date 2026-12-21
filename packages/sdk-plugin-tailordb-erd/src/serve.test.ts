@@ -1,6 +1,10 @@
 import { EventEmitter } from "node:events";
 import * as fs from "node:fs";
 import { logger, runCommand } from "@tailor-platform/sdk/cli";
+import {
+  isProcessRunning,
+  waitForPidFile,
+} from "@tailor-platform/shared/test-helpers/child-process";
 import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import open from "open";
 import * as path from "pathe";
@@ -96,15 +100,6 @@ describe("runFreshErdExport", () => {
     tempDir = tempDirForTest("tailordb-erd-export-");
   });
 
-  function isRunning(pid: number): boolean {
-    try {
-      process.kill(pid, 0);
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
   test("stops the export child when the signal aborts, so an abandoned load does not keep a full export running", async () => {
     const cliEntry = path.join(tempDir, "slow-export.mjs");
     const pidFile = path.join(tempDir, "pid");
@@ -122,12 +117,12 @@ describe("runFreshErdExport", () => {
       () => undefined,
       (error: unknown) => error,
     );
-    await vi.waitFor(() => expect(fs.existsSync(pidFile)).toBe(true), { timeout: 5000 });
-    const pid = Number(fs.readFileSync(pidFile, "utf8"));
+    const pid = await waitForPidFile(pidFile);
+    expect(isProcessRunning(pid)).toBe(true);
 
     abandoned.abort();
 
     expect(await outcome).toMatchObject({ name: "AbortError" });
-    await vi.waitFor(() => expect(isRunning(pid)).toBe(false), { timeout: 5000 });
+    await vi.waitFor(() => expect(isProcessRunning(pid)).toBe(false), { timeout: 5000 });
   }, 12_000);
 });

@@ -1,6 +1,7 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { describe, expect, test } from "vitest";
 import {
+  enumValueInUseError,
   preconditionFailureError,
   requiredFieldNullValuesError,
 } from "#/cli/commands/tailordb/migrate/test-helpers/platform-errors";
@@ -22,7 +23,7 @@ import {
   executionIdToLabel,
   parseExecutionLabel,
   MAX_LABEL_LENGTH,
-  handleOptionalToRequiredError,
+  handlePreconditionViolation,
   parseMigrationHistoryId,
 } from "./types";
 
@@ -179,7 +180,12 @@ describe("parseMigrationHistoryId", () => {
   });
 });
 
-describe("handleOptionalToRequiredError", () => {
+describe("handlePreconditionViolation", () => {
+  const suggestions = {
+    requiredFieldHasNullValues: "Fill in the records.",
+    enumValueInUse: "Change the records.",
+  };
+
   function thrownBy(handle: () => unknown): unknown {
     try {
       handle();
@@ -189,16 +195,24 @@ describe("handleOptionalToRequiredError", () => {
     throw new Error("expected the handler to throw");
   }
 
-  test("carries a code and the remediation when records without a value block making a field required", () => {
-    const error = requiredFieldNullValuesError();
-
-    const thrown = thrownBy(() => handleOptionalToRequiredError(error, "Fill in the records."));
+  test.each([
+    [
+      "records without a value block making a field required",
+      requiredFieldNullValuesError(),
+      "TAILORDB_REQUIRED_FIELD_HAS_NULL_VALUES",
+      "Fill in the records.",
+    ],
+    [
+      "records holding a removed enum value block the update",
+      enumValueInUseError(),
+      "TAILORDB_ENUM_VALUE_IN_USE",
+      "Change the records.",
+    ],
+  ])("carries a code and its remediation when %s", (_case, error, code, suggestion) => {
+    const thrown = thrownBy(() => handlePreconditionViolation(error, suggestions));
 
     expect(thrown).toBe(error);
-    expect(errorToJson(thrown).error).toMatchObject({
-      code: "TAILORDB_REQUIRED_FIELD_HAS_NULL_VALUES",
-      suggestion: "Fill in the records.",
-    });
+    expect(errorToJson(thrown).error).toMatchObject({ code, suggestion });
   });
 
   const refusalMessage = requiredFieldNullValuesError().rawMessage;
@@ -213,7 +227,7 @@ describe("handleOptionalToRequiredError", () => {
       preconditionFailureError(refusalMessage, "ANOTHER_VIOLATION", "note"),
     ],
   ])("adds nothing to a failed precondition %s", (_case, error) => {
-    const thrown = thrownBy(() => handleOptionalToRequiredError(error, "Fill in the records."));
+    const thrown = thrownBy(() => handlePreconditionViolation(error, suggestions));
 
     expect(thrown).toBe(error);
     expect(errorToJson(thrown).error).toEqual({

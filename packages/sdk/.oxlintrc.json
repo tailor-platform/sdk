@@ -2,15 +2,7 @@
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "extends": ["../../oxlint.shared.json"],
   "plugins": ["jsdoc"],
-  "ignorePatterns": [
-    "dist/",
-    "src/types/*.generated.ts",
-    "e2e/fixtures/",
-    ".tailor/",
-    "tailor.d.ts",
-    "**/__test_fixtures__/dist/",
-    "**/__test_fixtures__/*-compat-out/"
-  ],
+  "ignorePatterns": ["src/types/*.generated.ts", "e2e/fixtures/"],
   "rules": {
     "no-unsafe-optional-chaining": "off",
     "typescript/no-array-delete": "off",
@@ -34,7 +26,6 @@
     "typescript/no-redundant-type-constituents": "off",
     "typescript/no-unsafe-unary-minus": "off",
     "typescript/no-useless-default-assignment": "off",
-    "typescript/prefer-string-starts-ends-with": "off",
     "typescript/require-array-sort-compare": "off",
     "typescript/restrict-template-expressions": "off",
     "typescript/unbound-method": "off",
@@ -437,6 +428,7 @@
       "files": ["src/cli/**/*.ts"],
       "rules": {
         "local/no-plain-error": "error",
+        "local/no-await-in-abort-guarded-call": "error",
         "local/no-raw-zod-error": "error",
         "local/no-hand-built-context-args": "error",
         "local/no-computed-abort-timeout": "error"
@@ -485,6 +477,7 @@
       "rules": {
         "typescript/no-non-null-assertion": "off",
         "local/no-plain-error": "off",
+        "local/no-await-in-abort-guarded-call": "off",
         "local/no-raw-zod-error": "off",
         "local/no-hand-built-context-args": "off",
         "local/no-computed-abort-timeout": "off"

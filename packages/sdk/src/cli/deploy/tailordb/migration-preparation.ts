@@ -7,7 +7,11 @@ import {
   formatMigrationNumber,
   type SchemaSnapshot,
 } from "#/cli/tailordb/migrate/snapshot";
-import { handleOptionalToRequiredError } from "#/cli/tailordb/migrate/types";
+import {
+  handlePreconditionViolation,
+  type PendingMigration,
+  type PreconditionViolationSuggestions,
+} from "#/cli/tailordb/migrate/types";
 import { omitUndefined } from "#/utils/omit-undefined";
 import {
   createSnapshotGqlPermission,
@@ -18,15 +22,20 @@ import {
   type MigrationRestrictionState,
 } from "./migration-execution";
 import { isRecreated, plansTable, type TailorDBPlanResult } from "./plan";
-import type { PendingMigration } from "#/cli/tailordb/migrate/types";
 import type { PendingMigrationIndex, MigrationFlow } from "./migration-flow";
 
-export function optionalToRequiredSuggestion(context: TailorDBPlanResult["context"]): string {
+export function preconditionViolationSuggestions(
+  context: TailorDBPlanResult["context"],
+): PreconditionViolationSuggestions {
   const generateCommand = formatMigrationGenerateHint(context.config.path);
-  return (
-    "Fill in those records first, for example with `tailor query`, then deploy again. " +
-    `For a namespace with \`migration\` configured, run ${generateCommand} instead to fill them in with a migration script during the deploy.`
-  );
+  return {
+    requiredFieldHasNullValues:
+      "Fill in those records first, for example with `tailor query`, then deploy again. " +
+      `For a namespace with \`migration\` configured, run ${generateCommand} instead to fill them in with a migration script during the deploy.`,
+    enumValueInUse:
+      "Change those records to a value the field keeps first, for example with `tailor query`, then deploy again. " +
+      `For a namespace with \`migration\` configured, run ${generateCommand} instead to change them with a migration script during the deploy.`,
+  };
 }
 
 export function indexPendingMigrations(
@@ -221,7 +230,7 @@ export async function applyChangesBeforeMigrations(flow: MigrationFlow): Promise
       await client.updateTailorDBType(update.request);
     }
   } catch (error) {
-    handleOptionalToRequiredError(error, optionalToRequiredSuggestion(migrationContext));
+    handlePreconditionViolation(error, preconditionViolationSuggestions(migrationContext));
   }
   await Promise.all([
     ...changeSet.gqlPermission.creates

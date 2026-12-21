@@ -17,8 +17,6 @@ permissions: {}
 jobs:
   changes:
     name: Detect changes
-    # Skip re-runs triggered by tailor-pr-trigger bot (changeset/generate commits)
-    if: github.event.action != 'synchronize' || github.event.sender.login != 'tailor-pr-trigger[bot]'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -124,9 +122,7 @@ jobs:
   sdk-e2e-result:
     name: SDK E2E result
     needs: [changes, sdk-e2e, template-workflow-e2e]
-    if: >-
-      always() &&
-      (github.event.action != 'synchronize' || github.event.sender.login != 'tailor-pr-trigger[bot]')
+    if: always()
     runs-on: ubuntu-latest
     permissions: {}
     timeout-minutes: 5

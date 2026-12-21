@@ -235,7 +235,6 @@ snapshots:
 				"multiline-ts": "4.0.1",
 				"oxfmt": "0.82.0",
 				"oxlint": "1.97.0",
-				"tsdown": "0.23.10",
 				"tsrs": "0.25.0-ts7.1.0-beta",
 				"tsx": "4.23.16",
 				"typescript": "6.0.3",
@@ -477,7 +476,7 @@ snapshots:
 				"zod": "4.6.7",
 			},
 			"devDependencies": {
-				"@ark/attest": "0.59.8",
+				"@ark/attest": "0.59.11",
 				"@electric-sql/pglite": "0.6.3",
 				"@informalsystems/quint": "0.35.0",
 				"@tailor-platform/shared": "workspace:^",
@@ -544,7 +543,7 @@ snapshots:
 				"@tailor-platform/sdk": "workspace:^",
 				"@tailor-platform/shared": "workspace:^",
 				"@types/node": "26.6.12",
-				"lucide-static": "1.91.0",
+				"lucide-static": "1.94.0",
 				"oxlint": "1.97.0",
 				"tsdown": "0.23.10",
 				"tsrs": "0.25.0-ts7.1.0-beta",
@@ -679,7 +678,7 @@ snapshots:
 				"@types/react": "19.3.4",
 				"@types/react-dom": "19.3.0",
 				"@vitejs/plugin-react": "6.3.1",
-				"lucide-react": "1.91.0",
+				"lucide-react": "1.94.0",
 				"oxlint": "1.97.0",
 				"react": "19.3.1",
 				"react-dom": "19.3.1",
@@ -749,14 +748,14 @@ snapshots:
 			},
 		},
 
-		"@ark/attest@0.59.8": {
-			"integrity": "sha512-iD0In6Dp8wJeoGX4ydMBfbRSz/vqSTMrjxY0IHXzxRBME+QcO4dINd7uJBG5uAOAAY2x898FE6GdkNR1tHdnMQ==",
+		"@ark/attest@0.59.11": {
+			"integrity": "sha512-1zxUEmUvCh5o4A2HhOTIKL5yCTg0v401IHV7FgP0E12ZeUKFjIjl+BJWl3WhA5BBAvamkBXJBtHiVgiTAmRKsA==",
 			"engines": {"node": ">=22.12.0"},
 			"hasBin": true,
 			"peerDependencies": {
 				"arktype": {
-					"specifier": "3.0.7",
-					"version": "3.0.7",
+					"specifier": "3.0.10",
+					"version": "3.0.10",
 				},
 				"supports-color": {
 					"version": "7.2.0",
@@ -773,7 +772,7 @@ snapshots:
 				},
 			},
 			"dependencies": {
-				"@ark/fs": "0.57.7",
+				"@ark/fs": "0.57.10",
 				"@prettier/sync": "0.6.1",
 				"@typescript/analyze-trace": "0.10.1",
 				"@typescript/vfs": "1.6.1",
@@ -781,8 +780,8 @@ snapshots:
 			},
 		},
 
-		"@ark/fs@0.57.7": {
-			"integrity": "sha512-zlF2Ug+ow5D7TsyqEniNhaCvKyZ9yEI2K4FlXe3rC9Tyy5qDHy6RUMW4kRYiJIUa7niOnvQMiFNE83fRj+oVNw==",
+		"@ark/fs@0.57.10": {
+			"integrity": "sha512-XYJyE4DwUPQO8In3TFmk/jCJDlb8A+AqYshRN3EvK+tRoQDb2tX7T9Ck6r3eznrvSObVOUQcOQ0Aaeu3zAj7gQ==",
 			"engines": {"node": ">=22.12.0"},
 		},
 
@@ -4601,8 +4600,8 @@ snapshots:
 			"integrity": "sha512-gkco+qxENJV+8vFcDiiFhuoSvRXb2a/QPqpSoWhVz829VNJfOTnELbBmPmNKFxf3xdNnw4DWCkzkDaavcX/1YQ==",
 		},
 
-		"arktype@3.0.7": {
-			"integrity": "sha512-IEVnYOc2NbEVUktQ6TfIhZL7zzHhl5vZnSQDCjjsZrqZ4BEuHwXLf9wlAjAbPqgRotNE9u3rh6er1+bJ0iCsLA==",
+		"arktype@3.0.10": {
+			"integrity": "sha512-PLhv5s5u3eOzejotzP3m8z0s09BL6bui0jPZdB6UcM4tTUSIa4BdelXoCM8L+fElTzqExMw9XHSQniPSUQ6meg==",
 			"hasBin": true,
 		},
 
@@ -6220,8 +6219,8 @@ snapshots:
 			},
 		},
 
-		"lucide-react@1.91.0": {
-			"integrity": "sha512-v8ouIvdloBZ/EMVvyCNvQ9wipkMRlo0XKEotm8cQdquuZOwfhUdh8WFSdCJpejPrFGC6Pjv2PbFajRVH8oZ7Ug==",
+		"lucide-react@1.94.0": {
+			"integrity": "sha512-24k8ZpNKUwjFWDVjNwywaE6Do7tWZNidqAk2oRWxvRd8u6xVOnmrcqUHpnwAJey76Kv3HHGZb0F/doLvuunJSQ==",
 			"peerDependencies": {
 				"@types/react": {
 					"specifier": "*",
@@ -6235,8 +6234,8 @@ snapshots:
 			},
 		},
 
-		"lucide-static@1.91.0": {
-			"integrity": "sha512-yAqxh8H5ZiXzJunysLy+DlCrzblmbtZEd/B2dGhgE//LKKpv1DO7FmyOdypiDYoNQjlqao1fY781tFzZsiBIzg==",
+		"lucide-static@1.94.0": {
+			"integrity": "sha512-g/BZwgqPboPZwtf7CUJgHCK//zBBzVB4xbFRSBEgY6vad5fFY+YkgIWvRtsxQHnW8QM1WlAkrL/wD48xk8QmuQ==",
 		},
 
 		"madge@8.0.0": {

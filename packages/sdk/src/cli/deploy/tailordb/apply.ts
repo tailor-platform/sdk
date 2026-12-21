@@ -26,7 +26,7 @@ import {
   getMigrationFiles,
   type TailorDBSnapshotType,
 } from "#/cli/tailordb/migrate/snapshot";
-import { handleOptionalToRequiredError } from "#/cli/tailordb/migrate/types";
+import { handlePreconditionViolation } from "#/cli/tailordb/migrate/types";
 import { assertDefined } from "#/utils/assert";
 import { resourceTrn, writeLabelRefreshes, writeMetadataLabels } from "../label";
 import { reportDeployProgress } from "../progress";
@@ -64,7 +64,7 @@ import {
   loadPreMigrationSnapshots,
   releaseRecordedMaintenanceModes,
   applyChangesBeforeMigrations,
-  optionalToRequiredSuggestion,
+  preconditionViolationSuggestions,
 } from "./migration-preparation";
 import {
   clearRecordAfterRelease,
@@ -747,7 +747,7 @@ async function applyWithoutMigrations(
       ),
     );
   } catch (error) {
-    handleOptionalToRequiredError(error, optionalToRequiredSuggestion(migrationContext));
+    handlePreconditionViolation(error, preconditionViolationSuggestions(migrationContext));
   }
 
   // GQLPermissions

@@ -131,6 +131,16 @@ function objectLiteralType(annotation) {
   return rest.length === 1 && rest[0].type === "TSTypeLiteral" ? rest[0] : undefined;
 }
 
+const functionTypes = new Set([
+  "ArrowFunctionExpression",
+  "FunctionExpression",
+  "FunctionDeclaration",
+]);
+
+function propertyName(member) {
+  return member.computed ? member.property.value : member.property.name;
+}
+
 function memberKeyName(member) {
   if (member.computed) return undefined;
   if (member.key?.type === "Identifier") return member.key.name;
@@ -526,11 +536,6 @@ export default {
           ["mockOperatorClient", 0],
           ["withOperatorClientMocks", 1],
         ]);
-        const functionTypes = new Set([
-          "FunctionDeclaration",
-          "FunctionExpression",
-          "ArrowFunctionExpression",
-        ]);
         function calledMember(callee) {
           return callee?.type === "MemberExpression" && !callee.computed
             ? callee.property.name
@@ -676,11 +681,6 @@ export default {
         const loggerModule = "src/cli/ui/logger";
         const pluginLoggerModule = "@tailor-platform/sdk/cli";
         const helper = "mockCliLogger";
-        const functionTypes = new Set([
-          "ArrowFunctionExpression",
-          "FunctionExpression",
-          "FunctionDeclaration",
-        ]);
         function unwrap(node) {
           let current = node;
           while (
@@ -973,6 +973,62 @@ export default {
       },
     },
 
+    "no-await-in-abort-guarded-call": {
+      meta: {
+        type: "problem",
+        docs: {
+          description:
+            "Ban an await nested in a call, `new`, or tagged template of the statement right after `<signal>.throwIfAborted()` in CLI modules, so the call it guards starts as soon as the check passes. Left to review: a call in a later statement than the one right after the check, a check that is not itself a statement of its block (`if (x) signal.throwIfAborted()`), a check written as `if (signal.aborted)`, and an await inside a callback.",
+        },
+        messages: {
+          nested:
+            "Await this before the abort check: it runs after the check passed, so the call goes ahead even when the signal aborts while it waits. When the awaited call is the request itself, assign its result to a variable first.",
+        },
+        schema: [],
+      },
+      create(context) {
+        const callTypes = new Set(["CallExpression", "NewExpression", "TaggedTemplateExpression"]);
+        const reported = new WeakSet();
+        function isAbortCheck(statement) {
+          if (statement.type !== "ExpressionStatement") return false;
+          let call = statement.expression;
+          if (call.type === "ChainExpression") call = call.expression;
+          if (call.type !== "CallExpression" || call.arguments.length > 0) return false;
+          return (
+            call.callee.type === "MemberExpression" &&
+            propertyName(call.callee) === "throwIfAborted"
+          );
+        }
+        function reportNestedAwaits(node, insideCall) {
+          if (Array.isArray(node)) {
+            for (const child of node) reportNestedAwaits(child, insideCall);
+            return;
+          }
+          if (!node || typeof node.type !== "string" || functionTypes.has(node.type)) return;
+          if (node.type === "AwaitExpression" && insideCall && !reported.has(node)) {
+            reported.add(node);
+            context.report({ node, messageId: "nested" });
+          }
+          const childInsideCall = insideCall || callTypes.has(node.type);
+          for (const [key, value] of Object.entries(node)) {
+            if (key !== "parent" && value && typeof value === "object") {
+              reportNestedAwaits(value, childInsideCall);
+            }
+          }
+        }
+        function checkStatements(statements) {
+          statements.forEach((statement, index) => {
+            if (isAbortCheck(statement)) reportNestedAwaits(statements[index + 1], false);
+          });
+        }
+        return {
+          Program: (node) => checkStatements(node.body),
+          BlockStatement: (node) => checkStatements(node.body),
+          SwitchCase: (node) => checkStatements(node.consequent),
+        };
+      },
+    },
+
     "no-computed-abort-timeout": {
       meta: {
         type: "problem",
@@ -991,9 +1047,6 @@ export default {
           let target = node;
           while (target?.type === "TSAsExpression") target = target.expression;
           return target;
-        }
-        function propertyName(member) {
-          return member.computed ? member.property.value : member.property.name;
         }
         function isAbortSignal(node) {
           const target = unwrap(node);

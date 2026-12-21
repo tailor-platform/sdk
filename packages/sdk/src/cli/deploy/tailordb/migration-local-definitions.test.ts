@@ -8,6 +8,7 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { assert, describe, test, expect, vi, beforeEach } from "vitest";
 import {
+  enumValueInUseError,
   preconditionFailureError,
   requiredFieldNullValuesError,
 } from "#/cli/commands/tailordb/migrate/test-helpers/platform-errors";
@@ -296,6 +297,7 @@ describe("migration flow: local definitions that no pending migration includes",
       "failed_precondition with a REQUIRED_FIELD_HAS_NULL_VALUES violation",
       requiredFieldNullValuesError(),
     ],
+    ["failed_precondition with ENUM_VALUE_IN_USE violations", enumValueInUseError()],
   ])(
     "fails after the migrations commit when existing records refuse a local definition (%s)",
     async (_reason, rejection) => {

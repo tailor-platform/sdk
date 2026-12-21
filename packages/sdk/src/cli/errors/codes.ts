@@ -1619,6 +1619,10 @@ export const cliErrorCodes = {
     description:
       "a `.ts` or `.mts` file that the CLI loads cannot be parsed: the config, a TailorDB type, resolver, executor, workflow, or HTTP adapter file, the file passed to `tailor function run`, or a file one of them imports. `error.context.file` names the file, and `error.context.line` the line when known.",
   },
+  TAILORDB_ENUM_VALUE_IN_USE: {
+    description:
+      "the Platform refused a table update that removes enum values from a field because some records still hold them (`tailor deploy`, `tailor tailordb migration sync`, `tailor tailordb migration resolve`, `tailor tailordb migration test`). The error message names each field and the values the update removes. A `tailor deploy` that makes the update while applying a migration can report the failure as `MIGRATION_ROLLED_BACK` or `MIGRATION_PARTIALLY_APPLIED` instead.",
+  },
   TAILORDB_HOOK_UNRESOLVED_REFERENCE: {
     description:
       "a hook or validator of a TailorDB table uses a variable that cannot be resolved from the imports and top-level declarations of the file that defines the table, such as a local variable of an enclosing function. `error.context` names the `tableName`, the `kind` of hook or validator, and the variable `names`.",
@@ -1673,7 +1677,7 @@ export const cliErrorCodes = {
   },
   TAILORDB_REQUIRED_FIELD_HAS_NULL_VALUES: {
     description:
-      "the Platform refused a table update that makes a field required because some records have no value for it (`tailor deploy`, `tailor tailordb migration sync`, `tailor tailordb migration resolve`). A `tailor deploy` that makes the update while applying a migration can report the failure as `MIGRATION_ROLLED_BACK` or `MIGRATION_PARTIALLY_APPLIED` instead.",
+      "the Platform refused a table update that makes a field required because some records have no value for it (`tailor deploy`, `tailor tailordb migration sync`, `tailor tailordb migration resolve`, `tailor tailordb migration test`). A `tailor deploy` that makes the update while applying a migration can report the failure as `MIGRATION_ROLLED_BACK` or `MIGRATION_PARTIALLY_APPLIED` instead.",
   },
   TAILORDB_TABLE_NAMESPACE_AMBIGUOUS: {
     description:

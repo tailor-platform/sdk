@@ -171,7 +171,6 @@
     "test:unit": "vitest --project=unit*",
     "test:changed": "vitest run --project=unit* --changed",
     "test:e2e": "vitest --project=e2e",
-    "test:coverage": "vitest --coverage",
     "test:mutation": "mootant run",
     "docs:check": "vitest run --project=unit* src/cli/docs.test.ts",
     "docs:update": "POLITTY_DOCS_UPDATE=true vitest run --project=unit* src/cli/docs.test.ts",
@@ -246,7 +245,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@ark/attest": "0.59.8",
+    "@ark/attest": "0.59.11",
     "@electric-sql/pglite": "0.6.3",
     "@informalsystems/quint": "0.35.0",
     "@tailor-platform/shared": "workspace:^",

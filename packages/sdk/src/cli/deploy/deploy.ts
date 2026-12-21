@@ -31,6 +31,7 @@ import {
   preflightAllTailorDB,
   type PlannedDeployment,
   type RemainingApplyResult,
+  REUSABLE_PLAN_KINDS,
   type ReusablePlanKind,
 } from "./apply-phases";
 import { planAuth } from "./auth";
@@ -85,6 +86,7 @@ import {
   hasMatchingSdkVersion,
   isOwnedBy,
   labelCountViolation,
+  type ResourceKind,
   resourceTrn,
   sdkNameLabelKey,
   sdkVersionLabelKey,
@@ -95,6 +97,8 @@ import {
   assertUniqueGlobalResourceNames,
   collectTakeovers,
   dropCrossDeploymentManagedDeletes,
+  type GloballyNamedResourceType,
+  MANAGED_RESOURCES,
   scheduleRenamedAppDeletes,
 } from "./managed-resources";
 import { createMetadataLookupClient } from "./metadata-lookup";
@@ -125,7 +129,6 @@ import type { BundledScripts } from "#/cli/services/function-registry-types";
 import type { HttpAdapterBundleResult } from "#/cli/services/http-adapter/bundler";
 import type { DeployedApplication } from "#/plugin/types";
 import type { AppIdMoveConfirmation } from "./app-id-lock";
-import type { DeployApplication } from "./deploy-application";
 import type { DeployProgressEvent } from "./progress-events";
 import type {
   PlanContext,
@@ -237,20 +240,6 @@ export interface DeployInternalContext {
   skipDeployedHooks?: boolean | undefined;
 }
 
-// None of these resource kinds can embed `env` or this run's rebuilt bundle
-// content, so the conditional rebuild in `deployInternal` reuses each one's
-// plan result from before the rebuild instead of re-planning it.
-const REUSABLE_ON_REBUILD_KINDS: ReadonlySet<ReusablePlanKind> = new Set([
-  "tailorDB",
-  "secretManager",
-  "aiGateway",
-  "tailorDBReplication",
-  "staticWebsite",
-  "workflowExecutionPolicy",
-  "idp",
-  "auth",
-]);
-
 function collectExpectedLocalStaticWebsiteNames(
   targets: ReadonlyArray<BuiltDeploymentTarget>,
 ): ReadonlySet<string> {
@@ -277,10 +266,27 @@ export function collectExpectedLocalStaticWebsiteNamesFromConfigs(
   return websiteNames;
 }
 
-type ForceApplyConfig = {
-  application: Readonly<ConfigServices>;
-  applications: ReadonlyArray<Pick<DeployApplication, "name" | "subgraphs">>;
-};
+/**
+ * The TRN kind, in lookup order, under which `shouldForceApplyAll` looks up each type's
+ * `globalNames`, or `false` for a type it does not look up by them.
+ */
+const FORCE_APPLY_SERVICE_KINDS = {
+  staticwebsite: "staticwebsite",
+  aigateway: "aigateway",
+  "tailordb.replication_destination": "tailordb_replication_destination",
+  "tailordb.replication": "tailordb_replication",
+  "pipeline.service": "pipeline",
+  "idp.service": "idp",
+  "auth.service": "auth",
+  executor: "executor",
+  workflow: "workflow",
+  "tailordb.service": "tailordb",
+  "secret.vault": "vault",
+  application: false,
+  "auth.connection": false,
+  workflow_job_function: false,
+  workflow_job_function_execution_policy: false,
+} as const satisfies Record<GloballyNamedResourceType, ResourceKind | false>;
 
 /**
  * Detect whether any resource owned by this config was last applied by a
@@ -288,7 +294,7 @@ type ForceApplyConfig = {
  * @param client - Operator client instance
  * @param workspaceId - Workspace ID
  * @param owner - Owner of the resources the deploy manages
- * @param config - Services and applications the config deploys
+ * @param target - The config's built deployment target
  * @param functionEntries - Function registry entries of the config
  * @returns True when an owned resource carries a different sdk-version label
  */
@@ -296,54 +302,26 @@ export async function shouldForceApplyAll(
   client: OperatorClient,
   workspaceId: string,
   owner: DeployOwner,
-  config: ForceApplyConfig,
+  target: BuiltDeploymentTarget,
   functionEntries: ReadonlyArray<{ name: string }>,
 ) {
-  const { application, applications } = config;
   const managedByOwner = (labels: Record<string, string>) =>
     owner.kind === "workspace" ? isOwnedBy(labels, owner) : labels[sdkNameLabelKey] === owner.name;
   const candidateTrns = new Set<string>();
 
-  for (const app of applications) {
+  for (const app of target.applications) {
     if (app.subgraphs.length > 0) {
       candidateTrns.add(resourceTrn(workspaceId, "application", app.name));
     }
   }
-  application.staticWebsiteServices.forEach((website) => {
-    candidateTrns.add(resourceTrn(workspaceId, "staticwebsite", website.name));
-  });
-  application.aiGatewayServices.forEach((gateway) => {
-    candidateTrns.add(resourceTrn(workspaceId, "aigateway", gateway.name));
-  });
-  application.dbReplicationDestinations.forEach((destination) => {
-    candidateTrns.add(
-      resourceTrn(workspaceId, "tailordb_replication_destination", destination.name),
-    );
-  });
-  application.dbReplications.forEach((replication) => {
-    candidateTrns.add(resourceTrn(workspaceId, "tailordb_replication", replication.name));
-  });
-  application.resolverServices.forEach((pipeline) => {
-    candidateTrns.add(resourceTrn(workspaceId, "pipeline", pipeline.namespace));
-  });
-  application.idpServices.forEach((idp) => {
-    candidateTrns.add(resourceTrn(workspaceId, "idp", idp.name));
-  });
-  application.authServices.forEach((authService) => {
-    candidateTrns.add(resourceTrn(workspaceId, "auth", authService.config.name));
-  });
-  Object.values(application.executorService?.executors ?? {}).forEach((executor) => {
-    candidateTrns.add(resourceTrn(workspaceId, "executor", executor.name));
-  });
-  Object.values(application.workflowService?.workflows ?? {}).forEach((workflow) => {
-    candidateTrns.add(resourceTrn(workspaceId, "workflow", workflow.name));
-  });
-  application.tailorDBServices.forEach((service) => {
-    candidateTrns.add(resourceTrn(workspaceId, "tailordb", service.namespace));
-  });
-  application.secrets.forEach((vault) => {
-    candidateTrns.add(resourceTrn(workspaceId, "vault", vault.vaultName));
-  });
+  for (const [type, kind] of Object.entries(FORCE_APPLY_SERVICE_KINDS) as Array<
+    [GloballyNamedResourceType, ResourceKind | false]
+  >) {
+    if (kind === false) continue;
+    for (const name of MANAGED_RESOURCES[type].globalNames(target)) {
+      candidateTrns.add(resourceTrn(workspaceId, kind, name));
+    }
+  }
   functionEntries.forEach((entry) => {
     candidateTrns.add(resourceTrn(workspaceId, "function_registry", entry.name));
   });
@@ -1274,12 +1252,12 @@ async function deployInternal(
       // `previous` handling for what that skips.
       const rebuiltTargets = await build(targets);
       assertUniqueGlobalResourceNames(rebuiltTargets);
-      // None of REUSABLE_ON_REBUILD_KINDS's plans can change from this
-      // rebuild (see its definition), and each was already confirmed once
+      // None of REUSABLE_PLAN_KINDS's plans can change from this
+      // rebuild, and each was already confirmed once
       // above -- reuse them instead of re-querying the platform and
       // re-diffing them for a second time in the same deploy.
       const rebuilt = await plan(rebuiltTargets, {
-        skip: REUSABLE_ON_REBUILD_KINDS,
+        skip: new Set(REUSABLE_PLAN_KINDS),
         previousDeployments: deployments,
       });
       assertEnvResolvedAfterRebuild(rebuilt.deployments, expectedLocalStaticWebsiteNames);
