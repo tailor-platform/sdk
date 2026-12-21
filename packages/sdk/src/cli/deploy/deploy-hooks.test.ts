@@ -904,7 +904,7 @@ describe("deploy() for API callers", () => {
     { when: "aborts during its last hook", aborts: true, reclaims: 0, received: 1 },
     { when: "does not abort", aborts: false, reclaims: 1, received: 0 },
   ])(
-    "returns the result of a deploy whose signal $when, reclaiming finished workflow runs only without an abort and reporting each abort it receives",
+    "returns the result of a deploy whose signal $when, reclaiming finished workflow runs only without an abort and reporting an abort it receives while it runs, and none after it settles",
     async ({ aborts, reclaims, received }) => {
       const listWorkflows = vi.fn(async () => ({ workflows: [], nextPageToken: "" }));
       Object.assign(client, {
@@ -933,11 +933,11 @@ describe("deploy() for API callers", () => {
       });
       await hookRuns.promise;
       if (aborts) controller.abort(new Error("stop"));
+      expect(abortsReceived()).toHaveLength(received);
       hookEnds.resolve();
 
       await expect(deploying).resolves.toMatchObject({ status: "applied" });
       expect(listWorkflows).toHaveBeenCalledTimes(reclaims);
-      expect(abortsReceived()).toHaveLength(received);
       controller.abort(new Error("after the deploy"));
       expect(abortsReceived()).toHaveLength(received);
     },
