@@ -1176,7 +1176,9 @@ describe("ERD preview artifacts per GitHub host", () => {
           { pattern, path: "${{ runner.temp }}/tailor-erd/artifacts", "merge-multiple": true },
         ]),
       );
-      expect(stepOf(content, "tailor-erd-preview", "tailor-upload-erd-diff")?.with).toEqual({
+      const diffUpload = stepOf(content, "tailor-erd-preview", "tailor-upload-erd-diff");
+      expect(diffUpload?.["continue-on-error"]).toBe(true);
+      expect(diffUpload?.with).toEqual({
         ...(uploadOf(content)?.with as Record<string, unknown>),
         name: "${{ matrix.namespace }}-diff.json",
         path: "${{ runner.temp }}/tailor-erd/preview/${{ matrix.namespace }}-diff.json",
