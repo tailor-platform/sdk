@@ -69,6 +69,7 @@ export function runSeedApplyProcess(input: SeedApplyProcessInput): Promise<SeedA
     process.once("exit", stopWithParent);
     child.on("close", (exitCode) => {
       process.off("exit", stopWithParent);
+      input.signal?.removeEventListener("abort", armForceKill);
       clearTimeout(killTimer);
       resolve({ exitCode, output: stripVTControlCharacters(output) });
     });

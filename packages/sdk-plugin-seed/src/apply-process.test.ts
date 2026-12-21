@@ -3,7 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { runSeedApplyProcess } from "./apply-process";
 
 function entryPrinting(source: string): string {
@@ -174,5 +174,25 @@ setInterval(() => {}, 1000);
     controller.abort();
     const result = await running;
     expect(result.exitCode).toBeNull();
+  },
+);
+
+test.skipIf(process.platform === "win32")(
+  "does not force-kill a process that already exited when the shared signal aborts later",
+  async () => {
+    const entry = entryPrinting(`console.log("done");`);
+    const controller = new AbortController();
+    const kill = vi.spyOn(process, "kill");
+    await runSeedApplyProcess({
+      entry,
+      args: [],
+      env: {},
+      signal: controller.signal,
+      killAfterMs: 50,
+    });
+    controller.abort();
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(kill).not.toHaveBeenCalledWith(expect.anything(), "SIGKILL");
+    kill.mockRestore();
   },
 );
