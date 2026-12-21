@@ -19,6 +19,23 @@ function siteClient() {
   });
 }
 
+type UploadedFile = { path: string };
+
+function recordingClient(uploaded: UploadedFile[]) {
+  return mockOperatorClient({
+    createDeployment: { deploymentId: "deployment-1" },
+    uploadFile: async (requests) => {
+      const file: UploadedFile = { path: "" };
+      for await (const { payload } of requests) {
+        if (payload?.case === "initialMetadata") file.path = payload.value.filePath ?? "";
+      }
+      uploaded.push(file);
+      return {};
+    },
+    publishDeployment: { url: "https://site.example" },
+  });
+}
+
 function writeSite(dir: string): void {
   fs.writeFileSync(path.join(dir, "index.html"), "<html></html>");
   fs.writeFileSync(path.join(dir, "app.css"), "body {}");
@@ -116,5 +133,21 @@ describe("deployStaticWebsite", () => {
     expect(result).toMatchObject({ fileCount: 0, skippedFiles: [] });
     expect(events).toEqual([]);
     expect(stderr.output).toContain(`No files found under ${tmp.dir}`);
+  });
+
+  test("leaves OS metadata files out, in any letter case and at any depth", async () => {
+    using tmp = tempDir("static-website-deploy-");
+    fs.mkdirSync(path.join(tmp.dir, "assets"));
+    fs.writeFileSync(path.join(tmp.dir, "index.html"), "<html></html>");
+    fs.writeFileSync(path.join(tmp.dir, "assets", "app.css"), "body {}");
+    for (const name of [".DS_Store", "assets/.DS_Store", "Thumbs.db", "assets/DESKTOP.INI"]) {
+      fs.writeFileSync(path.join(tmp.dir, name), "");
+    }
+    const uploaded: UploadedFile[] = [];
+
+    const result = await deployStaticWebsite(recordingClient(uploaded), "ws-1", "site", tmp.dir);
+
+    expect(result).toEqual({ url: "https://site.example", fileCount: 2, skippedFiles: [] });
+    expect(uploaded.map((file) => file.path).toSorted()).toEqual(["assets/app.css", "index.html"]);
   });
 });
