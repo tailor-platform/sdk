@@ -27,6 +27,7 @@ describe("runFunctionWatch", () => {
       file,
       argFile: `${tmp.dir}/arg.json`,
       onEvent,
+      configPath: `${tmp.dir}/tailor.config.ts`,
       profile: "dev",
       workspaceId: "ws-1",
     });
@@ -39,6 +40,7 @@ describe("runFunctionWatch", () => {
       handle,
       expect.objectContaining({
         file,
+        config: `${tmp.dir}/tailor.config.ts`,
         profile: "dev",
         workspaceId: "ws-1",
         allowSchemaDrift: false,
@@ -70,8 +72,8 @@ describe("runFunctionWatch", () => {
   ] as const)("returns $name, printing nothing", async ({ event, result }) => {
     using tmp = tempCwd("run-watch-result-");
     vi.mocked(resolveFunctionRunTarget).mockImplementation(async (_deps, _options, hooks) => {
-      hooks?.onProgress?.({ type: "schemaSnapshotCheckStarted" });
-      hooks?.onProgress?.(event);
+      hooks?.report?.({ type: "schemaSnapshotCheckStarted" });
+      hooks?.report?.(event);
       return { workspaceId: "ws-1" } as FunctionRunTarget;
     });
     const watchHandle = handle();

@@ -845,7 +845,7 @@ describe("function run --json", () => {
     await resolveFunctionRunTarget(
       deps,
       { file: tsScriptPath, machineUser: "admin", allowSchemaDrift: false },
-      { onProgress: (event) => events.push(event) },
+      { report: (event) => events.push(event) },
     );
 
     expect(stdout.output).toBe("");
@@ -865,7 +865,7 @@ describe("function run --json", () => {
     await resolveFunctionRunTarget(
       deps,
       { file: tsScriptPath, machineUser: "admin", allowSchemaDrift: true },
-      { onProgress: (event) => events.push(event) },
+      { report: (event) => events.push(event) },
     );
 
     expect(stdout.output).toBe("");

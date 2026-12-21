@@ -109,7 +109,8 @@ export interface CreateGenerationManagerParams {
  * @returns GenerationManager instance
  */
 export function createGenerationManager(params: CreateGenerationManagerParams): GenerationManager {
-  const { configServices, config, pluginManager, onProgress } = params;
+  const { configServices, config, pluginManager } = params;
+  const onProgress = guardProgressListener(params.onProgress);
   const configPath = config.path;
   const configDir = path.dirname(configPath);
   const baseDir = path.resolve(getDistDir(), "generated");
@@ -327,7 +328,7 @@ export function createGenerationManager(params: CreateGenerationManagerParams): 
       }),
     );
     if (files.length > 0) {
-      onProgress?.({ type: "pluginFilesWritten", plugin: sourceId, files });
+      onProgress({ type: "pluginFilesWritten", plugin: sourceId, files });
     }
     return files;
   }
@@ -339,7 +340,7 @@ export function createGenerationManager(params: CreateGenerationManagerParams): 
 
     async generate(): Promise<GeneratedPluginFile[]> {
       const files: GeneratedPluginFile[] = [];
-      onProgress?.(generationStarted(config));
+      onProgress(generationStarted(config));
 
       // Load TailorDB tables (includes plugin-generated tables)
       await withSpan("generate.loadTailorDBTypes", async (span) => {

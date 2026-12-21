@@ -2,7 +2,7 @@ import { arg } from "@politty/zod";
 import { z } from "zod";
 import { orderArg, organizationArgs, paginationArgs, toPageDirection } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
-import { parseOptions } from "#/cli/args/parse-options";
+import { parseOptions, uuidOption } from "#/cli/args/parse-options";
 import { fetchPaged } from "#/cli/platform/client";
 import { loadAccessToken } from "#/cli/platform/context";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
@@ -13,7 +13,7 @@ import { folderListInfo, type FolderListInfo } from "../transform";
 
 // strip unknown keys
 const listFoldersOptionsSchema = z.object({
-  organizationId: z.uuid({ message: "organization-id must be a valid UUID" }),
+  organizationId: uuidOption("organizationId", "organization-id"),
   parentFolderId: z.string().optional(),
   order: orderArg.optional(),
   limit: z.number().int().nonnegative().optional(),

@@ -240,7 +240,10 @@ export {
 export type { AppInfo, AppHealthInfo } from "./commands/workspace/app/transform";
 export { getFunctionRegistry, type GetFunctionRegistryOptions } from "./commands/function/get";
 export { runFunctionWatch, type RunFunctionWatchOptions } from "./commands/function/run-watch";
-export { settleCredentialRefreshes } from "./platform/context";
+export {
+  settleCredentialRefreshes,
+  type SettleCredentialRefreshesOptions,
+} from "./platform/context";
 export type { FunctionRunRecord, FunctionRunWatch, FunctionRunWatchEvent } from "./function/watch";
 export {
   listFunctionRegistries,
@@ -405,6 +408,15 @@ export {
   type MigrateGenerateConfirmation,
   type MigrateGenerateProgressEvent,
 } from "./commands/tailordb/migrate/generate";
+export type {
+  FieldDropSpec,
+  FieldExpandContractSpec,
+  FieldRenameSpec,
+  NestedMemberDropSpec,
+  NestedMemberRenameSpec,
+  TypeDropSpec,
+  TypeRenameSpec,
+} from "./tailordb/migrate/rename-detection";
 export {
   createSnapshotFromLocalTypes,
   reconstructSnapshotFromMigrations,

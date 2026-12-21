@@ -2,7 +2,7 @@ import { arg } from "@politty/zod";
 import { z } from "zod";
 import { confirmationArgs, SKIP_CONFIRMATION_SUGGESTION } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
-import { parseOptions } from "#/cli/args/parse-options";
+import { parseOptions, uuidOption } from "#/cli/args/parse-options";
 import { assertWritable } from "#/cli/args/readonly-guard";
 import { CLIError } from "#/cli/errors/errors";
 import { loadAccessToken } from "#/cli/platform/context";
@@ -14,7 +14,7 @@ import type { OperatorClient } from "#/cli/platform/client";
 
 // strip unknown keys
 const restoreWorkspaceOptionsSchema = z.object({
-  workspaceId: z.uuid({ message: "workspace-id must be a valid UUID" }),
+  workspaceId: uuidOption("workspaceId", "workspace-id"),
 });
 
 export type RestoreWorkspaceOptions = z.input<typeof restoreWorkspaceOptionsSchema>;

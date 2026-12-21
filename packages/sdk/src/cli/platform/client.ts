@@ -20,7 +20,7 @@ import { invalidDataError } from "#/cli/errors/validation-errors";
 import { logger } from "#/cli/ui/logger";
 import { createApplyLimiter } from "./apply-concurrency";
 import { userAgent } from "./user-agent";
-import { sleep } from "./wait-error";
+import { sleep, untilAborted } from "./wait-error";
 import type { OperatorService } from "@tailor-platform/tailor-proto/service_pb";
 
 export const defaultPlatformBaseUrl = "https://api.tailor.tech";
@@ -526,7 +526,7 @@ export { userAgent };
  */
 async function bearerTokenInterceptor(source: AccessTokenSource): Promise<Interceptor> {
   return (next) => async (req) => {
-    const token = await currentAccessToken(source);
+    const token = await currentAccessToken(source, req.signal);
     req.header.set("Authorization", `Bearer ${token}`);
     try {
       return await next(req);
@@ -534,10 +534,12 @@ async function bearerTokenInterceptor(source: AccessTokenSource): Promise<Interc
       if (req.stream || !(error instanceof ConnectError) || error.code !== Code.Unauthenticated) {
         throw error;
       }
-      const replacement = await source.replaceRejected(token).catch((replaceError: unknown) => {
-        logger.debug(`Could not replace the rejected access token: ${String(replaceError)}`);
-        return undefined;
-      });
+      const replacement = await untilAborted(source.replaceRejected(token), req.signal).catch(
+        (replaceError: unknown) => {
+          logger.debug(`Could not replace the rejected access token: ${String(replaceError)}`);
+          return undefined;
+        },
+      );
       if (!replacement || replacement === token) throw error;
       req.header.set("Authorization", `Bearer ${replacement}`);
       return await next(req);
@@ -545,10 +547,11 @@ async function bearerTokenInterceptor(source: AccessTokenSource): Promise<Interc
   };
 }
 
-async function currentAccessToken(source: AccessTokenSource): Promise<string> {
+async function currentAccessToken(source: AccessTokenSource, signal: AbortSignal): Promise<string> {
   try {
-    return await source.current();
+    return await untilAborted(source.current(), signal);
   } catch (error) {
+    if (signal.aborted && error === signal.reason) throw error;
     throw withErrorDiagnostics(
       new ConnectError(
         error instanceof Error ? error.message : String(error),

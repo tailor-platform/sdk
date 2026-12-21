@@ -517,6 +517,41 @@ describe("remove command", () => {
     expect(stderr.output).toBe("");
   });
 
+  test("remove() loads nothing when its signal already aborted", async () => {
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    controller.abort(reason);
+
+    await expect(
+      removeWith(fakeCliDeps({ client: mockClient() }), { signal: controller.signal }),
+    ).rejects.toBe(reason);
+    expect(loadConfigFile).not.toHaveBeenCalled();
+  });
+
+  test("remove() stops before deleting anything when its signal aborts while it loads", async () => {
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    vi.mocked(loadConfigFile).mockImplementationOnce(async () => {
+      controller.abort(reason);
+      return {
+        kind: "config",
+        config: {
+          name: "my-app",
+          path: "/tailor.config.ts",
+          id: "11111111-1111-4111-8111-111111111111",
+        },
+        plugins: [],
+      };
+    });
+    const client = mockClient();
+    mocks.plans.executor.changeSet.deletes.push({ ...PLANNED_ITEM, name: "old-executor" });
+
+    await expect(removeWith(fakeCliDeps({ client }), { signal: controller.signal })).rejects.toBe(
+      reason,
+    );
+    expect(mocks.applyExecutor).not.toHaveBeenCalled();
+  });
+
   test("removes by the app id recorded in the governing lock", async () => {
     using tmp = tempDir("remove-lock-");
     const root = tmp.dir;

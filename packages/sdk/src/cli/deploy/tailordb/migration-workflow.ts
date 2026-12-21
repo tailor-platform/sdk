@@ -23,7 +23,7 @@ import {
 import { CLIError, formatCommandHint } from "#/cli/errors/errors";
 import { joinFunctionLogMessages } from "#/cli/function/function-execution";
 import { getOrNull } from "#/cli/platform/client";
-import { formatWaitError } from "#/cli/platform/wait-error";
+import { formatWaitError, sleep } from "#/cli/platform/wait-error";
 import {
   formatNamespaceMigrationHint,
   migrationSelectionArgs,
@@ -52,6 +52,7 @@ import type { OperatorClient } from "#/cli/platform/client";
 import type {
   CreatedTemporaryWorkflow,
   PollExecutionOptions,
+  ReclaimTemporaryWorkflowParams,
 } from "#/cli/workflow/temporary-workflow";
 import type { AuthInvoker } from "@tailor-platform/tailor-proto/auth_resource_pb";
 import type {
@@ -107,6 +108,11 @@ export interface LongRunningMigrationOptions {
    * when the run finished, with whether any job was seen running the script.
    */
   onRunEvent?: ((event: MigrationRunEvent) => void) | undefined;
+  /**
+   * Keeps a run from starting or resuming, and stops the waits for one that has; that run goes
+   * on, so its outcome is then unknown.
+   */
+  signal?: AbortSignal | undefined;
 }
 
 export interface MainMigrationWorkflowOptions extends LongRunningMigrationOptions {
@@ -201,6 +207,7 @@ async function reclaimLeftovers(
   workspaceId: string,
   name: string,
   jobFunctionNames: readonly string[] = [name],
+  removal: Pick<ReclaimTemporaryWorkflowParams, "signal" | "onRemoving"> = {},
 ): Promise<void> {
   await reclaimTemporaryWorkflow({
     client,
@@ -209,6 +216,7 @@ async function reclaimLeftovers(
     jobFunctionNames,
     subject: MIGRATION_SUBJECT,
     leftoverNote: MIGRATION_LEFTOVER_NOTE,
+    ...removal,
   });
 }
 
@@ -237,6 +245,7 @@ async function pollUntilTerminal(
   workspaceId: string,
   executionId: string,
   pollInterval: number,
+  signal: AbortSignal | undefined,
   options: PollExecutionOptions = {},
 ): Promise<WorkflowExecution> {
   return await pollTemporaryWorkflowExecution({
@@ -245,7 +254,7 @@ async function pollUntilTerminal(
     executionId,
     pollInterval,
     subject: "Migration",
-    signal: undefined,
+    signal,
     options,
   });
 }
@@ -306,6 +315,7 @@ export async function executeMigrationAsWorkflow(
         (execution) => execution.id,
       ),
     );
+    options.signal?.throwIfAborted();
   } catch (error) {
     await teardown(client, workspaceId, name, created.workflowId);
     throw error;
@@ -332,6 +342,7 @@ export async function executeMigrationAsWorkflow(
         name,
         executionIdsBeforeStart,
         pollInterval,
+        options.signal,
       );
     } catch (lookupError) {
       lookupFailure = `\nListing its executions failed: ${formatWaitError(lookupError)}`;
@@ -381,6 +392,7 @@ const START_LOOKUP_ATTEMPTS = 5;
  * @param name - Shared resource name
  * @param executionIdsBeforeStart - Executions listed before the start, which it did not create
  * @param pollInterval - Wait between lookups in milliseconds
+ * @param signal - Stops the lookups
  * @returns The newest execution that was not listed before the start, if one is listed
  */
 async function findStartedExecution(
@@ -389,9 +401,10 @@ async function findStartedExecution(
   name: string,
   executionIdsBeforeStart: ReadonlySet<string>,
   pollInterval: number,
+  signal: AbortSignal | undefined,
 ): Promise<WorkflowExecution | undefined> {
   for (let attempt = 1; attempt <= START_LOOKUP_ATTEMPTS; attempt++) {
-    if (attempt > 1) await new Promise((resolve) => setTimeout(resolve, pollInterval));
+    if (attempt > 1) await sleep(pollInterval, signal);
     try {
       const started = (await listTemporaryWorkflowExecutions(client, workspaceId, name)).find(
         (execution) => !executionIdsBeforeStart.has(execution.id),
@@ -470,17 +483,23 @@ type ObserveRunParams = CollectJobOutcomesOptions & {
  * @param client - Operator client instance
  * @param workspaceId - Workspace ID
  * @param executionId - Function execution id
+ * @param signal - Stops the read, rejecting with its reason
  * @returns Whether the start was logged, or undefined when the logs could not be read
  */
 async function hasLoggedScriptStart(
   client: OperatorClient,
   workspaceId: string,
   executionId: string,
+  signal: AbortSignal | undefined,
 ): Promise<boolean | undefined> {
   try {
-    const { execution } = await client.getFunctionExecution({ workspaceId, executionId });
+    const { execution } = await client.getFunctionExecution(
+      { workspaceId, executionId },
+      { signal },
+    );
     return execution?.logEntries.some((entry) => entry.message === MIGRATION_SCRIPT_STARTED_LOG);
   } catch (error) {
+    signal?.throwIfAborted();
     logger.debug(
       `Could not read the logs of migration job execution '${executionId}': ${
         error instanceof Error ? error.message : String(error)
@@ -514,28 +533,38 @@ async function observeRun(
   };
   onRunEvent?.({ type: "waiting", at: performance.now() });
 
-  const execution = await pollUntilTerminal(client, workspaceId, executionId, pollInterval, {
-    onPollFailed: () => report("unknown"),
-    onActive: async (active) => {
-      let next: RunState = "waiting";
-      for (const job of active.jobExecutions) {
-        if (job.status !== WorkflowJobExecution_Status.RUNNING || !params.runsScript(job)) continue;
-        const id = job.executionId;
-        if (!started.has(id)) {
-          const logged = id ? await hasLoggedScriptStart(client, workspaceId, id) : undefined;
-          if (logged) started.add(id);
-          else if (logged === undefined) next = "unknown";
+  const execution = await pollUntilTerminal(
+    client,
+    workspaceId,
+    executionId,
+    pollInterval,
+    options.signal,
+    {
+      onPollFailed: () => report("unknown"),
+      onActive: async (active) => {
+        let next: RunState = "waiting";
+        for (const job of active.jobExecutions) {
+          if (job.status !== WorkflowJobExecution_Status.RUNNING || !params.runsScript(job))
+            continue;
+          const id = job.executionId;
+          if (!started.has(id)) {
+            const logged = id
+              ? await hasLoggedScriptStart(client, workspaceId, id, options.signal)
+              : undefined;
+            if (logged) started.add(id);
+            else if (logged === undefined) next = "unknown";
+          }
+          if (started.has(id)) {
+            next = "running";
+            break;
+          }
         }
-        if (started.has(id)) {
-          next = "running";
-          break;
-        }
-      }
-      report(next);
-      onRunEvent?.({ type: "polled", at: performance.now(), execution: active });
-      await params.onActive?.(active);
+        report(next);
+        onRunEvent?.({ type: "polled", at: performance.now(), execution: active });
+        await params.onActive?.(active);
+      },
     },
-  });
+  );
   const finishedAt = performance.now();
 
   let outcomes = await collectJobOutcomes(client, workspaceId, execution, params);
@@ -544,7 +573,8 @@ async function observeRun(
     !outcomes.scriptStarted &&
     execution.status === WorkflowExecution_Status.SUCCESS;
   for (let reread = 0; reread < START_LOG_REREADS && startLogPending(); reread++) {
-    await new Promise((resolve) => setTimeout(resolve, Math.min(pollInterval, 1000)));
+    await sleep(Math.min(pollInterval, 1000), options.signal).catch(() => {});
+    if (options.signal?.aborted) break;
     outcomes = await collectJobOutcomes(client, workspaceId, execution, params);
   }
   onRunEvent?.({
@@ -721,7 +751,9 @@ export interface MigrationStepsWorkflowOptions extends LongRunningMigrationOptio
   /** Reports what happens to an earlier run, with what to do about it when there is something to do. */
   notify: (level: "info" | "warn", message: string, suggestion?: string) => void;
   /** Called while waiting, with the number of steps that have completed. */
-  onProgress?: ((completedSteps: number, totalSteps: number) => void) | undefined;
+  onStepsCompleted?: ((completedSteps: number, totalSteps: number) => void) | undefined;
+  /** Called once the workflow an earlier run left has been looked up, before it is removed. */
+  onRemovingLeftovers?: (() => void) | undefined;
 }
 
 export interface MigrationStepsWorkflowResult {
@@ -823,7 +855,7 @@ type SkipRejection = "unknown_step" | "no_earlier_run" | "not_succeeded" | "unve
 
 const SKIP_REJECTION_REASONS: Record<SkipRejection, string> = {
   unknown_step: "is not a step of this migration",
-  no_earlier_run: "has no earlier run to have succeeded in",
+  no_earlier_run: "cannot be checked because the migration's earlier run is no longer available",
   not_succeeded: "did not succeed in the earlier run",
   unverified: "could not be verified because the earlier run's step results could not be read",
 };
@@ -835,10 +867,12 @@ export interface SkippableStepsOptions {
   migrationNumber: number;
   /** Step names of the migration, in execution order. */
   order: readonly string[];
-  /** What an earlier deploy recorded for this migration, if anything. */
-  inProgress: { executionId?: string | undefined } | undefined;
+  /** What an earlier deploy recorded for this migration. */
+  inProgress: { executionId?: string | undefined };
   /** Steps the caller asked to skip. */
   requested: readonly string[];
+  /** Config and workspace selection of the run, kept in the commands its errors suggest. */
+  commandContext: MigrationCommandContext;
 }
 
 function skipSuggestion(succeededSteps: readonly string[], order: readonly string[]): string {
@@ -853,6 +887,23 @@ function skipSuggestion(succeededSteps: readonly string[], order: readonly strin
 }
 
 /**
+ * Say how to keep the steps of a migration in progress from running again when its earlier run is
+ * gone, so the next deploy runs every step again.
+ * @param namespace - TailorDB namespace
+ * @param context - Config and workspace selection of the current run
+ * @returns The advice, as one sentence
+ */
+export function keepStepsFromRunningAgainAdvice(
+  namespace: string,
+  context: MigrationCommandContext,
+): string {
+  return (
+    "To keep a step that is not safe to run twice from running again, apply what the steps that have not completed do yourself (for example with `tailor query --engine sql`), " +
+    `then run ${formatMigrationResolveHint("complete", namespace, context)} instead of deploying.`
+  );
+}
+
+/**
  * Reject a request to skip steps that did not succeed in the migration's
  * earlier run, before anything of the migration runs.
  * @param options - The requested steps and where the earlier run is recorded
@@ -860,9 +911,7 @@ function skipSuggestion(succeededSteps: readonly string[], order: readonly strin
 export async function assertSkippableSteps(options: SkippableStepsOptions): Promise<void> {
   const { client, workspaceId, namespace, migrationNumber, order, inProgress, requested } = options;
   const name = migrationWorkflowResourceName(namespace, migrationNumber);
-  const execution = inProgress
-    ? await findRecordedExecution(client, workspaceId, name, inProgress.executionId)
-    : undefined;
+  const execution = await findRecordedExecution(client, workspaceId, name, inProgress.executionId);
   const { steps: succeededSteps, unreadable } = execution
     ? await readSucceededStepNames(client, workspaceId, execution, migrationStepRunnerName(name))
     : { steps: [], unreadable: 0 };
@@ -889,7 +938,10 @@ export async function assertSkippableSteps(options: SkippableStepsOptions): Prom
       ".",
     suggestion: onlyUnverified
       ? "Run the command again to retry reading the earlier run; if it keeps failing, check connectivity to the platform."
-      : skipSuggestion(succeededSteps, order),
+      : execution
+        ? skipSuggestion(succeededSteps, order)
+        : `Remove this migration's entries from ${MIGRATION_SKIP_STEPS_OPTION}: the next deploy runs every step again. ` +
+          keepStepsFromRunningAgainAdvice(namespace, options.commandContext),
     context: {
       namespace,
       migrationNumber,
@@ -1176,7 +1228,7 @@ async function waitForSteps(
     const { execution, outcomes } = await observeRun(options, executionId, {
       ...stepJobOptions(runnerName, order),
       onActive: (active) =>
-        options.onProgress?.(
+        options.onStepsCompleted?.(
           classifySteps(active, runnerName, order).completed.length,
           order.length,
         ),
@@ -1219,6 +1271,7 @@ export async function executeMigrationStepsAsWorkflow(
   const plan = migrationPlanFingerprint(order);
   const { notify } = options;
 
+  let rerunNotice: { message: string; suggestion: string } | undefined;
   if (options.inProgress) {
     let waited = false;
     const execution = await findRecordedExecution(
@@ -1237,7 +1290,7 @@ export async function executeMigrationStepsAsWorkflow(
       );
       const earlier = await waitForSteps(options, execution.id);
       waited = true;
-      if (planUnchanged) return earlier;
+      if (planUnchanged || earlier.runEnded === false) return earlier;
     } else if (execution?.status === WorkflowExecution_Status.SUCCESS && planUnchanged) {
       return {
         ...(await summarizeSteps(client, workspaceId, execution, runnerName, order)),
@@ -1246,6 +1299,7 @@ export async function executeMigrationStepsAsWorkflow(
     }
     if (execution?.status === WorkflowExecution_Status.FAILED && planUnchanged) {
       await uploadMigrationFunction(client, workspaceId, name, code, owner, "update");
+      options.signal?.throwIfAborted();
       await client.resumeWorkflowExecution({ workspaceId, executionId: execution.id });
       notify(
         "info",
@@ -1266,7 +1320,7 @@ export async function executeMigrationStepsAsWorkflow(
     const succeeded = latest
       ? await readSucceededStepNames(client, workspaceId, latest, runnerName)
       : { steps: [], unreadable: 0 };
-    const { message, suggestion } = describeRerun({
+    rerunNotice = describeRerun({
       migrationLabel,
       namespace,
       reason,
@@ -1274,12 +1328,16 @@ export async function executeMigrationStepsAsWorkflow(
       order,
       skipped: options.skipSteps ?? [],
     });
-    notify("warn", message, suggestion);
   }
 
   await assertNoActiveExecution(client, workspaceId, name, migrationLabel);
+  options.signal?.throwIfAborted();
+  if (rerunNotice) notify("warn", rerunNotice.message, rerunNotice.suggestion);
   await options.onBeforeStart();
-  await reclaimLeftovers(client, workspaceId, name, jobFunctionNames);
+  await reclaimLeftovers(client, workspaceId, name, jobFunctionNames, {
+    signal: options.signal,
+    onRemoving: options.onRemovingLeftovers,
+  });
 
   const created: CreatedTemporaryWorkflow = {};
   let workflowId: string;
@@ -1296,6 +1354,7 @@ export async function executeMigrationStepsAsWorkflow(
       },
       created,
     );
+    options.signal?.throwIfAborted();
   } catch (error) {
     await teardown(client, workspaceId, name, created.workflowId, jobFunctionNames);
     throw error;

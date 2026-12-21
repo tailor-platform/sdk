@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { folderArgs, organizationArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
-import { parseOptions } from "#/cli/args/parse-options";
+import { parseOptions, uuidOption } from "#/cli/args/parse-options";
 import { CLIError } from "#/cli/errors/errors";
 import { loadAccessToken } from "#/cli/platform/context";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
@@ -10,8 +10,8 @@ import { folderInfo, type FolderInfo } from "../transform";
 
 // strip unknown keys
 const getFolderOptionsSchema = z.object({
-  organizationId: z.uuid({ message: "organization-id must be a valid UUID" }),
-  folderId: z.uuid({ message: "folder-id must be a valid UUID" }),
+  organizationId: uuidOption("organizationId", "organization-id"),
+  folderId: uuidOption("folderId", "folder-id"),
 });
 
 export type GetFolderOptions = z.input<typeof getFolderOptionsSchema>;

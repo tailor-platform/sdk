@@ -53,6 +53,10 @@ export const cliWarningTypes = {
     description:
       "`tailor deploy` or `tailor remove` left a workflow or workflow job in place because something still references it. `context.resourceType` and `context.name` name it.",
   },
+  deployAborted: {
+    description:
+      "`deploy()` stopped when its signal aborted, and the step it stopped at ended with another error, such as the one for a TailorDB migration run it stopped waiting for, which may still be running. `context.error` holds that error in the form `--json` prints an error, whose `suggestion` says what to do next.",
+  },
   downstreamExecutionNotTracked: {
     description:
       "`watchExecutorJob()`, or `tailor executor jobs --wait` or `tailor executor trigger --wait`, could not follow the workflow or function execution an executor job started, so the result leaves its status out. `context.executor` and `context.jobId` name the job, `context.target` (`workflow` or `function`) and `context.executionId` the execution, and `context.error` holds the failure in the form `--json` prints an error.",
@@ -81,6 +85,10 @@ export const cliWarningTypes = {
     description:
       "a config's `files` patterns matched nothing in its directory and were resolved against the current directory; v3 removes this fallback. `context.baseDir` names the directory and `context.patterns` the patterns.",
   },
+  functionArgumentIgnored: {
+    description:
+      "`tailor function run`, or a run of `runFunctionWatch()`, dropped the argument it was given, since the resolver has no input schema. `context.functionName` names the resolver.",
+  },
   httpAdapterBundleLarge: {
     description:
       "an HTTP adapter script is larger than recommended. `context.name` and `context.kind` name the script, `context.file` the adapter's file, and `context.byteLength` and `context.recommendedBytes` give the sizes.",
@@ -93,6 +101,14 @@ export const cliWarningTypes = {
     description:
       "`tailor deploy` left in place an IdP client the config no longer lists, because the platform cannot delete a client with that name. `context.namespace` names the IdP service and `context.client` the client.",
   },
+  idpClientSecretReplaced: {
+    description:
+      "another rotation replaced an IdP client's secret while `rotateIdPClientSecret()` or `tailor idpclient rotate-secret` ran, so the secret it returns is the client's current one. `context.namespace` names the IdP service and `context.client` the client.",
+  },
+  idpClientVaultNotWritten: {
+    description:
+      "`rotateIdPClientSecret()` or `tailor idpclient rotate-secret` found no vault for an IdP client, so only the client holds the new secret, and each consumer of the client needs it. `context.namespace` names the IdP service and `context.client` the client.",
+  },
   idpPermissionMissing: {
     description:
       "an IdP service has no permission configured. `context.namespace` names the service.",
@@ -104,6 +120,14 @@ export const cliWarningTypes = {
   idpPermitsAnyLoggedInUser: {
     description:
       "an IdP service has a permission rule whose only condition is `_loggedIn`, so any signed-in user can run those operations against any IdP user. `context.namespace` names the service and `context.rules` the rules.",
+  },
+  keyringStoreFailed: {
+    description:
+      "the OS keyring refused to store a login token, so the token is stored in the CLI's config file. `context.error` holds the failure in the form `--json` prints an error.",
+  },
+  keyringUnavailable: {
+    description:
+      "the OS keyring cannot be used on this machine, so login tokens are stored in the CLI's config file.",
   },
   migrationCheckpointOutsideHistory: {
     description:
@@ -183,13 +207,17 @@ export const cliWarningTypes = {
     description:
       "a `.start()` call inside the arguments of another `.start()` call was left as written. `context.file` names the file, and `context.call` and `context.parentCall` the calls.",
   },
+  newerConfigVersionAvailable: {
+    description:
+      "the CLI's config file records a newer config version, which an SDK of at least `context.latestMinSdkVersion` reads. `context.latestVersion` names the version when the file records it.",
+  },
   oauth2ClientsNotListed: {
     description:
       "the current credentials cannot list the OAuth2 clients of an Auth service, so `tailor show` gives `oauth2Clients: null`. `context.namespace` names the service.",
   },
   onAppLabelsDropped: {
     description:
-      "`tailor deploy` could not label a resource for the applications that use it, because the resource has no room for more labels. The warning has `resourceType`, `name`, and `applications` instead of a `message`.",
+      "`tailor deploy` could not label a resource for the applications that use it, because the resource has no room for more labels. `context.resourceType` and `context.name` name the resource, and `context.applications` the applications whose labels were left off.",
     beta: true,
   },
   preMigrationSchemaNotRestored: {
@@ -221,6 +249,14 @@ export const cliWarningTypes = {
     description:
       "`tailor deploy` left a Secret Manager secret alone because the config gives it no value. The warning has `resourceType` and `name` (`<vault>/<secret>`) instead of a `message`.",
   },
+  startedJobsNotRun: {
+    description:
+      "`tailor function run`, or a run of `runFunctionWatch()`, ran only the body of a workflow job, without the jobs it starts with `.start()`. `context.job` names the job.",
+  },
+  staticWebsiteFilesNotFound: {
+    description:
+      "a static website deploy found no files to upload. `context.name` names the static website and `context.directory` the directory it read.",
+  },
   staticWebsiteLookupFailed: {
     description:
       "looking up the static website a `name:url` placeholder names failed, so the value was dropped. `context.staticWebsite` names the site, `context.value` the placeholder, and `context.error` holds the failure's message.",
@@ -232,6 +268,10 @@ export const cliWarningTypes = {
   staticWebsiteUrlNotAssigned: {
     description:
       "a `name:url` placeholder names a static website that has no URL yet, so the value was left unresolved or dropped. `context.staticWebsite` names the site and `context.value` the placeholder.",
+  },
+  tailordbNamespacesNotFound: {
+    description:
+      "`truncate()` with `all`, or `tailor tailordb truncate --all`, found no TailorDB namespace that the config owns, so it truncated nothing.",
   },
   tailordbPermitOmitted: {
     description:
@@ -272,7 +312,7 @@ export const cliWarningTypes = {
   },
   workspaceSdkVersionNotRecorded: {
     description:
-      "`tailor deploy` applied the resources but could not record on the workspace the SDK version that applied them. The warning has `details` instead of a `message`.",
+      "`tailor deploy` applied the resources but could not record on the workspace the SDK version that applied them. `context.workspaceId` names the workspace and `context.error` holds the failure's message, which the deprecated `details` also holds until v3.",
   },
   workspaceSelectionNotSaved: {
     description:

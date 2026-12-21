@@ -220,6 +220,10 @@ describe("tailordb migration generate field rename preflight", () => {
     expect(String(result.error)).toContain("Possible rename(s) detected");
     expect(String(result.error)).toContain("namespace: tailordb");
     expect(String(result.error)).toContain("namespace: analyticsdb");
+    expect(result.error).toMatchObject({
+      suggestion:
+        'Re-run with --rename "Table.oldField:newField" (field), "OldTable:NewTable" (table), or "Table.field.oldMember:newMember" (nested member) to record a rename and scaffold a data copy script, or --drop "Table.field", "Table", or "Table.field.member" to confirm the removal.',
+    });
     expect(fs.existsSync(path.join(first.migrationsDir, "0001"))).toBe(false);
     expect(fs.existsSync(path.join(second.migrationsDir, "0001"))).toBe(false);
   });
@@ -239,6 +243,24 @@ describe("tailordb migration generate field rename preflight", () => {
     expect(String(result.error)).toContain(
       "`renames` / `--rename` and `drops` / `--drop` conflict for: User.name",
     );
+    expect(fs.existsSync(path.join(entry.migrationsDir, "0001"))).toBe(false);
+  });
+
+  test.each([
+    { flag: "--rename", value: "User.name", format: '"Table.oldField:newField"' },
+    { flag: "--rename", value: "User:User", format: "old and new table names are identical" },
+    { flag: "--drop", value: "User.", format: '"Table.field"' },
+    { flag: "--expand-contract", value: "User", format: '"Table.field"' },
+  ])("rejects the malformed $flag $value before writing", async ({ flag, value, format }) => {
+    const entry = addNamespace(tmpDir, "tailordb", "User", renamedType("User", "displayName"));
+
+    const result = await runCommand(generateCommand, ["--yes", flag, value]);
+
+    expect(result.error).toMatchObject({
+      code: expect.stringMatching(/^MIGRATION_(RENAME|DROP|EXPAND_CONTRACT)_FLAG_INVALID$/),
+      message: expect.stringMatching(new RegExp(`^Invalid ${flag} value "${value}"`)),
+    });
+    expect((result.error as Error).message).toContain(format);
     expect(fs.existsSync(path.join(entry.migrationsDir, "0001"))).toBe(false);
   });
 
@@ -776,7 +798,7 @@ describe("tailordb migration generate type rename preflight", () => {
     expect(result.error).toMatchObject({
       code: "MIGRATION_RENAME_UNRESOLVED",
       suggestion: expect.stringContaining(
-        '`renames` / `--rename` "Table.oldField:newField" (field), "OldTable:NewTable" (table)',
+        '--rename "Table.oldField:newField" (field), "OldTable:NewTable" (table)',
       ),
     });
     expect(fs.existsSync(path.join(entry.migrationsDir, "0001"))).toBe(false);
@@ -1116,6 +1138,120 @@ describe("tailordb migration generate rename candidates of each kind", () => {
     expect(withoutFields.error).toMatchObject({
       message: "`renames` / `--rename` and `drops` / `--drop` conflict for: User.address.zip",
     });
+  });
+
+  test("records each kind of rename that migrateGenerate() takes as a spec", async () => {
+    const migrationsDir = addEveryKind();
+
+    const result = await generate({
+      renames: [
+        { previousTableName: "Account", tableName: "Person" },
+        { tableName: "User", previousFieldName: "name", fieldName: "displayName" },
+        { tableName: "User", fieldName: "address", previousPath: ["zip"], path: ["zipCode"] },
+      ],
+      confirm: () => true,
+    });
+
+    expect(result.changed).toBe(true);
+    expect(generatedChanges(migrationsDir)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: "table_renamed",
+          previousTableName: "Account",
+          tableName: "Person",
+        }),
+        expect.objectContaining({
+          kind: "field_renamed",
+          tableName: "User",
+          previousFieldName: "name",
+          fieldName: "displayName",
+        }),
+        expect.objectContaining({
+          kind: "field_modified",
+          tableName: "User",
+          fieldName: "address",
+          memberRenames: [{ previousPath: ["zip"], path: ["zipCode"] }],
+        }),
+      ]),
+    );
+  });
+
+  test("records each kind of removal that migrateGenerate() takes as a drop spec", async () => {
+    const migrationsDir = addEveryKind();
+
+    const result = await generate({
+      drops: [
+        { tableName: "Account" },
+        { tableName: "User", fieldName: "name" },
+        { tableName: "User", fieldName: "address", path: ["zip"] },
+      ],
+      confirm: () => true,
+    });
+
+    expect(result.changed).toBe(true);
+    expect(generatedChanges(migrationsDir)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: "table_removed", tableName: "Account" }),
+        expect.objectContaining({ kind: "field_removed", tableName: "User", fieldName: "name" }),
+      ]),
+    );
+  });
+
+  test.each([
+    {
+      name: "a rename and a drop of one field",
+      options: {
+        renames: [{ tableName: "User", previousFieldName: "name", fieldName: "displayName" }],
+        drops: [{ tableName: "User", fieldName: "name" }],
+      },
+      code: "MIGRATION_RENAME_DROP_CONFLICT",
+      message: "`renames` / `--rename` and `drops` / `--drop` conflict for: User.name",
+    },
+    {
+      name: "a nested member rename that matches no removed member",
+      options: {
+        renames: [
+          { tableName: "User", fieldName: "address", previousPath: ["fax"], path: ["telefax"] },
+        ],
+      },
+      code: "MIGRATION_FLAG_UNMATCHED",
+      message:
+        "`renames` / `--rename` does not match a removed + added nested member pair: User.address.fax:telefax",
+    },
+    {
+      name: "a field rename whose old and new names are the same",
+      options: { renames: [{ tableName: "User", previousFieldName: "name", fieldName: "name" }] },
+      code: "MIGRATION_FLAG_UNMATCHED",
+      message: "`renames` / `--rename` does not match a removed + added field pair: User.name:name",
+    },
+    {
+      name: "a table rename whose old and new names are the same",
+      options: { renames: [{ previousTableName: "User", tableName: "User" }] },
+      code: "MIGRATION_FLAG_UNMATCHED",
+      message: "`renames` / `--rename` does not match a removed + added table pair: User:User",
+    },
+    {
+      name: "a table drop that matches no removed table",
+      options: { drops: [{ tableName: "Ghost" }] },
+      code: "MIGRATION_FLAG_UNMATCHED",
+      message: "`drops` / `--drop` does not match a removed table: Ghost",
+    },
+    {
+      name: "a conversion of a field whose type did not change",
+      options: { expandContracts: [{ tableName: "Person", fieldName: "name" }] },
+      code: "MIGRATION_EXPAND_CONTRACT_UNMATCHED",
+      message:
+        "`expandContracts` / `--expand-contract` does not match a field whose type or array-ness changed: Person.name",
+    },
+  ])("names the specs of $name in the CLI's notation", async ({ options, code, message }) => {
+    const migrationsDir = addEveryKind();
+
+    const error = await generate({ ...options, confirm: () => true }).catch(
+      (failure: unknown) => failure,
+    );
+
+    expect(error).toMatchObject({ code, message });
+    expect(fs.existsSync(path.join(migrationsDir, "0001"))).toBe(false);
   });
 
   test("still offers a table whose dotted name matches a field that --rename claimed", async () => {
@@ -1890,11 +2026,14 @@ describe("migrateGenerate()", () => {
 
     expect(error).toMatchObject({
       code: "MIGRATION_RENAME_UNRESOLVED",
-      suggestion: expect.stringContaining("`renames` / `--rename`"),
+      suggestion: expect.stringContaining(
+        "`renames` entry such as { tableName, previousFieldName, fieldName }",
+      ),
       context: {
         candidates: [{ namespace: "tailordb", label: "User.name", targets: ["displayName"] }],
       },
     });
+    expect((error as { suggestion: string }).suggestion).not.toContain("--rename");
     expect(prompt.confirm).not.toHaveBeenCalled();
     expect(prompt.select).not.toHaveBeenCalled();
   });
@@ -1955,17 +2094,54 @@ describe("migrateGenerate()", () => {
   );
 
   test.each([
-    { options: { renames: ["User.name"] }, option: "`renames` / `--rename`" },
-    { options: { drops: ["User."] }, option: "`drops` / `--drop`" },
-    { options: { expandContracts: ["User"] }, option: "`expandContracts` / `--expand-contract`" },
-  ])("names $option in the error for a malformed value", async ({ options, option }) => {
-    addNamespace(tmpDir, "tailordb", "User", parsedType("User"));
+    {
+      name: "a rename that mixes the keys of a table and a field rename",
+      options: {
+        renames: [
+          {
+            previousTableName: "Member",
+            tableName: "User",
+            previousFieldName: "name",
+            fieldName: "fullName",
+          },
+        ],
+      },
+      option: "renames",
+    },
+    {
+      name: "a rename with an empty field name",
+      options: { renames: [{ tableName: "User", previousFieldName: "", fieldName: "fullName" }] },
+      option: "renames",
+    },
+    {
+      name: "a rename in the CLI's notation",
+      options: { renames: ["User.name:fullName"] },
+      option: "renames",
+    },
+    {
+      name: "a nested member drop with an empty path",
+      options: { drops: [{ tableName: "User", fieldName: "address", path: [] }] },
+      option: "drops",
+    },
+    {
+      name: "a conversion without a field",
+      options: { expandContracts: [{ tableName: "User" }] },
+      option: "expandContracts",
+    },
+  ])("rejects $name with OPTIONS_INVALID before writing", async ({ options, option }) => {
+    const entry = addNamespace(tmpDir, "tailordb", "User", withoutName("User"));
 
-    const error = await generate({ ...options, confirm: () => true }).catch(
-      (failure: unknown) => failure,
-    );
+    const error = await generate({
+      ...(options as Parameters<typeof generate>[0]),
+      confirm: () => true,
+    }).catch((failure: unknown) => failure);
 
-    expect((error as { message: string }).message).toContain(`Invalid ${option} value`);
+    expect(error).toMatchObject({
+      code: "OPTIONS_INVALID",
+      message: expect.stringContaining(`Each \`${option}\` entry must be`),
+      context: { issues: [{ path: [option, 0], message: expect.any(String) }] },
+    });
+    expect(fs.existsSync(path.join(entry.migrationsDir, "0001"))).toBe(false);
   });
 
   test("names the init option in the remediation of a broken history", async () => {
@@ -2149,7 +2325,7 @@ describe("migrateGenerate()", () => {
     const events: MigrateGenerateProgressEvent[] = [];
 
     const result = await generate({
-      expandContracts: ["User.name"],
+      expandContracts: [{ tableName: "User", fieldName: "name" }],
       confirm: () => true,
       onProgress: (event) => events.push(event),
     });

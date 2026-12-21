@@ -144,6 +144,12 @@ lists them in `context.confirmations`. Where `tailor deploy` asks whether an app
 asks which workspace to deploy to or whether to create one: where `tailor deploy` would ask at a
 terminal, it stops with the error `tailor deploy` gives outside one, such as
 `WORKSPACE_SELECTION_REQUIRED` (pass `workspaceId`).
+Pass `signal` to stop the deploy at its next step: it rejects with the signal's reason, or, when it
+aborts after the last step, such as during the last `onDeployed` hook, returns its result. A TailorDB
+migration run it was waiting for goes on: the next deploy stops until the run is settled, or, for a
+`migrate.ts` that exports two or more `steps`, waits for the run and goes on from its outcome. When
+the reason is an `Error`, its `errorToJson(reason).error.context.warnings` then lists a
+`deployAborted` warning with what to do next.
 
 **Build Only:**
 
@@ -462,15 +468,17 @@ After applying, `deploy` records its SDK version on the workspace as the `sdk-ve
 
 `notes` lists the custom domains that produced no change, each with `type` (`"transfer-pending"` or `"transfer-completed"`), `resourceType` (`"staticwebsite.custom_domain_transfer"`), `name` (the domain), and a `message` saying why; the dry run lists them in `notes` too.
 
-`warnings` lists the plan's warnings (`unmanaged`, `skippedSecret`, and `missingDependentApp`, as in the dry run) first, then the labels the deploy could not write, then the other warnings the deploy reported, in the order it reported them, such as those TailorDB migration runs raised. The deploy still succeeds, and `tailor deploy` also prints each of them:
+`warnings` lists the plan's warnings (`unmanaged`, `skippedSecret`, and `missingDependentApp`, as in the dry run) first, then the other warnings the deploy reported, in the order it reported them, such as the labels it could not write and those TailorDB migration runs raised. The deploy still succeeds, and `tailor deploy` also prints each of them:
 
-- `{ "type": "workspaceSdkVersionNotRecorded", "details": "<error>" }` — the workspace's `sdk-version` label, for example because the workspace has no room for more labels. `details` holds the error.
-- `{ "type": "onAppLabelsDropped", "resourceType": "<type>", "name": "<name>", "applications": ["<app>"] }` (Beta) — with a `defineWorkspace()` or `defineApp()` config, the labels naming the `applications` that use the resource identified by `resourceType` and `name`, because that resource has no room for more labels.
+- `{ "type": "workspaceSdkVersionNotRecorded", "message": "<message>", "suggestion": "<what to do>", "context": { "workspaceId": "<id>", "error": "<error>" }, "details": "<error>" }` — the workspace's `sdk-version` label, for example because the workspace has no room for more labels. `context.error` holds the error, and so does `details`, which is deprecated and removed in v3. `suggestion` is left out when there is nothing to do.
+- `{ "type": "onAppLabelsDropped", "message": "<message>", "suggestion": "<what to do>", "context": { "resourceType": "<type>", "name": "<name>", "applications": ["<app>"] } }` (Beta) — with a `defineWorkspace()` or `defineApp()` config, the labels naming the `context.applications` that use the resource identified by `context.resourceType` and `context.name`, because that resource has no room for more labels.
 - `{ "type": "migrationNotice", "message": "<message>", "suggestion": "<what to do>", "context": { "namespace": "<namespace>", "migrationNumber": <number> } }` (Beta) — a warning a TailorDB migration's run raised, such as running a migration's steps again because its earlier run is no longer available or its steps changed. `suggestion` is left out when there is nothing to do.
+
+When the deploy then fails, such as when an `onDeployed` hook fails, the error's `context.warnings` lists the warnings it reported before failing; the plan's warnings are not among them.
 
 When the workspace or a resource has no room for more labels, remove labels that `tailor` does not set from it to make room.
 
-For a [workspace config](../workspace.md#deploying) (Beta), `warnings` lists the resources whose `sdk-on-app-*` labels did not all fit in the Platform's label limit, as `{ "type": "onAppLabelsDropped", "resourceType": "tailordb.service", "name": "...", "applications": ["..."] }` entries naming the applications whose labels were left off. When a resource other than an application holds too many labels even without its `sdk-on-app-*` labels, `deploy` fails with `METADATA_LABEL_LIMIT_EXCEEDED`; remove labels that `tailor` does not set from the resource. A `defineApp()` config stops with `DEPLOY_OTHER_CONFIG_RESOURCES` before applying anything when the workspace holds resources of another config (see [Workspace Configuration](../workspace.md#single-application-projects-defineapp)).
+For a [workspace config](../workspace.md#deploying) (Beta), `warnings` lists the resources whose `sdk-on-app-*` labels did not all fit in the Platform's label limit, as `onAppLabelsDropped` warnings whose `context.applications` names the applications whose labels were left off. When a resource other than an application holds too many labels even without its `sdk-on-app-*` labels, `deploy` fails with `METADATA_LABEL_LIMIT_EXCEEDED`; remove labels that `tailor` does not set from the resource. A `defineApp()` config stops with `DEPLOY_OTHER_CONFIG_RESOURCES` before applying anything when the workspace holds resources of another config (see [Workspace Configuration](../workspace.md#single-application-projects-defineapp)).
 
 ## remove
 

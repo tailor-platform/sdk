@@ -201,7 +201,7 @@ Changes to \`tailor.config.ts\`, \`tsconfig.json\`, \`package.json\`, env files,
         allowSchemaDrift: args["allow-schema-drift"],
       },
       {
-        onProgress: printRunTargetProgress,
+        report: printRunTargetProgress,
         allowSchemaDriftCommand: (contextFlags) =>
           formatCommandHint({
             command: "tailor",

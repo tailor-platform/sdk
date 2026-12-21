@@ -30,6 +30,7 @@ import { handlePreconditionViolation } from "#/cli/tailordb/migrate/types";
 import { assertDefined } from "#/utils/assert";
 import { resourceTrn, writeLabelRefreshes, writeMetadataLabels } from "../label";
 import { reportDeployProgress } from "../progress";
+import { deploySignal } from "../signal";
 import {
   clearMigrationInProgress,
   removeRunResources,
@@ -346,6 +347,7 @@ async function validateTailorDBMigrationState(
     ),
     pendingMigrations: validation.pendingMigrations,
     inProgressByNamespace: validation.inProgressMigrations,
+    commandContext: deployCommandContext(context),
   });
   return {
     ...validation,
@@ -672,6 +674,7 @@ async function runPendingMigrations(
       );
     }
     for (const migration of flow.validation.pendingMigrations) {
+      deploySignal()?.throwIfAborted();
       await runMigration(flow, migration, restoration, runLog);
     }
 

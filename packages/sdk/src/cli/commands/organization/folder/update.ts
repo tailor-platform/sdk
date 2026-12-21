@@ -2,7 +2,7 @@ import { arg } from "@politty/zod";
 import { z } from "zod";
 import { folderArgs, organizationArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
-import { parseOptions } from "#/cli/args/parse-options";
+import { parseOptions, uuidOption } from "#/cli/args/parse-options";
 import { assertWritable } from "#/cli/args/readonly-guard";
 import { internalError } from "#/cli/errors/errors";
 import { loadAccessToken } from "#/cli/platform/context";
@@ -12,8 +12,8 @@ import { folderInfo, type FolderInfo } from "../transform";
 
 // strip unknown keys
 const updateFolderOptionsSchema = z.object({
-  organizationId: z.uuid({ message: "organization-id must be a valid UUID" }),
-  folderId: z.uuid({ message: "folder-id must be a valid UUID" }),
+  organizationId: uuidOption("organizationId", "organization-id"),
+  folderId: uuidOption("folderId", "folder-id"),
   name: z.string().min(1, "Name must not be empty"),
 });
 

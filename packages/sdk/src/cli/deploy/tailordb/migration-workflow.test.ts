@@ -7,6 +7,7 @@ import {
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { assertDefined } from "#/utils/assert";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { writeMetadataLabelsDirect } from "../label";
 import {
@@ -195,6 +196,23 @@ function run(
   });
 }
 
+function runWithSignal(client: OperatorClient, signal: AbortSignal) {
+  return executeMigrationAsWorkflow({
+    client,
+    workspaceId: "ws-1",
+    code: "// bundled",
+    namespace: "tailordb",
+    migrationNumber: 3,
+    invoker,
+    owner: { kind: "application", name: "my-app", id: "app-1" },
+    maintenanceMode: true,
+    pollIntervalMs: 0,
+    commandContext: {},
+    ...recordsNothing,
+    signal,
+  });
+}
+
 const deployContext: MigrationCommandContext = {
   configPath: "custom.config.ts",
   contextArgs: ["--workspace-id=ws-1", "--profile=staging"],
@@ -377,6 +395,46 @@ describe("executeMigrationAsWorkflow", () => {
       cause: lost,
     });
     expect(deletesAfter(calls, "startWorkflow")).toEqual([]);
+  });
+
+  test("stops waiting for the run when the signal aborts, keeping the workflow as an unknown outcome the abort caused", async () => {
+    const { client, calls } = createMockClient({
+      statuses: [WorkflowExecution_Status.RUNNING, WorkflowExecution_Status.SUCCESS],
+    });
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    const poll = assertDefined(client.getWorkflowExecution.getMockImplementation(), "poll mock");
+    client.getWorkflowExecution.mockImplementation(async (...args) => {
+      controller.abort(reason);
+      return await poll(...args);
+    });
+
+    const error: unknown = await runWithSignal(client, controller.signal).catch(
+      (rejection: unknown) => rejection,
+    );
+
+    expect(error).toMatchObject({
+      code: "MIGRATION_OUTCOME_UNKNOWN",
+      context: expect.objectContaining({ executionId: "exec-1" }),
+      cause: reason,
+    });
+    expect(client.getWorkflowExecution).toHaveBeenCalledTimes(1);
+    expect(deletesAfter(calls, "startWorkflow")).toEqual([]);
+  });
+
+  test("starts no run when the signal aborts while it creates the workflow, removing what it created", async () => {
+    const { client, calls } = createMockClient();
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    const create = assertDefined(client.createWorkflow.getMockImplementation(), "create mock");
+    client.createWorkflow.mockImplementation(async (...args) => {
+      controller.abort(reason);
+      return await create(...args);
+    });
+
+    await expect(runWithSignal(client, controller.signal)).rejects.toBe(reason);
+    expect(client.startWorkflow).not.toHaveBeenCalled();
+    expect(deletesAfter(calls, "createWorkflow")).toContain("deleteWorkflow");
   });
 
   test("reports failure with the logs of the failed execution", async () => {
@@ -769,7 +827,7 @@ describe("observing when the migration script runs", () => {
     return { client };
   }
 
-  function runObserved(client: OperatorClient) {
+  function runObserved(client: OperatorClient, signal?: AbortSignal) {
     const events: string[] = [];
     const result = executeMigrationAsWorkflow({
       client,
@@ -787,6 +845,7 @@ describe("observing when the migration script runs", () => {
         if (event.type === "finished") events.push(`finished:${event.scriptStarted}`);
         else if (event.type !== "polled") events.push(event.type);
       },
+      signal,
     });
     return { result, events };
   }
@@ -989,6 +1048,64 @@ describe("observing when the migration script runs", () => {
     expect(await result).toMatchObject({ success: true, logs: "INFO done" });
     expect(events).toEqual(["waiting", "finished:false"]);
     expect(client.getFunctionExecution).toHaveBeenCalledTimes(3);
+  });
+
+  test("stops rereading the logs of a finished run when the signal aborts, and reports the run's outcome", async () => {
+    const { client } = observedClient(
+      [
+        {
+          status: WorkflowExecution_Status.SUCCESS,
+          jobs: [{ executionId: "fn-1", status: succeeded }],
+        },
+      ],
+      { "fn-1": [["INFO done"]] },
+    );
+    const controller = new AbortController();
+    const read = assertDefined(client.getFunctionExecution.getMockImplementation(), "read mock");
+    client.getFunctionExecution.mockImplementation(async (...args) => {
+      controller.abort(new Error("stop"));
+      return await read(...args);
+    });
+
+    const { result, events } = runObserved(client, controller.signal);
+
+    expect(await result).toMatchObject({ success: true, logs: "INFO done" });
+    expect(events).toEqual(["waiting", "finished:false"]);
+    expect(client.getFunctionExecution).toHaveBeenCalledTimes(1);
+  });
+
+  test("stops a log read that does not answer when the signal aborts while the run is polled", async () => {
+    const { client } = observedClient(
+      [
+        {
+          status: WorkflowExecution_Status.RUNNING,
+          jobs: [{ executionId: "fn-1", status: running }],
+        },
+      ],
+      {},
+    );
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    client.getFunctionExecution.mockImplementation((_request, options) => {
+      const read = new Promise<never>((_resolve, reject) => {
+        const signal = options?.signal;
+        signal?.addEventListener("abort", () => reject(ConnectError.from(signal.reason)));
+      });
+      controller.abort(reason);
+      return read;
+    });
+
+    const { result, events } = runObserved(client, controller.signal);
+
+    await expect(result).rejects.toMatchObject({
+      code: "MIGRATION_OUTCOME_UNKNOWN",
+      cause: reason,
+    });
+    expect(events).toEqual(["waiting"]);
+    expect(client.getFunctionExecution).toHaveBeenCalledWith(
+      { workspaceId: "ws-1", executionId: "fn-1" },
+      { signal: controller.signal },
+    );
   });
 
   test("does not reread the logs of a failed run", async () => {
