@@ -98,3 +98,17 @@ jobs:
             --arg run "$RUN_URL" \
             '{text: ":rotating_light: Lockfile audit auto-fix workflow <\($run)|failed>"}' \
             | curl -fsS -X POST -H 'Content-Type: application/json' --data @- "$SLACK_WEBHOOK_URL"
+
+  audit-fix-maintenance:
+    name: Run the audit fix on maintenance/v1
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      actions: write # dispatch the workflow on maintenance/v1
+    steps:
+      - name: Dispatch the maintenance/v1 workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run lockfile-audit-fix.yml --ref maintenance/v1
