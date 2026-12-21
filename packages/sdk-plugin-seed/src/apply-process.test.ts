@@ -93,26 +93,30 @@ setTimeout(() => process.stdout.write(bytes.subarray(1)), 100);
   expect(result.output).toBe("✓ done");
 });
 
-test("waits for the process to exit after the signal aborts and keeps what it printed on the way out", async () => {
-  const ready = path.join(tempDirForTest("seed-apply-ready-"), "ready");
-  const entry = entryPrinting(`
+test.skipIf(process.platform === "win32")(
+  "waits for the process to exit after the signal aborts and keeps what it printed on the way out",
+  async () => {
+    const ready = path.join(tempDirForTest("seed-apply-ready-"), "ready");
+    const entry = entryPrinting(`
 import { writeFileSync } from "node:fs";
 process.on("SIGTERM", () => {
   setTimeout(() => {
     console.log("cleaned up");
     process.exit(0);
   }, 300);
-});
+  },
+);
 writeFileSync(${JSON.stringify(ready)}, "");
 setInterval(() => {}, 1000);
 `);
-  const controller = new AbortController();
-  const running = runSeedApplyProcess({ entry, args: [], env: {}, signal: controller.signal });
-  while (!existsSync(ready)) await new Promise((resolve) => setTimeout(resolve, 20));
-  controller.abort();
-  const result = await running;
-  expect(result.output).toContain("cleaned up");
-});
+    const controller = new AbortController();
+    const running = runSeedApplyProcess({ entry, args: [], env: {}, signal: controller.signal });
+    while (!existsSync(ready)) await new Promise((resolve) => setTimeout(resolve, 20));
+    controller.abort();
+    const result = await running;
+    expect(result.output).toContain("cleaned up");
+  },
+);
 
 test("stops the process when the parent exits, so it does not keep writing with nobody reading", async () => {
   const dir = tempDirForTest("seed-apply-parent-exit-");
@@ -147,3 +151,28 @@ process.exit(130);
   for (let i = 0; i < 40 && alive(); i++) await new Promise((resolve) => setTimeout(resolve, 50));
   expect(alive()).toBe(false);
 });
+
+test.skipIf(process.platform === "win32")(
+  "kills a process that ignores the stop signal once the grace period is over",
+  async () => {
+    const ready = path.join(tempDirForTest("seed-apply-ignore-"), "ready");
+    const entry = entryPrinting(`
+import { writeFileSync } from "node:fs";
+process.on("SIGTERM", () => {});
+writeFileSync(${JSON.stringify(ready)}, "");
+setInterval(() => {}, 1000);
+`);
+    const controller = new AbortController();
+    const running = runSeedApplyProcess({
+      entry,
+      args: [],
+      env: {},
+      signal: controller.signal,
+      killAfterMs: 200,
+    });
+    while (!existsSync(ready)) await new Promise((resolve) => setTimeout(resolve, 20));
+    controller.abort();
+    const result = await running;
+    expect(result.exitCode).toBeNull();
+  },
+);

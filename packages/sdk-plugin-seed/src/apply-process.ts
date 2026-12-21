@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { stripVTControlCharacters } from "node:util";
 
 const DEFAULT_MAX_OUTPUT = 200_000;
+const DEFAULT_KILL_AFTER_MS = 10_000;
 
 export interface SeedApplyProcessInput {
   args: string[];
@@ -10,6 +11,7 @@ export interface SeedApplyProcessInput {
   entry?: string;
   cwd?: string;
   signal?: AbortSignal;
+  killAfterMs?: number;
   maxOutput?: number;
 }
 
@@ -48,12 +50,28 @@ export function runSeedApplyProcess(input: SeedApplyProcessInput): Promise<SeedA
       if (input.signal?.aborted) return;
       reject(error);
     });
+    let killTimer: NodeJS.Timeout | undefined;
+    const forceKill = () => {
+      try {
+        process.kill(-child.pid!, "SIGKILL");
+      } catch {
+        child.kill("SIGKILL");
+      }
+    };
+    input.signal?.addEventListener(
+      "abort",
+      () => {
+        killTimer = setTimeout(forceKill, input.killAfterMs ?? DEFAULT_KILL_AFTER_MS);
+      },
+      { once: true },
+    );
     const stopWithParent = () => {
       child.kill();
     };
     process.once("exit", stopWithParent);
     child.on("close", (exitCode) => {
       process.off("exit", stopWithParent);
+      clearTimeout(killTimer);
       resolve({ exitCode, output: stripVTControlCharacters(output) });
     });
   });
