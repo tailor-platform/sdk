@@ -148,7 +148,7 @@ jobs:
       - name: Check the patch
         run: |
           set -euo pipefail
-          allowed='^(packages/sdk/src/types/[^/]+\.generated\.ts|example/seed/.+|example/tests/fixtures/expected/.+|packages/create-sdk/templates/[^/]+/(tailor\.d\.ts|src/seed/exec\.mjs)|packages/sdk-plugin-tailordb-erd/bin/cli\.mjs|skills/.+)$'
+          allowed='^(packages/sdk/src/types/[^/]+\.generated\.ts|example/(generated|seed)/.+|example/tests/fixtures/(expected|generators|plugins)/.+|packages/create-sdk/templates/[^/]+/(tailor\.d\.ts|src/(generated|seed)/.+)|packages/sdk-plugin-tailordb-erd/bin/cli\.mjs|skills/.+)$'
           git apply --index "$RUNNER_TEMP/patch/regenerated.patch"
           git diff --cached --raw -z --no-renames > "$RUNNER_TEMP/changes.raw"
           bad=0
