@@ -202,7 +202,7 @@ snapshots:
 				"@tailor-platform/shared": "workspace:^",
 				"@types/node": "26.6.12",
 				"eslint-plugin-zod": "5.5.0",
-				"knip": "6.56.0",
+				"knip": "6.56.2",
 				"lefthook": "2.3.3",
 				"madge": "8.0.0",
 				"oxfmt": "0.82.0",
@@ -5876,8 +5876,8 @@ snapshots:
 			},
 		},
 
-		"knip@6.56.0": {
-			"integrity": "sha512-G4J4elDW07P/LHRQosNL2UZghTN+0sjYYaY0dg8e6+gbqhoddguY0oLv0gz4Eb3oUhX0cHTs2N51AInFqD0Ehg==",
+		"knip@6.56.2": {
+			"integrity": "sha512-N20BDG8LLMj8x6KdNuEmzvXvYyJO/iEeCjNwcbt4SZ4Elx3ziWPrwqwtVpoXCssAi5sqdoM+8GD3FRZyPqLjJw==",
 			"engines": {"node": "^20.19.0 || >=22.12.0"},
 			"hasBin": true,
 			"peerDependencies": {
@@ -5895,7 +5895,7 @@ snapshots:
 				"oxc-resolver": "11.25.0",
 				"picomatch": "4.0.7",
 				"smol-toml": "1.9.1",
-				"strip-json-comments": "5.1.0",
+				"strip-json-comments": "5.0.3",
 				"unbash": "6.0.6",
 				"yaml": "2.9.1",
 			},
@@ -7390,9 +7390,9 @@ snapshots:
 			"engines": {"node": ">=0.10.0"},
 		},
 
-		"strip-json-comments@5.1.0": {
-			"integrity": "sha512-ErcwpJBYr8EfX/Br7JauOIGXoRE92w0hVtuS9j92UFgbATxA+WRSIZksSUDzEeItfWB/0QCEprTZT55RSINUHQ==",
-			"engines": {"node": ">=22"},
+		"strip-json-comments@5.0.3": {
+			"integrity": "sha512-1tB5mhVo7U+ETBKNf92xT4hrQa3pm0MZ0PQvuDnWgAAGHDsfp4lPSpiS6psrSiet87wyGPh9ft6wmhOMQ0hDiw==",
+			"engines": {"node": ">=14.16"},
 		},
 
 		"structured-source@4.0.0": {
