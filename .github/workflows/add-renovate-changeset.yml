@@ -68,40 +68,8 @@ jobs:
         with:
           before-lockfile: /tmp/renovate-base-lock.yaml
 
-      - name: Create changeset file
-        if: steps.existing.outputs.found == 'false' && steps.changeset_check.outputs.has-runtime-changes == 'true'
-        id: create_changeset
-        env:
-          PR_TITLE: ${{ github.event.pull_request.title }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          NAMES: ${{ steps.changeset_check.outputs.changed-names }}
-        run: |
-          set -eo pipefail
-          FILENAME=".changeset/renovate-${PR_NUMBER}.md"
-          {
-            echo "---"
-            while IFS= read -r name; do
-              [ -z "$name" ] && continue
-              printf '"%s": patch\n' "$name"
-            done <<< "$NAMES"
-            echo "---"
-            echo ""
-            printf '%s\n' "${PR_TITLE}"
-          } > "$FILENAME"
-
-      - name: Commit changeset
-        if: steps.existing.outputs.found == 'false' && steps.create_changeset.outcome == 'success'
-        uses: suzuki-shunsuke/commit-action@06e3b49d4706498d325d29bd85adc82ecf2f5d8f # v1.0.0
-        with:
-          app_id: ${{ secrets.TAILOR_GITHUB_APP_ID }}
-          app_private_key: ${{ secrets.TAILOR_GITHUB_APP_PRIVATE_KEY }}
-          commit_message: "chore: add changeset for renovate"
-          files: |
-            .changeset/renovate-${{ github.event.pull_request.number }}.md
-          fail_on_self_push: false
-
       - name: Add skip-changeset label
-        if: steps.existing.outputs.found == 'false' && steps.create_changeset.outcome != 'success'
+        if: steps.existing.outputs.found == 'false' && steps.changeset_check.outputs.has-runtime-changes != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
