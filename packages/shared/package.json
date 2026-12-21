@@ -22,6 +22,7 @@
     "./open-browser": "./src/open-browser.ts",
     "./permission": "./src/permission.ts",
     "./export-failure": "./src/export-failure.ts",
+    "./child-deadline": "./src/child-deadline.ts",
     "./tailordb-sql": "./src/tailordb-sql.ts",
     "./test-helpers/child-process": "./src/test-helpers/child-process.ts",
     "./test-helpers/cli-logger": "./src/test-helpers/cli-logger.ts",

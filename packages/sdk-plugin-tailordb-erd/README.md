@@ -36,7 +36,7 @@ tailor tailordb erd deploy --namespace my-db
 
 In `tailor studio`, the selected table has a **Data flow** button that opens the Data flow tab on that table.
 
-In `tailor studio`, the ERD is read when Studio starts, and the ERD tab shows it. Studio does not watch files, so edits appear after `Reload schema` (the button at the top right); reloading the browser shows the ERD read last. When reading fails, for example because a table file has a syntax error, the tab shows why, and opening the tab again or `Reload schema` reads it again.
+In `tailor studio`, the ERD is read when Studio starts, and the ERD tab shows it. Studio does not watch files, so edits appear after `Reload schema` (the button at the top right); reloading the browser shows the ERD read last. When reading fails (for example, a table file has a syntax error) or takes more than a minute, the tab shows why, and opening the tab again or `Reload schema` reads it again.
 
 `serve` listens on `127.0.0.1` only, on a free port or the `--port` you give (the next free one when it is taken). It accepts requests only for `127.0.0.1` / `localhost` on that port and rejects requests a browser marks as sent from a page of another site or another `localhost` port, so other web pages in your browser cannot read the ERD. To open it from another machine, forward the same port number (for example `ssh -L 8080:127.0.0.1:8080 <host>` with `--port 8080`) and open the printed URL. If `serve` warns that the port is already in use, forward the port it says it is listening on instead, with the same number on both ends, or free the port and start `serve` again.
 
