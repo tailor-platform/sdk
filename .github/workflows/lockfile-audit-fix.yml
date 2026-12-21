@@ -183,7 +183,7 @@ jobs:
           token: ${{ steps.get_access_token.outputs.token }}
           sign-commits: true
           commit-message: "fix(deps): automated lockfile security fix"
-          branch: chore/lockfile-audit-fix
+          branch: chore/lockfile-audit-fix-maintenance-v1
           delete-branch: true
           title: "fix(deps): automated lockfile security fix"
           body: ${{ steps.summary.outputs.body }}
