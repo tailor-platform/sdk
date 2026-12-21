@@ -1,10 +1,32 @@
 const NO_ENABLE_SOURCE_MAPS = "--no-enable-source-maps";
 
 function normalizeFlag(token: string): string {
-  const unquoted = token.replace(/^"(.*)"$/, "$1");
-  const equals = unquoted.indexOf("=");
-  const name = equals === -1 ? unquoted : unquoted.slice(0, equals);
+  const equals = token.indexOf("=");
+  const name = equals === -1 ? token : token.slice(0, equals);
   return name.replaceAll("_", "-");
+}
+
+function splitNodeOptions(value: string): string[] {
+  const tokens: string[] = [];
+  let current = "";
+  let inString = false;
+  for (let index = 0; index < value.length; index++) {
+    let char = value.charAt(index);
+    if (char === "\\" && inString) {
+      index++;
+      char = value.charAt(index);
+    } else if (char === " " && !inString) {
+      if (current) tokens.push(current);
+      current = "";
+      continue;
+    } else if (char === '"') {
+      inString = !inString;
+      continue;
+    }
+    current += char;
+  }
+  if (current) tokens.push(current);
+  return tokens;
 }
 
 type SourceMapsOptOutInput = {
@@ -19,7 +41,7 @@ type SourceMapsOptOutInput = {
  * @returns True when `--no-enable-source-maps` is in effect
  */
 export function isSourceMapsOptedOut(input: SourceMapsOptOutInput): boolean {
-  const nodeOptionTokens = input.nodeOptions?.split(/\s+/).filter(Boolean) ?? [];
+  const nodeOptionTokens = splitNodeOptions(input.nodeOptions ?? "");
   return [...input.execArgv, ...nodeOptionTokens].some(
     (token) => normalizeFlag(token) === NO_ENABLE_SOURCE_MAPS,
   );
