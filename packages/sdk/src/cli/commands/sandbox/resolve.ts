@@ -58,12 +58,7 @@ export function statusFilter(value: number): Filter {
  * @returns Filter on the status field
  */
 export function liveSandboxFilter(): Filter {
-  return create(FilterSchema, {
-    or: [
-      statusCondition(Condition_Operator.LT, Sandbox_Status.DESTROYED),
-      statusCondition(Condition_Operator.GT, Sandbox_Status.DESTROYED),
-    ],
-  });
+  return statusCondition(Condition_Operator.NE, Sandbox_Status.DESTROYED);
 }
 
 /**

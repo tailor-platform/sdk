@@ -22,9 +22,8 @@ import { readWithinDeadline } from "#/cli/platform/read-within-deadline";
 import { isRetryableWaitError, sendUntilAborted, sleep } from "#/cli/platform/wait-error";
 import {
   createTemporaryWorkflow,
-  isExecutionActive,
+  findActiveTemporaryWorkflowExecution,
   isStartRefused,
-  listTemporaryWorkflowExecutions,
   pollUntilTerminal,
   reclaimTemporaryWorkflow,
   teardownTemporaryWorkflow,
@@ -293,8 +292,7 @@ export async function assertNoActiveScriptWorkflow(
 ): Promise<void> {
   const { client, workspaceId, names, profile } = options;
   for (const name of names) {
-    const executions = await listTemporaryWorkflowExecutions(client, workspaceId, name);
-    const active = executions.find(isExecutionActive);
+    const active = await findActiveTemporaryWorkflowExecution(client, workspaceId, name);
     if (!active) continue;
 
     throw CLIError({

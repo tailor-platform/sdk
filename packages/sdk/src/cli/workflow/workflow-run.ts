@@ -27,6 +27,7 @@ import {
 import { fetchPaged, getOrNull, isNotFoundError } from "#/cli/platform/client";
 import { pollUntil } from "#/cli/platform/poll-until";
 import { MAX_DEADLINE_DELAY_MS } from "#/cli/platform/read-within-deadline";
+import { statusNotInFilter } from "#/cli/platform/status-filter";
 import { logger } from "#/cli/ui/logger";
 import {
   assertMachineUserExists,
@@ -37,6 +38,7 @@ import {
 } from "#/cli/workflow/script-workflow";
 import {
   createTemporaryWorkflow,
+  findActiveTemporaryWorkflowExecution,
   isExecutionActive,
   isStartRefused,
   POLL_DEADLINE_EXCEEDED,
@@ -60,6 +62,7 @@ import { omitUndefined } from "#/utils/omit-undefined";
 import type { ScriptInvoker } from "#/cli/function/script-executor";
 import type { OperatorClient } from "#/cli/platform/client";
 import type { FunctionExecutionSummary } from "@tailor-platform/tailor-proto/function_resource_pb";
+import type { Filter } from "@tailor-platform/tailor-proto/resource_pb";
 import type { WorkflowExecution } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 import type { Jsonifiable } from "type-fest";
 
@@ -694,21 +697,13 @@ export async function reclaimWorkflowRuns(
       continue;
     }
     if (resource.kind === "workflow") {
-      const executions = await listAllTemporaryWorkflowExecutions(
-        client,
-        workspaceId,
-        resource.name,
-      );
-      if (executions.some(isExecutionActive)) {
+      if (await findActiveTemporaryWorkflowExecution(client, workspaceId, resource.name)) {
         keep(resource.name);
         continue;
       }
     }
     if (resource.kind === "function" && isFunctionRunResourceName(resource.name)) {
-      const executions = await listFunctionRunExecutions(client, workspaceId, [resource.name]);
-      if (executions.some((execution) => !isFunctionExecutionTerminalStatus(execution.status))) {
-        continue;
-      }
+      if (await hasActiveFunctionRunExecution(client, workspaceId, resource.name)) continue;
     }
     const listed = { kind: resource.kind, name: resource.name };
     if (!params.includeUnlabeled) {
@@ -756,19 +751,43 @@ async function listFunctionRunExecutions(
           pageToken,
           pageSize,
           pageDirection: PageDirection.DESC,
-          filter: create(FilterSchema, {
-            condition: create(ConditionSchema, {
-              field: "script_name",
-              operator: Condition_Operator.EQ,
-              value: { kind: { case: "stringValue", value: name } },
-            }),
-          }),
+          filter: scriptNameFilter(name),
         });
         return [executions, nextPageToken];
       }, {}),
     ),
   );
   return lists.flat();
+}
+
+function scriptNameFilter(name: string): Filter {
+  return create(FilterSchema, {
+    condition: create(ConditionSchema, {
+      field: "script_name",
+      operator: Condition_Operator.EQ,
+      value: { kind: { case: "stringValue", value: name } },
+    }),
+  });
+}
+
+async function hasActiveFunctionRunExecution(
+  client: OperatorClient,
+  workspaceId: string,
+  name: string,
+): Promise<boolean> {
+  const finished = Object.values(FunctionExecution_Status).filter(
+    (status): status is FunctionExecution_Status =>
+      typeof status === "number" && isFunctionExecutionTerminalStatus(status),
+  );
+  const { executions } = await client.listFunctionExecutions({
+    workspaceId,
+    pageSize: 1,
+    pageDirection: PageDirection.DESC,
+    filter: create(FilterSchema, {
+      and: [scriptNameFilter(name), statusNotInFilter(finished)],
+    }),
+  });
+  return executions.length > 0;
 }
 
 function finishedWithin(

@@ -25,6 +25,7 @@ import { CLIError, internalError } from "#/cli/errors/errors";
 import { type CLIWarning, reportWarning } from "#/cli/errors/warnings";
 import { fetchPaged, getOrNull, isNotFoundError } from "#/cli/platform/client";
 import { readWithinDeadline } from "#/cli/platform/read-within-deadline";
+import { statusNotInFilter } from "#/cli/platform/status-filter";
 import { pollOnce, sleep } from "#/cli/platform/wait-error";
 import { isWorkflowExecutionFailureStatus } from "#/cli/workflow/status";
 import type { OperatorClient } from "#/cli/platform/client";
@@ -34,6 +35,7 @@ import type {
   CreateFunctionRegistryRequestSchema,
   UpdateFunctionRegistryRequestSchema,
 } from "@tailor-platform/tailor-proto/function_registry_pb";
+import type { Filter } from "@tailor-platform/tailor-proto/resource_pb";
 import type { WorkflowExecution } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 
 const CHUNK_SIZE = 64 * 1024;
@@ -280,6 +282,43 @@ export async function listTemporaryWorkflowExecutions(
     }),
   );
   return response?.executions ?? [];
+}
+
+/**
+ * Filter that matches the executions that have not finished.
+ * @returns Filter that leaves out the statuses {@link isExecutionActive} rejects
+ */
+export function activeWorkflowExecutionFilter(): Filter {
+  const finished = Object.values(WorkflowExecution_Status).filter(
+    (status): status is WorkflowExecution_Status =>
+      typeof status === "number" &&
+      (status === WorkflowExecution_Status.SUCCESS || isWorkflowExecutionFailureStatus(status)),
+  );
+  return statusNotInFilter(finished);
+}
+
+/**
+ * Find the newest execution of a temporary workflow that has not finished.
+ * @param client - Operator client instance
+ * @param workspaceId - Workspace ID
+ * @param name - Shared resource name
+ * @returns The execution, or undefined when none is running or the workflow does not exist
+ */
+export async function findActiveTemporaryWorkflowExecution(
+  client: OperatorClient,
+  workspaceId: string,
+  name: string,
+): Promise<WorkflowExecution | undefined> {
+  const response = await getOrNull(() =>
+    client.listWorkflowExecutions({
+      workspaceId,
+      workflowName: name,
+      pageSize: 1,
+      pageDirection: PageDirection.DESC,
+      filter: activeWorkflowExecutionFilter(),
+    }),
+  );
+  return response?.executions[0];
 }
 
 /**

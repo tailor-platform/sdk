@@ -38,6 +38,7 @@ import { type MigrationInProgress } from "#/cli/tailordb/migrate/types";
 import { logger } from "#/cli/ui/logger";
 import {
   createTemporaryWorkflow,
+  findActiveTemporaryWorkflowExecution,
   isExecutionActive,
   isStartRefused,
   listTemporaryWorkflowExecutions,
@@ -980,13 +981,12 @@ async function assertNoActiveExecution(
   migrationLabel: string,
   errors: ActiveExecutionErrors = EXECUTION_ACTIVE_ERRORS,
 ): Promise<void> {
-  let executions: WorkflowExecution[];
+  let active: WorkflowExecution | undefined;
   try {
-    executions = await listTemporaryWorkflowExecutions(client, workspaceId, name);
+    active = await findActiveTemporaryWorkflowExecution(client, workspaceId, name);
   } catch (error) {
     throw errors.lookupFailed?.(error) ?? error;
   }
-  const active = executions.find(isExecutionActive);
   if (active) {
     throw errors.active(
       `Migration ${migrationLabel} has an execution that is still running (${active.id}).`,

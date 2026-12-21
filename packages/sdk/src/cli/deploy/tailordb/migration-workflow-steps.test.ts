@@ -6,6 +6,7 @@ import {
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { matchesStatusFilter } from "#/cli/test-helpers/status-filter";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { writeMetadataLabelsDirect } from "../label";
 import {
@@ -137,11 +138,13 @@ function createStepsClient(options: StepsClientOptions = {}) {
       const labels: Record<string, string> = plan ? { "sdk-migration-plan": plan } : {};
       return { metadata: { labels } };
     },
-    listWorkflowExecutions: async () => {
+    listWorkflowExecutions: async (request) => {
       calls.push("listWorkflowExecutions");
       if (!options.existingWorkflow) throw new ConnectError("not found", Code.NotFound);
       return {
-        executions: (options.listed ?? []).map((spec) => toExecution(spec, spec.status)),
+        executions: (options.listed ?? [])
+          .map((spec) => toExecution(spec, spec.status))
+          .filter((execution) => matchesStatusFilter(request.filter, execution.status ?? 0)),
         nextPageToken: "",
       };
     },
