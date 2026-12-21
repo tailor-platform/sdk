@@ -99,6 +99,26 @@ describe("authconnection authorize", () => {
     expect(error?.cause).toBe(fetchError);
   });
 
+  test.each([
+    [["--port="]],
+    [["--port"]],
+    [["--port", "0"]],
+    [["--port", "65536"]],
+    [["--port", "1.5"]],
+  ])("rejects %j as an invalid argument before any request", async (port) => {
+    const client = mockOAuth2Connection();
+
+    const result = await runCommand(
+      authorizeAuthConnectionCommand,
+      ["--name", "my-connection", "--no-browser", ...port],
+      { deps },
+    );
+
+    expect(result.exitCode).toBe(2);
+    expect((result as { error?: Error }).error?.message).toContain("port");
+    expect(client.listAuthConnections).not.toHaveBeenCalled();
+  });
+
   test("registers the returned authorization code before exchanging it and prints the result", async () => {
     const client = mockOAuth2Connection();
     using registerSecretSpy = vi.spyOn(logger, "registerSecret").mockImplementation(() => {});
