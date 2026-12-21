@@ -67,7 +67,7 @@ export function sameScriptExpression(
         const { raw: _raw, ...rest } = value;
         // JSON.stringify turns Infinity into null, which would equal a `null` literal.
         const nonFinite = typeof rest.value === "number" && !Number.isFinite(rest.value);
-        return nonFinite ? { ...rest, value: String(rest.value) } : rest;
+        return nonFinite ? { ...rest, value: { nonFinite: String(rest.value) } } : rest;
       }
       return value;
     });

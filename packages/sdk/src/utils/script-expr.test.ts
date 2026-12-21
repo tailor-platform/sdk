@@ -58,6 +58,11 @@ describe("sameScriptExpression", () => {
     expect(sameScriptExpression("null", "1e999")).toBe(false);
   });
 
+  test("distinguishes a non-finite number from a string with the same text", () => {
+    expect(sameScriptExpression("v => v === 1e999", `v => v === "Infinity"`)).toBe(false);
+    expect(sameScriptExpression("v => v === -1e999", `v => v === "-Infinity"`)).toBe(false);
+  });
+
   test("keeps whitespace inside template literals significant", () => {
     expect(sameScriptExpression("`a  b`", "`a b`")).toBe(false);
   });
