@@ -659,7 +659,7 @@ function architectureViewers(params: RenderBranchParams): ArchitectureViewer[] {
       },
     ];
   }
-  // A slug may start or end with `-`, which may only sit between letters or digits in a name.
+  // A slug may start or end with `-`, which cannot start or end a name.
   return params.apps.map(({ dir }) => ({
     step: `tailor-export-architecture-${appSlug(dir)}`,
     dir,

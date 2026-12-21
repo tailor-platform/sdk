@@ -169,7 +169,7 @@ After the takeover, deploying a `defineConfig()` config to the workspace again a
 
 Not supported yet for a workspace config:
 
-- `tailor tailordb erd export`, `serve`, and `deploy`, and `tailor setup ci --erd-preview` and `--architecture-preview`.
+- `tailor tailordb erd export`, `serve`, and `deploy`, `tailor architecture export` and `serve`, and `tailor setup ci --erd-preview` and `--architecture-preview`.
 - The built-in seed plugin with several Auth services that use a built-in IdP: `tailor generate` and `tailor deploy` stop with `SEED_IDP_USER_AUTH_AMBIGUOUS`.
 
 ## Plugins
