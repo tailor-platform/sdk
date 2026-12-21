@@ -21,7 +21,9 @@ export function uuidOption(option: string, flag: string) {
  * @returns The schema
  */
 export function signalOption() {
-  return z.custom<AbortSignal>((value) => value instanceof AbortSignal).optional();
+  return z
+    .custom<AbortSignal>((value) => value instanceof AbortSignal, "`signal` must be an AbortSignal")
+    .optional();
 }
 
 export function parseOptions<Schema extends z.ZodType>(
