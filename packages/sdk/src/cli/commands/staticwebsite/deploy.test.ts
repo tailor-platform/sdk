@@ -64,4 +64,22 @@ describe("staticwebsite deploy", () => {
       skippedFiles: [],
     });
   });
+
+  test("warns about no skipped file for a directory that holds a .DS_Store", async () => {
+    using tmp = tempDir("staticwebsite-deploy-command-");
+    fs.writeFileSync(path.join(tmp.dir, "index.html"), "<html></html>");
+    fs.writeFileSync(path.join(tmp.dir, ".DS_Store"), "");
+    const deps = siteDeps();
+    using _stdout = captureStdout();
+    using stderr = captureStderr();
+    using _json = jsonMode(false);
+
+    const result = await runCommand(deployCommand, ["--name", "site", "--dir", tmp.dir], {
+      deps,
+    });
+
+    expect(result.error).toBeUndefined();
+    expect(stderr.output).toContain("\rUploading files 1/1 (100%)\n");
+    expect(stderr.output).not.toContain("some files failed to upload");
+  });
 });

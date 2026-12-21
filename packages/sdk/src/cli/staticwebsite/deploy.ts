@@ -12,7 +12,7 @@ import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { UploadFileRequestSchema } from "@tailor-platform/tailor-proto/staticwebsite_pb";
 
 const CHUNK_SIZE = 64 * 1024; // 64KB
-const IGNORED_FILES = new Set([".DS_Store", "thumbs.db", "desktop.ini"]);
+const IGNORED_FILES = new Set([".ds_store", "thumbs.db", "desktop.ini"]);
 function shouldIgnoreFile(filePath: string) {
   const fileName = path.basename(filePath).toLowerCase();
   return IGNORED_FILES.has(fileName);
