@@ -39,7 +39,12 @@ consumer below; the guard named with it fails while one is missing.
   confirmations and duplicate-name errors list the types in, with duplicate BigQuery datasets after
   them.
   - `globalNames` — the names each config defines when the type's name is workspace-global (its
-    TRN carries no namespace or application), so two configs cannot define one name.
+    TRN carries no namespace or application), so two configs cannot define one name. Give the
+    type an entry in `deploy.ts`'s `FORCE_APPLY_SERVICE_KINDS` too (guard: `satisfies Record` over
+    `GloballyNamedResourceType`): for a top-level service, the TRN kind `shouldForceApplyAll` looks
+    its names up under, so that a service another SDK version applied makes every planner that
+    reads `forceApplyAll` re-apply; otherwise `false`, as for `application`, which it looks up
+    separately (only apps with subgraphs).
   - `confirms` — `"delete"` when deleting an item needs confirmation, or a `replace` note when
     replacing one does too; list the type under **Confirmation** in
     `packages/sdk/docs/cli/application.template.md`.
@@ -85,11 +90,11 @@ consumer below; the guard named with it fails while one is missing.
   listed twice.
 - `remove.ts` — add the plan to `plans` (`satisfies PlanResults`); `applyRemovalPlans` deletes it.
   Guard: `remove.test.ts`'s `APPLY_BY_PLAN`.
-- `deploy.ts`'s `REUSABLE_ON_REBUILD_KINDS` (and `ReusablePlanKind` in `apply-phases.ts`) — add
-  the kind when its plan embeds neither `env` nor this run's bundle content, so the conditional
-  rebuild reuses it instead of re-planning.
-- `deploy.ts`'s `shouldForceApplyAll` — add a candidate TRN for each top-level service of the
-  kind, so a change of SDK version re-applies its resources.
+- `apply-phases.ts`'s `REUSABLE_PLAN_KINDS` — add the kind when its plan embeds neither `env` nor
+  this run's bundle content, and give its planner call in `deploy.ts`'s `planDeploymentTarget` a
+  `skip?.has("<kind>") && previous` branch that returns `previous.<kind>`, so the conditional
+  rebuild reuses the plan instead of re-planning it. No guard: a listed kind without the branch is
+  re-planned.
 - The plan result carries `conflicts`, `unmanaged`, `takeovers`, and `resourceOwners`;
   `collectOwnerConflicts`, `collectUnmanagedResources`, `collectTakeovers`, and
   `collectResourceOwners` (`managed-resources.ts`) read every plan through `Object.values`. A
