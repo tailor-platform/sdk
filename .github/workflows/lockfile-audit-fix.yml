@@ -33,7 +33,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      contents: read
+      contents: write # push the fix branch
+      pull-requests: write # open or update the pull request and label it
 
     steps:
       - name: Checkout
@@ -158,36 +159,21 @@ jobs:
           fix(deps): automated lockfile security fix
           EOF
 
-      - name: Determine repository name
-        if: steps.diff.outputs.changed == 'true'
-        id: repo
-        env:
-          REPOSITORY: ${{ github.repository }}
-        run: echo "name=${REPOSITORY#*/}" >> "$GITHUB_OUTPUT"
-
-      - name: Get GitHub App token
-        if: steps.diff.outputs.changed == 'true'
-        id: get_access_token
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
-        with:
-          client-id: ${{ secrets.TAILOR_GITHUB_APP_ID }}
-          private-key: ${{ secrets.TAILOR_GITHUB_APP_PRIVATE_KEY }}
-          repositories: ${{ steps.repo.outputs.name }}
-          permission-contents: write
-          permission-pull-requests: write
-
+      # The pull request is opened with GITHUB_TOKEN, so its checks start only
+      # after someone with write access selects "Approve workflows to run" on
+      # the pull request page. base is explicit because the action otherwise
+      # targets the repository's default branch.
       - name: Create or update pull request
         if: steps.diff.outputs.changed == 'true'
-        uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1
+        uses: tailor-platform/actions/create-signed-pr@72e1af9e74b46c146562e34512e295ae047daa8b # v2.12.0
         with:
-          token: ${{ steps.get_access_token.outputs.token }}
-          sign-commits: true
-          commit-message: "fix(deps): automated lockfile security fix"
+          token: ${{ github.token }}
+          base: ${{ github.ref_name }}
           branch: chore/lockfile-audit-fix-maintenance-v1
-          delete-branch: true
+          commit-message: "fix(deps): automated lockfile security fix"
           title: "fix(deps): automated lockfile security fix"
           body: ${{ steps.summary.outputs.body }}
-          add-paths: |
+          paths: |
             pnpm-lock.yaml
             pnpm-workspace.yaml
             ${{ steps.add_changeset.outcome == 'success' && '.changeset/lockfile-audit-fix.md' || '' }}
