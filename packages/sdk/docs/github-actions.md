@@ -153,8 +153,8 @@ artifacts and the comment:
 - When publishing fails, for example while the service is unavailable, the job
   logs a warning instead of failing, and the comment names what was not
   published.
-- On a self-hosted runner, the comment job needs `timeout` (GNU coreutils) and
-  jq 1.6 or later on `PATH`.
+- On a self-hosted runner, the comment job needs `gh`, `timeout` (GNU
+  coreutils), and jq 1.6 or later on `PATH`.
 
 #### Architecture preview on the pull request's Artifacts tab
 
@@ -178,18 +178,20 @@ The export job builds the viewer from the pull request merged into its base
 branch and hands it to the publish job as an Actions artifact kept for one day.
 The publish job publishes it as `architecture <workspace>`, or, when
 [several apps deploy together](#deploying-several-apps-together), one viewer
-per app as `architecture <app> <workspace>`, named after the app directory.
+per app as `architecture <app> <workspace>`, where `<app>` names the app
+directory, such as `apps-erp` for `--dir apps/erp`.
 Each push that runs the export publishes new versions for the head commit.
-No PR comment links the viewers, so only people who see the **Artifacts** tab
-see them. `setup update` keeps `--architecture-preview`; pass it again whenever
-you re-run `setup ci branch`, or the workflow stops publishing.
+No PR comment links the viewers: outside the **Artifacts** tab, only the
+workflow run's Actions artifact holds them, for one day. `setup update` keeps
+`--architecture-preview`; pass it again whenever you re-run `setup ci branch`,
+or the workflow stops publishing.
 
 The notes on [pull request artifacts](#publishing-to-the-pull-requests-artifacts-tab)
 above apply here too: the tab needs the feature preview, `--architecture-preview`
 cannot be combined with `--ghes`, fork pull requests skip the export and
 publish nothing, a failed publish logs a warning instead of failing the job, and
-on a self-hosted runner the publish job needs `timeout` (GNU coreutils) and jq
-1.6 or later. With an older
+on a self-hosted runner the publish job needs `gh`, `timeout` (GNU coreutils),
+and jq 1.6 or later. With an older
 `@tailor-platform/sdk-plugin-architecture`, the preview does not draw the
 viewer: update the plugin.
 
@@ -1278,13 +1280,14 @@ only plans and deploys when that subdirectory or the generated workflow file
 changes. The workflow itself starts on every pull request and push: a
 `tailor-changes` job checks whether the change touches `apps/backend/**` or the
 generated workflow file itself, and the plan, deploy, ERD preview, and
-architecture preview jobs are skipped when it does not. A skipped job reports success, so you can require the
-workflow's [result check](#requiring-the-workflow-in-branch-protection) in
-branch protection; a workflow that a `paths` trigger filter never started would
-leave it pending instead. If the `tailor-changes` job
-itself fails (for example, on a GitHub API error), the plan, deploy, ERD
-preview, and architecture preview jobs fail too instead of being skipped, so a required check blocks
-merging and nothing is deployed. Re-run the failed jobs once the cause is gone.
+architecture preview jobs are skipped when it does not. A skipped job reports
+success, so you can require the workflow's
+[result check](#requiring-the-workflow-in-branch-protection) in branch
+protection; a workflow that a `paths` trigger filter never started would leave
+it pending instead. If the `tailor-changes` job itself fails (for example, on a
+GitHub API error), the plan, deploy, ERD preview, and architecture preview jobs
+fail too instead of being skipped, so a required check blocks merging and
+nothing is deployed. Re-run the failed jobs once the cause is gone.
 
 ### Deploying several apps together
 
@@ -1329,9 +1332,9 @@ workspace, and `.github/tailor.lock` records the config's path under
 `workspaces` instead of an app id. Moving from repeated `--dir`, use the same
 `--name` so the existing workflow is regenerated. `--erd-preview` and
 `--architecture-preview` are not available for a workspace config yet, and
-`--migration-test` needs a config
-that deploys one application listing every TailorDB namespace with migrations,
-since the migration test copies that application's data.
+`--migration-test` needs a config that deploys one application listing every
+TailorDB namespace with migrations, since the migration test copies that
+application's data.
 
 The deploy job runs `tailor deploy --yes`, so the first deploy after moving
 from `defineConfig()` configs takes their resources over without asking; see
