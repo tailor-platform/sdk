@@ -442,7 +442,7 @@ snapshots:
 				"@politty/zod": "0.10.0",
 				"@secretlint/core": "14.1.0",
 				"@standard-schema/spec": "1.1.0",
-				"@tailor-platform/function-kysely-tailordb": "0.1.3",
+				"@tailor-platform/function-kysely-tailordb": "0.1.4",
 				"@toiroakr/read-multiline": "0.4.4",
 				"amaro": "1.3.0",
 				"chokidar": "5.0.0",
@@ -3688,8 +3688,8 @@ snapshots:
 			},
 		},
 
-		"@tailor-platform/function-kysely-tailordb@0.1.3": {
-			"integrity": "sha512-02Qb3zfhRQSYCiZ7LmSQj3V+b7bzrGCqbRzRqzinszZh/Nwi+hfGNGCpwbeLlGs3g17udAHmmPMBzeORy8Ajtw==",
+		"@tailor-platform/function-kysely-tailordb@0.1.4": {
+			"integrity": "sha512-Qmi7Q9iW9QG6+jwu6Pqa/zKwxetaxXa18LmlZt5Kq3x6LlxielH6Q95sODUZOGx46Xp2GEx3+VORd5q8ai9H+Q==",
 			"peerDependencies": {
 				"kysely": {
 					"specifier": ">= 0.24.0 < 1",
