@@ -45,7 +45,7 @@ export interface WaitWorkflowExecutionOptions {
   timeout?: number | undefined;
   until?: WorkflowWaitUntil | undefined;
   /**
-   * @deprecated since NEXT_RELEASE — pass `onProgress` and print the events instead; until v3 removes it, `true` still prints the progress to stderr. codemod: v3/cli-wait-show-progress
+   * @deprecated since 2.58.0 — pass `onProgress` and print the events instead; until v3 removes it, `true` still prints the progress to stderr. codemod: v3/cli-wait-show-progress
    */
   showProgress?: boolean | undefined;
   /** Report the active job executions as they change, in `activeJobsChanged` progress events. Defaults to `true`. */
