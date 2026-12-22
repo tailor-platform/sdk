@@ -48,13 +48,14 @@ body,
   font-family: var(--studio-font-sans);
   font-size: 14px;
 }
-/* Studio's type labels carry no data-studio-part hook yet, so they are matched by the 10px class. */
 .lines-db-studio [data-studio-part="row-count"],
-.lines-db-studio [data-studio-part="data-grid"] .text-\[10px\],
-.lines-db-studio [data-studio-part="row-form"] .text-\[10px\] {
+.lines-db-studio [data-studio-part="badge"],
+.lines-db-studio [data-studio-part="column-type"],
+.lines-db-studio [data-studio-part="field-type"] {
   font-size: 12px;
 }
-.lines-db-studio span.text-\[10px\].uppercase {
+.lines-db-studio [data-studio-part="column-type"],
+.lines-db-studio [data-studio-part="field-type"] {
   margin-left: 6px;
   padding: 0 6px;
   border: 1px solid var(--border);
