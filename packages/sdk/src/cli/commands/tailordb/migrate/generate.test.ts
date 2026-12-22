@@ -1343,6 +1343,54 @@ describe("tailordb migration generate rename candidates of each kind", () => {
   });
 });
 
+describe("tailordb migration generate run again on a table with a described permission policy", () => {
+  const describedPolicies = {
+    ...parsedType("Event"),
+    permissions: {
+      record: {
+        create: [{ conditions: [], description: "anyone creates", permit: "allow" as const }],
+        read: [
+          { conditions: [], permit: "allow" as const, description: "b" },
+          { conditions: [], description: "a", permit: "allow" as const },
+        ],
+        update: [],
+        delete: [],
+      },
+    },
+  };
+
+  function addEvent(): string {
+    const migrationsDir = path.join(tmpDir, "tailordb");
+    state.namespaces.push({
+      namespace: "tailordb",
+      migrationsDir,
+      localTypes: { Event: describedPolicies },
+    });
+    return migrationsDir;
+  }
+
+  test("writes nothing", async () => {
+    const migrationsDir = addEvent();
+    const first = await generate({ confirm: () => true });
+    expect(first.migrations.map((migration) => migration.kind)).toEqual(["initial"]);
+
+    const second = await generate({ confirm: () => true });
+
+    expect(second.changed).toBe(false);
+    expect(second.migrations).toEqual([]);
+    expect(fs.readdirSync(migrationsDir)).toEqual(["0000"]);
+  });
+
+  test("accepts --data-only right after the first run", async () => {
+    addEvent();
+    await generate({ confirm: () => true });
+
+    const result = await generate({ dataOnly: true });
+
+    expect(result.migrations.map((migration) => migration.kind)).toEqual(["dataOnly"]);
+  });
+});
+
 describe("tailordb migration generate --data-only", () => {
   test.each([
     { outcome: "does not open", terminal: "without an interactive terminal", interactive: false },
