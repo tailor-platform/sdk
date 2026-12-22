@@ -22,7 +22,8 @@ export const logoutCommand = defineAppCommand({
   args: z.strictObject({
     profile: arg(z.string().optional(), {
       alias: "p",
-      description: "Workspace profile whose platform settings should be used for logout.",
+      description:
+        "Workspace profile whose user to log out, using the profile's platform settings.",
       env: "TAILOR_PLATFORM_PROFILE",
     }),
   }),

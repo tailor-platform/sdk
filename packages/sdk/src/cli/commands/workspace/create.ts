@@ -110,7 +110,7 @@ export const createCommand = defineAppCommand({
     }),
     "profile-user": arg(z.string().optional(), {
       description:
-        "User email address or machine user client ID for the profile (defaults to current user)",
+        "User email address or machine user client ID for the profile that --profile-name creates (defaults to the user of --profile, then the current user)",
     }),
     permission: arg(z.enum(["write", "read"]).default("write"), {
       description:
