@@ -45,7 +45,7 @@
     "multiline-ts": "4.0.1",
     "oxfmt": "0.83.0",
     "oxlint": "1.98.0",
-    "tsrs": "0.25.0-ts7.1.0-beta",
+    "tsrs": "7.1.0",
     "tsx": "4.23.16",
     "typescript": "7.1.2",
     "vitest": "5.1.2"

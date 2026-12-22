@@ -15,8 +15,8 @@ import { stringToRole, validRoles } from "./transform";
 const inviteUserOptionsSchema = z.object({
   workspaceId: uuidOption("workspaceId", "workspace-id").optional(),
   profile: z.string().optional(),
-  email: z.email({ message: "email must be a valid email address" }),
-  role: z.enum(validRoles, { message: `role must be one of: ${validRoles.join(", ")}` }),
+  email: z.email({ error: "email must be a valid email address" }),
+  role: z.enum(validRoles, { error: `role must be one of: ${validRoles.join(", ")}` }),
   /**
    * Stops the call before it invites the user, rejecting with the signal's reason; once that
    * request is sent, the call finishes.

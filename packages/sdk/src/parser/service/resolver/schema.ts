@@ -114,7 +114,7 @@ const ResolverPermissionPolicySchema = z
         ({ condition: [left, , right] }) => isInputOperand(left) || isInputOperand(right),
       ),
     {
-      message:
+      error:
         "An `input` operand can only be used in a `permit: true` policy, since a condition on " +
         "an omitted input never matches and so would never deny",
       path: ["conditions"],

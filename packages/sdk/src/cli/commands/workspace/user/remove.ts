@@ -16,7 +16,7 @@ import { prompt } from "#/cli/ui/prompt";
 const removeUserOptionsSchema = z.object({
   workspaceId: uuidOption("workspaceId", "workspace-id").optional(),
   profile: z.string().optional(),
-  email: z.email({ message: "email must be a valid email address" }),
+  email: z.email({ error: "email must be a valid email address" }),
   /**
    * Stops the call before it removes the user from the workspace, rejecting with the signal's
    * reason; once that request is sent, the call finishes.

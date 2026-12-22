@@ -4,4 +4,4 @@
 "@tailor-platform/sdk-plugin-seed": patch
 ---
 
-Update TypeScript to 7.1. Projects created by `create-sdk` now use TypeScript 7.1.
+Update TypeScript to 7.1 and tsrs to 7.1.0. Projects created by `create-sdk` now use these versions.

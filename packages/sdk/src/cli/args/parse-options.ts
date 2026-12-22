@@ -13,7 +13,7 @@ export function formatIssues(issues: z.ZodError["issues"]): string {
  * @returns The schema
  */
 export function uuidOption(option: string, flag: string) {
-  return z.uuid({ message: `\`${option}\` / \`--${flag}\` must be a valid UUID` });
+  return z.uuid({ error: `\`${option}\` / \`--${flag}\` must be a valid UUID` });
 }
 
 /**

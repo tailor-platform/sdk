@@ -225,8 +225,8 @@ async function migrationTest(deps: CliDeps, options: MigrationTestOptions): Prom
 }
 
 const locationIdsSchema = z.strictObject({
-  organizationId: z.uuid({ message: "organization-id must be a valid UUID" }).optional(),
-  folderId: z.uuid({ message: "folder-id must be a valid UUID" }).optional(),
+  organizationId: z.uuid({ error: "organization-id must be a valid UUID" }).optional(),
+  folderId: z.uuid({ error: "folder-id must be a valid UUID" }).optional(),
 });
 
 export const testCommand = defineAppCommand({

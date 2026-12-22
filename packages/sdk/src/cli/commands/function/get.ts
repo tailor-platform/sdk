@@ -15,7 +15,7 @@ import { functionRegistryInfo, type FunctionRegistryInfo } from "./transform";
 const getFunctionRegistryOptionsSchema = z.object({
   workspaceId: uuidOption("workspaceId", "workspace-id").optional(),
   profile: z.string().optional(),
-  name: z.string().min(1, { message: "name is required" }),
+  name: z.string().min(1, { error: "name is required" }),
   /** Stops the call, rejecting with the signal's reason. */
   signal: signalOption(),
 });
