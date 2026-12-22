@@ -1,6 +1,7 @@
 import * as inflection from "inflection";
 import { stableStringify } from "#/cli/deploy/compare";
 import { assertDefined } from "#/utils/assert";
+import { sameScriptExpression } from "#/utils/script-expr";
 import {
   type MigrationDiff,
   type DiffChange,
@@ -759,7 +760,13 @@ function compareTypeScripts(
   const prevState = typeScriptsState(previous);
   const currState = typeScriptsState(current);
 
-  if (JSON.stringify(prevState) === JSON.stringify(currState)) return;
+  if (
+    Boolean(prevState.typeHookExpr) === Boolean(currState.typeHookExpr) &&
+    sameScriptExpression(prevState.typeHookExpr?.create, currState.typeHookExpr?.create) &&
+    sameScriptExpression(prevState.typeHookExpr?.update, currState.typeHookExpr?.update) &&
+    sameScriptExpression(prevState.typeValidateExpr, currState.typeValidateExpr)
+  )
+    return;
 
   ctx.changes.push({
     kind: "table_scripts_modified",

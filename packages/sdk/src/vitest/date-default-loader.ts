@@ -141,7 +141,7 @@ async function importLikeCli(configPath: string): Promise<unknown> {
   }
 }
 
-// amaro reports a parse failure of the TypeScript source as a plain object
+// The CLI TypeScript hook reports a parse failure of the TypeScript source as a plain object
 // with code "InvalidSyntax". A SyntaxError instance is not treated as one:
 // config code that runs JSON.parse on a malformed environment variable throws
 // the same class, and that is an evaluation failure, not a source problem.
