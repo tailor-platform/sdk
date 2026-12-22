@@ -1,5 +1,13 @@
 # @tailor-platform/sdk
 
+## 1.85.6
+
+### Patch Changes
+
+- [#3739](https://github.com/tailor-platform/sdk/pull/3739) [`8b99407`](https://github.com/tailor-platform/sdk/commit/8b99407d280cea795d410a995a49f1c0e84625a6) Thanks [@github-actions](https://github.com/apps/github-actions)! - `tailor-sdk deploy` now fetches the full definition of each existing executor it plans to keep and compares the local executor against that instead of the executor list. The list no longer carries target configurations, so every executor was planned as an update on every deploy.
+
+- [#3739](https://github.com/tailor-platform/sdk/pull/3739) [`549fd00`](https://github.com/tailor-platform/sdk/commit/549fd005697b58a159cba72fa172917b54a11d8e) Thanks [@github-actions](https://github.com/apps/github-actions)! - fix(deps): automated lockfile security fix
+
 ## 1.85.5
 
 ### Patch Changes
