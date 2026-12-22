@@ -12,7 +12,7 @@ import tagTemplate from "./tag.workflow.yml";
 // true and when to re-record the fingerprint.
 // Released template fingerprint: 38d6a5c626d4f3f1ad7e0d1c4f807d95ec9063b44856a5dac1bf594fc08f2726
 const RELEASED_TEMPLATE_VERSION = 41;
-const TEMPLATE_CHANGED_SINCE_RELEASE = false;
+const TEMPLATE_CHANGED_SINCE_RELEASE = true;
 export const ACTIONS_SHA = "72e1af9e74b46c146562e34512e295ae047daa8b";
 export const ACTIONS_VERSION = "v2.12.0";
 
