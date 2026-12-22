@@ -136,6 +136,10 @@ jobs:
           - name: Check deprecations
             run: pnpm run check:deprecations
 
+      # Not in the group above, which is at its cap (operates on dist/).
+      - name: Check published type declarations
+        run: pnpm run check:declarations
+
       # Not in the group above, which is at its cap. Fetches the latest release tag over the network.
       - name: Check released CLI error codes are still listed
         run: pnpm run check:error-codes
