@@ -115,20 +115,23 @@ describe("createErdUiHandler", () => {
     expect(await response.text()).toBe("<html><body>viewer</body></html>");
   });
 
-  test("stops the export in progress when Studio closes the handler", () => {
-    const signals: AbortSignal[] = [];
+  test("stops the exports in progress when Studio closes the handler, and waits until their directories are gone", async () => {
+    const outputDirs: string[] = [];
     const handler = createErdUiHandler({
-      exportViewer: (_, signal) => {
-        signals.push(signal);
+      exportViewer: (outputDir, signal) => {
+        const stopMs = outputDirs.push(outputDir) === 1 ? 100 : 10;
         return new Promise((_resolve, reject) => {
-          signal.addEventListener("abort", () => reject(new Error("aborted")));
+          signal.addEventListener("abort", () => {
+            setTimeout(() => reject(new Error("aborted")), stopMs);
+          });
         });
       },
     });
+    void handler(new Request(fresh), context);
 
-    handler.close();
+    await handler.close();
 
-    expect(signals.map((signal) => signal.aborted)).toEqual([true]);
+    expect(outputDirs.map((outputDir) => fs.existsSync(outputDir))).toEqual([false, false]);
   });
 
   test("exports into a directory of its own each time, so overlapping exports cannot delete each other's output", async () => {

@@ -13,7 +13,7 @@ interface UiHandlerContext {
 
 type UiHandler = (request: Request, context: UiHandlerContext) => Promise<Response>;
 
-export type ErdUiHandler = UiHandler & { close: () => void };
+export type ErdUiHandler = UiHandler & { close: () => Promise<void> };
 
 interface ErdUiHandlerOptions {
   exportViewer: (outputDir: string, signal: AbortSignal) => Promise<ErdBuildResult[]>;
@@ -52,18 +52,22 @@ async function exportPage(
  * is created and answers `/` with that export; `/?fresh=1` exports again and replaces it. A failed
  * export is shown in the page and dropped, so the next request exports again.
  * @param options - Viewer exporter, replaceable for tests
- * @returns A Web-standard request handler, with `close` to stop an export in progress
+ * @returns A Web-standard request handler, with `close` to stop running exports and wait for them
  */
 export function createErdUiHandler(options: ErdUiHandlerOptions): ErdUiHandler {
   const shutdown = new AbortController();
+  const running = new Set<Promise<string>>();
   let latest: Promise<string> | undefined;
 
   function startExport(): Promise<string> {
     const page = exportPage(options.exportViewer, shutdown.signal);
     latest = page;
-    page.catch(() => {
-      if (latest === page) latest = undefined;
-    });
+    running.add(page);
+    page
+      .catch(() => {
+        if (latest === page) latest = undefined;
+      })
+      .finally(() => running.delete(page));
     return page;
   }
 
@@ -97,5 +101,10 @@ export function createErdUiHandler(options: ErdUiHandlerOptions): ErdUiHandler {
     }
   };
 
-  return Object.assign(handler, { close: () => shutdown.abort() });
+  return Object.assign(handler, {
+    close: async () => {
+      shutdown.abort();
+      await Promise.allSettled(running);
+    },
+  });
 }

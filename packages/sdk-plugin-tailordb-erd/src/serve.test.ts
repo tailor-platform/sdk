@@ -119,13 +119,18 @@ describe("runFreshErdExport", () => {
       },
     },
   ])(
-    "stops the export child when $when",
+    "stops the export child and settles only after it has exited when $when",
     async ({ timeoutMs, abort, error }) => {
       const cliEntry = path.join(tempDir, "slow-export.mjs");
       const pidFile = path.join(tempDir, "pid");
       fs.writeFileSync(
         cliEntry,
-        `import * as fs from "node:fs";\nfs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));\nsetInterval(() => {}, 1000);\n`,
+        [
+          `import * as fs from "node:fs";`,
+          `process.on("SIGTERM", () => setTimeout(() => process.exit(0), 300));`,
+          `fs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));`,
+          `setInterval(() => {}, 1000);`,
+        ].join("\n"),
       );
       const abandoned = new AbortController();
       const exporting = runFreshErdExport({
@@ -144,7 +149,7 @@ describe("runFreshErdExport", () => {
       if (abort) abandoned.abort();
 
       expect(await outcome).toMatchObject(error);
-      await vi.waitFor(() => expect(isProcessRunning(pid)).toBe(false), { timeout: 5000 });
+      expect(isProcessRunning(pid)).toBe(false);
     },
     12_000,
   );

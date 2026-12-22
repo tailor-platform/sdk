@@ -246,16 +246,21 @@ export async function runFreshErdExport(options: FreshErdExportOptions): Promise
     child.stderr.on("data", (chunk: string) => {
       stderr += chunk;
     });
+    let failure: Error | undefined;
     child.on("error", (error) => {
-      reject(
-        timedOut()
-          ? new Error(
-              `Fresh ERD export failed: did not finish within ${timeoutMs / 1000} seconds. Check that the config file and every file it imports or lists finish loading.`,
-            )
-          : error,
-      );
+      const reason = timedOut()
+        ? new Error(
+            `Fresh ERD export failed: did not finish within ${timeoutMs / 1000} seconds. Check that the config file and every file it imports or lists finish loading.`,
+          )
+        : error;
+      if (child.pid === undefined) reject(reason);
+      else failure = reason;
     });
     child.on("close", (code, signal) => {
+      if (failure) {
+        reject(failure);
+        return;
+      }
       if (code !== 0) {
         const detail = exportFailureMessage(stderr) ?? signal ?? `exit code ${code}`;
         reject(new Error(`Fresh ERD export failed: ${detail}`));
