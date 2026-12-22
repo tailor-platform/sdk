@@ -2,8 +2,8 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { beforeEach, describe, expect, test } from "vitest";
-import { tempDirForTest } from "../packages/shared/src/test-helpers/temp-dir";
 
 const script = fileURLToPath(new URL("check-declarations.js", import.meta.url));
 
