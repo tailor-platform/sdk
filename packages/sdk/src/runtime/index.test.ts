@@ -4,7 +4,7 @@
 import { writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
-import ts from "typescript";
+import { API, formatDiagnosticsWithColorAndContext } from "typescript/sync";
 import { describe, expect, expectTypeOf, test } from "vitest";
 import * as aigatewayModule from "#/runtime/aigateway";
 import * as authconnectionModule from "#/runtime/authconnection";
@@ -15,6 +15,7 @@ import * as idpModule from "#/runtime/idp";
 import { file, type iconv as runtimeIconv, type idp as runtimeIdp } from "#/runtime/index";
 import * as secretmanagerModule from "#/runtime/secretmanager";
 import * as workflowModule from "#/runtime/workflow";
+import { programDiagnostics } from "#/utils/test-helpers/type-check";
 import type { IconvInstance } from "#/runtime/iconv";
 import type { IdpClientInstance } from "#/runtime/idp";
 
@@ -41,24 +42,12 @@ function declarationEmitDiagnostics(source: string): string {
     "utf8",
   );
 
-  const configFile = ts.readConfigFile(tsconfigPath, ts.sys.readFile);
-  if (configFile.error) {
-    return ts.formatDiagnosticsWithColorAndContext([configFile.error], diagnosticHost(tmpDir));
-  }
-
-  const config = ts.parseJsonConfigFileContent(configFile.config, ts.sys, tmpDir);
-  const program = ts.createProgram(config.fileNames, config.options);
-  const emit = program.emit();
-  const diagnostics = [...ts.getPreEmitDiagnostics(program), ...emit.diagnostics];
-  return ts.formatDiagnosticsWithColorAndContext(diagnostics, diagnosticHost(tmpDir));
-}
-
-function diagnosticHost(cwd: string): ts.FormatDiagnosticsHost {
-  return {
-    getCanonicalFileName: (fileName) => fileName,
-    getCurrentDirectory: () => cwd,
-    getNewLine: () => "\n",
-  };
+  using api = new API();
+  using snapshot = api.createSnapshot({ openProjects: [tsconfigPath] });
+  const project = snapshot.getConfiguredProject(tsconfigPath)!;
+  const program = snapshot.getProgram(project.id)!;
+  const diagnostics = [...programDiagnostics(program), ...program.emitToString().diagnostics];
+  return formatDiagnosticsWithColorAndContext(diagnostics, program);
 }
 
 describe("@tailor-platform/sdk/runtime aggregate exports", () => {

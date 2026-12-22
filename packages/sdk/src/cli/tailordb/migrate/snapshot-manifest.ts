@@ -31,10 +31,9 @@ import {
 import * as inflection from "inflection";
 import { CLIError, internalError } from "#/cli/errors/errors";
 import { publishEventsConflict, resolvePublishEvents } from "#/cli/tailordb/publish-events";
-import { buildTypeScripts } from "#/parser/service/tailordb/type-script";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { isSnapshotFieldRefOperand } from "./snapshot";
-import { normalizeTableScriptCompatibility } from "./snapshot-script-compatibility";
+import { buildSnapshotTableScripts, sameTableScripts } from "./snapshot-script-compatibility";
 import type {
   SchemaSnapshot,
   SnapshotEnumValue,
@@ -54,6 +53,8 @@ import type {
  * Options for generating TailorDB table manifest from snapshot
  */
 export interface GenerateManifestOptions {
+  /** The table as recorded by the migration history. */
+  checkedScriptSource?: TailorDBSnapshotType | undefined;
   /** Whether an executor taking part in the same run subscribes to its record events */
   subscribed?: boolean | undefined;
   /**
@@ -204,12 +205,16 @@ export function generateTailorDBTypeManifestFromSnapshot(
 
   // Field hooks/validators are aggregated into table-level scripts so that a
   // single shared timestamp is observed across every field in one operation.
-  const scriptTable = normalizeTableScriptCompatibility(snapshotType);
-  const { typeHook, typeValidate } = buildTypeScripts(scriptTable.fields, {
-    sourceFields: snapshotType.fields,
-    typeHookExpr: snapshotType.typeHookExpr,
-    typeValidateExpr: snapshotType.typeValidateExpr,
-  });
+  // The deployed scripts embed a hash of the original source text. Keep the spelling
+  // recorded by the migration when the local script parses to the same tree.
+  const localScripts = buildSnapshotTableScripts(snapshotType);
+  const recordedScripts = options.checkedScriptSource
+    ? buildSnapshotTableScripts(options.checkedScriptSource)
+    : undefined;
+  const { typeHook, typeValidate } =
+    recordedScripts && sameTableScripts(localScripts, recordedScripts)
+      ? recordedScripts
+      : localScripts;
 
   return {
     name: snapshotType.name,

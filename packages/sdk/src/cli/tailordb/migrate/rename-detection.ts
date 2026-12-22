@@ -33,14 +33,50 @@ import type {
 export const RENAMES_OPTION = "`renames` / `--rename`";
 
 /**
- * A confirmed field rename to record in the migration diff.
+ * A field rename, recorded in the migration instead of a removal and an addition
+ * (`Table.oldField:newField` in `--rename`).
+ *
+ * **Beta:** This API may change in future releases.
  */
 export interface FieldRenameSpec {
+  /** Table of the field */
   tableName: string;
-  /** Field name before the rename. */
+  /** Field name before the rename */
   previousFieldName: string;
-  /** Field name after the rename. */
+  /** Field name after the rename */
   fieldName: string;
+}
+
+/** A rename that `migrateGenerate()` takes in `renames`. */
+export type RenameSpec = FieldRenameSpec | TypeRenameSpec | NestedMemberRenameSpec;
+
+/** A removal that `migrateGenerate()` takes in `drops`. */
+export type DropSpec = FieldDropSpec | TypeDropSpec | NestedMemberDropSpec;
+
+/**
+ * A rename in the notation of `--rename`, such as `Table.oldField:newField`.
+ * @param spec - Rename to write
+ * @returns The rename as a `--rename` value
+ */
+export function formatRenameSpec(spec: RenameSpec): string {
+  if ("previousTableName" in spec) return `${spec.previousTableName}:${spec.tableName}`;
+  if ("previousPath" in spec) {
+    return `${spec.tableName}.${spec.fieldName}.${spec.previousPath.join(".")}:${spec.path.at(-1) ?? ""}`;
+  }
+  return `${spec.tableName}.${spec.previousFieldName}:${spec.fieldName}`;
+}
+
+/**
+ * A removal in the notation of `--drop`, such as `Table.field`.
+ * @param spec - Removal to write
+ * @returns The removal as a `--drop` value
+ */
+export function formatDropSpec(spec: DropSpec): string {
+  return [
+    spec.tableName,
+    ...("fieldName" in spec ? [spec.fieldName] : []),
+    ...("path" in spec ? spec.path : []),
+  ].join(".");
 }
 
 /**
@@ -295,14 +331,14 @@ export function parseRenameOption(value: string): FieldRenameSpec {
   if (!tableName || !previousFieldName || !fieldName) {
     throw CLIError({
       code: "MIGRATION_RENAME_FLAG_INVALID",
-      message: `Invalid \`renames\` / \`--rename\` value "${value}". Expected format: "Table.oldField:newField".`,
+      message: `Invalid --rename value "${value}". Expected format: "Table.oldField:newField".`,
       command: "tailordb migration generate",
     });
   }
   if (previousFieldName === fieldName) {
     throw CLIError({
       code: "MIGRATION_RENAME_FLAG_INVALID",
-      message: `Invalid \`renames\` / \`--rename\` value "${value}": old and new field names are identical.`,
+      message: `Invalid --rename value "${value}": old and new field names are identical.`,
       command: "tailordb migration generate",
     });
   }
@@ -310,11 +346,15 @@ export function parseRenameOption(value: string): FieldRenameSpec {
 }
 
 /**
- * A field removal confirmed as intentional (`--drop Table.field`), so its
- * rename candidates need no interactive confirmation.
+ * A field removal that is not a rename, so the field's rename candidates need no answer
+ * (`Table.field` in `--drop`).
+ *
+ * **Beta:** This API may change in future releases.
  */
 export interface FieldDropSpec {
+  /** Table of the field */
   tableName: string;
+  /** Removed field */
   fieldName: string;
 }
 
@@ -331,7 +371,7 @@ export function parseDropOption(value: string): FieldDropSpec {
   if (!tableName || !fieldName) {
     throw CLIError({
       code: "MIGRATION_DROP_FLAG_INVALID",
-      message: `Invalid \`drops\` / \`--drop\` value "${value}". Expected format: "Table.field".`,
+      message: `Invalid --drop value "${value}". Expected format: "Table.field".`,
       command: "tailordb migration generate",
     });
   }
@@ -356,9 +396,16 @@ export function dropSpecApplies(
   return Boolean(prevFields?.[spec.fieldName] && !currFields?.[spec.fieldName]);
 }
 
-/** A field the user approved for conversion through a temporary field. */
+/**
+ * A field whose type or array-ness change is converted through a temporary field in two
+ * migrations (`Table.field` in `--expand-contract`).
+ *
+ * **Beta:** This API may change in future releases.
+ */
 export interface FieldExpandContractSpec {
+  /** Table of the field */
   tableName: string;
+  /** Field to convert */
   fieldName: string;
 }
 
@@ -373,7 +420,7 @@ export function parseExpandContractOption(value: string): FieldExpandContractSpe
   if (!tableName || !fieldName) {
     throw CLIError({
       code: "MIGRATION_EXPAND_CONTRACT_FLAG_INVALID",
-      message: `Invalid \`expandContracts\` / \`--expand-contract\` value "${value}". Expected format: "Table.field".`,
+      message: `Invalid --expand-contract value "${value}". Expected format: "Table.field".`,
       command: "tailordb migration generate",
     });
   }
@@ -385,16 +432,19 @@ export function parseExpandContractOption(value: string): FieldExpandContractSpe
 // ============================================================================
 
 /**
- * A confirmed rename of a member inside a nested field. Paths are relative to
- * the top-level field and share the same parent.
+ * A rename of a member inside a nested field (`Table.field.oldMember:newMember` in `--rename`).
+ * Both paths start below the top-level field and share the same parent.
+ *
+ * **Beta:** This API may change in future releases.
  */
 export interface NestedMemberRenameSpec {
+  /** Table of the nested field */
   tableName: string;
-  /** Top-level nested field containing the member. */
+  /** Top-level nested field containing the member */
   fieldName: string;
-  /** Member path before the rename. */
+  /** Member path before the rename */
   previousPath: string[];
-  /** Member path after the rename. */
+  /** Member path after the rename */
   path: string[];
 }
 
@@ -644,7 +694,7 @@ export function parseNestedMemberRenameOption(value: string): NestedMemberRename
   if (!tableName || !fieldName || !memberPath || !newName) {
     throw CLIError({
       code: "MIGRATION_RENAME_FLAG_INVALID",
-      message: `Invalid \`renames\` / \`--rename\` value "${value}". Expected format: "Table.field.member:newName".`,
+      message: `Invalid --rename value "${value}". Expected format: "Table.field.member:newName".`,
       command: "tailordb migration generate",
     });
   }
@@ -652,7 +702,7 @@ export function parseNestedMemberRenameOption(value: string): NestedMemberRename
   if (previousPath[previousPath.length - 1] === newName) {
     throw CLIError({
       code: "MIGRATION_RENAME_FLAG_INVALID",
-      message: `Invalid \`renames\` / \`--rename\` value "${value}": old and new member names are identical.`,
+      message: `Invalid --rename value "${value}": old and new member names are identical.`,
       command: "tailordb migration generate",
     });
   }
@@ -660,12 +710,17 @@ export function parseNestedMemberRenameOption(value: string): NestedMemberRename
 }
 
 /**
- * A nested member removal confirmed as intentional (`--drop Table.field.member`),
- * so its rename candidates need no interactive confirmation.
+ * A removal of a member inside a nested field that is not a rename, so the member's rename
+ * candidates need no answer (`Table.field.member` in `--drop`).
+ *
+ * **Beta:** This API may change in future releases.
  */
 export interface NestedMemberDropSpec {
+  /** Table of the nested field */
   tableName: string;
+  /** Top-level nested field containing the member */
   fieldName: string;
+  /** Path of the removed member below the top-level field */
   path: string[];
 }
 
@@ -682,7 +737,7 @@ export function parseNestedMemberDropOption(value: string): NestedMemberDropSpec
   if (!tableName || !fieldName || !memberPath) {
     throw CLIError({
       code: "MIGRATION_DROP_FLAG_INVALID",
-      message: `Invalid \`drops\` / \`--drop\` value "${value}". Expected format: "Table.field.member".`,
+      message: `Invalid --drop value "${value}". Expected format: "Table.field.member".`,
       command: "tailordb migration generate",
     });
   }
@@ -718,12 +773,15 @@ export function nestedMemberDropSpecApplies(
 // ============================================================================
 
 /**
- * A confirmed table rename to record in the migration diff.
+ * A table rename, recorded in the migration instead of a removal and an addition
+ * (`OldTable:NewTable` in `--rename`).
+ *
+ * **Beta:** This API may change in future releases.
  */
 export interface TypeRenameSpec {
-  /** Type name before the rename. */
+  /** Table name before the rename */
   previousTableName: string;
-  /** Type name after the rename. */
+  /** Table name after the rename */
   tableName: string;
 }
 
@@ -1146,14 +1204,14 @@ export function parseTypeRenameOption(value: string): TypeRenameSpec {
   if (!previousTableName || !tableName) {
     throw CLIError({
       code: "MIGRATION_RENAME_FLAG_INVALID",
-      message: `Invalid \`renames\` / \`--rename\` value "${value}". Expected format: "Table.oldField:newField" or "OldTable:NewTable".`,
+      message: `Invalid --rename value "${value}". Expected format: "Table.oldField:newField" or "OldTable:NewTable".`,
       command: "tailordb migration generate",
     });
   }
   if (previousTableName === tableName) {
     throw CLIError({
       code: "MIGRATION_RENAME_FLAG_INVALID",
-      message: `Invalid \`renames\` / \`--rename\` value "${value}": old and new table names are identical.`,
+      message: `Invalid --rename value "${value}": old and new table names are identical.`,
       command: "tailordb migration generate",
     });
   }
@@ -1161,10 +1219,13 @@ export function parseTypeRenameOption(value: string): TypeRenameSpec {
 }
 
 /**
- * A table removal confirmed as intentional (`--drop Table`), so its rename
- * candidates need no interactive confirmation.
+ * A table removal that is not a rename, so the table's rename candidates need no answer
+ * (`Table` in `--drop`).
+ *
+ * **Beta:** This API may change in future releases.
  */
 export interface TypeDropSpec {
+  /** Removed table */
   tableName: string;
 }
 
@@ -1181,7 +1242,7 @@ export function parseTypeDropOption(value: string): TypeDropSpec {
   if (!tableName) {
     throw CLIError({
       code: "MIGRATION_DROP_FLAG_INVALID",
-      message: `Invalid \`drops\` / \`--drop\` value "${value}". Expected format: "Table.field" or "Table".`,
+      message: `Invalid --drop value "${value}". Expected format: "Table.field" or "Table".`,
       command: "tailordb migration generate",
     });
   }

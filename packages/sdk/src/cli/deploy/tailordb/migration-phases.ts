@@ -17,6 +17,7 @@ import { withSpan } from "#/cli/telemetry/index";
 import { logger } from "#/cli/ui/logger";
 import { assertDefined } from "#/utils/assert";
 import { omitUndefined } from "#/utils/omit-undefined";
+import { isDeployAbortReason } from "../signal";
 import {
   executeMigrations,
   isMigrationOutcomeUnknown,
@@ -69,6 +70,7 @@ export async function runPreMigrationPhase(
     gqlPermissionUndo,
   } = attempt;
   flow.timeline?.enter("preMigration");
+  let prePhaseApplied = false;
   try {
     // Pre-migration phase: Create/update tables with breaking fields as optional
     await withSpan("apply.tailorDB.migration.prePhase", () =>
@@ -84,6 +86,7 @@ export async function runPreMigrationPhase(
         gqlPermissionUndo,
       ),
     );
+    prePhaseApplied = true;
 
     // Script execution (only if migrate.ts exists for this migration)
     if (migration.hasScript && migrationCtx) {
@@ -98,6 +101,9 @@ export async function runPreMigrationPhase(
       );
     }
   } catch (error) {
+    // The deploy's signal stops the Pre-phase only before its first write is sent, but a resumed
+    // migration's tables already hold the Pre-phase schema of an earlier deploy.
+    if (!prePhaseApplied && !inProgress && isDeployAbortReason(error)) throw error;
     const shouldKeepPreMigrationSchema =
       isMigrationOutcomeUnknown(error) ||
       (rollsBackOnFailure

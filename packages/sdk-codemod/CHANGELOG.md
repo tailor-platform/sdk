@@ -1,5 +1,23 @@
 # @tailor-platform/sdk-codemod
 
+## 0.19.0
+
+### Minor Changes
+
+- [#3606](https://github.com/tailor-platform/sdk/pull/3606) [`0e7b7dc`](https://github.com/tailor-platform/sdk/commit/0e7b7dc02a5ade9a6f3601ffbde07218dfa325be) Thanks [@dqn](https://github.com/dqn)! - Add `v3/cli-wait-show-progress`, which reports each `showProgress` passed to `waitWorkflowExecution()`, `watchExecutorJob()`, or the `wait()` method of a `startWorkflow()` or `resumeWorkflow()` handle, an option removed in v3, for review.
+
+- [#3663](https://github.com/tailor-platform/sdk/pull/3663) [`ba6a7ea`](https://github.com/tailor-platform/sdk/commit/ba6a7ea5fd1e523f83e1c2f47b4814057f1eda25) Thanks [@dqn](https://github.com/dqn)! - Add `v3/workspace-sdk-version-warning-details`, for the `details` field that v3 removes from the `workspaceSdkVersionNotRecorded` warning of `deploy()`: it reports for review the files that name that warning, or read `details` in a file that also reads `warnings`, so they read `context.error` instead.
+
+### Patch Changes
+
+- [#3713](https://github.com/tailor-platform/sdk/pull/3713) [`f6cb761`](https://github.com/tailor-platform/sdk/commit/f6cb761a24d97416c77c1b323a0fd5bcbcf413f9) Thanks [@dqn](https://github.com/dqn)! - `tailor setup ci branch --erd-preview --pr-artifacts` also publishes each ERD viewer, and a Markdown summary of its changes, to the pull request's Artifacts tab, a GitHub.com feature in public preview. The comment links them beside each viewer artifact, and a failed publish logs a warning instead of failing the job. `--pr-artifacts` cannot be combined with `--ghes`, and `tailor setup update` keeps it. The preview draws the diagram only with this release of `@tailor-platform/sdk-plugin-tailordb-erd` or later, so update it in the project too. The ERD viewer HTML that `tailor tailordb erd export`, `diff`, `serve`, and `deploy` write now also draws its diagram where a page inserts it without running its `<script>` elements, such as GitHub's pull request artifact preview.
+  
+  `tailor setup ci branch --architecture-preview` publishes each app's architecture viewer to the pull request's Artifacts tab, from a job that builds it with `tailor architecture export --html`; the project needs `@tailor-platform/sdk-plugin-architecture`. It cannot be combined with `--ghes` or used with a workspace config, and `tailor setup update` keeps it. The HTML that `tailor architecture export --html` writes now holds the Data flow view too (`renderViewerHtml()` with `{ view: "both" }`): a card opens it in the same page, and links at the top switch between Architecture and Data flow. The architecture viewer also draws where a page inserts it without running its `<script>` elements, such as GitHub's pull request artifact preview, so update the plugin in the project. The workspace config conversion codemod warns about a branch target with `--architecture-preview` as it does for `--erd-preview`, since a workspace config supports neither.
+
+- [#3650](https://github.com/tailor-platform/sdk/pull/3650) [`f467c52`](https://github.com/tailor-platform/sdk/commit/f467c52bfed9d18f8008bc244e94e548434f2848) Thanks [@dqn](https://github.com/dqn)! - Update `@politty/zod` to 0.10.0. CLI plugins that import `defineCommand`, `runMain`, or `runCommand` from `@tailor-platform/sdk/cli` get the command changes in `@politty/zod` 0.8.0 and 0.8.1 ([release notes](https://github.com/toiroakr/politty/releases)), such as `--help` describing subcommands registered as loader functions.
+
+- [#3640](https://github.com/tailor-platform/sdk/pull/3640) [`9fd32eb`](https://github.com/tailor-platform/sdk/commit/9fd32ebba6ef6fe789b87613c0ca243aa2ae2fb3) Thanks [@renovate](https://github.com/apps/renovate)! - fix(deps): update dependency @​ast-grep/napi to v0.51.4
+
 ## 0.18.0
 
 ### Minor Changes

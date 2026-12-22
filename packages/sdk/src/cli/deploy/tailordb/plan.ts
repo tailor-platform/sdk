@@ -19,6 +19,7 @@ import { byName } from "#/cli/platform/apply-concurrency";
 import { fetchAllTolerant, type OperatorClient } from "#/cli/platform/client";
 import { getNamespacesWithMigrations } from "#/cli/tailordb/migrate/config";
 import { captureMigrationFileState } from "#/cli/tailordb/migrate/file-state";
+import { migrationCommandContext } from "#/cli/tailordb/migrate/hints";
 import { getTablesDeletedAfterCheckpoint } from "#/cli/tailordb/migrate/pre-migration-schema";
 import {
   toTailorDBDeployInput,
@@ -232,6 +233,11 @@ export async function planTailorDB(context: PlanContext) {
       ),
       pendingMigrations: detected.pendingMigrations,
       inProgressByNamespace: detected.inProgressMigrations,
+      commandContext: migrationCommandContext({
+        workspaceId,
+        profile: migrationRecoveryProfile,
+        configPath: config.path,
+      }),
       source: context,
     });
     logMigrationPlanNotices(detected);
@@ -262,7 +268,7 @@ export async function planTailorDB(context: PlanContext) {
       tailordbs,
       executorUsedTables,
       deletedServices,
-      undefined,
+      detected?.checkedScriptSources,
       forceApplyAll,
       {
         owner: context.owner,
@@ -451,7 +457,7 @@ async function planTypes(
   tailordbs: ReadonlyArray<TailorDBDeployInput>,
   executorUsedTables: NamespacedNames,
   deletedServices: ReadonlyArray<string>,
-  filteredTypesByNamespace: Map<string, Record<string, TailorDBSnapshotType>> | undefined,
+  checkedScriptSources: ValidateAndDetectResult["checkedScriptSources"],
   forceApplyAll: boolean,
   records: TypeRecordInputs,
   recreatedTables: ReadonlyMap<string, ReadonlySet<string>> = new Map(),
@@ -498,12 +504,10 @@ async function planTypes(
 
   // Reject a conflicting opt-out before any request, not partway through.
   const sharedTableNames = namesSharedAcrossNamespaces(
-    tailordbs.map((tailordb) =>
-      Object.keys(filteredTypesByNamespace?.get(tailordb.namespace) ?? tailordb.types),
-    ),
+    tailordbs.map((tailordb) => Object.keys(tailordb.types)),
   );
   for (const tailordb of tailordbs) {
-    const types = filteredTypesByNamespace?.get(tailordb.namespace) ?? tailordb.types;
+    const types = tailordb.types;
     for (const [tableName, type] of Object.entries(types)) {
       assertNoPublishEventsConflict({
         explicit: type.settings?.publishEvents,
@@ -519,8 +523,7 @@ async function planTypes(
   const namespaces = [
     ...tailordbs.map((tailordb) => ({
       namespaceName: tailordb.namespace,
-      // Use filtered tables if provided, otherwise use local tables
-      types: filteredTypesByNamespace?.get(tailordb.namespace) ?? tailordb.types,
+      types: tailordb.types,
       gqlOperations: tailordb.config.gqlOperations,
     })),
     ...deletedServices.map((namespaceName) => ({
@@ -541,6 +544,7 @@ async function planTypes(
           workspaceId,
           namespaceName,
           tailordbType: generateTailorDBTypeManifestFromSnapshot(tailordbTypeSnapshot, {
+            checkedScriptSource: checkedScriptSources?.get(namespaceName)?.[tableName],
             subscribed: executorUsedTables.has(namespaceName, tableName),
             namespaceGqlOperations: gqlOperations,
           }),

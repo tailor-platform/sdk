@@ -40,7 +40,7 @@ export const RetryPolicySchema = z
       .int()
       // The Platform stores 0 retries as no retry policy at all.
       .refine((retries) => retries !== 0, {
-        message: "maxRetries must not be 0; omit retryPolicy to disable retries",
+        error: "maxRetries must not be 0; omit retryPolicy to disable retries",
       })
       .describe("Maximum number of retries (1-10)"),
     initialBackoff: durationSchema.describe(

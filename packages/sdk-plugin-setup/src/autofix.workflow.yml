@@ -596,7 +596,7 @@ jobs:
       - id: tailor-codex
         continue-on-error: true
         timeout-minutes: 20
-        uses: openai/codex-action@7c536bb5d85a1862fb9196883f1e73ac7f857114 # v1.15
+        uses: openai/codex-action@72a8252ca7bc8723ad872daa57b92783c378dc11 # v1.16
         with:
           openai-api-key: ${{ secrets.TAILOR_AUTOFIX_OPENAI_API_KEY }}
           model: ${{ vars.TAILOR_AUTOFIX_CODEX_MODEL }}
@@ -708,7 +708,7 @@ jobs:
       # __ENV_CHECK__
       # __APP_TOKEN_START__
       - id: tailor-app-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.TAILOR_AUTOFIX_APP_CLIENT_ID }}
           private-key: ${{ secrets.TAILOR_AUTOFIX_APP_PRIVATE_KEY }}

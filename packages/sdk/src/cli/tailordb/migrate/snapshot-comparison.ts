@@ -1,5 +1,7 @@
 import * as inflection from "inflection";
+import { stableStringify } from "#/cli/deploy/compare";
 import { assertDefined } from "#/utils/assert";
+import { sameScriptExpression } from "#/utils/script-expr";
 import {
   type MigrationDiff,
   type DiffChange,
@@ -584,15 +586,15 @@ function comparePermissions(
   // Compare record permissions
   const oldComparableRecordPerm = comparableRecordPermission(oldRecordPerm);
   const newComparableRecordPerm = comparableRecordPermission(newRecordPerm);
-  const oldRecordStr = JSON.stringify(oldComparableRecordPerm ?? null);
-  const newRecordStr = JSON.stringify(newComparableRecordPerm ?? null);
+  const oldRecordStr = stableStringify(oldComparableRecordPerm ?? null);
+  const newRecordStr = stableStringify(newComparableRecordPerm ?? null);
   const recordPermChanged = oldRecordStr !== newRecordStr;
 
   // Compare GQL permissions
   const oldComparableGqlPerm = comparableGqlPermission(oldGqlPerm);
   const newComparableGqlPerm = comparableGqlPermission(newGqlPerm);
-  const oldGqlStr = JSON.stringify(oldComparableGqlPerm ?? null);
-  const newGqlStr = JSON.stringify(newComparableGqlPerm ?? null);
+  const oldGqlStr = stableStringify(oldComparableGqlPerm ?? null);
+  const newGqlStr = stableStringify(newComparableGqlPerm ?? null);
   const gqlPermChanged = oldGqlStr !== newGqlStr;
 
   if (recordPermChanged || gqlPermChanged) {
@@ -625,7 +627,7 @@ const GQL_ACTION_ORDER: Record<SnapshotGqlAction, number> = {
 // remote returns them in a different order than the local snapshot declares.
 function sortByJson<T>(items: readonly T[]): T[] {
   return items
-    .map((item) => [JSON.stringify(item), item] as const)
+    .map((item) => [stableStringify(item), item] as const)
     .toSorted(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
     .map(([, item]) => item);
 }
@@ -750,7 +752,13 @@ function compareTypeScripts(
   const prevState = typeScriptsState(previous);
   const currState = typeScriptsState(current);
 
-  if (JSON.stringify(prevState) === JSON.stringify(currState)) return;
+  if (
+    Boolean(prevState.typeHookExpr) === Boolean(currState.typeHookExpr) &&
+    sameScriptExpression(prevState.typeHookExpr?.create, currState.typeHookExpr?.create) &&
+    sameScriptExpression(prevState.typeHookExpr?.update, currState.typeHookExpr?.update) &&
+    sameScriptExpression(prevState.typeValidateExpr, currState.typeValidateExpr)
+  )
+    return;
 
   ctx.changes.push({
     kind: "table_scripts_modified",

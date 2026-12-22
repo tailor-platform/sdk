@@ -3,6 +3,7 @@ import { runCommand } from "@politty/zod";
 import { tempDir, tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { configOf } from "#/cli/config/config-file";
 import { loadConfigFile } from "#/cli/config/config-loader";
 import { SCHEMA_SNAPSHOT_VERSION } from "#/cli/tailordb/migrate/diff-calculator";
 import { analyzeMigrationScript } from "#/cli/tailordb/migrate/script-form";
@@ -24,6 +25,7 @@ import {
 import { captureStderr, captureStdout } from "#/cli/test-helpers/capture-output";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { canPrompt } from "#/cli/ui/prompt";
+import { kyselyTypePlugin } from "#/plugin/builtin/kysely-type/index";
 import {
   addMigrationScriptFiles,
   clearMigrationScriptSkipped,
@@ -107,7 +109,11 @@ describe("addMigrationScriptFiles", () => {
   test("records temporal: true in diff.json when db.ts is generated with Temporal types", async () => {
     setupMigration();
 
-    await addMigrationScriptFiles({ migrationsDir: testDir, migrationNumber: 1, temporal: true });
+    await addMigrationScriptFiles({
+      migrationsDir: testDir,
+      migrationNumber: 1,
+      modes: { temporal: true },
+    });
 
     expect(JSON.parse(fs.readFileSync(migrationFile(DIFF_FILE_NAME), "utf-8")).temporal).toBe(true);
   });
@@ -118,7 +124,7 @@ describe("addMigrationScriptFiles", () => {
     await addMigrationScriptFiles({
       migrationsDir: testDir,
       migrationNumber: 1,
-      dateDefault: "temporal",
+      modes: { dateDefault: "temporal" },
     });
 
     expect(
@@ -129,7 +135,11 @@ describe("addMigrationScriptFiles", () => {
   test("raises a legacy migration to the current format version when recording temporal", async () => {
     setupMigration({ version: 3 });
 
-    await addMigrationScriptFiles({ migrationsDir: testDir, migrationNumber: 1, temporal: true });
+    await addMigrationScriptFiles({
+      migrationsDir: testDir,
+      migrationNumber: 1,
+      modes: { temporal: true },
+    });
 
     expect(JSON.parse(fs.readFileSync(migrationFile(DIFF_FILE_NAME), "utf-8")).version).toBe(
       SCHEMA_SNAPSHOT_VERSION,
@@ -142,7 +152,7 @@ describe("addMigrationScriptFiles", () => {
     await addMigrationScriptFiles({
       migrationsDir: testDir,
       migrationNumber: 1,
-      dateDefault: "temporal",
+      modes: { dateDefault: "temporal" },
     });
 
     expect(JSON.parse(fs.readFileSync(migrationFile(DIFF_FILE_NAME), "utf-8")).version).toBe(
@@ -195,7 +205,7 @@ describe("addMigrationScriptFiles", () => {
       migrationNumber: 1,
       withTest: true,
       pgliteAvailable: true,
-      temporal: true,
+      modes: { temporal: true },
     });
 
     expect(fs.readFileSync(result.pgliteTestPath!, "utf-8")).toContain(
@@ -577,7 +587,7 @@ describe("addMigrationScriptFiles", () => {
       migrationsDir: testDir,
       migrationNumber: 1,
       withTest: true,
-      dateDefault: "temporal",
+      modes: { dateDefault: "temporal" },
     });
 
     expect(fs.readFileSync(result.testPath!, "utf-8")).toContain(
@@ -1058,14 +1068,24 @@ describe("script command results", () => {
     expect(stderr.includes("Opening migrate.ts")).toBe(interactive);
   });
 
-  test("creates migrate.ts as steps by default", async () => {
+  test("creates migrate.ts as steps and records the configured runtime modes", async () => {
     writeInitialSchema(testDir, { User: snapshotType("User") });
     writeDiffFile(testDir, 1, createMockMigrationDiff({ requiresMigrationScript: true }));
+    const loaded = await loadConfigFile();
+    Object.assign(configOf(loaded), { defaultDateRepresentation: "temporal" });
+    Object.assign(loaded, {
+      plugins: [kyselyTypePlugin({ contentMapper: true, temporal: true, decimal: true })],
+    });
 
     const result = await runCommand(scriptCommand, ["0001"]);
 
     expect(result.success).toBe(true);
     expect(analyzeMigrationScript(migrationFile(MIGRATE_FILE_NAME)).kind).toBe("steps");
+    expect(loadDiff(migrationFile(DIFF_FILE_NAME))).toMatchObject({
+      temporal: true,
+      decimal: true,
+      dateRepresentation: "temporal",
+    });
   });
 
   test("has no flag to choose the form of the script", async () => {

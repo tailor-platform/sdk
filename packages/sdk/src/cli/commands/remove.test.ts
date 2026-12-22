@@ -20,6 +20,7 @@ import { type OperatorClient } from "#/cli/platform/client";
 import { defineApplication } from "#/cli/services/application";
 import { captureStderr, captureStdoutStream } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
+import { neverAnswers } from "#/cli/test-helpers/deadline-read";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import {
   mockOperatorClient,
@@ -515,6 +516,58 @@ describe("remove command", () => {
     expect(mocks.applyExecutor).toHaveBeenCalledTimes(1);
     expect(stdout.output).toBe("");
     expect(stderr.output).toBe("");
+  });
+
+  test("remove() loads nothing when its signal already aborted", async () => {
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    controller.abort(reason);
+
+    await expect(
+      removeWith(fakeCliDeps({ client: mockClient() }), { signal: controller.signal }),
+    ).rejects.toBe(reason);
+    expect(loadConfigFile).not.toHaveBeenCalled();
+  });
+
+  test("remove() stops before deleting anything when its signal aborts while it loads", async () => {
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    vi.mocked(loadConfigFile).mockImplementationOnce(async () => {
+      controller.abort(reason);
+      return {
+        kind: "config",
+        config: {
+          name: "my-app",
+          path: "/tailor.config.ts",
+          id: "11111111-1111-4111-8111-111111111111",
+        },
+        plugins: [],
+      };
+    });
+    const client = mockClient();
+    mocks.plans.executor.changeSet.deletes.push({ ...PLANNED_ITEM, name: "old-executor" });
+
+    await expect(removeWith(fakeCliDeps({ client }), { signal: controller.signal })).rejects.toBe(
+      reason,
+    );
+    expect(mocks.applyExecutor).not.toHaveBeenCalled();
+  });
+
+  test("remove() rejects with its signal's reason when the signal aborts while it reads what to remove", async () => {
+    const controller = new AbortController();
+    const sent = Promise.withResolvers<void>();
+    const client = mockClient({
+      listWorkflowJobFunctionExecutionPolicies: (_request, options) => {
+        sent.resolve();
+        return neverAnswers(options?.signal);
+      },
+    });
+
+    const removing = removeWith(fakeCliDeps({ client }), { signal: controller.signal });
+    await sent.promise;
+    controller.abort("stopped");
+
+    await expect(removing).rejects.toBe("stopped");
   });
 
   test("removes by the app id recorded in the governing lock", async () => {

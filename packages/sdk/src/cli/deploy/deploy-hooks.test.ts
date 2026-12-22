@@ -1,9 +1,13 @@
 import { Code, ConnectError } from "@connectrpc/connect";
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { captureStderr, captureStdoutStream } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
-import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import {
+  mockOperatorClient,
+  withOperatorClientMocks,
+  withSendGate,
+} from "#/cli/test-helpers/operator-client";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { logger } from "#/cli/ui/logger";
 import { prompt } from "#/cli/ui/prompt";
@@ -13,14 +17,20 @@ import {
   labelCountRejection,
 } from "./test-helpers/label-count-rejection";
 import { emptyPlanResults } from "./test-helpers/plan-results";
+import type { OperatorClient } from "#/cli/platform/client";
 import type { Plugin } from "#/plugin/types";
-import type { applyRemainingResources, PlanResults } from "./apply-phases";
+import type {
+  applyPrerequisiteResources,
+  applyRemainingResources,
+  PlanResults,
+} from "./apply-phases";
 import type { BuiltDeploymentTarget } from "./deployment-target";
 const mocks = vi.hoisted(() => ({
   target: undefined as unknown as BuiltDeploymentTarget,
   results: undefined as unknown as PlanResults,
   apply: vi.fn<typeof applyRemainingResources>(),
-  prerequisite: vi.fn(),
+  preflight: vi.fn(async () => {}),
+  prerequisite: vi.fn<typeof applyPrerequisiteResources>(),
   fetchMissingDependentApps: vi.fn(),
   planTailorDB: vi.fn(),
   dropCrossDeploymentManagedDeletes: vi.fn(),
@@ -79,7 +89,7 @@ vi.mock(import("./dependency-records"), async (original) => ({
 }));
 vi.mock(import("./apply-phases"), async (original) => ({
   ...(await original()),
-  preflightAllTailorDB: async () => {},
+  preflightAllTailorDB: mocks.preflight,
   applyPrerequisiteResources: mocks.prerequisite,
   applyRemainingResources: mocks.apply,
 }));
@@ -152,6 +162,7 @@ vi.mock(import("./secret-manager"), async (original) => ({
   planSecretManager: async () => mocks.results.secretManager,
 }));
 import { errorToJson } from "#/cli/errors/error-json";
+import { CLIError } from "#/cli/errors/errors";
 import { reportWarning } from "#/cli/errors/warnings";
 import { promptAppIdMove } from "./app-id-move-prompt";
 import {
@@ -164,6 +175,7 @@ import {
 } from "./cli-deploy";
 import { deploy } from "./deploy";
 import { reportDeployProgress } from "./progress";
+import { deployCall } from "./signal";
 import type { DeployPlan } from "./plan-report";
 import type { DeployProgressEvent } from "./progress-events";
 beforeEach(() => {
@@ -209,8 +221,8 @@ beforeEach(() => {
   mocks.resolveDeployWorkspace.mockResolvedValue({ workspaceId: "ws", client });
   mocks.canPrompt.mockReturnValue(false);
   mocks.planTailorDB.mockImplementation(async () => mocks.results.tailorDB);
-  mocks.apply.mockResolvedValue({ maintenance: [], labelRejections: [], droppedOnAppLabels: [] });
-  mocks.prerequisite.mockResolvedValue({ droppedOnAppLabels: [] });
+  mocks.apply.mockResolvedValue({ maintenance: [], labelRejections: [] });
+  mocks.prerequisite.mockResolvedValue(undefined);
   mocks.fetchMissingDependentApps.mockResolvedValue([]);
   client.getApplication
     .mockReset()
@@ -329,6 +341,7 @@ test.each(
       mode,
       json,
       entry: "baseline",
+      planned: { migrationTestBaselines: new Map(), migrationTestSnapshots: new Map() },
       run: () =>
         deployMigrationTestBaseline(
           fakeCliDeps(),
@@ -341,13 +354,14 @@ test.each(
       mode,
       json,
       entry: "target",
+      planned: { migrationTestSnapshots: new Map() },
       run: () =>
         deployMigrationTestTarget(fakeCliDeps(), { yes: true, validate: false }, new Map()),
     },
   ]),
 )(
   "returns the result of a migration $entry deploy in $mode mode without running hooks, loading the deployed applications, or printing it",
-  async ({ json, run }) => {
+  async ({ json, planned, run }) => {
     using _logger = silenceLogger("info", "warn", "success", "out", "log");
     using _json = jsonMode(json);
     const hook = vi.fn();
@@ -358,22 +372,43 @@ test.each(
       workspaceId: "ws",
       changes: [],
     });
+    expect(mocks.planTailorDB).toHaveBeenCalledWith(expect.objectContaining(planned));
     expect(hook).not.toHaveBeenCalled();
     expect(client.getApplication).not.toHaveBeenCalled();
     expect(logger.out).not.toHaveBeenCalled();
     expect(logger.success).not.toHaveBeenCalled();
   },
 );
-test("plans a migration target deploy to run the scripts as the given machine user", async () => {
+test("plans a migration target deploy with its snapshots, skipped steps, profile, and machine user", async () => {
   using _logger = silenceLogger("info", "warn", "success", "out", "log");
+  const migrationSkipSteps = new Map([["tailordb", ["backfill"]]]);
+  const snapshots = new Map([["tailordb", { tables: { Committed: {} } } as never]]);
+  mocks.results.tailorDB.context.tailorDBInputs = [{ namespace: "tailordb" } as never];
+  Object.assign(mocks.target.application, {
+    // Both namespaces define User, so the table-name check passes only on the snapshot.
+    tailorDBServices: [
+      { namespace: "tailordb", types: { User: {} }, typeSourceInfo: {} },
+      { namespace: "audit", types: { User: {} }, typeSourceInfo: {} },
+    ],
+    staticWebsiteServices: [{ name: "web", customDomains: ["example.com"] }],
+  });
+  Object.assign(mocks.target.config, { staticWebsites: [{ name: "web" }] });
   await deployMigrationTestTarget(
     fakeCliDeps(),
-    { yes: true, validate: false },
-    new Map(),
+    { yes: true, validate: false, profile: "ci", migrationSkipSteps },
+    snapshots,
     "admin",
   );
   expect(mocks.planTailorDB).toHaveBeenCalledWith(
-    expect.objectContaining({ migrationMachineUserOverride: "admin" }),
+    expect.objectContaining({
+      application: expect.objectContaining({ staticWebsiteServices: [{ name: "web" }] }),
+      expectedLocalStaticWebsiteNames: new Set(["web"]),
+      noSchemaCheck: false,
+      migrationSkipSteps,
+      migrationRecoveryProfile: "ci",
+      migrationTestSnapshots: snapshots,
+      migrationMachineUserOverride: "admin",
+    }),
   );
 });
 test("adds hook outputs to the JSON deployment result", async () => {
@@ -479,19 +514,21 @@ test("deploy() returns the applied changes and the deployed applications in huma
   expect(logger.out).not.toHaveBeenCalled();
 });
 
-function referenceWebsiteUrlFromEnv(onPrerequisite?: () => void) {
+function referenceWebsiteUrlFromEnv(
+  onPrerequisite?: (client: OperatorClient) => Promise<void> | void,
+) {
   mocks.target.config = {
     ...mocks.target.config,
     staticWebsites: [defineStaticWebSite("web", {})],
   };
   mocks.target.application = { ...mocks.target.application, env: { website: "web:url" } };
-  mocks.prerequisite.mockImplementationOnce(async () => {
+  mocks.prerequisite.mockImplementationOnce(async (bound) => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
     mocks.target = {
       ...mocks.target,
       application: { ...mocks.target.application, env: { website: "https://web" } },
     };
-    onPrerequisite?.();
-    return { droppedOnAppLabels: [] };
+    await onPrerequisite?.(bound);
   });
 }
 
@@ -775,7 +812,7 @@ describe("deploy() for API callers", () => {
     mocks.apply.mockImplementationOnce(async () => {
       reportDeployProgress({ ...notice, level: "info", message: "resuming" });
       reportDeployProgress(notice);
-      return { maintenance: [], labelRejections: [], droppedOnAppLabels: [] };
+      return { maintenance: [], labelRejections: [] };
     });
     const events: DeployProgressEvent[] = [];
 
@@ -790,6 +827,179 @@ describe("deploy() for API callers", () => {
         context: { namespace: "main-db", migrationNumber: 2 },
       },
     ]);
+  });
+
+  test("rejects with the signal's reason before loading anything when the signal already aborted", async () => {
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    controller.abort(reason);
+
+    await expect(deploy({ validate: false, signal: controller.signal })).rejects.toBe(reason);
+    expect(mocks.loadDeployConfigs).not.toHaveBeenCalled();
+    expect(errorToJson(reason).error.context).toBeUndefined();
+  });
+
+  test.each([
+    {
+      step: "confirms",
+      abortDuring: (abort: () => void) => {
+        deleteOrderTable();
+        return {
+          confirm: () => {
+            abort();
+            return true;
+          },
+        };
+      },
+    },
+    {
+      step: "checks the TailorDB migration state",
+      abortDuring: (abort: () => void) => {
+        mocks.preflight.mockImplementationOnce(async () => abort());
+        return {};
+      },
+    },
+  ])("applies nothing when the signal aborts while it $step", async ({ abortDuring }) => {
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    const options = abortDuring(() => controller.abort(reason));
+
+    await expect(deploy({ validate: false, signal: controller.signal, ...options })).rejects.toBe(
+      reason,
+    );
+    expect(mocks.prerequisite).not.toHaveBeenCalled();
+    expect(mocks.apply).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    {
+      step: "the prerequisite resources",
+      arrange: (send: (client: OperatorClient) => Promise<void>) =>
+        mocks.prerequisite.mockImplementationOnce(async (bound) => await send(bound)),
+    },
+    {
+      step: "the remaining resources",
+      arrange: (send: (client: OperatorClient) => Promise<void>) =>
+        mocks.apply.mockImplementationOnce(async (bound) => {
+          await send(bound);
+          return { maintenance: [], labelRejections: [] };
+        }),
+    },
+    {
+      step: "the remaining resources after the URL rebuild",
+      arrange: (send: (client: OperatorClient) => Promise<void>) => {
+        referenceWebsiteUrlFromEnv(async (bound) => {
+          await bound.createWorkspace({});
+        });
+        mocks.apply.mockImplementationOnce(async (bound) => {
+          await send(bound);
+          return { maintenance: [], labelRejections: [] };
+        });
+      },
+    },
+  ])(
+    "sends no change of $step when the signal aborts while it waits to be sent, though the deploy sent one before",
+    async ({ arrange }) => {
+      const controller = new AbortController();
+      const reason = new Error("stop");
+      const changes = withOperatorClientMocks(client, { createWorkspace: {}, deleteWorkspace: {} });
+      const sending = withSendGate(changes, (method) => {
+        if (method === "deleteWorkspace") controller.abort(reason);
+      });
+      mocks.resolveDeployWorkspace.mockImplementationOnce(async () => {
+        const bound = deployCall()?.bind(sending) ?? sending;
+        await bound.createWorkspace({});
+        return { workspaceId: "ws", client: bound };
+      });
+      arrange(async (bound) => {
+        await bound.deleteWorkspace({});
+      });
+
+      await expect(
+        deploy({ confirm: () => true, validate: false, signal: controller.signal }),
+      ).rejects.toBe(reason);
+      expect(changes.createWorkspace).toHaveBeenCalledWith({}, expect.anything());
+      expect(changes.deleteWorkspace).not.toHaveBeenCalled();
+    },
+  );
+
+  test.each([
+    { when: "aborts during its last hook", aborts: true, reclaims: 0, received: 1 },
+    { when: "does not abort", aborts: false, reclaims: 1, received: 0 },
+  ])(
+    "returns the result of a deploy whose signal $when, reclaiming finished workflow runs only without an abort and reporting an abort it receives while it runs, and none after it settles",
+    async ({ aborts, reclaims, received }) => {
+      const listWorkflows = vi.fn(async () => ({ workflows: [], nextPageToken: "" }));
+      Object.assign(client, {
+        listWorkflows,
+        listWorkflowJobFunctions: async () => ({ jobFunctions: [], nextPageToken: "" }),
+      });
+      onTestFinished(() => {
+        Reflect.deleteProperty(client, "listWorkflows");
+        Reflect.deleteProperty(client, "listWorkflowJobFunctions");
+      });
+      const controller = new AbortController();
+      const hookRuns = Promise.withResolvers<void>();
+      const hookEnds = Promise.withResolvers<void>();
+      register(async () => {
+        hookRuns.resolve();
+        await hookEnds.promise;
+        return { outputs: { done: true } };
+      });
+      const events: DeployProgressEvent[] = [];
+      const abortsReceived = () => events.filter((event) => event.type === "abortReceived");
+
+      const deploying = deploy({
+        validate: false,
+        signal: controller.signal,
+        onProgress: (event) => events.push(event),
+      });
+      await hookRuns.promise;
+      if (aborts) controller.abort(new Error("stop"));
+      expect(abortsReceived()).toHaveLength(received);
+      hookEnds.resolve();
+
+      await expect(deploying).resolves.toMatchObject({ status: "applied" });
+      expect(listWorkflows).toHaveBeenCalledTimes(reclaims);
+      controller.abort(new Error("after the deploy"));
+      expect(abortsReceived()).toHaveLength(received);
+    },
+  );
+
+  test("rejects with the signal's reason when it stops a step, returning what the step left as deployAborted", async () => {
+    using _logger = silenceLogger("warn", "log");
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    mocks.apply.mockImplementationOnce(async () => {
+      controller.abort(reason);
+      throw CLIError({
+        code: "MIGRATION_OUTCOME_UNKNOWN",
+        message: "Lost track of migration main-db/0002 while it ran: stop",
+        suggestion: "Run `tailor workflow executions` until its execution has finished.",
+        context: { namespace: "main-db", migrationNumber: 2, workflowName: "wf" },
+      });
+    });
+
+    const rejection = await deploy({ validate: false, signal: controller.signal }).catch(
+      (error: unknown) => error,
+    );
+
+    expect(rejection).toBe(reason);
+    expect(errorToJson(rejection).error.context).toEqual({
+      warnings: [
+        {
+          type: "deployAborted",
+          message: "Lost track of migration main-db/0002 while it ran: stop",
+          suggestion: "Run `tailor workflow executions` until its execution has finished.",
+          context: {
+            error: expect.objectContaining({
+              code: "MIGRATION_OUTCOME_UNKNOWN",
+              context: { namespace: "main-db", migrationNumber: 2, workflowName: "wf" },
+            }),
+          },
+        },
+      ],
+    });
   });
 
   const IDP_WARNING = {
@@ -902,7 +1112,7 @@ describe("deploy() for API callers", () => {
     mocks.apply.mockImplementationOnce(async () => {
       reportDeployProgress({ type: "migrationStarted", namespace: "main-db", migrationNumber: 2 });
       reportDeployProgress({ type: "migrationRunEnded", namespace: "main-db", migrationNumber: 2 });
-      return { maintenance: [], labelRejections: [], droppedOnAppLabels: [] };
+      return { maintenance: [], labelRejections: [] };
     });
     const onProgress = vi.fn((_event: DeployProgressEvent) => {
       throw new Error("listener failed");
@@ -999,7 +1209,6 @@ function rejectApplicationLabels() {
   mocks.apply.mockResolvedValueOnce({
     maintenance: [],
     labelRejections: [applicationLabelRejection("app")],
-    droppedOnAppLabels: [],
   });
 }
 
@@ -1071,7 +1280,6 @@ test("includes how long TailorDB migrations kept tables in maintenance mode in J
   mocks.apply.mockResolvedValueOnce({
     maintenance: [maintenance],
     labelRejections: [],
-    droppedOnAppLabels: [],
   });
 
   await expect(
@@ -1373,48 +1581,23 @@ test("stops a defineApp() config that would delete an application another worksp
   });
 });
 
-test("reports the sdk-on-app labels the Platform had no room for in the JSON result", async () => {
-  using _logger = silenceLogger("info", "warn", "success", "out", "log");
-  using _json = jsonMode();
-  useWorkspaceTarget();
-  mocks.prerequisite.mockResolvedValueOnce({
-    droppedOnAppLabels: [
-      { resourceType: "auth.service", name: "shop-auth", applications: ["ops"] },
-    ],
-  });
-  mocks.apply.mockResolvedValueOnce({
-    maintenance: [],
-    labelRejections: [],
-    droppedOnAppLabels: [
-      { resourceType: "tailordb.service", name: "shared-db", applications: ["ops", "web"] },
-    ],
-  });
-  await expect(
-    deployFromCLI(fakeCliDeps(), { yes: true, validate: false }, {}),
-  ).resolves.toMatchObject({
-    warnings: [
-      {
-        type: "onAppLabelsDropped",
-        resourceType: "auth.service",
-        name: "shop-auth",
-        applications: ["ops"],
-      },
-      {
-        type: "onAppLabelsDropped",
-        resourceType: "tailordb.service",
-        name: "shared-db",
-        applications: ["ops", "web"],
-      },
-    ],
-  });
-});
-
 const workspaceTrn = "trn:v1:workspace:ws";
 function storeWorkspaceLabels(labels: Record<string, string>) {
   client.getMetadata.mockImplementation(async ({ trn }) => ({
     metadata: { labels: trn === workspaceTrn ? labels : {} },
   }));
 }
+const WORKSPACE_LABEL_LIMIT_WARNING = {
+  type: "workspaceSdkVersionNotRecorded",
+  message:
+    'Workspace "ws" has no room for more labels, so the SDK version that deployed it is not recorded on it.',
+  suggestion: "Remove labels that tailor does not set from it to make room.",
+  context: {
+    workspaceId: "ws",
+    error: expect.stringContaining("map must be at most 20 entries"),
+  },
+  details: expect.stringContaining("map must be at most 20 entries"),
+};
 function workspaceLabelWrites() {
   return client.setMetadata.mock.calls
     .filter(([request]) => request.trn === workspaceTrn)
@@ -1469,10 +1652,7 @@ test("warns that a workspace with no room for more labels does not record the SD
     warnings: [
       { type: "skippedSecret", resourceType: "secret.secret", name: "vault/api-key" },
       { type: "missingDependentApp", resourceType: "tailordb.type", name: "Order" },
-      {
-        type: "workspaceSdkVersionNotRecorded",
-        details: expect.stringContaining("map must be at most 20 entries"),
-      },
+      WORKSPACE_LABEL_LIMIT_WARNING,
     ],
     notes: [
       {
@@ -1483,9 +1663,24 @@ test("warns that a workspace with no room for more labels does not record the SD
       },
     ],
   });
-  expect(logger.warn).toHaveBeenCalledWith(
-    'Workspace "ws" has no room for more labels, so the SDK version that deployed it is not recorded on it. Remove labels that tailor does not set from it to make room.',
+  expect(logger.warn).toHaveBeenCalledWith(WORKSPACE_LABEL_LIMIT_WARNING.message);
+});
+
+test("lists the SDK version it could not record on the workspace in the error of an onDeployed hook that fails", async () => {
+  using _logger = silenceLogger("info", "warn", "success", "out", "log");
+  client.setMetadata.mockRejectedValueOnce(labelCountRejection());
+  register(() => {
+    throw new Error("hook failed");
+  });
+
+  const rejection = await deploy({ confirm: () => true, validate: false }).catch(
+    (error: unknown) => error,
   );
+
+  expect(errorToJson(rejection).error).toMatchObject({
+    code: "DEPLOYED_HOOK_FAILED",
+    context: { warnings: [WORKSPACE_LABEL_LIMIT_WARNING] },
+  });
 });
 
 test("still succeeds and warns when the Platform fails to record the SDK version on the workspace", async () => {
@@ -1493,21 +1688,28 @@ test("still succeeds and warns when the Platform fails to record the SDK version
   client.setMetadata.mockRejectedValueOnce(new ConnectError("upstream down", Code.Unavailable));
   await runDeployCommand({ yes: true, validate: false });
   expect(logger.warn).toHaveBeenCalledWith(
-    'Could not record the SDK version on workspace "ws": [unavailable] upstream down. The next deploy tries again.',
+    'Could not record the SDK version on workspace "ws", so the next deploy tries again: [unavailable] upstream down',
   );
   expect(logger.success).toHaveBeenCalledWith("Successfully applied changes.");
 });
 
-test("still succeeds and warns when the connection drops while recording the SDK version on the workspace", async () => {
+test("still succeeds and reports it when the connection drops while recording the SDK version on the workspace", async () => {
   using _logger = silenceLogger("info", "warn", "success", "out", "log");
   client.setMetadata.mockRejectedValueOnce(
     Object.assign(new Error("connection reset"), { code: "ECONNRESET" }),
   );
-  await runDeployCommand({ yes: true, validate: false });
-  expect(logger.warn).toHaveBeenCalledWith(
-    'Could not record the SDK version on workspace "ws": connection reset. The next deploy tries again.',
-  );
-  expect(logger.success).toHaveBeenCalledWith("Successfully applied changes.");
+  const message =
+    'Could not record the SDK version on workspace "ws", so the next deploy tries again: connection reset';
+  const result = await deploy({ confirm: () => true, validate: false });
+  expect(result.warnings).toEqual([
+    {
+      type: "workspaceSdkVersionNotRecorded",
+      message,
+      context: { workspaceId: "ws", error: "connection reset" },
+      details: "connection reset",
+    },
+  ]);
+  expect(logger.warn).toHaveBeenCalledWith(message);
 });
 
 test("fails the deploy on an error recording the SDK version that did not come from the Platform", async () => {

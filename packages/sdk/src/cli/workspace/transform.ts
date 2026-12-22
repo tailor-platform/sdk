@@ -2,8 +2,8 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import pLimit from "p-limit";
 import { CLIError } from "#/cli/errors/errors";
 import { reportWarning } from "#/cli/errors/warnings";
+import { isRequestFailure, type OperatorClient } from "#/cli/platform/client";
 import { formatTimestamp } from "#/cli/ui/format";
-import type { OperatorClient } from "#/cli/platform/client";
 import type { FieldTransformer } from "#/cli/ui/logger";
 import type { Workspace } from "@tailor-platform/tailor-proto/workspace_resource_pb";
 
@@ -65,6 +65,7 @@ export async function resolveWorkspaceFolderName(
 
     return response.folder?.name || undefined;
   } catch (error) {
+    if (!isRequestFailure(error)) throw error;
     if (
       error instanceof ConnectError &&
       (error.code === Code.NotFound || error.code === Code.PermissionDenied)

@@ -26,7 +26,7 @@ const envEntrySchema = z.union([
   z.strictObject({
     value: allowedSecretValueSchema,
     allowSecretReason: z.string().min(1, {
-      message: "'allowSecretReason' must state why the value is safe to keep in 'env'.",
+      error: "'allowSecretReason' must state why the value is safe to keep in 'env'.",
     }),
   }),
 ]);
@@ -63,7 +63,7 @@ const metadataSchema = z.record(z.string(), z.string()).superRefine((metadata, c
 const logLevelSchema = z
   .string()
   .refine((value) => LogLevelSchema.safeParse(value.trim().toUpperCase()).success, {
-    message: `'logLevel' must be one of: ${LOG_LEVELS.join(", ")}.`,
+    error: `'logLevel' must be one of: ${LOG_LEVELS.join(", ")}.`,
   });
 
 const allowedRuntimeGlobalNameSchema = z.string().refine(isForbiddenGlobal, {
@@ -123,7 +123,7 @@ const labelledApplicationNameSchema = applicationNameSchema.superRefine((name, c
 });
 
 const appConfigObjectSchema = z.strictObject({
-  id: z.uuid({ message: "'id' must be a UUID." }).optional(),
+  id: z.uuid({ error: "'id' must be a UUID." }).optional(),
   name: applicationNameSchema,
   env: envSchema.optional(),
   cors: z.array(z.string()).optional(),
@@ -134,17 +134,17 @@ const appConfigObjectSchema = z.strictObject({
   buildOptions: buildOptionsSchema.optional(),
   defaultDateRepresentation: z
     .enum(["temporal", "date"], {
-      message: `'defaultDateRepresentation' must be "temporal" or "date".`,
+      error: `'defaultDateRepresentation' must be "temporal" or "date".`,
     })
     .optional(),
   defaultDecimalRepresentation: z
     .literal("decimal", {
-      message: `'defaultDecimalRepresentation' must be "decimal".`,
+      error: `'defaultDecimalRepresentation' must be "decimal".`,
     })
     .optional(),
   maintenanceMode: z
     .union([z.literal(false), z.enum(["migration", "deploy"])], {
-      message: `'maintenanceMode' must be false, "migration", or "deploy".`,
+      error: `'maintenanceMode' must be false, "migration", or "deploy".`,
     })
     .optional(),
   metadata: metadataSchema.optional(),
@@ -310,7 +310,7 @@ const workspaceApplicationSchema = appConfigObjectSchema
     idp: z
       .array(z.string())
       .max(1, {
-        message:
+        error:
           "An application can expose at most one IdP. Call idp.Client({ namespace }) from function code to use the others.",
       })
       .optional(),

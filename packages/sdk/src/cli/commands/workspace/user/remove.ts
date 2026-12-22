@@ -2,9 +2,10 @@ import { arg } from "@politty/zod";
 import { z } from "zod";
 import { confirmationArgs, SKIP_CONFIRMATION_SUGGESTION, workspaceArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
-import { parseOptions } from "#/cli/args/parse-options";
+import { parseOptions, signalOption, uuidOption } from "#/cli/args/parse-options";
 import { assertWritable } from "#/cli/args/readonly-guard";
 import { CLIError } from "#/cli/errors/errors";
+import { type CallScope, withCallSignal } from "#/cli/platform/call-signal";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { logger } from "#/cli/ui/logger";
@@ -13,9 +14,14 @@ import { prompt } from "#/cli/ui/prompt";
 
 // strip unknown keys
 const removeUserOptionsSchema = z.object({
-  workspaceId: z.uuid({ message: "workspace-id must be a valid UUID" }).optional(),
+  workspaceId: uuidOption("workspaceId", "workspace-id").optional(),
   profile: z.string().optional(),
-  email: z.email({ message: "email must be a valid email address" }),
+  email: z.email({ error: "email must be a valid email address" }),
+  /**
+   * Stops the call before it removes the user from the workspace, rejecting with the signal's
+   * reason; once that request is sent, the call finishes.
+   */
+  signal: signalOption(),
 });
 
 export type RemoveUserOptions = z.input<typeof removeUserOptionsSchema>;
@@ -27,12 +33,13 @@ export type RemoveUserResult = {
   email: string;
 };
 
-async function loadOptions(deps: CliDeps, options: RemoveUserOptions) {
+async function loadOptions(deps: CliDeps, options: RemoveUserOptions, call: CallScope) {
   const validated = parseOptions(removeUserOptionsSchema, options);
 
   const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: validated.profile,
     workspaceId: validated.workspaceId,
+    call,
   });
 
   return {
@@ -61,13 +68,15 @@ async function removeUserWith(
   deps: CliDeps,
   options: RemoveUserOptions,
 ): Promise<RemoveUserResult> {
-  const { client, workspaceId, email } = await loadOptions(deps, options);
+  return await withCallSignal(options.signal, async (call) => {
+    const { client, workspaceId, email } = await loadOptions(deps, options, call);
 
-  await client.removeWorkspacePlatformUser({
-    workspaceId,
-    email,
+    await client.removeWorkspacePlatformUser({
+      workspaceId,
+      email,
+    });
+    return { changed: true, workspaceId, email };
   });
-  return { changed: true, workspaceId, email };
 }
 
 export const removeCommand = defineAppCommand({

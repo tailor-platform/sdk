@@ -2,14 +2,17 @@ import { arg } from "@politty/zod";
 import { z } from "zod";
 import { positiveIntArg } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
-import { loadAccessToken } from "#/cli/platform/context";
+import { withCallSignal } from "#/cli/platform/call-signal";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { fetchWithinLimit, reportTruncation } from "#/cli/platform/limit";
+import { loadOperatorClient } from "#/cli/platform/operator-context";
 import { logger } from "#/cli/ui/logger";
 import { userOrganizationInfo, type UserOrganizationInfo } from "./transform";
 
 export interface ListOrganizationsOptions {
   limit?: number | undefined;
+  /** Stops the call, rejecting with the signal's reason. */
+  signal?: AbortSignal | undefined;
 }
 
 /**
@@ -34,16 +37,17 @@ export async function listOrganizationsWith(
   options?: ListOrganizationsOptions,
 ): Promise<UserOrganizationInfo[]> {
   const limit = options?.limit;
-  const accessToken = await loadAccessToken();
-  const client = await deps.initOperatorClient(accessToken);
+  return await withCallSignal(options?.signal, async (call) => {
+    const client = await loadOperatorClient(deps, { call });
 
-  const { userOrganizations } = await client.listUserOrganizations({});
-  const results = userOrganizations.map(userOrganizationInfo);
+    const { userOrganizations } = await client.listUserOrganizations({});
+    const results = userOrganizations.map(userOrganizationInfo);
 
-  if (limit !== undefined) {
-    return results.slice(0, limit);
-  }
-  return results;
+    if (limit !== undefined) {
+      return results.slice(0, limit);
+    }
+    return results;
+  });
 }
 
 export const listCommand = defineAppCommand({

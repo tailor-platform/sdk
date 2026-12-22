@@ -30,6 +30,7 @@ import { handlePreconditionViolation } from "#/cli/tailordb/migrate/types";
 import { assertDefined } from "#/utils/assert";
 import { resourceTrn, writeLabelRefreshes, writeMetadataLabels } from "../label";
 import { reportDeployProgress } from "../progress";
+import { deployStep } from "../signal";
 import {
   clearMigrationInProgress,
   removeRunResources,
@@ -65,6 +66,7 @@ import {
   releaseRecordedMaintenanceModes,
   applyChangesBeforeMigrations,
   preconditionViolationSuggestions,
+  settingsAtCheckpoint,
 } from "./migration-preparation";
 import {
   clearRecordAfterRelease,
@@ -76,6 +78,7 @@ import {
   finishMaintenance,
   excludeFromRestoration,
 } from "./migration-restoration";
+import { restoreUnreachedCheckpointPermissions } from "./migration-rollback";
 import { assertMigrationSkipSteps, selectSkipStepsOfNamespaces } from "./migration-skip-steps";
 import { MaintenanceTimeline, type MaintenanceReport } from "./migration-timing";
 import {
@@ -346,6 +349,7 @@ async function validateTailorDBMigrationState(
     ),
     pendingMigrations: validation.pendingMigrations,
     inProgressByNamespace: validation.inProgressMigrations,
+    commandContext: deployCommandContext(context),
   });
   return {
     ...validation,
@@ -582,7 +586,7 @@ async function applyWithMigrations(
 
   const restoration: RestorationState = {
     snapshots: new Map(flow.preMigrationSnapshots),
-    settings: new Map(flow.settingsBeforeMaintenanceMode),
+    settings: settingsAtCheckpoint(flow),
     checkpoints: new Map(
       [...pending.firstByNamespace.keys()].map((namespaceName) => [
         namespaceName,
@@ -605,6 +609,7 @@ async function applyWithMigrations(
 
   flow.timeline?.enter("restore");
   const verified = await verifyRestorationCheckpoints(flow, restoration, runLog, runFailure);
+  if (runFailure) await restoreUnreachedCheckpointPermissions(flow, restoration, runLog);
   const { restorationFailures } = verified;
   const failure = verified.failure ?? (await applyLocalDefinitions(flow, restoration));
   keepPartialMigrationsRestricted(flow, restoration, runLog);
@@ -672,7 +677,7 @@ async function runPendingMigrations(
       );
     }
     for (const migration of flow.validation.pendingMigrations) {
-      await runMigration(flow, migration, restoration, runLog);
+      await deployStep(() => runMigration(flow, migration, restoration, runLog));
     }
 
     if (flow.migrationsRequiringScripts.length > 0) {

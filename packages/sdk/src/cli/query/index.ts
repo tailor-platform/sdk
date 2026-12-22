@@ -8,7 +8,7 @@ import { createPrompt } from "@toiroakr/read-multiline";
 import * as path from "pathe";
 import { parse as parseSql, type Statement } from "pgsql-ast-parser";
 import { z } from "zod";
-import { parseOptions } from "#/cli/args/parse-options";
+import { parseOptions, signalOption } from "#/cli/args/parse-options";
 import { loadAuthApplication } from "#/cli/config/auth-applications";
 import { configApplications, requireApplication } from "#/cli/config/config-applications";
 import {
@@ -65,7 +65,7 @@ const queryBaseFields = {
   engine: queryEngineSchema,
   machineUser: z.string().optional(),
   /**
-   * @deprecated since NEXT_RELEASE — leave it out: it only changes which source an error about the profile's pinned machine user names. codemod: none (the option is deleted, with nothing to replace it)
+   * @deprecated since 2.58.0 — leave it out: it only changes which source an error about the profile's pinned machine user names. codemod: none (the option is deleted, with nothing to replace it)
    */
   machineUserSource: z.enum(["option", "env"]).optional(),
   /** TailorDB namespace a SQL query runs in, in place of the one its tables give. */
@@ -107,7 +107,7 @@ const queryOptionsSchema = z
     ...queryBaseFields,
     query: z.string(),
     /** Stops waiting for the query when it aborts; the call then rejects with its reason. A statement the Platform already started keeps running. */
-    signal: z.custom<AbortSignal>((value) => value instanceof AbortSignal).optional(),
+    signal: signalOption(),
   })
   .superRefine(checkEngineOptions);
 
@@ -225,6 +225,7 @@ async function loadOptions(
 
   const accessToken = await loadAccessToken({
     profile: validated.profile,
+    signal,
   });
   const client = await deps.initOperatorClient(accessToken);
   const workspaceId = await loadWorkspaceId({

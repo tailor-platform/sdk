@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import ts from "typescript";
+import { API } from "typescript/sync";
 import { describe, expect, test } from "vitest";
 import { lintFiles } from "./test-helpers/local-rule";
 
@@ -399,7 +399,8 @@ describe(".oxlintrc.json import boundaries", () => {
   });
 
   test("the declaration's aliases map each tsconfig path to its module", () => {
-    const tsconfig = ts.readConfigFile(path.join(packageRoot, "tsconfig.json"), ts.sys.readFile);
+    using api = new API();
+    const tsconfig = api.readConfigFile(path.join(packageRoot, "tsconfig.json"));
     expect(tsconfig.error).toBeUndefined();
     const { compilerOptions } = tsconfig.config as {
       compilerOptions: { paths: Record<string, string[]> };

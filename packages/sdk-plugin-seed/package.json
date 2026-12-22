@@ -1,6 +1,6 @@
 {
   "name": "@tailor-platform/sdk-plugin-seed",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "description": "Tailor CLI plugin providing the `tailor seed` commands (TailorDB and IdP seed data)",
   "license": "MIT",
   "repository": {
@@ -39,9 +39,9 @@
     "publint": "publint --strict"
   },
   "dependencies": {
-    "@lines-db/studio": "0.17.0",
+    "@lines-db/studio": "0.18.0",
     "@politty/zod": "0.10.0",
-    "lines-db": "0.19.6",
+    "lines-db": "0.19.7",
     "open": "11.0.4",
     "pathe": "2.0.3",
     "pkg-types": "2.4.0",
@@ -54,13 +54,14 @@
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.1",
-    "oxlint": "1.97.0",
+    "lucide-react": "1.94.0",
+    "oxlint": "1.98.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "tsdown": "0.23.10",
-    "tsrs": "0.25.0-ts7.1.0-beta",
-    "typescript": "6.0.3",
-    "vite": "8.4.3",
+    "tsdown": "0.23.11",
+    "tsrs": "7.1.0",
+    "typescript": "7.1.2",
+    "vite": "8.4.4",
     "vitest": "5.1.2"
   },
   "peerDependencies": {

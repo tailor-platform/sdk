@@ -2415,7 +2415,7 @@ describe("multi-config deployment orchestration", () => {
       runInputs: {} as never,
       client: mockOperatorClient({}),
       workspaceId: "workspace-id",
-      noSchemaCheck: false,
+      tailorDBPlanInputs: {},
       planTarget: async (params) => {
         started.push(params.target.applications[0]!.name);
         await new Promise<void>((resolve) => {
@@ -2446,7 +2446,7 @@ describe("multi-config deployment orchestration", () => {
       runInputs: {} as never,
       client: mockOperatorClient({}),
       workspaceId: "workspace-id",
-      noSchemaCheck: false,
+      tailorDBPlanInputs: {},
       skip,
       previousDeployments: [previousSupplier, previousBuyer],
       planTarget: async (params) => {

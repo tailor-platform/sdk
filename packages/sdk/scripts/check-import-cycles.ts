@@ -12,17 +12,17 @@
 import { readdirSync, readFileSync, statSync, existsSync } from "node:fs";
 import { dirname, join, normalize, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import ts from "typescript";
+import { API } from "typescript/sync";
 import { extractImportSpecifiers } from "./lib/scan-imports.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const sdkRoot = resolve(here, "..");
 const srcRoot = join(sdkRoot, "src");
-const tsconfig = ts.readConfigFile(join(sdkRoot, "tsconfig.json"), ts.sys.readFile);
+const api = new API();
+const tsconfig = api.readConfigFile(join(sdkRoot, "tsconfig.json"));
+api.close();
 if (tsconfig.error) {
-  console.error(
-    `check-import-cycles: tsconfig.json: ${ts.flattenDiagnosticMessageText(tsconfig.error.messageText, "\n")}`,
-  );
+  console.error(`check-import-cycles: tsconfig.json: ${tsconfig.error.text}`);
   process.exit(1);
 }
 const tsconfigPaths = (

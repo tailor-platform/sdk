@@ -34,7 +34,7 @@ tailor staticwebsite deploy -n my-website -d ./dist -w ws_abc123
 
 **Notes:**
 
-- The deployment process uploads all files from the specified directory
+- The deployment process uploads all files from the specified directory, except the OS metadata files `.DS_Store`, `Thumbs.db`, and `desktop.ini`
 - Files are uploaded with appropriate MIME types based on file extensions
 - Unsupported file types or invalid files will be skipped with warnings
 - The deployment URL is returned after successful deployment

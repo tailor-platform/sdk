@@ -1,6 +1,7 @@
 import { CLIError } from "#/cli/errors/errors";
 import { assertSkippableSteps } from "./migration-workflow";
 import type { OperatorClient } from "#/cli/platform/client";
+import type { MigrationCommandContext } from "#/cli/tailordb/migrate/hints";
 import type { MigrationInProgress, PendingMigration } from "#/cli/tailordb/migrate/types";
 
 /** The deploy option that skips steps, named for `deploy()` and the CLI alike. */
@@ -70,6 +71,8 @@ export interface MigrationSkipStepsCheck {
   pendingMigrations: readonly Pick<PendingMigration, "namespace" | "number" | "scriptForm">[];
   /** Migrations an earlier deploy left in progress, by namespace. */
   inProgressByNamespace: Readonly<Record<string, MigrationInProgress>>;
+  /** Config and workspace selection of the run, kept in the commands its errors suggest. */
+  commandContext: MigrationCommandContext;
 }
 
 /**
@@ -112,6 +115,7 @@ export async function assertMigrationSkipSteps(check: MigrationSkipStepsCheck): 
       order: migration.scriptForm.order,
       inProgress,
       requested: steps,
+      commandContext: check.commandContext,
     });
   }
 }

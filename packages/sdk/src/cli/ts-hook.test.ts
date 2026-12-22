@@ -6,10 +6,6 @@ vi.mock("node:fs", () => ({
   readFileSync: vi.fn().mockReturnValue("const x: number = 1;"),
 }));
 
-vi.mock("amaro", () => ({
-  transformSync: vi.fn().mockReturnValue({ code: "const x = 1;" }),
-}));
-
 describe("loadSync", () => {
   test("strips query string before fileURLToPath to avoid ERR_INVALID_FILE_URL_PATH", () => {
     const nextLoad = vi.fn();

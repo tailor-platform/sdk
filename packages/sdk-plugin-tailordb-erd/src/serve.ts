@@ -10,6 +10,7 @@ import {
   logger,
   arg,
 } from "@tailor-platform/sdk/cli";
+import { startWithDeadline } from "@tailor-platform/shared/child-deadline";
 import { exportFailureMessage } from "@tailor-platform/shared/export-failure";
 import { startServer, type RunningServer } from "@tailor-platform/shared/local-server";
 import { openBrowser } from "@tailor-platform/shared/open-browser";
@@ -25,6 +26,7 @@ import { loadLocalErdSchema, type LocalErdSchemaContext } from "./local-schema";
 import { initErdCommand } from "./utils";
 
 const DEFAULT_ERD_BASE_DIR = ".tailor/erd";
+const FRESH_EXPORT_TIMEOUT_MS = 60_000;
 
 interface WatchOptions {
   configPath?: string;
@@ -41,6 +43,8 @@ interface FreshErdExportOptions {
   outputDir: string;
   /** Stops the export child when it aborts. */
   signal?: AbortSignal;
+  /** Stops the export child and fails the export once it runs this long; 60 seconds by default. */
+  timeoutMs?: number;
 }
 
 interface ErdExportJsonResult {
@@ -220,13 +224,18 @@ function freshErdExportArgs(options: FreshErdExportOptions): string[] {
 }
 
 export async function runFreshErdExport(options: FreshErdExportOptions): Promise<ErdBuildResult[]> {
+  const timeoutMs = options.timeoutMs ?? FRESH_EXPORT_TIMEOUT_MS;
   return await new Promise<ErdBuildResult[]>((resolve, reject) => {
-    const child = spawn(process.execPath, freshErdExportArgs(options), {
-      cwd: process.cwd(),
-      env: process.env,
-      stdio: ["ignore", "pipe", "pipe"],
-      ...(options.signal ? { signal: options.signal } : {}),
-    });
+    const { child, timedOut } = startWithDeadline(
+      (signal) =>
+        spawn(process.execPath, freshErdExportArgs(options), {
+          cwd: process.cwd(),
+          env: process.env,
+          stdio: ["ignore", "pipe", "pipe"],
+          signal,
+        }),
+      { signal: options.signal, timeoutMs },
+    );
     let stdout = "";
     let stderr = "";
     child.stdout.setEncoding("utf8");
@@ -237,8 +246,21 @@ export async function runFreshErdExport(options: FreshErdExportOptions): Promise
     child.stderr.on("data", (chunk: string) => {
       stderr += chunk;
     });
-    child.on("error", reject);
+    let failure: Error | undefined;
+    child.on("error", (error) => {
+      const reason = timedOut()
+        ? new Error(
+            `Fresh ERD export failed: did not finish within ${timeoutMs / 1000} seconds. Check that the config file and every file it imports or lists finish loading.`,
+          )
+        : error;
+      if (child.pid === undefined) reject(reason);
+      else failure = reason;
+    });
     child.on("close", (code, signal) => {
+      if (failure) {
+        reject(failure);
+        return;
+      }
       if (code !== 0) {
         const detail = exportFailureMessage(stderr) ?? signal ?? `exit code ${code}`;
         reject(new Error(`Fresh ERD export failed: ${detail}`));

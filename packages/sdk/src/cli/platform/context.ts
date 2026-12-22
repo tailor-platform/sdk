@@ -3,11 +3,13 @@ import { parseYAML, stringifyYAML, YAMLException } from "confbox/yaml";
 import { lt as semverLt } from "semver";
 import { z } from "zod";
 import {
+  globalArgsApplied,
   type MachineUserInputSource,
   profileUpdateArgs,
   recoveryContextArgs,
 } from "#/cli/args/args";
 import { readStringEnv, resolveProfileName } from "#/cli/args/env-vars";
+import { errorToJson } from "#/cli/errors/error-json";
 import {
   CLIError,
   formatCommandHint,
@@ -15,10 +17,10 @@ import {
   profileNotFoundError,
   toError,
 } from "#/cli/errors/errors";
+import { reportWarning } from "#/cli/errors/warnings";
 import { readPackageJson } from "#/cli/process/package-json";
 import { logger } from "#/cli/ui/logger";
 import { assertDefined } from "#/utils/assert";
-import ml from "#/utils/multiline";
 import {
   defaultPlatformBaseUrl,
   fetchUserInfo,
@@ -41,6 +43,7 @@ import {
   saveKeyringTokens,
   deleteKeyringTokens,
 } from "./token-store";
+import { untilAborted } from "./wait-error";
 import type { CLIErrorCode } from "#/cli/errors/codes";
 
 // Config schemas keep unknown keys so that rewriting a file written by a newer SDK does not drop them.
@@ -143,6 +146,14 @@ export type LoadWorkspaceIdOptions = {
 };
 /** Options for {@link loadAccessToken}. */
 export type LoadAccessTokenOptions = {
+  profile?: string | undefined;
+  /**
+   * Stops the wait for the CLI's config file while another `tailor` command holds it, and the
+   * wait for a stored login token's refresh, which goes on and stores the new token.
+   */
+  signal?: AbortSignal | undefined;
+};
+type ProfileSelectionOptions = {
   profile?: string | undefined;
 };
 type LoadPlatformClientConfigOptions = {
@@ -452,19 +463,33 @@ function formatUnknownError(error: unknown): string {
 }
 
 async function trySaveTokensInKeyring(user: string, tokens: UserTokens): Promise<boolean> {
-  if (!(await isKeyringAvailable())) return false;
+  if (!(await isKeyringAvailable())) {
+    reportWarning(
+      {
+        type: "keyringUnavailable",
+        message: "System keyring is not available. Tokens will be stored in the config file.",
+        suggestion: "Set the TAILOR_PLATFORM_TOKEN environment variable for CI environments.",
+        context: {},
+      },
+      { onceKey: "keyringUnavailable" },
+    );
+    return false;
+  }
   try {
     await saveKeyringTokens(user, tokens);
     return true;
   } catch (error) {
-    logger.warn(
-      `System keyring failed to store credentials. Tokens will be stored in the config file. ${formatUnknownError(error)}`,
+    reportWarning(
+      {
+        type: "keyringStoreFailed",
+        message: `System keyring failed to store credentials. Tokens will be stored in the config file. ${formatUnknownError(error)}`,
+        context: { error: errorToJson(error).error },
+      },
+      { onceKey: "keyringStoreFailed" },
     );
     return false;
   }
 }
-
-let warnedAboutNewerConfig = false;
 
 type WarnIfNewerConfigAvailableConfig = {
   latest_version?: number | undefined;
@@ -472,15 +497,23 @@ type WarnIfNewerConfigAvailableConfig = {
 };
 
 async function warnIfNewerConfigAvailable(config: WarnIfNewerConfigAvailableConfig) {
-  if (!config.latest_min_sdk_version || warnedAboutNewerConfig) return;
+  const latestMinSdkVersion = config.latest_min_sdk_version;
+  if (!latestMinSdkVersion) return;
   const packageJson = await readPackageJson();
   const sdkVersion = packageJson.version ?? "0.0.0";
-  if (semverLt(sdkVersion, config.latest_min_sdk_version)) {
-    warnedAboutNewerConfig = true;
-    logger.warn(ml`
-      A newer config version (${String(config.latest_version)}) is available.
-      Please update your SDK to >= ${config.latest_min_sdk_version}: pnpm update @tailor-platform/sdk
-    `);
+  if (semverLt(sdkVersion, latestMinSdkVersion)) {
+    reportWarning(
+      {
+        type: "newerConfigVersionAvailable",
+        message: `A newer config version (${String(config.latest_version)}) is available.`,
+        suggestion: `Update your SDK to >= ${latestMinSdkVersion}: pnpm update @tailor-platform/sdk`,
+        context: {
+          ...(config.latest_version === undefined ? {} : { latestVersion: config.latest_version }),
+          latestMinSdkVersion,
+        },
+      },
+      { onceKey: "newerConfigVersionAvailable" },
+    );
   }
 }
 
@@ -827,6 +860,7 @@ export async function loadAccessToken(opts?: LoadAccessTokenOptions) {
     user,
     platformConfig: fromProfile,
     profile,
+    signal: opts?.signal,
   });
   if (token.refreshable) {
     registerAccessTokenSource(
@@ -842,7 +876,7 @@ export async function loadAccessToken(opts?: LoadAccessTokenOptions) {
  * @param opts - Profile options
  * @returns Authentication status for the active environment and profile
  */
-export async function loadAuthStatus(opts?: LoadAccessTokenOptions): Promise<AuthStatus> {
+export async function loadAuthStatus(opts?: ProfileSelectionOptions): Promise<AuthStatus> {
   const profile = resolveProfileName(opts?.profile);
   const envToken = readEnvironmentToken();
   if (envToken) {
@@ -921,7 +955,7 @@ export type UserWorkspaceDefaults = {
  * @param opts - Profile options
  * @returns The selected user and entry, or undefined when the profile does not exist
  */
-export function resolveSelectedUserEntry(config: PfConfig, opts?: LoadAccessTokenOptions) {
+export function resolveSelectedUserEntry(config: PfConfig, opts?: ProfileSelectionOptions) {
   const profile = resolveProfileName(opts?.profile);
   const profileEntry = profile ? config.profiles[profile] : undefined;
   if (profile && !profileEntry) return undefined;
@@ -940,7 +974,7 @@ export function resolveSelectedUserEntry(config: PfConfig, opts?: LoadAccessToke
  * @returns The user's defaults, or undefined when none apply
  */
 export async function loadUserWorkspaceDefaults(
-  opts?: LoadAccessTokenOptions,
+  opts?: ProfileSelectionOptions,
 ): Promise<UserWorkspaceDefaults | undefined> {
   if (readEnvironmentToken()) return undefined;
   const config = await readPlatformConfig();
@@ -1247,6 +1281,8 @@ type TokenRequest = {
   profile?: string | undefined;
   /** A token the Platform rejected; a stored token equal to it counts as expired. */
   rejectedToken?: string | undefined;
+  /** Stops the wait for the config file, and the wait for a refresh, which goes on. */
+  signal?: AbortSignal | undefined;
 };
 
 function expiresWithin(expiresAt: number, marginMs: number): boolean {
@@ -1329,8 +1365,8 @@ function replaceContents(target: Record<string, unknown>, source: Record<string,
  * expires, a refresh that fails or would wait for another process falls back to it.
  * @param config - Platform config; replaced in place with the stored config when a refresh was needed
  * @param user - User identifier
- * @param platformConfig - Optional platform connection settings
- * @param profile - Selected profile for login recovery
+ * @param options - Platform connection settings, the profile for login recovery, and the signal
+ *   that stops the waits
  * @returns Latest access token and the canonical user ID it is stored under
  *   (the resolved subject when a legacy email key was migrated during refresh,
  *   otherwise the matching config user)
@@ -1338,11 +1374,17 @@ function replaceContents(target: Record<string, unknown>, source: Record<string,
 export async function fetchLatestToken(
   config: PfConfig,
   user: string,
-  platformConfig?: PlatformClientConfig,
-  profile?: string,
+  options: FetchLatestTokenOptions = {},
 ): Promise<LatestToken> {
-  const latest = await resolveLatestToken({ config, user, platformConfig, profile });
+  const latest = await resolveLatestToken({ config, user, ...options });
   return { accessToken: latest.accessToken, user: latest.user };
+}
+
+/** How {@link fetchLatestToken} finds and waits for the token. */
+export interface FetchLatestTokenOptions {
+  platformConfig?: PlatformClientConfig | undefined;
+  profile?: string | undefined;
+  signal?: AbortSignal | undefined;
 }
 
 function loginFailureFor(profile: string | undefined): LoginFailure {
@@ -1384,21 +1426,36 @@ function trackRefresh<T>(refresh: Promise<T>): Promise<T> {
  * and the saved login stops working.
  *
  * **Beta:** This API may change in future releases.
+ * @param options - The signal that stops the wait; the refreshes go on
  * @returns Resolves once no refresh is running in this thread
  */
-export async function settleCredentialRefreshes(): Promise<void> {
-  while (refreshesInFlight.size > 0) await Promise.all(refreshesInFlight);
+export async function settleCredentialRefreshes(
+  options: SettleCredentialRefreshesOptions = {},
+): Promise<void> {
+  while (refreshesInFlight.size > 0) {
+    await untilAborted(Promise.all(refreshesInFlight), options.signal);
+  }
+}
+
+/**
+ * How {@link settleCredentialRefreshes} waits.
+ *
+ * **Beta:** This API may change in future releases.
+ */
+export interface SettleCredentialRefreshesOptions {
+  /** Stops the wait, rejecting with the signal's reason; the refreshes go on. */
+  signal?: AbortSignal | undefined;
 }
 
 async function resolveLatestToken(request: TokenRequest): Promise<ResolvedToken> {
-  const { config, user, platformConfig, profile, rejectedToken } = request;
+  const { config, user, platformConfig, profile, rejectedToken, signal } = request;
   const loginFailure = loginFailureFor(profile);
   const stored = await readStoredToken(config, user, platformConfig, loginFailure);
   if (!isDueForRefresh(stored, rejectedToken)) return useStoredToken(stored, platformConfig);
 
   const expired = isExpired(stored, rejectedToken);
   try {
-    return await trackRefresh(
+    const refresh = trackRefresh(
       withPlatformConfigLock(
         async () => {
           const latest = await readPlatformConfig();
@@ -1408,9 +1465,10 @@ async function resolveLatestToken(request: TokenRequest): Promise<ResolvedToken>
             replaceContents(config, latest);
           }
         },
-        expired ? undefined : { timeoutMs: EARLY_REFRESH_LOCK_TIMEOUT_MS },
+        { ...(expired ? {} : { timeoutMs: EARLY_REFRESH_LOCK_TIMEOUT_MS }), signal },
       ),
     );
+    return await untilAborted(refresh, signal);
   } catch (error) {
     if (expired || !isConfigLockTimeout(error)) throw error;
     if (isExpired(stored, rejectedToken)) return await resolveLatestToken(request);
@@ -1430,7 +1488,11 @@ async function refreshStoredToken(
   const { userKey: storedUser, configUser: storedConfigUser, entry: userEntry, tokens } = stored;
   if (!tokens.refreshToken) throw tokenExpiredError(loginFailure);
 
+  request.signal?.throwIfAborted();
   const client = initOAuth2Client(platformConfig);
+  // The client keeps a failed lookup, which refreshToken() then reports.
+  await client.getEndpoint("tokenEndpoint").catch(() => undefined);
+  request.signal?.throwIfAborted();
   let resp;
   try {
     resp = await client.refreshToken({
@@ -1497,7 +1559,9 @@ async function refreshStoredToken(
     carryExtraFields: true,
   });
   if (previousEmail && email && previousEmail !== email) {
-    logger.info(`Updated local user email from "${previousEmail}" to "${email}".`);
+    const notice = `Updated local user email from "${previousEmail}" to "${email}".`;
+    if (globalArgsApplied()) logger.info(notice);
+    else logger.debug(notice);
   }
   writePlatformConfig(config);
   rememberPlatformConfigForToken(resp.accessToken, platformConfig);

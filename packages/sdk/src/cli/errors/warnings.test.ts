@@ -3,7 +3,14 @@ import { logger } from "#/cli/ui/logger";
 import { withErrorDiagnostics } from "./error-diagnostics";
 import { errorToJson } from "./error-json";
 import { CLIError } from "./errors";
-import { collectWarnings, recordWarning, reportWarning, resetPrintedWarnings } from "./warnings";
+import {
+  collectWarnings,
+  forwardWarnings,
+  recordWarning,
+  reportWarning,
+  resetPrintedWarnings,
+  type CLIWarning,
+} from "./warnings";
 
 afterEach(() => {
   resetPrintedWarnings();
@@ -222,5 +229,89 @@ describe("collectWarnings", () => {
     }).catch((error: unknown) => error);
 
     expect(errorToJson(rejection).error.context).toBeUndefined();
+  });
+});
+
+describe("warnings attached to an error", () => {
+  const missing = (namespace: string) =>
+    ({
+      type: "idpPermissionMissing",
+      message: `IdP service "${namespace}" has no permission configured.`,
+      context: { namespace },
+    }) as const;
+
+  test("keeps the warnings an earlier call attached to the same error, such as a shared abort reason", async () => {
+    using _warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    const reason = new Error("stop");
+    const fail = (namespace: string) =>
+      collectWarnings(() => {
+        reportWarning(missing(namespace));
+        throw reason;
+      }).catch(() => {});
+
+    await Promise.all([fail("a"), fail("b")]);
+
+    expect(errorToJson(reason).error.context).toEqual({ warnings: [missing("a"), missing("b")] });
+  });
+
+  test("lists a warning a nested call attached once, in the order the warnings came", async () => {
+    using _warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    const failure = new Error("boom");
+
+    await collectWarnings(async () => {
+      reportWarning(missing("outer"));
+      await collectWarnings(() => {
+        reportWarning(missing("inner"));
+        throw failure;
+      });
+    }).catch(() => {});
+
+    expect(errorToJson(failure).error.context).toEqual({
+      warnings: [missing("outer"), missing("inner")],
+    });
+  });
+});
+
+describe("forwardWarnings", () => {
+  const missing = (namespace: string) =>
+    ({
+      type: "idpPermissionMissing",
+      message: `IdP service "${namespace}" has no permission configured.`,
+      context: { namespace },
+    }) as const;
+
+  test("hands the listener each warning when it is recorded, and still records it in the enclosing collectWarnings", async () => {
+    using _warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    const forwarded: CLIWarning[] = [];
+
+    const { warnings } = await collectWarnings(() =>
+      forwardWarnings(
+        (warning) => forwarded.push(warning),
+        async () => {
+          reportWarning(missing("a"));
+          expect(forwarded).toEqual([missing("a")]);
+          recordWarning(missing("b"), { onceKey: "b" });
+          recordWarning(missing("b"), { onceKey: "b" });
+        },
+      ),
+    );
+
+    expect(forwarded).toEqual([missing("a"), missing("b")]);
+    expect(warnings).toEqual([missing("a"), missing("b")]);
+  });
+
+  test("lets an error through unchanged", async () => {
+    const error = new Error("boom");
+
+    await expect(
+      forwardWarnings(
+        () => {},
+        async () => {
+          recordWarning(missing("a"));
+          throw error;
+        },
+      ),
+    ).rejects.toBe(error);
+    expect(errorToJson(error).error).not.toHaveProperty("context");
   });
 });

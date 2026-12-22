@@ -31,6 +31,7 @@ import { mockOperatorClient, withOperatorClientMocks } from "#/cli/test-helpers/
 import { omitUndefined } from "#/utils/omit-undefined";
 import { withMetadataWriteBatch } from "../label";
 import { withDeployProgress } from "../progress";
+import { withDeploySignal } from "../signal";
 import { labelCountRejection } from "../test-helpers/label-count-rejection";
 import {
   detectPendingMigrations,
@@ -52,6 +53,7 @@ import type { MigrationScriptForm } from "#/cli/tailordb/migrate/script-form";
 import type { PendingMigration } from "#/cli/tailordb/migrate/types";
 import type * as LoggerModule from "#/cli/ui/logger";
 import type { DeployProgressEvent } from "../progress-events";
+import type * as MigrationWorkflowModule from "./migration-workflow";
 import type { MigrationRunEvent } from "./migration-workflow";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { MetadataSchema } from "@tailor-platform/tailor-proto/metadata_resource_pb";
@@ -94,16 +96,21 @@ vi.mock("#/cli/tailordb/migrate/bundler", () => ({
 const executeMigrationAsWorkflowMock = vi.fn();
 const executeMigrationStepsAsWorkflowMock = vi.fn();
 const removeMigrationWorkflowResourcesMock = vi.fn();
-vi.mock("./migration-workflow", () => ({
-  executeMigrationAsWorkflow: (...args: unknown[]) => executeMigrationAsWorkflowMock(...args),
-  executeMigrationStepsAsWorkflow: (...args: unknown[]) =>
-    executeMigrationStepsAsWorkflowMock(...args),
-  removeMigrationWorkflowResources: (...args: unknown[]) =>
-    removeMigrationWorkflowResourcesMock(...args),
-  migrationStepRunnerName: (name: string) => `${name}--step`,
-  migrationWorkflowResourceName: (namespace: string, number: number) =>
-    `tailordb-migration--${namespace}--${number}`,
-}));
+vi.mock("./migration-workflow", async (importOriginal) => {
+  const actual = await importOriginal<typeof MigrationWorkflowModule>();
+  return {
+    formatMigrationExecutionsHint: actual.formatMigrationExecutionsHint,
+    keepStepsFromRunningAgainAdvice: actual.keepStepsFromRunningAgainAdvice,
+    executeMigrationAsWorkflow: (...args: unknown[]) => executeMigrationAsWorkflowMock(...args),
+    executeMigrationStepsAsWorkflow: (...args: unknown[]) =>
+      executeMigrationStepsAsWorkflowMock(...args),
+    removeMigrationWorkflowResources: (...args: unknown[]) =>
+      removeMigrationWorkflowResourcesMock(...args),
+    migrationStepRunnerName: (name: string) => `${name}--step`,
+    migrationWorkflowResourceName: (namespace: string, number: number) =>
+      `tailordb-migration--${namespace}--${number}`,
+  };
+});
 
 function createMockMigration(overrides: Partial<PendingMigration> = {}): PendingMigration {
   return {
@@ -1235,6 +1242,8 @@ describe("migration", () => {
 
     interface FailingRunOptions {
       onBeforeStart?: () => Promise<void>;
+      onRemovingLeftovers?: () => void;
+      onExecutionStarted?: (executionId: string) => Promise<void>;
     }
 
     const failBeforeStart = async (options: FailingRunOptions) => {
@@ -1377,7 +1386,7 @@ describe("migration", () => {
       ).rejects.toMatchObject({
         code: "MIGRATION_PARTIALLY_APPLIED",
         suggestion: expect.stringContaining(
-          "tailor tailordb migration resolve --rollback --namespace tailordb",
+          "Fix the failure and deploy again, or run `tailor tailordb migration resolve --rollback --namespace tailordb",
         ),
       });
       expect(reported("migrationNotice")).toEqual([
@@ -1390,6 +1399,36 @@ describe("migration", () => {
             "Could not clear the in-progress record of migration tailordb/0003: [unavailable] unavailable",
         },
       ]);
+    });
+
+    test("asks only to deploy again when the signal stopped the deploy before the run and the record could not be cleared", async () => {
+      const store = createMetadataStore({ failSets: [1] });
+      const migration = createMockMigration({ number: 3, scriptForm: stepsForm });
+      const reason = new Error("stop");
+      executeMigrationStepsAsWorkflowMock.mockImplementationOnce(
+        async (options: FailingRunOptions) => {
+          await options.onBeforeStart?.();
+          throw reason;
+        },
+      );
+
+      const controller = new AbortController();
+      const error = await withDeploySignal(controller.signal, () => {
+        controller.abort(reason);
+        return executeMigrations(
+          { ...createMockContext(), client: store.client },
+          [migration],
+          checkpoints,
+        );
+      }).catch((rejection: unknown) => rejection);
+
+      expect(error).toMatchObject({
+        code: "MIGRATION_PARTIALLY_APPLIED",
+        suggestion: expect.stringContaining(
+          "the next deploy runs every step again. Deploy again, or run",
+        ),
+      });
+      expect((error as { suggestion?: string }).suggestion).not.toMatch(/fix the failure/i);
     });
 
     test("asks to check the record when it can be neither cleared nor read", async () => {
@@ -1447,6 +1486,137 @@ describe("migration", () => {
         logs: "[backfill] boom",
       });
       expect(vi.mocked(logger.error)).not.toHaveBeenCalled();
+    });
+
+    test("asks to wait for a run the deploy lost track of instead of fixing a step", async () => {
+      const migration = createMockMigration({ scriptForm: stepsForm });
+      executeMigrationStepsAsWorkflowMock.mockResolvedValueOnce({
+        success: false,
+        logs: "",
+        error: "Lost track of migration workflow execution 'exec-1': stop",
+        executionId: "exec-1",
+        completedSteps: [],
+        failedSteps: [],
+        stepsMayHaveCommitted: true,
+        runEnded: false,
+      });
+
+      const error = await executeMigrations(stepsContext(), [migration], checkpoints, {
+        tailordb: { number: 1, kind: "steps" },
+      }).catch((rejection: unknown) => rejection);
+
+      expect(error).toMatchObject({ code: "MIGRATION_PARTIALLY_APPLIED" });
+      expect((error as { suggestion?: string }).suggestion).toMatch(
+        /^Run `tailor workflow executions --workflow-name tailordb-migration--tailordb--0001[^`]*` until its execution has finished, then deploy again; steps that already completed do not run again/,
+      );
+    });
+
+    const stopReason = new Error("stop");
+    test.each([
+      {
+        ended: "the signal's reason",
+        thrown: stopReason,
+        suggestion:
+          /^This deploy stopped before running the steps\. Deploy again to run them; steps that already completed do not run again/,
+      },
+      {
+        ended: "another error",
+        thrown: new Error("boom"),
+        suggestion: /^Fix the failing step in migrate\.ts and deploy again; /,
+      },
+    ])(
+      "advises by what ended a deploy whose signal aborted before it ran an earlier deploy's steps: $ended",
+      async ({ thrown, suggestion }) => {
+        const migration = createMockMigration({ scriptForm: stepsForm });
+        executeMigrationStepsAsWorkflowMock.mockRejectedValueOnce(thrown);
+
+        const controller = new AbortController();
+        const error = await withDeploySignal(controller.signal, () => {
+          controller.abort(stopReason);
+          return executeMigrations(stepsContext(), [migration], checkpoints, {
+            tailordb: { number: 1, kind: "steps" },
+          });
+        }).catch((rejection: unknown) => rejection);
+
+        expect(error).toMatchObject({ code: "MIGRATION_PARTIALLY_APPLIED", cause: thrown });
+        expect((error as { suggestion?: string }).suggestion).toMatch(suggestion);
+      },
+    );
+
+    const earlierRunRemoved =
+      "This deploy stopped after it removed what was left of the migration's earlier run and before it started a new one, so the next deploy runs every step again, including any that already succeeded, and cannot skip any. " +
+      "To keep a step that is not safe to run twice from running again, apply what the steps that have not completed do yourself (for example with `tailor query --engine sql`), " +
+      "then run `tailor tailordb migration resolve --complete --namespace tailordb";
+    test.each([
+      { ended: "the signal's reason", aborts: true, thrown: stopReason, lead: "" },
+      { ended: "another error", aborts: false, thrown: new Error("boom"), lead: "" },
+      {
+        ended: "an error with its own suggestion",
+        aborts: false,
+        thrown: CLIError({ code: "RPC_UNAVAILABLE", message: "down", suggestion: "Retry later." }),
+        lead: "Retry later. ",
+      },
+    ])(
+      "says that the earlier run is gone when the deploy stopped after it began replacing it: $ended",
+      async ({ aborts, thrown, lead }) => {
+        const migration = createMockMigration({ scriptForm: stepsForm });
+        executeMigrationStepsAsWorkflowMock.mockImplementationOnce(
+          async (options: FailingRunOptions) => {
+            await options.onBeforeStart?.();
+            options.onRemovingLeftovers?.();
+            throw thrown;
+          },
+        );
+
+        const controller = new AbortController();
+        const error = await withDeploySignal(controller.signal, () => {
+          if (aborts) controller.abort(stopReason);
+          return executeMigrations(stepsContext(), [migration], checkpoints, {
+            tailordb: { number: 1, kind: "steps" },
+          });
+        }).catch((rejection: unknown) => rejection);
+
+        expect(error).toMatchObject({
+          code: "MIGRATION_PARTIALLY_APPLIED",
+          message: `Migration tailordb/0001 failed after some steps may have completed: ${thrown.message}`,
+          cause: thrown,
+        });
+        const { suggestion } = error as { suggestion: string };
+        expect(suggestion.slice(0, lead.length + earlierRunRemoved.length)).toBe(
+          `${lead}${earlierRunRemoved}`,
+        );
+      },
+    );
+
+    test.each([
+      {
+        failed: "after its new run started",
+        failing: async (options: FailingRunOptions) => {
+          await options.onBeforeStart?.();
+          options.onRemovingLeftovers?.();
+          await options.onExecutionStarted?.("exec-new");
+          throw new Error("boom");
+        },
+      },
+      {
+        failed: "before it began removing the earlier run",
+        failing: async (options: FailingRunOptions) => {
+          await options.onBeforeStart?.();
+          throw new Error("boom");
+        },
+      },
+    ])("keeps the usual advice for a deploy that failed $failed", async ({ failing }) => {
+      const migration = createMockMigration({ scriptForm: stepsForm });
+      executeMigrationStepsAsWorkflowMock.mockImplementationOnce(failing);
+
+      const error = await executeMigrations(stepsContext(), [migration], checkpoints, {
+        tailordb: { number: 1, kind: "steps" },
+      }).catch((rejection: unknown) => rejection);
+
+      expect(error).toMatchObject({ code: "MIGRATION_PARTIALLY_APPLIED" });
+      expect((error as { suggestion?: string }).suggestion).toMatch(
+        /^Fix the failing step in migrate\.ts and deploy again; /,
+      );
     });
 
     test("qualifies the resume advice of a step failure with what runs every step again", async () => {
@@ -2638,14 +2808,14 @@ describe("migration", () => {
         executeMigrationStepsAsWorkflowMock.mockImplementationOnce(
           async (options: {
             onRunEvent: (event: MigrationRunEvent) => void;
-            onProgress: (completed: number, total: number) => void;
+            onStepsCompleted: (completed: number, total: number) => void;
           }) => {
             clock = 1_000;
             options.onRunEvent({ type: "waiting", at: clock });
             clock = 16_000;
             options.onRunEvent({ type: "running", at: clock });
             clock = 21_000;
-            options.onProgress(0, 1);
+            options.onStepsCompleted(0, 1);
             return {
               success: true,
               logs: "",

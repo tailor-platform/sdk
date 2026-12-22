@@ -134,15 +134,23 @@ describe("errorToJson", () => {
     });
   });
 
-  test("preserves Connect RPC error codes for automation", () => {
-    expect(errorToJson(new ConnectError("permission denied", Code.PermissionDenied))).toEqual({
-      error: {
-        code: "RPC_PERMISSION_DENIED",
-        message: expect.stringContaining("permission denied"),
-        suggestion: expect.stringContaining("workspace role and token permissions"),
-      },
-    });
-  });
+  test.each([
+    { code: Code.PermissionDenied, errorCode: "RPC_PERMISSION_DENIED", remedy: "workspace role" },
+    { code: Code.Unauthenticated, errorCode: "RPC_UNAUTHENTICATED", remedy: "tailor login" },
+  ])(
+    "preserves the Connect RPC error code $errorCode, with a suggestion that names the profile option beside its flag",
+    ({ code, errorCode, remedy }) => {
+      expect(errorToJson(new ConnectError("denied", code))).toEqual({
+        error: {
+          code: errorCode,
+          message: expect.stringContaining("denied"),
+          suggestion: expect.stringMatching(
+            new RegExp(`same profile \\(\`profile\` / \`--profile\`\\)[\\s\\S]*${remedy}`),
+          ),
+        },
+      });
+    },
+  );
 
   test("uses Windows-compatible quoting for human next commands on Windows", () => {
     using _platform = vi.spyOn(process, "platform", "get").mockReturnValue("win32");

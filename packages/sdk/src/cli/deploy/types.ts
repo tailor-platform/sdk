@@ -19,7 +19,26 @@ export interface TailorDBMigrationTestBaseline {
 
 export type TailorDBMigrationTestSnapshots = ReadonlyMap<string, NormalizedSchemaSnapshot>;
 
-export interface PlanContext {
+/** What only `tailordb migration test` gives a deploy. */
+export interface MigrationTestPlanInputs {
+  /** Migration each namespace's data is loaded at. Only the baseline deploy has it, and that deploy runs no migration. */
+  migrationTestBaselines?: ReadonlyMap<string, TailorDBMigrationTestBaseline> | undefined;
+  /** Schema snapshots to deploy in place of the local tables. */
+  migrationTestSnapshots?: TailorDBMigrationTestSnapshots | undefined;
+  /** Machine user that runs migration scripts in place of the configured one. */
+  migrationMachineUserOverride?: string | undefined;
+}
+
+/** Deploy inputs that `planTailorDB` reads and no other planner does. */
+export interface TailorDBPlanInputs extends MigrationTestPlanInputs {
+  noSchemaCheck?: boolean | undefined;
+  /** Steps of an in-progress multi-step migration to skip, keyed by namespace. */
+  migrationSkipSteps?: ReadonlyMap<string, readonly string[]> | undefined;
+  /** Profile of this deploy, kept in the migration commands it suggests. */
+  migrationRecoveryProfile?: string | undefined;
+}
+
+export interface PlanContext extends TailorDBPlanInputs {
   client: OperatorClient;
   workspaceId: string;
   /** Services the config defines. */
@@ -32,11 +51,6 @@ export interface PlanContext {
   config: Readonly<ServiceSettings>;
   /** `env` values each service uses in place of the root values; absent when the plan has none, as in `remove`. */
   envOverrides?: EnvOverrides | undefined;
-  noSchemaCheck?: boolean | undefined;
-  /** Steps of an in-progress multi-step migration to skip, keyed by namespace. */
-  migrationSkipSteps?: ReadonlyMap<string, readonly string[]> | undefined;
-  /** Profile of this deploy, kept in the migration commands it suggests. */
-  migrationRecoveryProfile?: string | undefined;
   forceApplyAll?: boolean | undefined;
   /**
    * Set of IdP names that have at least one executor with an idpUser trigger.
@@ -76,14 +90,4 @@ export interface PlanContext {
    * is at stake rather than on the application.
    */
   dependentApps?: DependentAppsByResource | undefined;
-  /**
-   * Baseline snapshots used internally by `tailordb migration test`. Consumed
-   * by TailorDB planning only; other plan modules receive an `application`
-   * already adjusted for the migration test deploy by the deploy pipeline.
-   */
-  migrationTestBaselines?: ReadonlyMap<string, TailorDBMigrationTestBaseline> | undefined;
-  /** Committed schema snapshots used internally by `tailordb migration test`. Consumed by TailorDB planning only. */
-  migrationTestSnapshots?: TailorDBMigrationTestSnapshots | undefined;
-  /** Machine user that runs migration scripts in place of the configured one, given by `tailordb migration test`. Consumed by TailorDB planning only. */
-  migrationMachineUserOverride?: string | undefined;
 }

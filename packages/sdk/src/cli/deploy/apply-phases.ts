@@ -1,7 +1,6 @@
 import { errorToJson } from "#/cli/errors/error-json";
 import { reportWarning } from "#/cli/errors/warnings";
 import { withSpan } from "#/cli/telemetry/index";
-import { logger } from "#/cli/ui/logger";
 import { applyAIGateway, type planAIGateway } from "./aigateway";
 import {
   applicationLabelLimitError,
@@ -18,10 +17,11 @@ import { applyIdP, type planIdP } from "./idp";
 import {
   type DeployOwner,
   type DroppedOnAppLabels,
+  MAKE_ROOM_FOR_LABELS,
   onAppLabelledResourceOf,
   withMetadataWriteBatch,
 } from "./label";
-import { MANAGED_RESOURCE_LABELS, type ManagedResourceType } from "./managed-resource-type";
+import { MANAGED_RESOURCE_LABELS } from "./managed-resource-type";
 import { applyPipeline, type planPipeline } from "./resolver";
 import { applySecretManager, type planSecretManager } from "./secret-manager";
 import { applyStaticWebsite, type planStaticWebsite } from "./staticwebsite";
@@ -171,14 +171,12 @@ export async function preflightAllTailorDB(
  * `deployInternal` when `env` still holds an unresolved placeholder -- runs.
  * @param client - Operator client instance
  * @param deployments - Planned deployments to apply
- * @returns The `sdk-on-app-*` labels left off resources the Platform had no room on
  */
 export async function applyPrerequisiteResources(
   client: OperatorClient,
   deployments: ReadonlyArray<PlannedDeployment>,
-): Promise<{ droppedOnAppLabels: OnAppLabelsDropped[] }> {
+): Promise<void> {
   const step = makeStep(deployments);
-  const droppedOnAppLabels: OnAppLabelsDropped[] = [];
   await withMetadataWriteBatch(
     client,
     async (applyClient) => {
@@ -198,26 +196,19 @@ export async function applyPrerequisiteResources(
         );
       });
     },
-    recordDroppedOnAppLabels(droppedOnAppLabels),
+    reportDroppedOnAppLabels,
   );
-  return { droppedOnAppLabels };
 }
 
-/** A resource the Platform had no room on for the `sdk-on-app-*` labels of these applications. */
-export type OnAppLabelsDropped = {
-  resourceType: ManagedResourceType;
-  name: string;
-  applications: string[];
-};
-
-function recordDroppedOnAppLabels(dropped: OnAppLabelsDropped[]) {
-  return ({ trn, applications }: DroppedOnAppLabels) => {
-    const { resourceType, name } = onAppLabelledResourceOf(trn);
-    dropped.push({ resourceType, name, applications });
-    logger.warn(
-      `${MANAGED_RESOURCE_LABELS[resourceType]} "${name}" has no room for more labels, so it is not labelled for these applications: ${applications.join(", ")}. Remove labels that tailor does not set from it to make room.`,
-    );
-  };
+function reportDroppedOnAppLabels(dropped: DroppedOnAppLabels): void {
+  const { applications } = dropped;
+  const { resourceType, name } = onAppLabelledResourceOf(dropped.trn);
+  reportWarning({
+    type: "onAppLabelsDropped",
+    message: `${MANAGED_RESOURCE_LABELS[resourceType]} "${name}" has no room for more labels, so it is not labelled for these applications: ${applications.join(", ")}.`,
+    suggestion: MAKE_ROOM_FOR_LABELS,
+    context: { resourceType, name, applications },
+  });
 }
 
 type HeldMaintenanceMode = {
@@ -278,8 +269,6 @@ export type RemainingApplyResult = {
   maintenance: TailorDBMaintenance[];
   /** Applications whose labels the platform rejected for their count. */
   labelRejections: ApplicationLabelRejection[];
-  /** `sdk-on-app-*` labels left off resources the Platform had no room on. */
-  droppedOnAppLabels: OnAppLabelsDropped[];
 };
 
 /**
@@ -294,13 +283,11 @@ export async function applyRemainingResources(
 ): Promise<RemainingApplyResult> {
   const held: HeldMaintenanceMode[] = [];
   const labelRejections: ApplicationLabelRejection[] = [];
-  const droppedOnAppLabels: OnAppLabelsDropped[] = [];
   let maintenance: TailorDBMaintenance[];
   try {
     maintenance = await applyRemainingResourcesHoldingMaintenanceMode(client, deployments, {
       held,
       labelRejections,
-      droppedOnAppLabels,
     });
   } catch (error) {
     await releaseMaintenanceModes(client, held, true);
@@ -315,7 +302,6 @@ export async function applyRemainingResources(
       (a, b) => (order.get(a.application) ?? 0) - (order.get(b.application) ?? 0),
     ),
     labelRejections,
-    droppedOnAppLabels,
   };
 }
 
@@ -330,7 +316,6 @@ function maintenanceOf(
 type RemainingApplyOutcomes = {
   held: HeldMaintenanceMode[];
   labelRejections: ApplicationLabelRejection[];
-  droppedOnAppLabels: OnAppLabelsDropped[];
 };
 
 async function applyRemainingResourcesHoldingMaintenanceMode(
@@ -338,7 +323,7 @@ async function applyRemainingResourcesHoldingMaintenanceMode(
   deployments: ReadonlyArray<PlannedDeployment>,
   outcomes: RemainingApplyOutcomes,
 ): Promise<TailorDBMaintenance[]> {
-  const { held, labelRejections, droppedOnAppLabels } = outcomes;
+  const { held, labelRejections } = outcomes;
   const step = makeStep(deployments);
   const maintenance: TailorDBMaintenance[] = [];
 
@@ -397,7 +382,7 @@ async function applyRemainingResourcesHoldingMaintenanceMode(
         );
       });
     },
-    recordDroppedOnAppLabels(droppedOnAppLabels),
+    reportDroppedOnAppLabels,
   );
 
   for (const { kinds, inSpan } of DELETION_WINDOWS) {

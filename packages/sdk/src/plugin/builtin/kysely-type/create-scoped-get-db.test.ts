@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
-import ts from "typescript";
+import { flattenDiagnosticMessage } from "typescript/sync";
 import { describe, expect, test } from "vitest";
 import { db } from "#/configure/services/tailordb/schema";
 import { parseTypes } from "#/parser/service/tailordb/index";
@@ -42,8 +42,8 @@ async function diagnosticsFor(usage: string): Promise<string[]> {
   return typeCheckDiagnostics([fileName], {
     paths: { "@tailor-platform/sdk/kysely": [join(SDK_ROOT, "src", "kysely", "index.ts")] },
   })
-    .filter((diagnostic) => diagnostic.file?.fileName === fileName)
-    .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, " "));
+    .filter((diagnostic) => diagnostic.fileName === fileName)
+    .map((diagnostic) => flattenDiagnosticMessage(diagnostic, " "));
 }
 
 // Each case compiles the generated module through the TypeScript API, which takes seconds under load.

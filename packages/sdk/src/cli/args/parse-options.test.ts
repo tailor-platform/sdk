@@ -1,6 +1,6 @@
 import { describe, expect, expectTypeOf, test } from "vitest";
 import { z } from "zod";
-import { formatIssues, parseOptions } from "./parse-options";
+import { formatIssues, parseOptions, signalOption, uuidOption } from "./parse-options";
 
 describe("parseOptions", () => {
   test("returns the transformed schema output", () => {
@@ -44,5 +44,28 @@ describe("parseOptions", () => {
 describe("formatIssues", () => {
   test("falls back to a generic message when there are no issues", () => {
     expect(formatIssues([])).toBe("Invalid options");
+  });
+});
+
+describe("uuidOption", () => {
+  test("rejects a value that is not a UUID, naming the option beside its flag", () => {
+    const schema = z.strictObject({ folderId: uuidOption("folderId", "folder-id") });
+
+    expect(() => parseOptions(schema, { folderId: "folder" })).toThrow(
+      /^`folderId` \/ `--folder-id` must be a valid UUID$/,
+    );
+    expect(parseOptions(schema, { folderId: "12345678-1234-4abc-8def-123456789012" })).toEqual({
+      folderId: "12345678-1234-4abc-8def-123456789012",
+    });
+  });
+});
+
+describe("signalOption", () => {
+  test("rejects a value that is not an AbortSignal, naming the option", () => {
+    const schema = z.strictObject({ signal: signalOption() });
+
+    expect(() => parseOptions(schema, { signal: {} as AbortSignal })).toThrow(
+      /^`signal` must be an AbortSignal$/,
+    );
   });
 });

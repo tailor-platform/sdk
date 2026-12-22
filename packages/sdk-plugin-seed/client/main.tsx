@@ -6,7 +6,6 @@ import {
   StudioNewRecordDialog,
   StudioNotifications,
   StudioProvider,
-  StudioReloadButton,
   StudioRowCount,
   StudioRowFilter,
   StudioRowForm,
@@ -27,6 +26,7 @@ import {
   followHostTheme,
   studioThemeCss,
 } from "@tailor-platform/shared/studio-theme";
+import { RotateCw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
@@ -55,8 +55,27 @@ type ApplyPhase =
   | { name: "running"; pinned: SeedApplyTarget }
   | { name: "done"; result: SeedApplyResponse | { message: string } };
 
+const RELOAD_LABEL = "Reload from the files";
+
 function HeaderReload({ slot }: { slot: HTMLElement | null }) {
-  return slot && createPortal(<StudioReloadButton className="studio-button icon-button" />, slot);
+  const { reload } = useStudioActions();
+  const access = useStudioState().capabilities.reload;
+  return (
+    slot &&
+    createPortal(
+      <button
+        type="button"
+        className="studio-button icon-button"
+        aria-label={RELOAD_LABEL}
+        title={access.allowed ? RELOAD_LABEL : access.reason}
+        disabled={!access.allowed}
+        onClick={() => void reload()}
+      >
+        <RotateCw />
+      </button>,
+      slot,
+    )
+  );
 }
 
 function ApplyControl({

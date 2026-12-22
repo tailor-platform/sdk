@@ -5,6 +5,7 @@ import { defineAppCommand } from "#/cli/args/command";
 import { assertWritable } from "#/cli/args/readonly-guard";
 import { CLIError } from "#/cli/errors/errors";
 import { type CLIWarning, withCollectedWarnings } from "#/cli/errors/warnings";
+import { withCallSignal } from "#/cli/platform/call-signal";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { logger } from "#/cli/ui/logger";
@@ -25,6 +26,11 @@ export interface ResyncIdPClientSecretOptions {
    * be the vault `tailor deploy` creates for the client.
    */
   vaultName?: string | undefined;
+  /**
+   * Stops the call before it writes the secret to the vault, rejecting with the signal's reason;
+   * once that request is sent, the call finishes.
+   */
+  signal?: AbortSignal | undefined;
 }
 
 export interface ResyncedIdPClientSecret {
@@ -75,57 +81,60 @@ async function resync(
   options: ResyncIdPClientSecretOptions,
   hooks: ResyncHooks = {},
 ): Promise<ResyncedIdPClientSecret> {
-  return withCollectedWarnings(async () => {
-    const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
-      profile: options.profile,
-      workspaceId: options.workspaceId,
-    });
-    const target = await resolveIdPClientTarget(options.name, options.configPath);
-    const qualified = `${target.namespaceName}/${target.name}`;
-
-    await assertVaultNotShared({ client, workspaceId, target });
-    const syncVault = await resolveVaultSync({
-      client,
-      workspaceId,
-      target,
-      vaultName: options.vaultName,
-      retry: hooks.retry?.({ workspaceId, qualified }),
-    });
-
-    let clientSecret: string;
-    try {
-      const { client: idpClient } = await client.getIdPClient({
-        workspaceId,
-        namespaceName: target.namespaceName,
-        name: target.name,
+  return withCollectedWarnings(() =>
+    withCallSignal(options.signal, async (call) => {
+      const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
+        profile: options.profile,
+        workspaceId: options.workspaceId,
+        call,
       });
-      clientSecret = assertDefined(idpClient, "client missing in response").clientSecret;
-      logger.registerSecret(clientSecret);
-    } catch (error) {
-      if (error instanceof ConnectError && error.code === Code.NotFound) {
+      const target = await resolveIdPClientTarget(options.name, options.configPath);
+      const qualified = `${target.namespaceName}/${target.name}`;
+
+      await assertVaultNotShared({ client, workspaceId, target });
+      const syncVault = await resolveVaultSync({
+        client,
+        workspaceId,
+        target,
+        vaultName: options.vaultName,
+        retry: hooks.retry?.({ workspaceId, qualified }),
+      });
+
+      let clientSecret: string;
+      try {
+        const { client: idpClient } = await client.getIdPClient({
+          workspaceId,
+          namespaceName: target.namespaceName,
+          name: target.name,
+        });
+        clientSecret = assertDefined(idpClient, "client missing in response").clientSecret;
+        logger.registerSecret(clientSecret);
+      } catch (error) {
+        if (error instanceof ConnectError && error.code === Code.NotFound) {
+          throw CLIError({
+            code: "IDP_CLIENT_NOT_FOUND",
+            message: `IdP client "${qualified}" not found.`,
+            context: { idpNamespace: target.namespaceName, idpClient: target.name },
+            cause: error,
+          });
+        }
+        throw error;
+      }
+
+      const { vault } = syncVault
+        ? await writeClientSecretToVault({ client, workspaceId, target, clientSecret })
+        : { vault: "no-vault" };
+      if (vault === "no-vault") {
         throw CLIError({
-          code: "IDP_CLIENT_NOT_FOUND",
-          message: `IdP client "${qualified}" not found.`,
+          code: "IDP_CLIENT_VAULT_NOT_FOUND",
+          message: `IdP client "${qualified}" has no vault created by tailor deploy.`,
+          details: "Only IdP clients deployed by tailor deploy have a vault to resync.",
           context: { idpNamespace: target.namespaceName, idpClient: target.name },
-          cause: error,
         });
       }
-      throw error;
-    }
-
-    const { vault } = syncVault
-      ? await writeClientSecretToVault({ client, workspaceId, target, clientSecret })
-      : { vault: "no-vault" };
-    if (vault === "no-vault") {
-      throw CLIError({
-        code: "IDP_CLIENT_VAULT_NOT_FOUND",
-        message: `IdP client "${qualified}" has no vault created by tailor deploy.`,
-        details: "Only IdP clients deployed by tailor deploy have a vault to resync.",
-        context: { idpNamespace: target.namespaceName, idpClient: target.name },
-      });
-    }
-    return { workspaceId, idpNamespace: target.namespaceName, name: target.name };
-  });
+      return { workspaceId, idpNamespace: target.namespaceName, name: target.name };
+    }),
+  );
 }
 
 export const resyncSecretCommand = defineAppCommand({

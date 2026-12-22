@@ -5,18 +5,22 @@
  */
 
 import * as fs from "node:fs/promises";
+import { configOf } from "#/cli/config/config-file";
+import { effectiveDateDefault } from "#/cli/services/tailordb/date-default";
 import {
   DECIMAL_MIGRATION_FILE_VERSION,
   SCHEMA_SNAPSHOT_VERSION,
 } from "#/cli/tailordb/migrate/diff-calculator";
 import { buildPreMigrationSnapshot } from "#/cli/tailordb/migrate/pre-migration-schema";
 import { getMigrationFilePath } from "#/cli/tailordb/migrate/snapshot";
+import { resolveKyselyColumnTypes } from "#/plugin/builtin/kysely-type/index";
 import {
   dropUnresolvableReferences,
   generatePgliteSchemaModule,
   type DDLTableConfig,
 } from "#/utils/tailordb-ddl";
 import { writeDbTypesFile } from "./db-types-generator";
+import type { LoadedConfigFile } from "#/cli/config/config-loader";
 import type { MigrationDiff } from "#/cli/tailordb/migrate/diff-calculator";
 import type { ExpandContractPlan } from "#/cli/tailordb/migrate/expand-contract";
 import type { SchemaSnapshot, TailorDBSnapshotType } from "#/cli/tailordb/migrate/snapshot-types";
@@ -85,7 +89,7 @@ export async function writePgliteSchemaFile(
 }
 
 /** Inputs for {@link writeMigrationTypeFiles}. */
-export interface WriteMigrationTypeFilesOptions extends ColumnTypeOptions {
+export interface WriteMigrationTypeFilesOptions {
   /** Schema before the migration */
   previousSnapshot: SchemaSnapshot;
   /** The migration's diff */
@@ -94,8 +98,7 @@ export interface WriteMigrationTypeFilesOptions extends ColumnTypeOptions {
   migrationNumber: number;
   /** Field changes carried through temporary fields */
   expandPlans?: readonly ExpandContractPlan[] | undefined;
-  /** Representation applied to `t` date fields that omit `as`; recorded in `diff.json`. */
-  dateDefault?: EffectiveDateDefault | undefined;
+  modes: MigrationRuntimeModes;
 }
 
 /** Outcome of writing `db.pglite.ts`: the path, or why it was skipped. */
@@ -141,14 +144,28 @@ export async function tryWritePgliteSchemaFile(
   }
 }
 
+/** The runtime modes a migration script runs with, recorded in its `diff.json`. */
+export interface MigrationRuntimeModes extends ColumnTypeOptions {
+  /** Representation applied to `t` date fields that omit `as`. */
+  dateDefault?: EffectiveDateDefault | undefined;
+}
+
+/**
+ * The runtime modes a project's config selects for the migration scripts it generates.
+ * @param loaded - The project's loaded config file
+ * @returns The modes to record in `diff.json`
+ */
+export function resolveMigrationRuntimeModes(loaded: LoadedConfigFile): MigrationRuntimeModes {
+  return {
+    ...resolveKyselyColumnTypes(loaded.plugins),
+    dateDefault: effectiveDateDefault(configOf(loaded)),
+  };
+}
+
 // Pins the runtime modes the script was written against, so a later config
 // change does not alter a migration that a new workspace has yet to run.
-async function recordRuntimeModes(
-  diffPath: string,
-  columnTypes: ColumnTypeOptions,
-  dateDefault: EffectiveDateDefault,
-): Promise<void> {
-  const { temporal = false, decimal = false } = columnTypes;
+async function recordRuntimeModes(diffPath: string, modes: MigrationRuntimeModes): Promise<void> {
+  const { temporal = false, decimal = false, dateDefault = "legacy" } = modes;
   const raw = JSON.parse(await fs.readFile(diffPath, "utf-8")) as Record<string, unknown>;
   let changed = false;
   if (temporal) {
@@ -203,9 +220,7 @@ export async function writeMigrationTypeFiles(
     migrationsDir,
     migrationNumber,
     expandPlans = [],
-    temporal = false,
-    decimal = false,
-    dateDefault = "legacy",
+    modes,
   } = options;
   const dbTypesPath = await writeDbTypesFile(
     previousSnapshot,
@@ -213,13 +228,9 @@ export async function writeMigrationTypeFiles(
     migrationNumber,
     diff,
     expandPlans,
-    { temporal, decimal },
+    modes,
   );
-  await recordRuntimeModes(
-    getMigrationFilePath(migrationsDir, migrationNumber, "diff"),
-    { temporal, decimal },
-    dateDefault,
-  );
+  await recordRuntimeModes(getMigrationFilePath(migrationsDir, migrationNumber, "diff"), modes);
   return {
     dbTypesPath,
     ...(await tryWritePgliteSchemaFile(previousSnapshot, diff, migrationsDir, migrationNumber)),

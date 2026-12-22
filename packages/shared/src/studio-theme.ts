@@ -225,6 +225,9 @@ body {
   cursor: pointer;
   white-space: nowrap;
 }
+.studio-button[hidden] {
+  display: none;
+}
 .studio-button:hover {
   background: var(--studio-sunk);
 }

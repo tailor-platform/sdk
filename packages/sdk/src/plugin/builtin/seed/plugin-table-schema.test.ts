@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import { pathToFileURL } from "node:url";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
-import ts from "typescript";
+import { flattenDiagnosticMessage } from "typescript/sync";
 import { aroundEach, beforeEach, describe, expect, test } from "vitest";
 import { _clearCacheForTesting } from "#/plugin/get-generated-table";
 import { typeCheckDiagnostics } from "#/utils/test-helpers/type-check";
@@ -209,8 +209,8 @@ function diagnosticsOf(schemaSource: string): string[] {
       ],
     },
   })
-    .filter((diagnostic) => diagnostic.file?.fileName.startsWith(dir))
-    .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, " "));
+    .filter((diagnostic) => diagnostic.fileName?.startsWith(dir))
+    .map((diagnostic) => flattenDiagnosticMessage(diagnostic, " "));
 }
 
 // Each case compiles the generated module through the TypeScript API, which takes seconds under load.

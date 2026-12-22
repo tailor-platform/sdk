@@ -1,8 +1,16 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { describe, test, expect, vi } from "vitest";
 import { mockOperatorClient, type OperatorClientMocks } from "#/cli/test-helpers/operator-client";
+import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { logger } from "#/cli/ui/logger";
-import { applyIdP, type planIdP } from "./idp";
+import { applyIdP, idpClientSecretName, idpClientVaultName, planIdP } from "./idp";
+import { applicationOwner } from "./label";
+import type { Application } from "#/cli/services/application";
+import type { PlanContext } from "./types";
+
+vi.mock(import("#/cli/process/package-json"), () => ({
+  readPackageJson: async () => ({ version: "1.0.0" }),
+}));
 
 describe("applyIdP phase separation", () => {
   function createMockClientWithSpies() {
@@ -126,6 +134,19 @@ describe("applyIdP phase separation", () => {
     await expect(applyIdP(client, createMockPlanResult(), "delete-resources")).rejects.toThrow(
       "denied",
     );
+  });
+
+  test("delete-resources phase keeps a client whose vault could not be deleted", async () => {
+    const client = createMockClientWithSpies();
+    client.deleteSecretManagerVault.mockRejectedValue(
+      new ConnectError("denied", Code.PermissionDenied),
+    );
+
+    await expect(applyIdP(client, createMockPlanResult(), "delete-resources")).rejects.toThrow(
+      "denied",
+    );
+
+    expect(client.deleteIdPClient).not.toHaveBeenCalled();
   });
 });
 
@@ -301,6 +322,7 @@ describe("applyIdP client updates forced by the SDK version", () => {
 
   interface CreateClientOptions {
     vaultExists: boolean;
+    secretExists?: boolean;
   }
 
   function createClient(opts: CreateClientOptions) {
@@ -308,6 +330,10 @@ describe("applyIdP client updates forced by the SDK version", () => {
       getIdPClient: { client: { clientSecret: "secret-from-get" } },
       getSecretManagerVault: async () =>
         opts.vaultExists ? {} : Promise.reject(new ConnectError("not found", Code.NotFound)),
+      listSecretManagerSecrets: {
+        secrets: opts.secretExists ? [{ name: "client-secret-test-idp-test-client" }] : [],
+        nextPageToken: "",
+      },
       createSecretManagerVault: {},
       createSecretManagerSecret: {},
     });
@@ -352,13 +378,180 @@ describe("applyIdP client updates forced by the SDK version", () => {
     await expect(applyIdP(client, createPlanResult(), "create-update")).rejects.toThrow(message);
   });
 
-  test("does not call getIdPClient or create anything when the vault already exists", async () => {
-    const client = createClient({ vaultExists: true });
+  test("does not call getIdPClient or create anything when the vault already holds the secret", async () => {
+    const client = createClient({ vaultExists: true, secretExists: true });
 
     await applyIdP(client, createPlanResult(), "create-update");
 
     expect(client.getIdPClient).not.toHaveBeenCalled();
     expect(client.createSecretManagerVault).not.toHaveBeenCalled();
     expect(client.createSecretManagerSecret).not.toHaveBeenCalled();
+  });
+
+  test("creates only the secret when the vault exists without it", async () => {
+    const client = createClient({ vaultExists: true, secretExists: false });
+
+    await applyIdP(client, createPlanResult(), "create-update");
+
+    expect(client.createSecretManagerVault).not.toHaveBeenCalled();
+    expect(client.createSecretManagerSecret).toHaveBeenCalledWith({
+      workspaceId: "test-workspace",
+      secretmanagerVaultName: "idp-test-idp-test-client",
+      secretmanagerSecretName: "client-secret-test-idp-test-client",
+      secretmanagerSecretValue: "secret-from-get",
+    });
+  });
+});
+
+describe("IdP client vault after a deploy that stopped half-way", () => {
+  const workspaceId = "test-workspace";
+  const namespaceName = "idp-a";
+  const clientName = "web";
+  const vaultName = idpClientVaultName(namespaceName, clientName);
+  const secretName = idpClientSecretName(namespaceName, clientName);
+
+  const notFound = (what: string) => new ConnectError(`${what} not found`, Code.NotFound);
+
+  // A workspace that keeps the IdP clients, vaults, and secrets a deploy creates.
+  function fakeWorkspace() {
+    const services = new Map<string, Record<string, unknown>>();
+    const clientSecrets = new Map<string, string>();
+    const vaults = new Map<string, Map<string, string>>();
+    let issued = 0;
+    const client = mockOperatorClient({
+      listIdPServices: async () => ({
+        idpServices: [...services].map(([name, stored]) => ({ ...stored, namespace: { name } })),
+        nextPageToken: "",
+      }),
+      createIdPService: async (request) => {
+        const { workspaceId: _workspaceId, namespaceName: name, ...stored } = request;
+        services.set(name ?? "", stored);
+        return {};
+      },
+      updateIdPService: {},
+      listIdPClients: async () => ({
+        clients: [...clientSecrets.keys()].map((name) => ({ name, clientId: `${name}-id` })),
+        nextPageToken: "",
+      }),
+      createIdPClient: async (request) => {
+        const name = request.client?.name ?? "";
+        if (clientSecrets.has(name)) {
+          throw new ConnectError("idp client already exists", Code.AlreadyExists);
+        }
+        issued += 1;
+        clientSecrets.set(name, `client-secret-${issued}`);
+        return { client: { name, clientSecret: `client-secret-${issued}` } };
+      },
+      getIdPClient: async (request) => {
+        const clientSecret = clientSecrets.get(request.name ?? "");
+        if (clientSecret === undefined) throw notFound("idp client");
+        return { client: { name: request.name ?? "", clientSecret } };
+      },
+      deleteIdPClient: async (request) => {
+        if (!clientSecrets.delete(request.name ?? "")) throw notFound("idp client");
+        return {};
+      },
+      getSecretManagerVault: async (request) => {
+        if (!vaults.has(request.secretmanagerVaultName ?? "")) throw notFound("vault");
+        return { vault: { name: request.secretmanagerVaultName ?? "" } };
+      },
+      listSecretManagerSecrets: async (request) => {
+        const secrets = vaults.get(request.secretmanagerVaultName ?? "");
+        if (!secrets) throw notFound("vault");
+        return { secrets: [...secrets.keys()].map((name) => ({ name })), nextPageToken: "" };
+      },
+      createSecretManagerVault: async (request) => {
+        vaults.set(request.secretmanagerVaultName ?? "", new Map());
+        return {};
+      },
+      createSecretManagerSecret: async (request) => {
+        const secrets = vaults.get(request.secretmanagerVaultName ?? "");
+        if (!secrets) throw notFound("vault");
+        secrets.set(request.secretmanagerSecretName ?? "", request.secretmanagerSecretValue ?? "");
+        return {};
+      },
+      deleteSecretManagerVault: async (request) => {
+        if (!vaults.delete(request.secretmanagerVaultName ?? "")) throw notFound("vault");
+        return {};
+      },
+      getMetadata: { metadata: { labels: {} } },
+      setMetadata: {},
+    });
+
+    async function deploy(clients: string[]) {
+      const application = {
+        name: "test-app",
+        staticWebsiteServices: [],
+        idpServices: [
+          {
+            name: namespaceName,
+            userAuthPolicy: { allowedEmailDomains: ["*"] },
+            publishEvents: false,
+            clients,
+          },
+        ],
+      } as unknown as Application;
+      const context: PlanContext = {
+        client,
+        workspaceId,
+        application,
+        applications: [],
+        owner: applicationOwner(application),
+        forRemoval: false,
+        config: { path: "/test/tailor.config.ts" },
+      };
+      const plan = await planIdP(context);
+      await applyIdP(client, plan, "create-update");
+      await applyIdP(client, plan, "delete-resources");
+      await applyIdP(client, plan, "delete-services");
+    }
+
+    return { client, deploy, clientSecrets, vaults };
+  }
+
+  test.each(["createSecretManagerVault", "createSecretManagerSecret"] as const)(
+    "stores the client's secret on the next deploy when %s failed",
+    async (method) => {
+      using _logger = silenceLogger("warn");
+      const workspace = fakeWorkspace();
+      workspace.client[method].mockRejectedValueOnce(new ConnectError("boom", Code.Internal));
+      await expect(workspace.deploy([clientName])).rejects.toThrow("boom");
+      expect(workspace.clientSecrets.has(clientName)).toBe(true);
+
+      await workspace.deploy([clientName]);
+
+      expect(workspace.vaults.get(vaultName)?.get(secretName)).toBe(
+        workspace.clientSecrets.get(clientName),
+      );
+    },
+  );
+
+  test("stores the client's secret on the next deploy when the answer of createIdPClient was lost", async () => {
+    using _logger = silenceLogger("warn");
+    const workspace = fakeWorkspace();
+    workspace.client.createIdPClient.mockImplementationOnce(async (request) => {
+      workspace.clientSecrets.set(request.client?.name ?? "", "client-secret-lost");
+      throw new ConnectError("idp client already exists", Code.AlreadyExists);
+    });
+    await expect(workspace.deploy([clientName])).rejects.toThrow("already exists");
+
+    await workspace.deploy([clientName]);
+
+    expect(workspace.vaults.get(vaultName)?.get(secretName)).toBe("client-secret-lost");
+  });
+
+  test("deletes a removed client and its vault on the next deploy when deleting the vault failed", async () => {
+    using _logger = silenceLogger("warn");
+    const workspace = fakeWorkspace();
+    await workspace.deploy([clientName]);
+    workspace.client.deleteSecretManagerVault.mockRejectedValueOnce(
+      new ConnectError("boom", Code.Internal),
+    );
+    await expect(workspace.deploy([])).rejects.toThrow("boom");
+
+    await workspace.deploy([]);
+
+    expect(workspace.clientSecrets.has(clientName)).toBe(false);
+    expect(workspace.vaults.has(vaultName)).toBe(false);
   });
 });

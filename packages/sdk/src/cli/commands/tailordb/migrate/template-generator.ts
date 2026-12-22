@@ -33,14 +33,14 @@ import {
   type SchemaSnapshot,
 } from "#/cli/tailordb/migrate/snapshot";
 import { collectBreakingNestedMemberChanges } from "#/cli/tailordb/migrate/snapshot-comparison";
-import { columnTypeClientOptions, type ColumnTypeOptions } from "#/utils/field-column-type";
+import { columnTypeClientOptions } from "#/utils/field-column-type";
 import {
   collectForeignKeyReferences,
   collectForeignKeyTargets,
   type ForeignKeyTargetField,
 } from "#/utils/foreign-key-targets";
 import { isMigrationStepName } from "#/utils/migration-steps";
-import { writeMigrationTypeFiles } from "./pglite-schema-generator";
+import { type MigrationRuntimeModes, writeMigrationTypeFiles } from "./pglite-schema-generator";
 import type {
   MigrationDiff,
   BreakingChangeInfo,
@@ -52,7 +52,6 @@ import type {
 import type { ExpandContractPlan } from "#/cli/tailordb/migrate/expand-contract";
 import type { MigrationScriptForm } from "#/cli/tailordb/migrate/script-form";
 import type { SnapshotFieldConfig } from "#/cli/tailordb/migrate/snapshot-types";
-import type { EffectiveDateDefault } from "#/runtime/types";
 
 /**
  * Check if a file exists
@@ -135,9 +134,7 @@ export async function generateSchemaFile(
  * @param {SchemaSnapshot} previousSnapshot - Previous schema snapshot (for db.ts generation)
  * @param {string} [description] - Optional description for the migration
  * @param expandPlans - Field changes carried through temporary fields
- * @param columnTypes - Which opt-in column representations, such as Temporal, `db.ts` uses
- * instead of the defaults. Should match whatever `kyselyTypePlugin` was configured with.
- * @param dateDefault - Representation applied to `t` date fields that omit `as`; recorded in `diff.json`
+ * @param modes - Runtime modes of the script; recorded in `diff.json`
  * @param finishedExpansions - Conversions whose temporary field this migration renames back; every row already holds a value there
  * @returns {Promise<GenerateDiffResult>} Generated file info
  */
@@ -148,8 +145,7 @@ export async function generateDiffFiles(
   previousSnapshot: SchemaSnapshot,
   description?: string,
   expandPlans: readonly ExpandContractPlan[] = [],
-  columnTypes: ColumnTypeOptions = {},
-  dateDefault: EffectiveDateDefault = "legacy",
+  modes: MigrationRuntimeModes = {},
   finishedExpansions: readonly ExpandContractPlan[] = [],
 ): Promise<GenerateDiffResult> {
   // Create migration directory
@@ -198,8 +194,7 @@ export async function generateDiffFiles(
       migrationsDir,
       migrationNumber,
       expandPlans,
-      ...columnTypes,
-      dateDefault,
+      modes,
     });
     result.dbTypesFilePath = typeFiles.dbTypesPath;
     result.pgliteSchemaFilePath = typeFiles.pgliteSchemaPath;
@@ -210,7 +205,7 @@ export async function generateDiffFiles(
 }
 
 /** Inputs for {@link generateDataOnlyMigrationFiles}. */
-interface GenerateDataOnlyFilesOptions extends ColumnTypeOptions {
+interface GenerateDataOnlyFilesOptions {
   /** Empty diff marked as requiring a migration script. */
   diff: MigrationDiff;
   migrationsDir: string;
@@ -218,8 +213,7 @@ interface GenerateDataOnlyFilesOptions extends ColumnTypeOptions {
   /** Schema the migration runs against, used for db.ts generation. */
   snapshot: SchemaSnapshot;
   description?: string | undefined;
-  /** Representation applied to `t` date fields that omit `as`; recorded in `diff.json`. */
-  dateDefault?: EffectiveDateDefault | undefined;
+  modes?: MigrationRuntimeModes | undefined;
 }
 
 /** Files written for a data-only migration. */
@@ -243,7 +237,7 @@ interface GenerateDataOnlyFilesResult {
 export async function generateDataOnlyMigrationFiles(
   options: GenerateDataOnlyFilesOptions,
 ): Promise<GenerateDataOnlyFilesResult> {
-  const { migrationsDir, migrationNumber, snapshot, description, dateDefault = "legacy" } = options;
+  const { migrationsDir, migrationNumber, snapshot, description, modes = {} } = options;
   const migrationDir = getMigrationDirPath(migrationsDir, migrationNumber);
   await fs.mkdir(migrationDir, { recursive: true });
 
@@ -264,9 +258,7 @@ export async function generateDataOnlyMigrationFiles(
     diff,
     migrationsDir,
     migrationNumber,
-    temporal: options.temporal,
-    decimal: options.decimal,
-    dateDefault,
+    modes,
   });
 
   return {
@@ -813,10 +805,7 @@ export function generateMigrationPgliteTestScript(
     ? `pgliteSchema.${diff.namespace}`
     : `pgliteSchema[${JSON.stringify(diff.namespace)}]`;
   const temporalDefault = diff.dateRepresentation === "temporal";
-  const clientOptions = columnTypeClientOptions({
-    temporal: diff.temporal,
-    decimal: diff.decimal,
-  });
+  const clientOptions = columnTypeClientOptions(diff);
   const pgliteClientOptions = clientOptions ? `, ${clientOptions}` : "";
   return `/**
  * PGlite test for the ${diff.namespace} migration script.

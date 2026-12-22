@@ -1,6 +1,6 @@
 {
   "name": "@tailor-platform/sdk-plugin-architecture",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "description": "Tailor CLI plugin providing the `tailor architecture` commands (application architecture graph)",
   "license": "MIT",
   "repository": {
@@ -48,10 +48,10 @@
     "@tailor-platform/shared": "workspace:^",
     "@types/node": "26.6.12",
     "lucide-static": "1.94.0",
-    "oxlint": "1.97.0",
-    "tsdown": "0.23.10",
-    "tsrs": "0.25.0-ts7.1.0-beta",
-    "typescript": "6.0.3",
+    "oxlint": "1.98.0",
+    "tsdown": "0.23.11",
+    "tsrs": "7.1.0",
+    "typescript": "7.1.2",
     "vitest": "5.1.2"
   },
   "peerDependencies": {
