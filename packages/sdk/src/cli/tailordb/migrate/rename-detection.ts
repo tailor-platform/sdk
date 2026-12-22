@@ -743,6 +743,44 @@ function hasRequiredReferenceTo(field: SnapshotFieldConfig, tableName: string): 
   );
 }
 
+/**
+ * Find renamed tables that require each other: each of them has a required foreign key to the
+ * next one, so no copy order finds the parent rows and none of them can be copied as null first.
+ * @param tables - The tables as they were before the change, by name
+ * @param renamed - Names of the tables renamed in the same change
+ * @returns The tables of one such cycle, or undefined when there is none
+ */
+function findRequiredReferenceCycle(
+  tables: ReadonlyMap<string, TailorDBSnapshotType>,
+  renamed: ReadonlySet<string>,
+): string[] | undefined {
+  const requiredParents = (name: string): string[] => {
+    const table = tables.get(name);
+    if (!table) return [];
+    return [
+      ...new Set(
+        collectForeignKeyReferences(table.fields)
+          .filter((reference) => reference.required && renamed.has(reference.table))
+          .map((reference) => reference.table),
+      ),
+    ].filter((parent) => parent !== name);
+  };
+  const visit = (name: string, path: string[]): string[] | undefined => {
+    const at = path.indexOf(name);
+    if (at >= 0) return path.slice(at);
+    for (const parent of requiredParents(name)) {
+      const cycle = visit(parent, [...path, name]);
+      if (cycle) return cycle;
+    }
+    return undefined;
+  };
+  for (const name of renamed) {
+    const cycle = visit(name, []);
+    if (cycle) return cycle;
+  }
+  return undefined;
+}
+
 // The copy restores references one row at a time in id order, so a reference
 // keyed to a column that is itself cleared during the copy can be restored
 // before the row it points at has its key back.
@@ -896,6 +934,10 @@ interface TableRenames {
   candidates: TypeRenameCandidate[];
 }
 
+function withRenames(renamedTables: RenamedTables): Set<string> {
+  return new Set([...renamedTables].filter(([, names]) => names.size > 0).map(([name]) => name));
+}
+
 /**
  * The table renames a diff records or `settled` confirms, and those the other
  * removed + added tables could still be confirmed as. Two removed tables that
@@ -944,6 +986,22 @@ function findTableRenames(
         }
       }
     }
+  }
+
+  const befores = new Map<string, TailorDBSnapshotType>();
+  for (const change of diff.changes) {
+    if (change.kind === "table_removed") befores.set(change.tableName, change.before);
+    else if (change.kind === "table_renamed") befores.set(change.previousTableName, change.before);
+  }
+  const candidateNames = new Set(removedChanges.map((removed) => removed.tableName));
+  for (
+    let cycle = findRequiredReferenceCycle(befores, withRenames(renamedTables));
+    cycle;
+    cycle = findRequiredReferenceCycle(befores, withRenames(renamedTables))
+  ) {
+    const members = cycle.filter((name) => candidateNames.has(name));
+    if (members.length === 0) break;
+    for (const name of members) renamedTables.delete(name);
   }
 
   const candidates: TypeRenameCandidate[] = [];
@@ -1059,6 +1117,19 @@ export function assertValidTypeRenames(
           `and tables with serial or file fields cannot be renamed).`,
       });
     }
+  }
+  const cycle = findRequiredReferenceCycle(
+    new Map(Object.entries(previous.tables)),
+    new Set(typeRenames.map((rename) => rename.previousTableName)),
+  );
+  if (cycle) {
+    throw CLIError({
+      code: "MIGRATION_RENAME_INVALID",
+      message:
+        `Cannot rename ${cycle.join(", ")}: the tables require each other through required ` +
+        `foreign keys, so no copy can find the rows its foreign key points to. ` +
+        `Make one of the foreign keys optional in a separate migration first.`,
+    });
   }
 }
 

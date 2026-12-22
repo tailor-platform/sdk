@@ -1011,6 +1011,42 @@ describe("findTypeRenameCandidates for tables that reference each other", () => 
     expect(pairs(diff)).toEqual([["Order", ["Purchase"]]]);
   });
 
+  test("pairs no removed table of a cycle whose foreign keys are all required", () => {
+    const required = (name: string, field: string, target: string) =>
+      snapshotType(name, {
+        fields: {
+          id: { type: "uuid", required: true },
+          [field]: referenceTo(target, { required: true }),
+        },
+      });
+    const diff = createMockMigrationDiff({
+      changes: [
+        {
+          kind: "table_removed",
+          tableName: "Customer",
+          before: required("Customer", "lastOrderId", "Order"),
+        },
+        {
+          kind: "table_removed",
+          tableName: "Order",
+          before: required("Order", "customerId", "Customer"),
+        },
+        {
+          kind: "table_added",
+          tableName: "Client",
+          after: required("Client", "lastOrderId", "Purchase"),
+        },
+        {
+          kind: "table_added",
+          tableName: "Purchase",
+          after: required("Purchase", "customerId", "Client"),
+        },
+      ],
+    });
+
+    expect(pairs(diff)).toEqual([]);
+  });
+
   test("pairs two removed tables that point at each other", () => {
     const diff = createMockMigrationDiff({
       changes: [
@@ -1203,6 +1239,31 @@ describe("assertValidTypeRenames", () => {
     expect(() => assertValidTypeRenames(previous, current, [child])).toThrow(
       "Cannot rename Order:Purchase: the tables are not rename-compatible",
     );
+  });
+
+  test("rejects two renamed tables whose foreign keys to each other are all required", () => {
+    const required = (name: string, field: string, target: string) =>
+      snapshotType(name, {
+        fields: {
+          id: { type: "uuid", required: true },
+          [field]: referenceTo(target, { required: true }),
+        },
+      });
+    const previous = normalized({
+      Customer: required("Customer", "lastOrderId", "Order"),
+      Order: required("Order", "customerId", "Customer"),
+    });
+    const current = normalized({
+      Client: required("Client", "lastOrderId", "Purchase"),
+      Purchase: required("Purchase", "customerId", "Client"),
+    });
+
+    expect(() =>
+      assertValidTypeRenames(previous, current, [
+        { previousTableName: "Customer", tableName: "Client" },
+        { previousTableName: "Order", tableName: "Purchase" },
+      ]),
+    ).toThrow("require each other");
   });
 
   test("explains shape incompatibility", () => {
