@@ -136,7 +136,7 @@ export const cliWarningTypes = {
   },
   migrationCheckpointUnconfirmed: {
     description:
-      "`tailor deploy` could not confirm whether a TailorDB migration's checkpoint update took effect. `context.namespace` and `context.migrationNumber` name the migration, `context.remoteCheckpoint` the checkpoint the workspace reports, and `context.error`, when reading the checkpoint back failed, holds that failure in the form `--json` prints an error.",
+      "`tailor deploy` could not confirm whether a TailorDB migration's checkpoint update took effect. `context.namespace` and `context.migrationNumber` name the migration, `context.remoteCheckpoint` the checkpoint the workspace reports, `context.error`, when reading the checkpoint back failed, holds that failure in the form `--json` prints an error, and `context.restrictedTables`, when tables the migration created, or tables of a namespace's `0000` checkpoint that this deploy created and the migration changed, stay in maintenance mode, lists them by namespace.",
     beta: true,
   },
   migrationCleanupFailed: {
@@ -176,7 +176,7 @@ export const cliWarningTypes = {
   },
   migrationRollbackFailed: {
     description:
-      "rolling back a failed TailorDB migration, or one of its tables or GraphQL permissions, failed. `context.namespace` and `context.migrationNumber` name the migration; when a step of the rollback failed, `context.table` or `context.permission` names what failed and `context.error` holds the failure in the form `--json` prints an error.",
+      "rolling back a failed TailorDB migration, or one of its tables or GraphQL permissions, failed, or writing a checkpoint's GraphQL permission to a table of a namespace whose first migration never started failed. `context.namespace` and `context.migrationNumber` name the migration, which is the namespace's first pending migration in the second case; when a step of the rollback failed, `context.table` or `context.permission` names what failed and `context.error` holds the failure in the form `--json` prints an error.",
     beta: true,
   },
   migrationRollbackIncomplete: {

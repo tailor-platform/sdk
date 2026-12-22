@@ -81,10 +81,11 @@ type WarningContexts = CheckedWarningContexts<{
   keyringStoreFailed: { error: WarningError };
   keyringUnavailable: Record<string, never>;
   migrationCheckpointOutsideHistory: { namespace: string; remoteCheckpoint: number | null };
-  migrationCheckpointUnconfirmed: MigrationContext & {
-    remoteCheckpoint?: number | null | undefined;
-    error?: WarningError | undefined;
-  };
+  migrationCheckpointUnconfirmed: MigrationContext &
+    Partial<RestrictedTablesContext> & {
+      remoteCheckpoint?: number | null | undefined;
+      error?: WarningError | undefined;
+    };
   migrationCleanupFailed: MigrationContext;
   migrationInProgressRecordNotCleared: MigrationContext & { error: WarningError };
   migrationNotice: MigrationContext;

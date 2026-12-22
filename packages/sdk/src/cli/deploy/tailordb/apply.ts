@@ -66,6 +66,7 @@ import {
   releaseRecordedMaintenanceModes,
   applyChangesBeforeMigrations,
   preconditionViolationSuggestions,
+  settingsAtCheckpoint,
 } from "./migration-preparation";
 import {
   clearRecordAfterRelease,
@@ -77,6 +78,7 @@ import {
   finishMaintenance,
   excludeFromRestoration,
 } from "./migration-restoration";
+import { restoreUnreachedCheckpointPermissions } from "./migration-rollback";
 import { assertMigrationSkipSteps, selectSkipStepsOfNamespaces } from "./migration-skip-steps";
 import { MaintenanceTimeline, type MaintenanceReport } from "./migration-timing";
 import {
@@ -584,7 +586,7 @@ async function applyWithMigrations(
 
   const restoration: RestorationState = {
     snapshots: new Map(flow.preMigrationSnapshots),
-    settings: new Map(flow.settingsBeforeMaintenanceMode),
+    settings: settingsAtCheckpoint(flow),
     checkpoints: new Map(
       [...pending.firstByNamespace.keys()].map((namespaceName) => [
         namespaceName,
@@ -607,6 +609,7 @@ async function applyWithMigrations(
 
   flow.timeline?.enter("restore");
   const verified = await verifyRestorationCheckpoints(flow, restoration, runLog, runFailure);
+  if (runFailure) await restoreUnreachedCheckpointPermissions(flow, restoration, runLog);
   const { restorationFailures } = verified;
   const failure = verified.failure ?? (await applyLocalDefinitions(flow, restoration));
   keepPartialMigrationsRestricted(flow, restoration, runLog);
