@@ -341,6 +341,7 @@ test.each(
       mode,
       json,
       entry: "baseline",
+      planned: { migrationTestBaselines: new Map(), migrationTestSnapshots: new Map() },
       run: () =>
         deployMigrationTestBaseline(
           fakeCliDeps(),
@@ -353,13 +354,14 @@ test.each(
       mode,
       json,
       entry: "target",
+      planned: { migrationTestSnapshots: new Map() },
       run: () =>
         deployMigrationTestTarget(fakeCliDeps(), { yes: true, validate: false }, new Map()),
     },
   ]),
 )(
   "returns the result of a migration $entry deploy in $mode mode without running hooks, loading the deployed applications, or printing it",
-  async ({ json, run }) => {
+  async ({ json, planned, run }) => {
     using _logger = silenceLogger("info", "warn", "success", "out", "log");
     using _json = jsonMode(json);
     const hook = vi.fn();
@@ -370,22 +372,43 @@ test.each(
       workspaceId: "ws",
       changes: [],
     });
+    expect(mocks.planTailorDB).toHaveBeenCalledWith(expect.objectContaining(planned));
     expect(hook).not.toHaveBeenCalled();
     expect(client.getApplication).not.toHaveBeenCalled();
     expect(logger.out).not.toHaveBeenCalled();
     expect(logger.success).not.toHaveBeenCalled();
   },
 );
-test("plans a migration target deploy to run the scripts as the given machine user", async () => {
+test("plans a migration target deploy with its snapshots, skipped steps, profile, and machine user", async () => {
   using _logger = silenceLogger("info", "warn", "success", "out", "log");
+  const migrationSkipSteps = new Map([["tailordb", ["backfill"]]]);
+  const snapshots = new Map([["tailordb", { tables: { Committed: {} } } as never]]);
+  mocks.results.tailorDB.context.tailorDBInputs = [{ namespace: "tailordb" } as never];
+  Object.assign(mocks.target.application, {
+    // Both namespaces define User, so the table-name check passes only on the snapshot.
+    tailorDBServices: [
+      { namespace: "tailordb", types: { User: {} }, typeSourceInfo: {} },
+      { namespace: "audit", types: { User: {} }, typeSourceInfo: {} },
+    ],
+    staticWebsiteServices: [{ name: "web", customDomains: ["example.com"] }],
+  });
+  Object.assign(mocks.target.config, { staticWebsites: [{ name: "web" }] });
   await deployMigrationTestTarget(
     fakeCliDeps(),
-    { yes: true, validate: false },
-    new Map(),
+    { yes: true, validate: false, profile: "ci", migrationSkipSteps },
+    snapshots,
     "admin",
   );
   expect(mocks.planTailorDB).toHaveBeenCalledWith(
-    expect.objectContaining({ migrationMachineUserOverride: "admin" }),
+    expect.objectContaining({
+      application: expect.objectContaining({ staticWebsiteServices: [{ name: "web" }] }),
+      expectedLocalStaticWebsiteNames: new Set(["web"]),
+      noSchemaCheck: false,
+      migrationSkipSteps,
+      migrationRecoveryProfile: "ci",
+      migrationTestSnapshots: snapshots,
+      migrationMachineUserOverride: "admin",
+    }),
   );
 });
 test("adds hook outputs to the JSON deployment result", async () => {
