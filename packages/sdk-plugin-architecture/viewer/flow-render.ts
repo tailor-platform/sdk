@@ -2,6 +2,7 @@ import { ArrowRight, ChevronRight, ExternalLink, TriangleAlert } from "lucide-st
 import { h, icon, onClick, type Child } from "./dom";
 import {
   flowHash,
+  navigatedSince,
   usageSummary,
   type FnRow,
   type FnSection,
@@ -12,6 +13,7 @@ import {
   type FlowItem,
   type FlowUse,
   type FlowView,
+  type ListPosition,
   type UseRelation,
 } from "./flow-model";
 import { styleOf } from "./icons";
@@ -168,24 +170,22 @@ function revealCurrent(root: HTMLElement): void {
   });
 }
 
-/** Hide the rows whose name does not contain `query`, and the group titles left with none. */
-/**
- * The row the list on screen showed as current last time, so a filter is cleared only when the
- * reader navigates: to another row, or back into this list from the other one.
- */
-const shownCurrent = new Map<string, string | undefined>();
+/** Where the list on screen was last time. */
+const shownPosition = new Map<string, ListPosition>();
 
 /**
  * Filter a list, but clear a saved filter that would hide a row the reader just navigated to.
  * @param name - Which list this is
  * @param list - The list
  * @param search - Its filter input
+ * @param scope - The overview card the list is narrowed to
  * @param save - Keeps the filter for the next render
  */
 function filterList(
   name: string,
   list: HTMLElement,
   search: HTMLInputElement,
+  scope: string | undefined,
   save: (query: string) => void,
 ): void {
   const apply = () => {
@@ -195,16 +195,17 @@ function filterList(
   search.addEventListener("input", apply);
   apply();
   const current = list.querySelector<HTMLElement>('[aria-current="true"]');
-  const key = current?.dataset.focus;
-  const moved = shownCurrent.get(name) !== key;
-  for (const other of shownCurrent.keys()) if (other !== name) shownCurrent.delete(other);
-  shownCurrent.set(name, key);
-  if (moved && current?.closest("li")?.hidden) {
+  const position = { row: current?.dataset.focus, scope };
+  const navigated = navigatedSince(shownPosition.get(name), position);
+  for (const other of shownPosition.keys()) if (other !== name) shownPosition.delete(other);
+  shownPosition.set(name, position);
+  if (navigated && current?.closest("li")?.hidden) {
     search.value = "";
     apply();
   }
 }
 
+/** Hide the rows whose name does not contain `query`, and the group titles left with none. */
 function hideUnmatched(list: HTMLElement, query: string): void {
   let title: HTMLElement | undefined;
   let shown = false;
@@ -273,7 +274,7 @@ function tableList(view: FlowView, state: FlowHash, handlers: FlowHandlers): HTM
     "data-focus": "table-filter",
     value: tableFilter,
   });
-  filterList("tables", list, search, (query) => (tableFilter = query));
+  filterList("tables", list, search, view.scope?.key, (query) => (tableFilter = query));
   return h(
     "nav",
     { class: "tables", "aria-label": "Tables" },
@@ -588,7 +589,10 @@ function emptyList(view: FlowView): HTMLElement {
  */
 function showList(page: Page, listed: boolean): void {
   page.shell.classList.toggle("flow-shell", listed);
-  if (!listed) page.shell.style.removeProperty("--list-width");
+  if (!listed) {
+    page.shell.style.removeProperty("--list-width");
+    shownPosition.clear();
+  }
 }
 
 function focusKey(root: HTMLElement): string | undefined {
@@ -718,7 +722,7 @@ function functionList(view: FunctionsView, state: FlowHash, handlers: FlowHandle
     "data-focus": "fn-filter",
     value: functionFilter,
   });
-  filterList("functions", list, search, (query) => (functionFilter = query));
+  filterList("functions", list, search, view.scope?.key, (query) => (functionFilter = query));
   return h(
     "nav",
     { class: "tables", "aria-label": "Functions" },

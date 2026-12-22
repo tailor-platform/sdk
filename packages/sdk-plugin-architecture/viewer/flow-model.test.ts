@@ -6,6 +6,7 @@ import {
   DATA_FLOW_HASH,
   flowHash,
   inPageFlowHash,
+  navigatedSince,
   parseFlowHash,
   screenOfHash,
   tableKey,
@@ -769,5 +770,21 @@ describe("buildFunctionsView", () => {
       fn: "executor:order-audit",
       showAll: false,
     });
+  });
+});
+
+describe("navigatedSince", () => {
+  const row = "fn:resolver:orders/createOrder";
+  const scope = "resolverNamespace:orders";
+
+  test.each([
+    ["back from the other list", undefined, { row }, true],
+    ["to another row", { row: "fn:executor:order-audit" }, { row }, true],
+    ["into a card's list", { row }, { row, scope }, true],
+    ["from one card's list to another's", { row, scope: EXECUTORS_CARD }, { row, scope }, true],
+    ["nowhere in a card's list", { row, scope }, { row, scope }, false],
+    ["from a card's list to every row", { row, scope }, { row }, false],
+  ])("%s", (_, last, now, expected) => {
+    expect(navigatedSince(last, now)).toBe(expected);
   });
 });
