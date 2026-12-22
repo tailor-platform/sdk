@@ -332,6 +332,12 @@ When using external resources:
 - Subscribing an executor to an external resource's events requires the config that owns the resource in the same `deploy`. Publishing is then enabled automatically, and `deploy` records the dependency so a later deploy without that config asks for confirmation instead of silently turning publishing off. An external Auth service is the exception: without the config that owns it, `deploy` leaves its `publishSessionEvents` as it is (see [Session Events](services/auth.md#session-events))
 - An executor triggers on another config's TailorDB table or resolver only through a namespace its own config declares `external`. When the trigger names, or can only reach, a namespace that another config in the `deploy` defines and its own config does not declare, `deploy` stops with `DEPLOY_RESOURCE_NAMESPACE_UNDECLARED`. For a trigger that names no namespace while an external namespace the config declares has no owner in the `deploy`, it first asks to add that owner to `--config`
 
+#### Types from another config
+
+The types that describe a config, such as `Env` and the `getDB()` of `kyselyTypePlugin({ contentMapper: true })`, come from the `tailor.config.ts` of the project TypeScript is checking. A declaration that another project exports with them, such as `export type AppEnv = Env`, takes the importing project's types without an error: an `env` value that is a `string` in the exporting config reads as whatever type the importing config gives it. A `getDB()` imported from the file that `kyselyTypePlugin({ distPath })` writes keeps the tables of the config that generated it.
+
+To share these types between applications, declare them in one [`defineWorkspace()` config](./workspace.md) (Beta). Its `Env` and `getDB()` cover every application, and `createScopedGetDB` narrows `getDB()` to the namespaces of one application, as a type check only: at runtime, every function can reach every namespace (see [Typed SQL Access](./workspace.md#typed-sql-access)). Before moving existing `defineConfig()` projects, read [Moving From Several `defineConfig()` Configs](./workspace.md#moving-from-several-defineconfig-configs): the first deploy takes over their resources and deletes the ones the workspace config does not declare.
+
 #### Referencing another app's Auth with `asExternal()`
 
 When the other app is in the same repository, import its `defineAuth` result and call `asExternal()` instead of writing the name by hand.
