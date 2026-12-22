@@ -728,6 +728,7 @@ button:hover {
   padding: 10px 12px;
   color: var(--studio-error);
   font-size: 14px;
+  white-space: pre-wrap;
 }
 
 .show-mode-control > button {
