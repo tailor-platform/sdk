@@ -8,6 +8,11 @@ export interface GraphIndex {
   edges: GraphEdge[];
 }
 
+/** The one card that stands for all executors. */
+export const EXECUTORS_CARD = "executors";
+/** The one card that stands for all workflows and their jobs. */
+export const WORKFLOWS_CARD = "workflows";
+
 export const KIND_LABELS: Record<NodeKind, string> = {
   staticWebsite: "Static website",
   application: "Application",
