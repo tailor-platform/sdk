@@ -610,6 +610,27 @@ describe("template-generator", () => {
       expect(script).toContain('updateOrderOwnerId: { dependsOn: ["copyUserToPerson"]');
     });
 
+    test("orders the rename of a field after the copy of a table that a nested field of it points to", () => {
+      const nested = (target: string): SnapshotFieldConfig => ({
+        type: "nested",
+        required: false,
+        fields: { ownerId: { type: "uuid", required: false, foreignKeyType: target } },
+      });
+      const script = generateMigrationScript(
+        stepsDiff(renamedTable("User", "Person"), {
+          kind: "field_renamed",
+          tableName: "Order",
+          previousFieldName: "info",
+          fieldName: "details",
+          before: nested("User"),
+          after: nested("Person"),
+        }),
+      );
+
+      expect(order(script)).toEqual(["copyUserToPerson", "renameOrderDetails"]);
+      expect(script).toContain('renameOrderDetails: { dependsOn: ["copyUserToPerson"]');
+    });
+
     test.each<{ change: string; before: SnapshotFieldConfig; heading: string }>([
       {
         change: "the check of an added relation",

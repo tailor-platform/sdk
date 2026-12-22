@@ -51,6 +51,7 @@ import type {
 } from "#/cli/tailordb/migrate/diff-calculator";
 import type { ExpandContractPlan } from "#/cli/tailordb/migrate/expand-contract";
 import type { MigrationScriptForm } from "#/cli/tailordb/migrate/script-form";
+import type { SnapshotFieldConfig } from "#/cli/tailordb/migrate/snapshot-types";
 import type { EffectiveDateDefault } from "#/runtime/types";
 
 /**
@@ -409,6 +410,28 @@ function orderTableRenames(changes: readonly DiffChange[]): DiffChange[] {
 }
 
 /**
+ * The tables and fields that a field, or a field nested in it, points to after the change
+ * although it pointed to another table or field before.
+ * @param before - Field configuration before the change
+ * @param after - Field configuration after the change
+ * @returns The new targets, as the fields a step touches
+ */
+function retargetedForeignKeys(
+  before: SnapshotFieldConfig,
+  after: SnapshotFieldConfig,
+): FieldTouch[] {
+  const previous = new Map(
+    collectForeignKeyReferences({ field: before }).map((reference) => [reference.path, reference]),
+  );
+  return collectForeignKeyReferences({ field: after })
+    .filter((reference) => {
+      const was = previous.get(reference.path);
+      return was !== undefined && (was.table !== reference.table || was.field !== reference.field);
+    })
+    .map((reference) => ({ table: reference.table, field: reference.field ?? "id" }));
+}
+
+/**
  * Name the step for a change and list the fields it reads or writes. Two steps
  * that touch the same field must run in the order the changes are listed; steps that
  * touch different fields do not depend on each other.
@@ -430,9 +453,7 @@ function describeChange(change: DiffChange): { preferredName: string; touches: F
         touches: [
           { table: change.tableName, field: change.previousFieldName },
           { table: change.tableName, field: change.fieldName },
-          ...(after.foreignKeyType && changesForeignKeyTarget(before, after)
-            ? [{ table: after.foreignKeyType, field: after.foreignKeyField ?? "id" }]
-            : []),
+          ...retargetedForeignKeys(before, after),
         ],
       };
     }

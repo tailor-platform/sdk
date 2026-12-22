@@ -1043,6 +1043,36 @@ describe("findTypeRenameCandidates for tables that reference each other", () => 
     ]);
   });
 
+  test("does not pair tables whose references would need one removed table renamed to two", () => {
+    const twoReferences = (name: string, first: string, second: string) =>
+      snapshotType(name, {
+        fields: {
+          id: { type: "uuid", required: true },
+          customerId: referenceTo(first),
+          billingId: referenceTo(second),
+        },
+      });
+    const diff = createMockMigrationDiff({
+      changes: [
+        { kind: "table_removed", tableName: "Customer", before: snapshotType("Customer") },
+        {
+          kind: "table_removed",
+          tableName: "Order",
+          before: twoReferences("Order", "Customer", "Customer"),
+        },
+        { kind: "table_added", tableName: "Client", after: snapshotType("Client") },
+        { kind: "table_added", tableName: "Account", after: snapshotType("Account") },
+        {
+          kind: "table_added",
+          tableName: "Purchase",
+          after: twoReferences("Purchase", "Client", "Account"),
+        },
+      ],
+    });
+
+    expect(pairs(diff)).toEqual([["Customer", ["Client", "Account"]]]);
+  });
+
   test("does not pair a removed table whose foreign key target has no rename candidate", () => {
     const diff = createMockMigrationDiff({
       changes: [

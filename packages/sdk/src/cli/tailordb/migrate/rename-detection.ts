@@ -840,6 +840,7 @@ export function isTypeRenameCompatible(
   const beforeFieldNames = Object.keys(before.fields);
   const afterFieldNames = Object.keys(after.fields);
   if (beforeFieldNames.length !== afterFieldNames.length) return false;
+  const targetRenames = new Map<string, Set<string>>();
   for (const fieldName of beforeFieldNames) {
     const beforeField = before.fields[fieldName];
     const afterField = after.fields[fieldName];
@@ -849,9 +850,26 @@ export function isTypeRenameCompatible(
     // backfill needs the column to accept null first.
     if (hasRequiredReferenceTo(beforeField, before.name)) return false;
     if (!isTypeRenameFieldCompatible(beforeField, afterField, withSelf)) return false;
+    collectForeignKeyTargetRenames(beforeField, afterField, targetRenames);
   }
+  if ([...targetRenames.values()].some((names) => names.size > 1)) return false;
 
   return sameIndexes(before, after);
+}
+
+function collectForeignKeyTargetRenames(
+  before: SnapshotFieldConfig,
+  after: SnapshotFieldConfig,
+  targetRenames: Map<string, Set<string>>,
+): void {
+  if (before.foreignKeyType && after.foreignKeyType) {
+    const names = targetRenames.get(before.foreignKeyType) ?? new Set();
+    targetRenames.set(before.foreignKeyType, names.add(after.foreignKeyType));
+  }
+  for (const [name, beforeMember] of Object.entries(before.fields ?? {})) {
+    const afterMember = after.fields?.[name];
+    if (afterMember) collectForeignKeyTargetRenames(beforeMember, afterMember, targetRenames);
+  }
 }
 
 function confirmedRenamedTables(typeRenames: readonly TypeRenameSpec[]): Map<string, Set<string>> {

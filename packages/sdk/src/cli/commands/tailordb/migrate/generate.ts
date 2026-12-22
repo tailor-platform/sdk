@@ -66,6 +66,7 @@ import {
   type NestedMemberDropSpec,
   type NestedMemberRenameSpec,
   type TypeDropSpec,
+  type TypeRenameCandidate,
   type TypeRenameSpec,
 } from "#/cli/tailordb/migrate/rename-detection";
 import {
@@ -93,6 +94,7 @@ import { guardProgressListener } from "#/cli/ui/progress-listener";
 import { canPrompt, prompt } from "#/cli/ui/prompt";
 import { resolveKyselyColumnTypes } from "#/plugin/builtin/kysely-type/index";
 import { assertDefined } from "#/utils/assert";
+import { collectForeignKeyTargets } from "#/utils/foreign-key-targets";
 import { markMigrationScriptSkipped, resolveTargetNamespace } from "./script";
 import {
   generateSchemaFile,
@@ -1188,6 +1190,25 @@ interface RenameQuestion {
 }
 
 /**
+ * The table rename candidate to ask about next: one that points at no other
+ * candidate, so that declining a table does not leave a confirmed rename of a
+ * table that pointed at it. Candidates that point at each other are asked in
+ * diff order.
+ * @param {TypeRenameCandidate[]} candidates - Table rename candidates still undecided
+ * @returns {TypeRenameCandidate | undefined} The candidate to ask about, if any remain
+ */
+function firstToAsk(candidates: TypeRenameCandidate[]): TypeRenameCandidate | undefined {
+  const undecided = new Set(candidates.map(({ removed }) => removed.tableName));
+  return (
+    candidates.find(({ removed }) =>
+      collectForeignKeyTargets(removed.before.fields).every(
+        (target) => target === removed.tableName || !undecided.has(target),
+      ),
+    ) ?? candidates[0]
+  );
+}
+
+/**
  * Resolve field, table, and nested member renames for a diff: apply
  * `renames`, skip candidates whose removal `drops` confirms, ask `chooseRename`
  * about the rest, and recompute the diff with the confirmed renames. Without
@@ -1216,8 +1237,8 @@ async function resolveRenames(
   const unresolved: UnresolvedRenameCandidate[] = [];
   let tableCandidates = findTypeRenameCandidates(diff, settledTables);
   if (chooseRename) {
-    while (tableCandidates[0]) {
-      const { removed, added } = tableCandidates[0];
+    for (let next = firstToAsk(tableCandidates); next; next = firstToAsk(tableCandidates)) {
+      const { removed, added } = next;
       const oldName = removed.tableName;
       const newName = await chooseRename({
         label: oldName,

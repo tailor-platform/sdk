@@ -965,6 +965,46 @@ describe("tailordb migration generate with a foreign key to a renamed table", ()
     });
   });
 
+  describe("when the referencing table is listed before the table it points at", () => {
+    const addReferencingFirst = () => {
+      const migrationsDir = path.join(tmpDir, "tailordb");
+      const baselineOrder = snapshotType("Order");
+      baselineOrder.fields.customerId = reference("Customer");
+      writeInitialSchema(migrationsDir, {
+        Order: baselineOrder,
+        Customer: snapshotType("Customer"),
+      });
+      const localOrder = parsedType("Purchase");
+      localOrder.fields.customerId = { name: "customerId", config: reference("Client") };
+      const entry = {
+        namespace: "tailordb",
+        migrationsDir,
+        localTypes: { Purchase: localOrder, Client: parsedType("Client") },
+      };
+      state.namespaces.push(entry);
+      return entry;
+    };
+
+    test("asks about the table it points at first, so declining that one does not leave a rename that cannot hold", async () => {
+      const entry = addReferencingFirst();
+      vi.mocked(canPrompt).mockReturnValue(true);
+      vi.mocked(prompt.confirm).mockResolvedValue(true).mockResolvedValueOnce(false);
+      vi.mocked(prompt.text).mockResolvedValue("The old table is no longer needed");
+
+      const result = await runCommand(generateCommand, []);
+
+      expect(result.success).toBe(true);
+      expect(vi.mocked(prompt.confirm).mock.calls[0]?.[0]).toMatchObject({
+        message: expect.stringContaining("Customer was removed"),
+      });
+      expect(prompt.confirm).not.toHaveBeenCalledWith(
+        expect.objectContaining({ message: expect.stringContaining("Order was removed") }),
+      );
+      const diff = loadDiff(path.join(entry.migrationsDir, "0001", "diff.json"));
+      expect(diff.changes.every((change) => !change.kind.endsWith("_renamed"))).toBe(true);
+    });
+  });
+
   describe("when the foreign key field is renamed too", () => {
     const addFieldRenamed = () =>
       addNamespaceWithOrder(
