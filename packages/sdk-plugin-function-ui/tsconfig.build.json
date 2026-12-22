@@ -1,8 +1,6 @@
 {
-  // TypeScript 7.1 emits no declaration for shared sources that resolve through node_modules.
   "extends": "./tsconfig.json",
   "compilerOptions": {
-    "rootDir": "../",
     "paths": {
       "react": ["./node_modules/@types/react"],
       "react/jsx-runtime": ["./node_modules/@types/react/jsx-runtime"],
