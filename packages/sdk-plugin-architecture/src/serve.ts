@@ -3,6 +3,7 @@ import * as http from "node:http";
 import { arg, configArg, defineAppCommand, loadConfig, logger } from "@tailor-platform/sdk/cli";
 import { openBrowser } from "@tailor-platform/shared/open-browser";
 import { guardRequest } from "@tailor-platform/shared/request-guard";
+import { rescanIntervalFromEnv } from "@tailor-platform/shared/watch-polling";
 import * as path from "pathe";
 import { z } from "zod";
 import { watch, type FSWatcher } from "zygiella";
@@ -230,6 +231,7 @@ export function watchProject(projectDir: string, onChange: () => void): FSWatche
     ignored: watchIgnored(projectDir, process.env.TAILOR_BUILD_OUTPUT_DIR),
     ignoreInitial: true,
     awaitWriteFinish: { stabilityThreshold: 100, pollInterval: 100 },
+    rescanInterval: rescanIntervalFromEnv(process.env),
   });
   let debounceTimer: NodeJS.Timeout | undefined;
   const schedule = (changedPath: string) => {

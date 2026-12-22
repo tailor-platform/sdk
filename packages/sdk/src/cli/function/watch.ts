@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
+import { rescanIntervalFromEnv } from "@tailor-platform/shared/watch-polling";
 import { format } from "date-fns";
 import { isEmptyObject } from "es-toolkit";
 import * as path from "pathe";
@@ -219,25 +220,35 @@ export async function startFunctionRunWatch(
   const projectKey = comparisonKey(projectDir);
   const buildOutputKey = comparisonKey(buildOutputDir);
   let watched = new Set([functionFile, argFile].map(comparisonKey));
+  const skippedInProject = (file: string): boolean =>
+    isInside(projectKey, file) &&
+    (isInside(buildOutputKey, file) ||
+      path
+        .relative(projectKey, file)
+        .split("/")
+        .some((segment) => segment === "node_modules" || segment.startsWith(".")));
   const ignored = (reported: string): boolean => {
     const file = comparisonKey(reported);
-    return (
-      !watched.has(file) &&
-      isInside(projectKey, file) &&
-      (isInside(buildOutputKey, file) ||
-        path
-          .relative(projectKey, file)
-          .split("/")
-          .some((segment) => segment === "node_modules" || segment.startsWith(".")))
-    );
+    return !watched.has(file) && skippedInProject(file);
   };
-  const watcher = watch([functionFile, argFile, projectDir], { ignoreInitial: true, ignored });
+  const watcher = watch([functionFile, argFile, projectDir], {
+    ignoreInitial: true,
+    ignored,
+    rescanInterval: rescanIntervalFromEnv(process.env),
+  });
 
+  const given = new Set([functionFile, argFile].map(comparisonKey));
   const updateWatched = (sourceFiles: string[]) => {
     const nextFiles = [functionFile, argFile, ...sourceFiles.map(realpathOrSelf)];
-    const added = nextFiles.filter((file) => !watched.has(comparisonKey(file)));
-    if (added.length > 0) watcher.add(added);
     watched = new Set(nextFiles.map(comparisonKey));
+    // add() takes the current content as already seen, so a save not yet reported would be lost.
+    const added = nextFiles.filter((file) => {
+      const key = comparisonKey(file);
+      return !given.has(key) && (!isInside(projectKey, key) || skippedInProject(key));
+    });
+    if (added.length === 0) return;
+    for (const file of added) given.add(comparisonKey(file));
+    watcher.add(added);
   };
 
   let preparationFailed = false;

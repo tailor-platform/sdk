@@ -11,6 +11,7 @@ import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import open from "open";
 import * as path from "pathe";
 import { beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
+import { watch } from "zygiella";
 import { prepareErdBuildsFromContext } from "./export";
 import { loadLocalErdSchema } from "./local-schema";
 import { erdServeCommand, resolveWatchPaths, runFreshErdExport, syncWatchPaths } from "./serve";
@@ -18,6 +19,10 @@ import type { ErdBuildResult } from "./export";
 import type { LocalErdSchemaContext } from "./local-schema";
 
 vi.mock("open", () => ({ default: vi.fn() }));
+vi.mock("zygiella", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("zygiella")>();
+  return { ...actual, watch: vi.fn(actual.watch) };
+});
 vi.mock("./local-schema", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./local-schema")>()),
   loadLocalErdSchema: vi.fn(),
@@ -74,6 +79,24 @@ describe("syncWatchPaths", () => {
     expect(watcher.add).toHaveBeenCalledExactlyOnceWith(["/c.ts"]);
   });
 
+  test("reports a file saved just before it is listed under a watched directory", async () => {
+    const dir = fs.realpathSync(tempDirForTest("tailordb-erd-sync-"));
+    const file = path.join(dir, "new.ts");
+    const watcher = watch([dir], { ignoreInitial: true });
+    const reported: string[] = [];
+    watcher.on("add", (added) => reported.push(path.normalize(added)));
+    try {
+      await watcher.ready;
+
+      fs.writeFileSync(file, "export const a = 1;");
+      syncWatchPaths(watcher, [dir], [dir, file]);
+
+      await vi.waitFor(() => expect(reported).toContain(file), { timeout: 5000 });
+    } finally {
+      await watcher.close();
+    }
+  });
+
   test("does nothing when the paths are the same", () => {
     const watcher = { add: vi.fn(), unwatch: vi.fn() };
 
@@ -85,6 +108,38 @@ describe("syncWatchPaths", () => {
 });
 
 describe("erdServeCommand", () => {
+  test("rescans the watched files when CHOKIDAR_USEPOLLING asks for polling", async () => {
+    const tempDir = tempDirForTest("tailordb-erd-polling-");
+    const configPath = path.join(tempDir, "tailor.config.ts");
+    fs.writeFileSync(configPath, "export default {};");
+    const stop = new AbortController();
+    vi.mocked(loadLocalErdSchema).mockImplementation(async () => {
+      stop.abort();
+      return { config: { path: configPath }, sites: {}, namespaces: [] } as never;
+    });
+    vi.mocked(prepareErdBuildsFromContext).mockReturnValue([
+      { namespace: "main", distDir: tempDir },
+    ]);
+    vi.stubEnv("CHOKIDAR_USEPOLLING", "true");
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+
+    await runCommand(
+      {
+        ...erdServeCommand,
+        run: (args: never) =>
+          erdServeCommand.run?.(Object.assign({}, args, { $signal: stop.signal })),
+      } as typeof erdServeCommand,
+      [],
+    );
+
+    expect(watch).toHaveBeenLastCalledWith(
+      [configPath],
+      expect.objectContaining({ rescanInterval: 100 }),
+    );
+  });
+
   test("warns when the browser launcher exits with an error", async () => {
     const tempDir = tempDirForTest("tailordb-erd-serve-");
     const configPath = path.join(tempDir, "tailor.config.ts");

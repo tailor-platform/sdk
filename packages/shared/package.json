@@ -17,6 +17,7 @@
     "./local-server": "./src/local-server.ts",
     "./request-guard": "./src/request-guard.ts",
     "./static-path": "./src/static-path.ts",
+    "./watch-polling": "./src/watch-polling.ts",
     "./workspace-selection": "./src/workspace-selection.ts",
     "./project-directory": "./src/project-directory.ts",
     "./open-browser": "./src/open-browser.ts",

@@ -24,6 +24,7 @@ import {
   type FunctionRunWatchOptions,
 } from "./watch";
 import type { FunctionRunTarget } from "./run-function";
+import type * as Zygiella from "zygiella";
 
 vi.mock("zygiella", () => ({ watch: vi.fn() }));
 vi.mock("#/cli/function/script-executor", () => ({ executeScriptReportingStart: vi.fn() }));
@@ -370,7 +371,7 @@ describe("startFunctionRunWatch", () => {
     });
 
     await start();
-    await vi.waitFor(() => expect(watcher.add).toHaveBeenCalledWith([helper]));
+    await vi.waitFor(() => expect(executeScriptReportingStart).toHaveBeenCalledTimes(1));
     expect(watch).toHaveBeenCalledWith(
       expect.arrayContaining([fs.realpathSync(fnPath), argFileFrom(stderr.output)]),
       expect.anything(),
@@ -385,6 +386,95 @@ describe("startFunctionRunWatch", () => {
     watcher.emit("change", fnPath);
     await vi.waitFor(() => expect(executeScriptReportingStart).toHaveBeenCalledTimes(2));
     expect(watcher.unwatch).not.toHaveBeenCalled();
+  });
+
+  test("rescans the watched files when CHOKIDAR_USEPOLLING asks for polling", async () => {
+    using _stderr = captureStderr();
+    vi.stubEnv("CHOKIDAR_USEPOLLING", "true");
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+
+    await start();
+
+    expect(watch).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ rescanInterval: 100 }),
+    );
+  });
+
+  test("does not add a file to the watcher again when the bundle reads it again", async () => {
+    using _stderr = captureStderr();
+    using outside = tempCwd("function-run-watch-outside-");
+    const helper = path.join(fs.realpathSync(outside.dir), "helper.ts");
+    fs.writeFileSync(helper, "export const value = 1;\n");
+    process.chdir(cwd);
+    const bundle = (sourceFiles: string[]) => ({
+      bundledCode: "code",
+      scriptName: "test-run--fn.js",
+      sourceFiles,
+    });
+    vi.mocked(bundleForRun)
+      .mockResolvedValueOnce(bundle([fnPath, helper]))
+      .mockResolvedValueOnce(bundle([fnPath]))
+      .mockResolvedValueOnce(bundle([fnPath, helper]));
+    await start();
+    await vi.waitFor(() => expect(executeScriptReportingStart).toHaveBeenCalledTimes(1));
+    for (const runs of [2, 3]) {
+      watcher.emit("change", fnPath);
+      await vi.waitFor(() => expect(executeScriptReportingStart).toHaveBeenCalledTimes(runs));
+    }
+
+    expect(watcher.add).toHaveBeenCalledExactlyOnceWith([helper]);
+  });
+
+  describe("with the real file watcher", () => {
+    aroundEach(async (runTest) => {
+      const actual = await vi.importActual<typeof Zygiella>("zygiella");
+      vi.mocked(watch).mockImplementation(actual.watch);
+      await runTest();
+    });
+
+    test("runs again for a dependency saved just before the watch starts tracking it", async () => {
+      using _stderr = captureStderr();
+      const dependency = path.join(fs.realpathSync(cwd), "dep.ts");
+      fs.writeFileSync(dependency, "export const value = 1;\n");
+      vi.mocked(bundleForRun).mockImplementationOnce(async () => {
+        fs.writeFileSync(dependency, "export const value = 22;\n");
+        return {
+          bundledCode: "code",
+          scriptName: "test-run--fn.js",
+          sourceFiles: [fnPath, dependency],
+        };
+      });
+
+      await start();
+
+      await vi.waitFor(() => expect(executeScriptReportingStart).toHaveBeenCalledTimes(2), {
+        timeout: 5000,
+      });
+    });
+
+    test("runs again for a dependency in a dot directory of the project", async () => {
+      using _stderr = captureStderr();
+      const dependency = path.join(fs.realpathSync(cwd), ".generated", "dep.ts");
+      fs.mkdirSync(path.dirname(dependency));
+      fs.writeFileSync(dependency, "export const value = 1;\n");
+      vi.mocked(bundleForRun).mockResolvedValue({
+        bundledCode: "code",
+        scriptName: "test-run--fn.js",
+        sourceFiles: [fnPath, dependency],
+      });
+      await start();
+      await vi.waitFor(() => expect(executeScriptReportingStart).toHaveBeenCalledTimes(1));
+      await settle();
+
+      fs.writeFileSync(dependency, "export const value = 22;\n");
+
+      await vi.waitFor(() => expect(executeScriptReportingStart).toHaveBeenCalledTimes(2), {
+        timeout: 5000,
+      });
+    });
   });
 
   test("runs once more after a run in flight, however many changes arrived meanwhile", async () => {
@@ -1066,7 +1156,6 @@ describe("startFunctionRunWatch", () => {
       });
 
       await start({ onEvent, runOnStart: false });
-      await vi.waitFor(() => expect(watcher.add).toHaveBeenCalledWith([helper]));
       const executedOnStart = vi.mocked(executeScriptReportingStart).mock.calls.length;
       watcher.emit("change", helper);
       await vi.waitFor(() => expect(types(events)).toContain("finished"));

@@ -17,6 +17,7 @@ import { openBrowser } from "@tailor-platform/shared/open-browser";
 import { envelopeText } from "@tailor-platform/shared/plugin-error";
 import { guardRequest } from "@tailor-platform/shared/request-guard";
 import { resolveStaticPath } from "@tailor-platform/shared/static-path";
+import { rescanIntervalFromEnv } from "@tailor-platform/shared/watch-polling";
 import { lookup as lookupMime } from "mime-types";
 import * as path from "pathe";
 import { z } from "zod";
@@ -298,7 +299,10 @@ export function syncWatchPaths(
   const kept = new Set(previous);
   const wanted = new Set(next);
   const removed = previous.filter((entry) => !wanted.has(entry));
-  const added = next.filter((entry) => !kept.has(entry));
+  const covered = (entry: string) =>
+    previous.some((dir) => wanted.has(dir) && entry.startsWith(`${dir}/`));
+  // add() takes the current content as already seen, so a save not yet reported would be lost.
+  const added = next.filter((entry) => !kept.has(entry) && !covered(entry));
   if (removed.length > 0) watcher.unwatch(removed);
   if (added.length > 0) watcher.add(added);
 }
@@ -316,6 +320,7 @@ async function createErdWatcher(options: WatchOptions): Promise<FSWatcher> {
       stabilityThreshold: 100,
       pollInterval: 100,
     },
+    rescanInterval: rescanIntervalFromEnv(process.env),
   });
 
   async function rebuild(): Promise<void> {

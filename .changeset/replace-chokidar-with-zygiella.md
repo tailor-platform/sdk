@@ -4,8 +4,8 @@
 "@tailor-platform/sdk-plugin-tailordb-erd": patch
 ---
 
-Replace `chokidar` with `zygiella`, a dependency-free file watcher, for `function run --watch`, `architecture serve` and `tailordb-erd serve`. Watching behaves the same for edits, creations and deletions. A moved file is reported as a creation of the new path and a deletion of the old one, so a rename can trigger one extra rebuild.
+Replace `chokidar` with `zygiella`, a dependency-free file watcher, for `function run --watch`, `architecture serve` and `tailordb-erd serve`. Watching behaves the same for edits, creations and deletions.
 
-The `CHOKIDAR_USEPOLLING` and `CHOKIDAR_INTERVAL` environment variables no longer have any effect, because `zygiella` does not read them. If you relied on them to detect saves on a file system that sends no change notifications, those commands now report `Ready` but miss your edits.
+`CHOKIDAR_USEPOLLING` and `CHOKIDAR_INTERVAL` keep working for file systems that send no change notifications. With polling on, the watched files are now re-read every `CHOKIDAR_INTERVAL` ms (100 by default) in addition to listening for notifications.
 
-`function run --watch` also runs again when you edit its temporary argument file on Windows, where the watcher reports paths with backslashes and the edit used to be ignored.
+`function run --watch` also runs again when you edit its temporary argument file on Windows, where the watcher reports paths with backslashes and the edit used to be ignored, and when you save a file the function imports from a dot directory of the project.
