@@ -1890,6 +1890,32 @@ describe("reclaimWorkflowRuns for a workflow that is still running", () => {
     );
   });
 
+  test("removes an unlabeled function whose executions have all finished", async () => {
+    const name = functionRunResourceName(runId);
+    const client = createSweepClient([
+      {
+        kind: "function",
+        name,
+        labels: {},
+        functionExecutions: [
+          FunctionExecution_Status.SUCCESS,
+          FunctionExecution_Status.FAILED,
+          FunctionExecution_Status.CANCELED,
+        ],
+      },
+    ]);
+
+    await reclaimWorkflowRuns({
+      client,
+      workspaceId: "ws",
+      profile: undefined,
+      now: old,
+      includeUnlabeled: true,
+    });
+
+    expect(client.deleteFunctionRegistry).toHaveBeenCalledOnce();
+  });
+
   test("keeps the functions of a run whose workflow lost its run label", async () => {
     const name = `tmp-run-${runId}`;
     const client = createSweepClient([
