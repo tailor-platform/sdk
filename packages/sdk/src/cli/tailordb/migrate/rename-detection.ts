@@ -736,25 +736,6 @@ export interface TypeRenameCandidate {
   added: TableAddedChange[];
 }
 
-/**
- * JSON serialization with recursively sorted object keys, for deep equality.
- * @param {unknown} value - Value to serialize
- * @returns {string} Canonical JSON representation
- */
-function stableStringify(value: unknown): string {
-  if (Array.isArray(value)) {
-    return `[${value.map(stableStringify).join(",")}]`;
-  }
-  if (typeof value === "object" && value !== null) {
-    const entries = Object.entries(value as Record<string, unknown>)
-      .filter(([, v]) => v !== undefined)
-      .toSorted(([a], [b]) => a.localeCompare(b))
-      .map(([k, v]) => `${JSON.stringify(k)}:${stableStringify(v)}`);
-    return `{${entries.join(",")}}`;
-  }
-  return JSON.stringify(value);
-}
-
 function hasRequiredReferenceTo(field: SnapshotFieldConfig, tableName: string): boolean {
   if (field.foreignKeyType === tableName && field.required) return true;
   return Object.values(field.fields ?? {}).some((member) =>
