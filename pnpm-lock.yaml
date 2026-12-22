@@ -451,7 +451,7 @@ snapshots:
 				"es-toolkit": "1.54.0",
 				"find-up-simple": "1.0.1",
 				"get-east-asian-width": "1.7.0",
-				"get-tsconfig": "4.14.7",
+				"get-tsconfig": "4.14.8",
 				"globals": "17.15.0",
 				"inflection": "3.0.2",
 				"kysely": "0.29.9",
@@ -508,7 +508,7 @@ snapshots:
 				"@ast-grep/napi": "0.51.4",
 				"@politty/zod": "0.10.0",
 				"diff": "9.0.0",
-				"get-tsconfig": "4.14.7",
+				"get-tsconfig": "4.14.8",
 				"pathe": "2.0.3",
 				"picomatch": "4.0.7",
 				"pkg-types": "2.4.0",
@@ -5391,6 +5391,13 @@ snapshots:
 
 		"get-tsconfig@4.14.7": {
 			"integrity": "sha512-uT5DTS9DxGH3MRSl+tqgUAeHHOG9eiJQQS6U3fWoP3W2o3qeo8EZTGXVy97+/0RGZTykasxCr2coaVs/vGsujA==",
+			"dependencies": {
+				"resolve-pkg-maps": "1.0.0",
+			},
+		},
+
+		"get-tsconfig@4.14.8": {
+			"integrity": "sha512-aqQA2jGYL4N1yJe7hVWK/XqClvOfnRf5xfUU/cvML3TSVv57LBHrpJmFjnH/6WjNYY8K94nwD51VdtpSmIAfLg==",
 			"dependencies": {
 				"resolve-pkg-maps": "1.0.0",
 			},
