@@ -2959,6 +2959,12 @@ describe("loadStoredAccessTokenWithoutRefresh", () => {
     expect(result?.accessToken).toBe("stored-access");
   });
 
+  test("returns nothing for a missing profile while the current user is logged in", async () => {
+    storeLogin(farFuture);
+
+    expect(await loadStoredAccessTokenWithoutRefresh({ profile: "missing" })).toBeUndefined();
+  });
+
   test("returns nothing when no one is logged in", async () => {
     writePlatformConfig({
       version: 3,

@@ -138,6 +138,7 @@ type PfConfigV1 = z.output<typeof pfConfigSchemaV1>;
 type PfConfigV2 = z.output<typeof pfConfigSchemaV2>;
 type PfConfig = z.output<typeof pfConfigSchemaV3>;
 type PfUser = z.output<typeof pfUserSchemaV3>;
+type PfProfile = z.output<typeof pfProfileSchema>;
 type UserTokens = { accessToken: string; refreshToken?: string | undefined };
 /** Options for {@link loadWorkspaceId}. */
 export type LoadWorkspaceIdOptions = {
@@ -228,6 +229,53 @@ export function platformConfigFromProfile(
     ...(profile?.console_url ? { consoleUrl: profile.console_url } : {}),
   };
   return Object.keys(config).length > 0 ? config : undefined;
+}
+
+type SelectedProfile = {
+  profile: string | undefined;
+  /** The entry inside the config, so a change to it is written with the config. */
+  profileEntry: PfProfile | undefined;
+  user: string | null;
+  platformConfig: PlatformClientConfig | undefined;
+};
+
+/**
+ * Resolve the selected profile, its user, and its platform settings; without a profile, the current user.
+ * @param config - Platform config
+ * @param profileOption - Profile name; falls back to TAILOR_PLATFORM_PROFILE
+ * @returns The selection, or undefined when the named profile does not exist
+ */
+export function selectProfile(
+  config: PfConfig,
+  profileOption: string | undefined,
+): SelectedProfile | undefined {
+  const profile = resolveProfileName(profileOption);
+  const profileEntry = profile ? config.profiles[profile] : undefined;
+  if (profile && !profileEntry) return undefined;
+  return {
+    profile,
+    profileEntry,
+    user: profileEntry ? profileEntry.user : config.current_user,
+    platformConfig: platformConfigFromProfile(profileEntry),
+  };
+}
+
+/**
+ * Resolve the selected profile like {@link selectProfile}, requiring a named profile to exist.
+ * @param config - Platform config
+ * @param profileOption - Profile name; falls back to TAILOR_PLATFORM_PROFILE
+ * @returns The selection
+ */
+export function requireSelectedProfile(
+  config: PfConfig,
+  profileOption: string | undefined,
+): SelectedProfile {
+  const selected = selectProfile(config, profileOption);
+  if (!selected) {
+    const profile = resolveProfileName(profileOption);
+    throw profileNotFoundError(assertDefined(profile, "Only a named profile can be missing"));
+  }
+  return selected;
 }
 
 function platformUserKey(user: string, config?: PlatformClientConfig): string {
@@ -804,19 +852,16 @@ export function readEnvironmentToken(): string | undefined {
  * `initOperatorClient(token, config, { renewToken: false })`.
  * @param opts - Profile options
  * @param opts.profile - Profile name; falls back to TAILOR_PLATFORM_PROFILE, then the current user
- * @returns The stored access token and the profile's platform settings, or undefined when there
- *   is no login or the token is due for renewal
+ * @returns The stored access token and the profile's platform settings, or undefined when the
+ *   named profile does not exist, there is no login, or the token is due for renewal
  */
 export async function loadStoredAccessTokenWithoutRefresh(opts: {
   profile?: string | undefined;
 }): Promise<{ accessToken: string; platformConfig: PlatformClientConfig | undefined } | undefined> {
-  const profile = resolveProfileName(opts.profile);
   const pfConfig = await readPlatformConfig();
-  const profileEntry = profile ? pfConfig.profiles[profile] : undefined;
-  if (profile && !profileEntry) return undefined;
-  const user = profileEntry?.user ?? pfConfig.current_user;
-  if (!user) return undefined;
-  const platformConfig = profileEntry ? platformConfigFromProfile(profileEntry) : undefined;
+  const selected = selectProfile(pfConfig, opts.profile);
+  if (!selected?.user) return undefined;
+  const { profile, user, platformConfig } = selected;
   const stored = await readStoredToken(pfConfig, user, platformConfig, loginFailureFor(profile));
   if (isDueForRefresh(stored)) return undefined;
   return { accessToken: stored.tokens.accessToken, platformConfig };
@@ -840,11 +885,7 @@ export async function loadAccessToken(opts?: LoadAccessTokenOptions) {
   }
 
   const pfConfig = await readPlatformConfig();
-  const profileEntry = profile ? pfConfig.profiles[profile] : undefined;
-  if (profile && !profileEntry) {
-    throw profileNotFoundError(profile);
-  }
-  const user = profileEntry?.user ?? pfConfig.current_user;
+  const { user, platformConfig: fromProfile } = requireSelectedProfile(pfConfig, profile);
   if (!user) {
     throw CLIError({
       code: "AUTH_TOKEN_NOT_FOUND",
@@ -854,7 +895,6 @@ export async function loadAccessToken(opts?: LoadAccessTokenOptions) {
       context: { profile: profile ?? null },
     });
   }
-  const fromProfile = profileEntry ? platformConfigFromProfile(profileEntry) : undefined;
   const token = await resolveLatestToken({
     config: pfConfig,
     user,
@@ -882,8 +922,8 @@ export async function loadAuthStatus(opts?: ProfileSelectionOptions): Promise<Au
   if (envToken) {
     logger.registerSecret(envToken);
     const config = await readPlatformConfig().catch(() => undefined);
-    const profileEntry = profile ? config?.profiles[profile] : undefined;
-    const platformConfig = profileEntry ? platformConfigFromProfile(profileEntry) : undefined;
+    const selected = config && selectProfile(config, profile);
+    const profileEntry = selected?.profileEntry;
     return {
       authenticated: true,
       identity: null,
@@ -892,24 +932,18 @@ export async function loadAuthStatus(opts?: ProfileSelectionOptions): Promise<Au
       workspaceId:
         readStringEnv("TAILOR_PLATFORM_WORKSPACE_ID") ?? profileEntry?.workspace_id ?? null,
       permission: profileEntry?.readonly === true ? "read" : "write",
-      platformUrl: getPlatformBaseUrl(platformConfig),
+      platformUrl: getPlatformBaseUrl(selected?.platformConfig),
       tokenStatus: "environment",
     };
   }
 
   const config = await readPlatformConfig();
-  const profileEntry = profile ? config.profiles[profile] : undefined;
-  if (profile && !profileEntry) {
-    throw profileNotFoundError(profile);
-  }
-
-  const platformConfig = profileEntry ? platformConfigFromProfile(profileEntry) : undefined;
+  const { profileEntry, user: identity, platformConfig } = requireSelectedProfile(config, profile);
   const platformUrl = getPlatformBaseUrl(platformConfig);
   const workspaceId =
     readStringEnv("TAILOR_PLATFORM_WORKSPACE_ID") ?? profileEntry?.workspace_id ?? null;
 
-  const identity = profileEntry?.user ?? config.current_user;
-  const identitySource = profileEntry?.user ? "profile" : identity ? "default" : "none";
+  const identitySource = identity ? (profile ? "profile" : "default") : "none";
   let tokenStatus: AuthStatus["tokenStatus"] = "missing";
   if (identity) {
     const { userKey, userEntry } = findUserEntry(config, identity, platformConfig);
@@ -933,7 +967,7 @@ export async function loadAuthStatus(opts?: ProfileSelectionOptions): Promise<Au
 
   return {
     authenticated: tokenStatus === "valid" || tokenStatus === "refreshable",
-    identity: identity ?? null,
+    identity,
     identitySource,
     profile: profile ?? null,
     workspaceId,
@@ -952,19 +986,14 @@ export type UserWorkspaceDefaults = {
 /**
  * Resolve the selected user's entry on the selected platform without a legacy-key fallback.
  * @param config - Platform config
- * @param opts - Profile options
- * @returns The selected user and entry, or undefined when the profile does not exist
+ * @param selected - Selection from {@link selectProfile}
+ * @returns The user's entry, or undefined when no user is selected or the user has no login on that platform
  */
-export function resolveSelectedUserEntry(config: PfConfig, opts?: ProfileSelectionOptions) {
-  const profile = resolveProfileName(opts?.profile);
-  const profileEntry = profile ? config.profiles[profile] : undefined;
-  if (profile && !profileEntry) return undefined;
-  const user = profileEntry?.user ?? config.current_user;
-  const platformConfig = profileEntry ? platformConfigFromProfile(profileEntry) : undefined;
-  const userEntry = user
+export function resolveSelectedUserEntry(config: PfConfig, selected: SelectedProfile) {
+  const { user, platformConfig } = selected;
+  return user
     ? findUserEntry(config, user, platformConfig, { allowLegacyUserKey: false }).userEntry
     : undefined;
-  return { profile, user, userEntry };
 }
 
 /**
@@ -978,7 +1007,8 @@ export async function loadUserWorkspaceDefaults(
 ): Promise<UserWorkspaceDefaults | undefined> {
   if (readEnvironmentToken()) return undefined;
   const config = await readPlatformConfig();
-  const userEntry = resolveSelectedUserEntry(config, opts)?.userEntry;
+  const selected = selectProfile(config, opts?.profile);
+  const userEntry = selected && resolveSelectedUserEntry(config, selected);
   if (!userEntry?.default_organization_id) return undefined;
   return {
     organizationId: userEntry.default_organization_id,
@@ -1008,14 +1038,8 @@ export async function loadPlatformClientConfig(
     }
     throw error;
   }
-  const profileEntry = pfConfig.profiles[profile];
-  if (!profileEntry) {
-    if (opts?.allowMissingProfile) {
-      return undefined;
-    }
-    throw profileNotFoundError(profile);
-  }
-  return platformConfigFromProfile(profileEntry);
+  const select = opts?.allowMissingProfile ? selectProfile : requireSelectedProfile;
+  return select(pfConfig, profile)?.platformConfig;
 }
 
 /**

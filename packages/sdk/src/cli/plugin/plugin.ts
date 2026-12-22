@@ -3,7 +3,6 @@ import { accessSync, constants, readdirSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "pathe";
 import { type CommonArgsOptions, loadEnvFilesFromArgv } from "#/cli/args/args";
-import { resolveProfileName } from "#/cli/args/env-vars";
 import { loadConfigPath } from "#/cli/config/config-path";
 import {
   getOAuth2ClientId,
@@ -14,10 +13,10 @@ import {
   loadAccessToken,
   loadPlatformClientConfig,
   loadWorkspaceId,
-  platformConfigFromProfile,
   readEnvironmentToken,
   readPlatformConfig,
   resolveUserTokenKey,
+  selectProfile,
 } from "#/cli/platform/context";
 import { readPackageJson } from "#/cli/process/package-json";
 import { logger } from "#/cli/ui/logger";
@@ -253,17 +252,16 @@ interface PluginContextOptions {
  * user ID. An environment token's identity is not a config user, so
  * none is resolved while one is set.
  * @param profile - Active profile name; falls back to TAILOR_PLATFORM_PROFILE
- * @returns The resolved user (email when known), or undefined when not logged in or an environment
- *   token is set
+ * @returns The resolved user (email when known), or undefined when the named profile does not exist,
+ *   no one is logged in, or an environment token is set
  */
 async function resolveActiveUser(profile?: string): Promise<string | undefined> {
   if (readEnvironmentToken()) return undefined;
   const config = await readPlatformConfig();
-  const selectedProfile = resolveProfileName(profile);
-  const profileEntry = selectedProfile ? config.profiles[selectedProfile] : undefined;
-  const user = selectedProfile ? profileEntry?.user : config.current_user;
-  if (!user) return undefined;
-  const userKey = resolveUserTokenKey(config, user, platformConfigFromProfile(profileEntry));
+  const selected = selectProfile(config, profile);
+  if (!selected?.user) return undefined;
+  const { user, platformConfig } = selected;
+  const userKey = resolveUserTokenKey(config, user, platformConfig);
   return config.users[userKey]?.email ?? user;
 }
 
