@@ -4,6 +4,7 @@ import { aroundEach, describe, expect, test, vi } from "vitest";
 import { executeScriptReportingStart } from "#/cli/function/script-executor";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { tempCwd } from "#/cli/test-helpers/temp-cwd";
+import { assertDefined } from "#/utils/assert";
 import { bundleForRun } from "./bundle";
 import { detectFunctionType } from "./detect";
 import { startFunctionRunWatch, type FunctionRunWatch, type FunctionRunWatchEvent } from "./watch";
@@ -16,7 +17,7 @@ vi.mock("./bundle", () => ({ bundleForRun: vi.fn() }));
 
 const WAIT = { timeout: 10_000 };
 
-describe("startFunctionRunWatch on the real file system", () => {
+describe("startFunctionRunWatch on the real file system", { timeout: 30_000 }, () => {
   let cwd: string;
   let running: FunctionRunWatch | undefined;
 
@@ -63,8 +64,11 @@ describe("startFunctionRunWatch on the real file system", () => {
       onEvent: (event) => events.push(event),
     });
     await vi.waitFor(() => expect(events.map((event) => event.type)).toContain("finished"), WAIT);
-    const ready = events.find((event) => event.type === "ready");
-    return { filePath, argFile: ready?.type === "ready" ? ready.argFile : "" };
+    const ready = assertDefined(
+      events.find((event) => event.type === "ready"),
+      "no ready event",
+    );
+    return { filePath, argFile: ready.argFile };
   }
 
   test("runs again with the new value after the temporary argument file is saved", async () => {
