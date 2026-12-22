@@ -65,7 +65,7 @@ const queryBaseFields = {
   engine: queryEngineSchema,
   machineUser: z.string().optional(),
   /**
-   * @deprecated since NEXT_RELEASE — leave it out: it only changes which source an error about the profile's pinned machine user names. codemod: none (the option is deleted, with nothing to replace it)
+   * @deprecated since 2.58.0 — leave it out: it only changes which source an error about the profile's pinned machine user names. codemod: none (the option is deleted, with nothing to replace it)
    */
   machineUserSource: z.enum(["option", "env"]).optional(),
   /** TailorDB namespace a SQL query runs in, in place of the one its tables give. */

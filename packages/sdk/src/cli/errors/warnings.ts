@@ -186,7 +186,7 @@ interface FieldsKeptBesideContext {
   workspaceSdkVersionNotRecorded: {
     /**
      * The failure's message.
-     * @deprecated since NEXT_RELEASE — read `context.error` instead. codemod: v3/workspace-sdk-version-warning-details
+     * @deprecated since 2.58.0 — read `context.error` instead. codemod: v3/workspace-sdk-version-warning-details
      */
     details: string;
   };
