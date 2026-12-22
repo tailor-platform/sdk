@@ -301,8 +301,8 @@ function withFlowLink(g: GraphIndex, card: CardView, dataFlowHref: string | unde
  * Derive the architecture overview from a graph: one card per service, executors and
  * workflows as one card each, and the lines between them.
  * @param graph - Application graph
- * @param dataFlowHref - Data flow tab that resolver, executor, workflow and TailorDB cards link to;
- * an empty string links to the Data flow screen of the same page
+ * @param dataFlowHref - Data flow tab that this project's resolver, executor, workflow and TailorDB
+ * cards link to; an empty string links to the Data flow screen of the same page
  * @returns The view to render
  */
 export function buildView(graph: AppGraph, dataFlowHref?: string): View {
