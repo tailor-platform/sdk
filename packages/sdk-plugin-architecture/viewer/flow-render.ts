@@ -260,7 +260,9 @@ function tableList(view: FlowView, state: FlowHash, handlers: FlowHandlers): HTM
     );
   }
   if (items.length === 0) {
-    items.push(h("li", { class: "list-empty" }, "No table is read, written or watched by code."));
+    items.push(
+      h("li", { class: "list-empty" }, "Code reads, writes or watches none of these tables."),
+    );
   }
   const list = h("ul", { "data-scroll": "list:tables" }, ...items);
   const search = h("input", {
@@ -575,7 +577,7 @@ function emptyList(view: FlowView): HTMLElement {
   return h(
     "div",
     { class: "status" },
-    h("p", {}, view.scope ? "None of its tables are used." : "This application has no tables."),
+    h("p", {}, view.scope ? "It has no tables to list." : "This application has no tables."),
   );
 }
 
@@ -860,7 +862,11 @@ export function renderFunctions(
   page.body.replaceChildren(
     listed
       ? flowPage(page.shell, functionList(view, current, handlers), functionDetail(view))
-      : h("div", { class: "status" }, h("p", {}, "This application has no functions.")),
+      : h(
+          "div",
+          { class: "status" },
+          h("p", {}, view.scope ? "It has no functions." : "This application has no functions."),
+        ),
   );
   revealCurrent(root);
   if (refreshFocused) page.refresh.focus({ preventScroll: true });
