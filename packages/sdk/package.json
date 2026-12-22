@@ -216,14 +216,14 @@
     "pkg-types": "2.3.1",
     "politty": "0.11.6",
     "rolldown": "1.2.0",
-    "semver": "7.8.5",
+    "semver": "7.8.6",
     "sql-highlight": "6.1.0",
     "std-env": "4.2.0",
     "ts-cron-validator": "1.1.5",
     "tsx": "4.23.1",
     "type-fest": "5.8.0",
     "xdg-basedir": "5.1.0",
-    "zod": "4.4.3"
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@opentelemetry/sdk-trace-base": "2.10.0",
@@ -240,7 +240,7 @@
     "sonda": "0.14.0",
     "tsdown": "0.22.14",
     "typescript": "6.0.3",
-    "vitest": "4.1.10",
+    "vitest": "4.1.12",
     "zinfer": "0.2.7"
   },
   "peerDependencies": {

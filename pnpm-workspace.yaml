@@ -16,7 +16,7 @@ minimumReleaseAgeExclude:
   # Renovate security update: vitest@4.1.11
   - vitest@4.1.11
   # Renovate security update: @vitest/mocker@4.1.11 || 4.1.12
-  - '@vitest/mocker@4.1.11 || 4.1.12'
+  - "@vitest/mocker@4.1.11 || 4.1.12"
   # Renovate security update: smol-toml@1.7.1 || 1.8.1
   - smol-toml@1.7.1 || 1.8.1
   # Renovate security update: source-map-js@1.2.2
