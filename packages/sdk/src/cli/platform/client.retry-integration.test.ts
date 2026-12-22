@@ -34,7 +34,7 @@ describe("retryInterceptor against a real connection", () => {
 
       await expect(
         createClient(OperatorService, transport).createWorkspace({ workspaceName: "ws" }),
-      ).rejects.toMatchObject({ code: Code.Aborted });
+      ).rejects.toMatchObject({ code: Code.Unavailable });
       expect(sockets.size).toBe(3);
     } finally {
       for (const socket of sockets) socket.destroy();

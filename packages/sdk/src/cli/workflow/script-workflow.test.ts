@@ -1,4 +1,4 @@
-import { Code, ConnectError } from "@connectrpc/connect";
+import { type CallOptions, Code, ConnectError } from "@connectrpc/connect";
 import {
   WorkflowExecution_Status,
   WorkflowJobExecution_Status,
@@ -13,7 +13,8 @@ import {
   writeMetadataLabelsDirect,
 } from "#/cli/deploy/label";
 import { collectWarnings } from "#/cli/errors/warnings";
-import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { neverAnswers } from "#/cli/test-helpers/deadline-read";
+import { mockOperatorClient, withSendGate } from "#/cli/test-helpers/operator-client";
 import { matchesStatusFilter } from "#/cli/test-helpers/status-filter";
 import { assertDefined } from "#/utils/assert";
 import { omitUndefined } from "#/utils/omit-undefined";
@@ -429,10 +430,10 @@ describe("withScriptWorkflow", () => {
   });
 
   const removals = ["deleteWorkflow", "deleteWorkflowJobFunction", "deleteFunctionRegistry"];
-  const removedAfterRegistering = (calls: string[]) => {
-    const registered = calls.indexOf("createFunctionRegistry");
-    if (registered < 0) return [];
-    return calls.slice(registered + 1).filter((name) => removals.includes(name));
+  const removedAfterReclaiming = (calls: string[]) => {
+    const reclaimed = calls.indexOf("deleteFunctionRegistry");
+    if (reclaimed < 0) return [];
+    return calls.slice(reclaimed + 1).filter((name) => removals.includes(name));
   };
   const executionWith = (status: WorkflowExecution_Status) =>
     Promise.resolve({ execution: { status, jobExecutions: [] } });
@@ -460,6 +461,7 @@ describe("withScriptWorkflow", () => {
   test.each<{
     when: string;
     arrange: (client: ReturnType<typeof createMockClient>["client"], abort: () => void) => void;
+    abortBeforeSending?: "createFunctionRegistry" | "createWorkflowJobFunction" | "startWorkflow";
     abortBeforeRun?: true;
     pollIntervalMs?: number;
     lastStep: (typeof steps)[number] | undefined;
@@ -496,6 +498,20 @@ describe("withScriptWorkflow", () => {
       removed: ["deleteWorkflowJobFunction", "deleteFunctionRegistry"],
     },
     {
+      when: "while the script's upload waits to be sent",
+      arrange: () => {},
+      abortBeforeSending: "createFunctionRegistry",
+      lastStep: "getWorkflowByName",
+      removed: ["deleteWorkflowJobFunction", "deleteFunctionRegistry"],
+    },
+    {
+      when: "while the workflow's first request waits to be sent",
+      arrange: () => {},
+      abortBeforeSending: "createWorkflowJobFunction",
+      lastStep: "createFunctionRegistry",
+      removed: ["deleteWorkflowJobFunction", "deleteFunctionRegistry"],
+    },
+    {
       when: "while the workflow is created",
       arrange: (client, abort) => abortDuring(client.createWorkflow, abort),
       lastStep: "createWorkflowJobFunction",
@@ -513,6 +529,13 @@ describe("withScriptWorkflow", () => {
       arrange: (client, abort) => abortDuring(client.startWorkflow, abort),
       lastStep: "startWorkflow",
       removed: [],
+    },
+    {
+      when: "while the run's start waits to be sent",
+      arrange: () => {},
+      abortBeforeSending: "startWorkflow",
+      lastStep: "use",
+      removed: removals,
     },
     {
       when: "while the run is polled",
@@ -567,16 +590,24 @@ describe("withScriptWorkflow", () => {
     },
   ])(
     "rejects with the signal's reason when it aborts $when, removing the resources only when no run may still execute",
-    async ({ arrange, abortBeforeRun, pollIntervalMs, lastStep, removed }) => {
+    async ({ arrange, abortBeforeSending, abortBeforeRun, pollIntervalMs, lastStep, removed }) => {
       const { client, calls: recorded } = createMockClient({ result: '{"success":true}' });
       const controller = new AbortController();
       const reason = new Error("stopped");
       const abort = () => controller.abort(reason);
       arrange(client, abort);
+      const sending = withSendGate(client, (method) => {
+        if (method === abortBeforeSending) abort();
+      });
       let used = 0;
 
       const done = withScriptWorkflow(
-        { ...baseOptions, ...omitUndefined({ pollIntervalMs }), client, signal: controller.signal },
+        {
+          ...baseOptions,
+          ...omitUndefined({ pollIntervalMs }),
+          client: sending,
+          signal: controller.signal,
+        },
         async (run) => {
           used += 1;
           if (abortBeforeRun) abort();
@@ -596,7 +627,47 @@ describe("withScriptWorkflow", () => {
         startWorkflow: client.startWorkflow.mock.calls.length,
         getWorkflowExecution: client.getWorkflowExecution.mock.calls.length,
       }).toEqual(Object.fromEntries(steps.map((step, index) => [step, index <= reached ? 1 : 0])));
-      expect(removedAfterRegistering(recorded)).toEqual(removed);
+      expect(removedAfterReclaiming(recorded)).toEqual(removed);
+    },
+  );
+
+  type SilentRead = (request: unknown, options?: CallOptions) => Promise<never>;
+  test.each([
+    {
+      read: "the machine user",
+      arrange: (client: ReturnType<typeof createMockClient>["client"], answer: SilentRead) =>
+        client.getAuthMachineUser.mockImplementationOnce(answer),
+    },
+    {
+      read: "the executions of an earlier run",
+      arrange: (client: ReturnType<typeof createMockClient>["client"], answer: SilentRead) =>
+        client.listWorkflowExecutions.mockImplementationOnce(answer),
+    },
+    {
+      read: "the workflow an earlier run left",
+      arrange: (client: ReturnType<typeof createMockClient>["client"], answer: SilentRead) =>
+        client.getWorkflowByName.mockImplementationOnce(answer),
+    },
+  ])(
+    "rejects with the signal's reason, registering nothing, when it aborts while it reads $read",
+    async ({ arrange }) => {
+      const { client } = createMockClient();
+      const controller = new AbortController();
+      const sent = Promise.withResolvers<void>();
+      arrange(client, (_request, options) => {
+        sent.resolve();
+        return neverAnswers(options?.signal);
+      });
+
+      const done = withScriptWorkflow(
+        { ...baseOptions, client, signal: controller.signal },
+        (run) => run({}),
+      );
+      await sent.promise;
+      controller.abort("stopped");
+
+      await expect(done).rejects.toBe("stopped");
+      expect(client.createFunctionRegistry).not.toHaveBeenCalled();
     },
   );
 
@@ -604,19 +675,33 @@ describe("withScriptWorkflow", () => {
     {
       when: "fails without telling whether an execution started",
       code: Code.Unavailable,
+      abort: false,
       removed: [],
     },
-    { when: "is refused", code: Code.InvalidArgument, removed: removals },
+    {
+      when: "fails without telling whether an execution started, once the signal aborted",
+      code: Code.Unavailable,
+      abort: true,
+      removed: [],
+    },
+    { when: "is refused", code: Code.InvalidArgument, abort: false, removed: removals },
   ])(
     "rethrows when a run's start $when, removing the resources only when no execution can exist",
-    async ({ code, removed }) => {
+    async ({ code, abort, removed }) => {
       const { client, calls } = createMockClient();
-      client.startWorkflow.mockRejectedValue(new ConnectError("start", code));
+      const controller = new AbortController();
+      client.startWorkflow.mockImplementation(async () => {
+        if (abort) controller.abort("stopped");
+        throw new ConnectError("start", code);
+      });
 
-      const done = withScriptWorkflow({ ...baseOptions, client }, (run) => run({}));
+      const done = withScriptWorkflow(
+        { ...baseOptions, client, signal: controller.signal },
+        (run) => run({}),
+      );
 
       await expect(done).rejects.toThrow("start");
-      expect(removedAfterRegistering(calls)).toEqual(removed);
+      expect(removedAfterReclaiming(calls)).toEqual(removed);
     },
   );
 
@@ -629,7 +714,7 @@ describe("withScriptWorkflow", () => {
 
     await expect(done).rejects.toThrow(TypeError);
     expect(client.startWorkflow).not.toHaveBeenCalled();
-    expect(removedAfterRegistering(calls)).toEqual(removals);
+    expect(removedAfterReclaiming(calls)).toEqual(removals);
   });
 
   test("sends its signal with each poll and with the read of the outcome", async () => {
@@ -653,7 +738,7 @@ describe("withScriptWorkflow", () => {
     );
 
     expect((failure as Error).message).toContain("lost");
-    expect(removedAfterRegistering(calls)).toEqual([]);
+    expect(removedAfterReclaiming(calls)).toEqual([]);
     const message =
       "The temporary script workflow 'tailordb-seed--tailordb', job function 'tailordb-seed--tailordb', and function 'tailordb-seed--tailordb' are kept, since an execution a run started may still be running. Until it finishes, the next run stops with SCRIPT_WORKFLOW_EXECUTION_ACTIVE. It is removed by the next run.";
     expect(vi.mocked(logger.warn).mock.calls.map(([warned]) => warned)).toEqual([message]);

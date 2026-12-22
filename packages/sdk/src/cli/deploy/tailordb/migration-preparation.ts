@@ -19,10 +19,15 @@ import {
   type MigrationSnapshotCache,
   namespacedTableKey,
   releaseRecordedMaintenanceMode,
+  resolveMigrationSnapshotSettings,
   type MigrationRestrictionState,
 } from "./migration-execution";
+import {
+  tablesCreatedFromCheckpoint,
+  type PendingMigrationIndex,
+  type MigrationFlow,
+} from "./migration-flow";
 import { isRecreated, plansTable, type TailorDBPlanResult } from "./plan";
-import type { PendingMigrationIndex, MigrationFlow } from "./migration-flow";
 
 export function preconditionViolationSuggestions(
   context: TailorDBPlanResult["context"],
@@ -241,6 +246,36 @@ export async function applyChangesBeforeMigrations(flow: MigrationFlow): Promise
       .map((update) => client.updateTailorDBGQLPermission(update.request)),
   ]);
   return deferredGqlPermissionKeys;
+}
+
+/**
+ * List what each migrating namespace's tables return to before any migration commits: the
+ * settings captured before maintenance mode, and the checkpoint's settings for the tables this
+ * deploy created from it.
+ * @param flow - Migration flow, once the changes before the migrations are applied
+ * @returns Settings to restore, by namespace and table name
+ */
+export function settingsAtCheckpoint(flow: MigrationFlow): MigrationRestrictionState {
+  const { tailorDBInputs, executorUsedTables } = flow.migrationContext;
+  const settings = new Map(flow.settingsBeforeMaintenanceMode);
+  for (const [namespaceName, snapshot] of flow.preMigrationSnapshots) {
+    const input = tailorDBInputs.find((entry) => entry.namespace === namespaceName);
+    const created = tablesCreatedFromCheckpoint(flow, namespaceName);
+    if (!input || created.size === 0) continue;
+    const checkpointSettings = resolveMigrationSnapshotSettings(
+      snapshot,
+      input,
+      executorUsedTables,
+    );
+    settings.set(
+      namespaceName,
+      new Map([
+        ...(settings.get(namespaceName) ?? []),
+        ...[...checkpointSettings].filter(([tableName]) => created.has(tableName)),
+      ]),
+    );
+  }
+  return settings;
 }
 
 /**

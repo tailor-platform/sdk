@@ -2,17 +2,18 @@ import {
   migrationCommandContext,
   type MigrationCommandContext,
 } from "#/cli/tailordb/migrate/hints";
+import {
+  namespacedTableKey,
+  type ApplyTracking,
+  type GqlPermissionUndo,
+  type MigrationPhaseSettings,
+  type MigrationRestrictionState,
+} from "./migration-execution";
 import type { OperatorClient } from "#/cli/platform/client";
 import type { ExpectedMigrationCheckpoint } from "#/cli/tailordb/migrate/remote-state";
 import type { SchemaSnapshot } from "#/cli/tailordb/migrate/snapshot";
 import type { PendingMigration } from "#/cli/tailordb/migrate/types";
 import type { MigrationContext } from "./migration";
-import type {
-  ApplyTracking,
-  GqlPermissionUndo,
-  MigrationPhaseSettings,
-  MigrationRestrictionState,
-} from "./migration-execution";
 import type { MaintenanceTimeline } from "./migration-timing";
 import type { ValidateAndDetectResult } from "./migration-validation";
 import type { TailorDBChangeSet, TailorDBPlanResult } from "./plan";
@@ -113,5 +114,23 @@ export function migrationWithEarlierPrePhase(
   return (
     validation.inProgressMigrations[namespace]?.number ??
     validation.interruptedMigrations[namespace]
+  );
+}
+
+/**
+ * The tables of a namespace's checkpoint that this deploy created because the workspace lacked
+ * them, so the checkpoint alone says which settings and GraphQL permission they have.
+ * @param flow - Migration flow
+ * @param namespace - TailorDB namespace
+ * @returns Names of the tables
+ */
+export function tablesCreatedFromCheckpoint(flow: MigrationFlow, namespace: string): Set<string> {
+  const captured = flow.restrictionState.get(namespace);
+  const { created } = flow.tracking.processedTables;
+  return new Set(
+    Object.keys(flow.preMigrationSnapshots.get(namespace)?.tables ?? {}).filter(
+      (tableName) =>
+        !captured?.has(tableName) && created.has(namespacedTableKey(namespace, tableName)),
+    ),
   );
 }

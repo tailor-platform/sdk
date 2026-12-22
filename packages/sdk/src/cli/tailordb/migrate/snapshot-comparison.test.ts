@@ -8,7 +8,7 @@ import {
 import { compareRawSnapshots, createMockType } from "./test-helpers/snapshot-test";
 import type { TailorDBType } from "#/parser/service/tailordb/types";
 import type { RelationshipAddedChange } from "./diff-calculator";
-import type { SnapshotFieldConfig } from "./snapshot-types";
+import type { SnapshotActionPermission, SnapshotFieldConfig } from "./snapshot-types";
 
 describe("snapshot", () => {
   const namespace = "tailordb";
@@ -1286,6 +1286,46 @@ describe("snapshot", () => {
       });
     });
 
+    describe("record permission changes", () => {
+      function snapshotWithReadPolicies(read: readonly SnapshotActionPermission[]): SchemaSnapshot {
+        return {
+          ...createEmptySnapshot(),
+          tables: {
+            Invoice: {
+              name: "Invoice",
+              pluralForm: "Invoices",
+              fields: { id: { type: "uuid", required: true } },
+              permissions: { record: { create: [], read, update: [], delete: [] } },
+            },
+          },
+        };
+      }
+
+      test("reads a policy the same whatever order its properties are in", () => {
+        const diff = compareRawSnapshots(
+          snapshotWithReadPolicies([
+            { conditions: [], description: "b", permit: "allow" },
+            { conditions: [], description: "a", permit: "allow" },
+          ]),
+          snapshotWithReadPolicies([
+            { conditions: [], permit: "allow", description: "b" },
+            { conditions: [], permit: "allow", description: "a" },
+          ]),
+        );
+
+        expect(diff.changes).toEqual([]);
+      });
+
+      test("detects a changed policy description", () => {
+        const diff = compareRawSnapshots(
+          snapshotWithReadPolicies([{ conditions: [], description: "a", permit: "allow" }]),
+          snapshotWithReadPolicies([{ conditions: [], permit: "allow", description: "b" }]),
+        );
+
+        expect(diff.changes.map((change) => change.kind)).toEqual(["permission_modified"]);
+      });
+    });
+
     describe("table-level index changes", () => {
       function snapshotWithIndexes(
         indexes: Record<string, { fields: string[]; unique?: boolean }> | undefined,
@@ -1758,6 +1798,41 @@ describe("snapshot", () => {
           reason: expect.stringContaining("description changed"),
         }),
       ]);
+    });
+
+    test("ignores printer whitespace in table and field scripts but keeps changes to literals and logic", () => {
+      const snapshot = (expr: string): SchemaSnapshot => ({
+        ...createEmptySnapshot(),
+        tables: {
+          User: {
+            name: "User",
+            pluralForm: "Users",
+            fields: {
+              name: {
+                type: "string",
+                required: true,
+                hooks: { create: { expr } },
+                validate: [{ script: { expr }, errorMessage: "invalid" }],
+              },
+            },
+            typeHookExpr: { update: expr },
+            typeValidateExpr: expr,
+          },
+        },
+      });
+      const previous = snapshot('(({ value })=>value === "a b")({ value: _value })');
+      const formatted = snapshot('(({ value }) => value === "a b")(\n  { value: _value }\n)');
+      expect(compareRawSnapshots(previous, formatted).changes).toEqual([]);
+      for (const expr of [
+        '(({ value }) => value === "ab")({ value: _value })',
+        '(({ value }) => value !== "a b")({ value: _value })',
+      ]) {
+        expect(
+          compareRawSnapshots(previous, snapshot(expr))
+            .changes.map((change) => change.kind)
+            .toSorted(),
+        ).toEqual(["field_modified", "table_scripts_modified"]);
+      }
     });
 
     test("detects typeHookExpr addition", () => {

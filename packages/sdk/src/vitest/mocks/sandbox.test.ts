@@ -25,9 +25,9 @@ describe("mockSandbox", () => {
     test("create returns an ephemeral RUNNING sandbox with ISO timestamps", async () => {
       using _sb = mockSandbox();
 
-      const box = await sandboxApi().create({ template: "guest" });
+      const box = await sandboxApi().create({ template: "universal" });
 
-      expect(box).toMatchObject({ template: "guest", status: "RUNNING" });
+      expect(box).toMatchObject({ template: "universal", status: "RUNNING" });
       expect(box.name).toBe("");
       expect(box.createdAt).toMatch(/^\d{4}-\d{2}-\d{2}T[\d:]+\.\d{3}Z$/);
     });
@@ -35,7 +35,7 @@ describe("mockSandbox", () => {
     test("create with a name is kept and findable by name and id", async () => {
       using sb = mockSandbox();
 
-      const box = await sandboxApi().create({ template: "guest", name: "dev" });
+      const box = await sandboxApi().create({ template: "universal", name: "dev" });
 
       expect(box.name).toBe("dev");
       await expect(sandboxApi().getByName("dev")).resolves.toBe(box);
@@ -45,9 +45,11 @@ describe("mockSandbox", () => {
 
     test("create raises ALREADY_EXISTS for a live name", async () => {
       using _sb = mockSandbox();
-      await sandboxApi().create({ template: "guest", name: "dev" });
+      await sandboxApi().create({ template: "universal", name: "dev" });
 
-      await expect(sandboxApi().create({ template: "guest", name: "dev" })).rejects.toMatchObject({
+      await expect(
+        sandboxApi().create({ template: "universal", name: "dev" }),
+      ).rejects.toMatchObject({
         name: "SandboxError",
         code: "ALREADY_EXISTS",
       });
@@ -71,8 +73,8 @@ describe("mockSandbox", () => {
     test("getOrCreate creates once and then returns the same sandbox", async () => {
       using _sb = mockSandbox();
 
-      const first = await sandboxApi().getOrCreate({ name: "dev", template: "guest" });
-      const second = await sandboxApi().getOrCreate({ name: "dev", template: "guest" });
+      const first = await sandboxApi().getOrCreate({ name: "dev", template: "universal" });
+      const second = await sandboxApi().getOrCreate({ name: "dev", template: "universal" });
 
       expect(second).toBe(first);
     });
@@ -81,7 +83,7 @@ describe("mockSandbox", () => {
       using _sb = mockSandbox();
 
       await expect(
-        sandboxApi().getOrCreate({ template: "guest" } as unknown as {
+        sandboxApi().getOrCreate({ template: "universal" } as unknown as {
           name: string;
           template: string;
         }),
@@ -90,7 +92,7 @@ describe("mockSandbox", () => {
 
     test("destroying a destroyed sandbox is a no-op success", async () => {
       using _sb = mockSandbox();
-      const box = await sandboxApi().create({ template: "guest" });
+      const box = await sandboxApi().create({ template: "universal" });
       await box.destroy();
 
       await expect(box.destroy()).resolves.toBeUndefined();
@@ -104,7 +106,7 @@ describe("mockSandbox", () => {
         await new Promise<void>((resolve) => (finish = resolve));
         return { stdout: "late" };
       });
-      const box = await sandboxApi().create({ template: "guest" });
+      const box = await sandboxApi().create({ template: "universal" });
       const exec = await box.start(["sleep", "60"]);
       const pending = box.exec(["sleep", "60"]);
 
@@ -119,14 +121,14 @@ describe("mockSandbox", () => {
 
     test("destroy marks DESTROYED, frees the name and blocks further commands", async () => {
       using _sb = mockSandbox();
-      const box = await sandboxApi().create({ template: "guest", name: "dev" });
+      const box = await sandboxApi().create({ template: "universal", name: "dev" });
 
       await box.destroy();
 
       expect(box.status).toBe("DESTROYED");
       await expect(sandboxApi().getByName("dev")).rejects.toMatchObject({ code: "NOT_FOUND" });
       await expect(box.exec(["true"])).rejects.toMatchObject({ code: "FAILED_PRECONDITION" });
-      const reused = await sandboxApi().create({ template: "guest", name: "dev" });
+      const reused = await sandboxApi().create({ template: "universal", name: "dev" });
       expect(reused.id).not.toBe(box.id);
     });
   });
@@ -134,7 +136,7 @@ describe("mockSandbox", () => {
   describe("exec", () => {
     test("defaults to exit code 0 with empty output", async () => {
       using _sb = mockSandbox();
-      const box = await sandboxApi().create({ template: "guest" });
+      const box = await sandboxApi().create({ template: "universal" });
 
       const result = await box.exec(["true"]);
 
@@ -155,7 +157,7 @@ describe("mockSandbox", () => {
         stderr: "oops",
         exitCode: 2,
       }));
-      const box = await sandboxApi().create({ template: "guest" });
+      const box = await sandboxApi().create({ template: "universal" });
 
       const result = await box.exec(["ls", "-l"], { cwd: "/workspace/app" });
 
@@ -172,7 +174,7 @@ describe("mockSandbox", () => {
     test("supports an async handler and byte output", async () => {
       using sb = mockSandbox();
       sb.onExec(async () => ({ stdout: new Uint8Array([104, 105]) }));
-      const box = await sandboxApi().create({ template: "guest" });
+      const box = await sandboxApi().create({ template: "universal" });
 
       const result = await box.exec(["x"]);
 
@@ -181,14 +183,14 @@ describe("mockSandbox", () => {
 
     test("rejects an empty argv with INVALID_ARGUMENT", async () => {
       using _sb = mockSandbox();
-      const box = await sandboxApi().create({ template: "guest" });
+      const box = await sandboxApi().create({ template: "universal" });
 
       await expect(box.exec([])).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
     });
 
     test("records every run in order", async () => {
       using sb = mockSandbox();
-      const box = await sandboxApi().create({ template: "guest" });
+      const box = await sandboxApi().create({ template: "universal" });
 
       await box.exec(["a"]);
       await box.start(["b"], { env: { K: "V" } });
@@ -199,7 +201,7 @@ describe("mockSandbox", () => {
 
     test("an idempotencyKey returns the same execution without running again", async () => {
       using sb = mockSandbox();
-      const box = await sandboxApi().create({ template: "guest" });
+      const box = await sandboxApi().create({ template: "universal" });
 
       const first = await box.start(["a"], { idempotencyKey: "k" });
       const second = await box.start(["a"], { idempotencyKey: "k" });
@@ -215,7 +217,7 @@ describe("mockSandbox", () => {
         await new Promise<void>((resolve) => (finish = resolve));
         return { stdout: "done", exitCode: 0 };
       });
-      const box = await sandboxApi().create({ template: "guest" });
+      const box = await sandboxApi().create({ template: "universal" });
 
       const first = box.exec(["a"], { idempotencyKey: "k" });
       const second = box.exec(["a"], { idempotencyKey: "k" });
@@ -232,7 +234,7 @@ describe("mockSandbox", () => {
       sb.onExec(async () => {
         throw new Error("boom");
       });
-      const box = await sandboxApi().create({ template: "guest" });
+      const box = await sandboxApi().create({ template: "universal" });
 
       const first = box.exec(["a"], { idempotencyKey: "k" });
       const second = box.exec(["a"], { idempotencyKey: "k" });
@@ -246,7 +248,7 @@ describe("mockSandbox", () => {
     test("output streams chunks and an exit chunk once the execution finishes", async () => {
       using sb = mockSandbox();
       sb.onExec(() => ({ stdout: "out", stderr: "err", exitCode: 0 }));
-      const box = await sandboxApi().create({ template: "guest" });
+      const box = await sandboxApi().create({ template: "universal" });
 
       const exec = await box.start(["x"]);
       const chunks = [];
@@ -261,7 +263,7 @@ describe("mockSandbox", () => {
     test("output resumes from the given offsets", async () => {
       using sb = mockSandbox();
       sb.onExec(() => ({ stdout: "abcdef" }));
-      const box = await sandboxApi().create({ template: "guest" });
+      const box = await sandboxApi().create({ template: "universal" });
       const exec = await box.start(["x"]);
 
       const chunks = [];
@@ -273,7 +275,7 @@ describe("mockSandbox", () => {
 
     test("execution(id), wait and refresh find the same execution; unknown id is NOT_FOUND", async () => {
       using _sb = mockSandbox();
-      const box = await sandboxApi().create({ template: "guest" });
+      const box = await sandboxApi().create({ template: "universal" });
       const exec = await box.start(["x"]);
 
       expect((await box.execution(exec.id)).id).toBe(exec.id);
@@ -285,7 +287,7 @@ describe("mockSandbox", () => {
     test("executions filters by status and pages with a token", async () => {
       using sb = mockSandbox();
       sb.onExec((argv) => ({ exitCode: argv[0] === "bad" ? 1 : 0 }));
-      const box = await sandboxApi().create({ template: "guest" });
+      const box = await sandboxApi().create({ template: "universal" });
       await box.exec(["ok1"]);
       await box.exec(["bad"]);
       await box.exec(["ok2"]);
@@ -304,7 +306,7 @@ describe("mockSandbox", () => {
 
     test("cancel on a finished execution leaves its status unchanged", async () => {
       using _sb = mockSandbox();
-      const box = await sandboxApi().create({ template: "guest" });
+      const box = await sandboxApi().create({ template: "universal" });
       const exec = await box.start(["x"]);
       await exec.wait();
 
@@ -318,7 +320,7 @@ describe("mockSandbox", () => {
         await new Promise<void>((resolve) => (finish = resolve));
         return { stdout: "done" };
       });
-      const box = await sandboxApi().create({ template: "guest" });
+      const box = await sandboxApi().create({ template: "universal" });
 
       const exec = await box.start(["sleep", "60"]);
       expect(exec).toMatchObject({ status: "RUNNING", exitCode: null, finishedAt: null });
@@ -335,7 +337,7 @@ describe("mockSandbox", () => {
         await new Promise<void>((resolve) => (finish = resolve));
         return { stdout: "late" };
       });
-      const box = await sandboxApi().create({ template: "guest" });
+      const box = await sandboxApi().create({ template: "universal" });
       const exec = await box.start(["sleep", "60"]);
 
       expect((await exec.cancel()).status).toBe("CANCELED");
@@ -356,7 +358,7 @@ describe("mockSandbox", () => {
       sb.onExec(() => {
         throw new Error("boom");
       });
-      const box = await sandboxApi().create({ template: "guest" });
+      const box = await sandboxApi().create({ template: "universal" });
 
       const exec = await box.start(["x"]);
 
@@ -368,7 +370,7 @@ describe("mockSandbox", () => {
   describe("files", () => {
     test("writeFile then readFile round-trips bytes and decoded text", async () => {
       using sb = mockSandbox();
-      const box = await sandboxApi().create({ template: "guest" });
+      const box = await sandboxApi().create({ template: "universal" });
 
       await expect(box.writeFile("/workspace/a.txt", "héllo")).resolves.toEqual({
         bytesWritten: 6,
@@ -381,7 +383,7 @@ describe("mockSandbox", () => {
 
     test("writeFile accepts Uint8Array, ArrayBuffer and ReadableStream", async () => {
       using _sb = mockSandbox();
-      const box = await sandboxApi().create({ template: "guest" });
+      const box = await sandboxApi().create({ template: "universal" });
       const stream = new ReadableStream<Uint8Array>({
         start(c) {
           c.enqueue(new Uint8Array([1, 2]));
@@ -402,7 +404,7 @@ describe("mockSandbox", () => {
 
     test("readFileStream streams the file bytes", async () => {
       using _sb = mockSandbox();
-      const box = await sandboxApi().create({ template: "guest" });
+      const box = await sandboxApi().create({ template: "universal" });
       await box.writeFile("/workspace/a", "abc");
 
       const reader = box.readFileStream("/workspace/a").getReader();
@@ -413,7 +415,7 @@ describe("mockSandbox", () => {
 
     test("listFiles and deleteFile are UNIMPLEMENTED, like the platform, and change nothing", async () => {
       using sb = mockSandbox();
-      const box = await sandboxApi().create({ template: "guest" });
+      const box = await sandboxApi().create({ template: "universal" });
       await box.writeFile("/workspace/a", "x");
 
       await expect(box.listFiles("/workspace")).rejects.toMatchObject({ code: "UNIMPLEMENTED" });
@@ -429,7 +431,7 @@ describe("mockSandbox", () => {
       ["/"],
     ])("rejects %s with INVALID_ARGUMENT", async (path) => {
       using _sb = mockSandbox();
-      const box = await sandboxApi().create({ template: "guest" });
+      const box = await sandboxApi().create({ template: "universal" });
 
       await expect(box.writeFile(path, "x")).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
       await expect(box.readFile(path)).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
@@ -442,7 +444,7 @@ describe("mockSandbox", () => {
 
     test("normalizes dot segments that stay inside /workspace", async () => {
       using sb = mockSandbox();
-      const box = await sandboxApi().create({ template: "guest" });
+      const box = await sandboxApi().create({ template: "universal" });
 
       await box.writeFile("/workspace/a/../b.txt", "x");
 
@@ -453,7 +455,7 @@ describe("mockSandbox", () => {
   describe("reset and clear", () => {
     test("clear drops recordings but keeps sandboxes; reset drops everything", async () => {
       using sb = mockSandbox();
-      const box = await sandboxApi().create({ template: "guest" });
+      const box = await sandboxApi().create({ template: "universal" });
       await box.exec(["a"]);
 
       sb.clear();
@@ -474,19 +476,19 @@ describe("mockSandbox", () => {
 
       sb.reset();
 
-      const box = await sandboxApi().create({ template: "guest" });
+      const box = await sandboxApi().create({ template: "universal" });
       expect(await sandboxApi().get(box.id)).toBe(box);
     });
 
     test("nested scopes are isolated and the outer scope is restored", async () => {
       using outer = mockSandbox();
-      await sandboxApi().create({ template: "guest" });
+      await sandboxApi().create({ template: "universal" });
       {
         using inner = mockSandbox();
-        await sandboxApi().create({ template: "guest" });
+        await sandboxApi().create({ template: "universal" });
         expect(inner.sandboxes).toHaveLength(1);
       }
-      await sandboxApi().create({ template: "guest" });
+      await sandboxApi().create({ template: "universal" });
       expect(outer.sandboxes).toHaveLength(2);
     });
   });

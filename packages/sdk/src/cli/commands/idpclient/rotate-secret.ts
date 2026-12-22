@@ -9,7 +9,8 @@ import {
 import { defineAppCommand } from "#/cli/args/command";
 import { assertWritable } from "#/cli/args/readonly-guard";
 import { CLIError, isCLIError } from "#/cli/errors/errors";
-import { type CLIWarning, withCollectedWarnings } from "#/cli/errors/warnings";
+import { type CLIWarning, reportWarning, withCollectedWarnings } from "#/cli/errors/warnings";
+import { type CallScope, withCallSignal } from "#/cli/platform/call-signal";
 import { type OperatorClient } from "#/cli/platform/client";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
@@ -52,6 +53,11 @@ export interface RotateIdPClientSecretOptions {
    * Must be the vault `tailor deploy` creates for the client.
    */
   vaultName?: string | undefined;
+  /**
+   * Stops the call before it rotates the secret, rejecting with the signal's reason; once the
+   * rotation is sent, the call finishes.
+   */
+  signal?: AbortSignal | undefined;
 }
 
 interface RotationTarget {
@@ -104,11 +110,13 @@ interface RotationHooks {
 async function prepareRotation(
   deps: CliDeps,
   options: RotateIdPClientSecretOptions,
+  call: CallScope,
   hooks: RotationHooks = {},
 ): Promise<RotationTarget> {
   const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options.profile,
     workspaceId: options.workspaceId,
+    call,
   });
   const target = await resolveIdPClientTarget(options.name, options.configPath);
   await assertVaultNotShared({ client, workspaceId, target });
@@ -216,15 +224,21 @@ async function performRotation(
   }
 
   const replaced = outcome.clientSecret !== clientSecret;
+  const idpClient = { namespace: target.namespaceName, client: target.name };
   if (replaced) {
-    logger.warn(
-      `Another rotation replaced the secret of IdP client "${qualified}" while this one ran. The returned secret is the client's current one.`,
-    );
+    reportWarning({
+      type: "idpClientSecretReplaced",
+      message: `Another rotation replaced the secret of IdP client "${qualified}" while this one ran. The returned secret is the client's current one.`,
+      context: idpClient,
+    });
   }
   if (outcome.vault === "no-vault") {
-    logger.warn(
-      `No vault was written for IdP client "${qualified}", so only the client was updated. Update every consumer of the client with the new secret.`,
-    );
+    reportWarning({
+      type: "idpClientVaultNotWritten",
+      message: `No vault was written for IdP client "${qualified}", so only the client was updated.`,
+      suggestion: "Update every consumer of the client with the new secret.",
+      context: idpClient,
+    });
   }
   return {
     ...base,
@@ -265,11 +279,13 @@ async function runRotation(
   options: RotateIdPClientSecretOptions,
   hooks: RotationHooks = {},
 ): Promise<RotatedIdPClientSecret> {
-  return withCollectedWarnings(async () => {
-    const prepared = await prepareRotation(deps, options, hooks);
-    await hooks.confirm?.();
-    return await performRotation(prepared, hooks);
-  });
+  return withCollectedWarnings(() =>
+    withCallSignal(options.signal, async (call) => {
+      const prepared = await prepareRotation(deps, options, call, hooks);
+      await hooks.confirm?.();
+      return await performRotation(prepared, hooks);
+    }),
+  );
 }
 
 export const rotateSecretCommand = defineAppCommand({

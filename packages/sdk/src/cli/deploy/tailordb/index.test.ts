@@ -1795,6 +1795,47 @@ describe("planTailorDB (service level)", () => {
         });
       });
 
+      test("names the deploy's workspace, profile, and config in the recovery a skip gets once the earlier run is gone", async () => {
+        using _stderr = captureStderr();
+        fs.writeFileSync(
+          path.join(migrationsDir, "0001", "migrate.ts"),
+          "export const steps = { backfill: { run: async () => {} }, recompute: { run: async () => {} } };\n",
+        );
+        const configPath = path.join(migrationsDir, "tailor.config.ts");
+
+        const error = await planTailorDB({
+          client: createMockClient([], {
+            getMetadata: {
+              metadata: {
+                labels: { "sdk-migration": "m0000", "sdk-migration-in-progress": "m0001" },
+              },
+            },
+            listWorkflowExecutions: () => Promise.reject(new ConnectError("gone", Code.NotFound)),
+          }),
+          workspaceId,
+          application: {
+            ...createMockApplication([createMockTailorDBService("test-tailordb")]),
+            authServices: [{ name: "auth", machineUsers: { migrator: {} } }],
+          } as unknown as Application,
+          applications: [],
+          owner: { kind: "application", name: appName, id: undefined },
+          forRemoval: false,
+          config: {
+            path: configPath,
+            name: appName,
+            db: { "test-tailordb": { migration: { directory: "." } } },
+          } as unknown as LoadedConfig,
+          noSchemaCheck: true,
+          migrationRecoveryProfile: "staging",
+          migrationSkipSteps: new Map([["test-tailordb", ["backfill"]]]),
+        }).catch((rejection: unknown) => rejection);
+
+        expect(error).toMatchObject({ code: "MIGRATION_SKIP_STEPS_INVALID" });
+        expect((error as { suggestion?: string }).suggestion).toContain(
+          `then run \`tailor tailordb migration resolve --complete --namespace test-tailordb --config=${path.relative(process.cwd(), configPath)} --workspace-id=${workspaceId} --profile=staging\` instead of deploying.`,
+        );
+      });
+
       test("stops before applying a migration that became pending after planning", async () => {
         using _stderr = captureStderr();
         const result = await planWithScript({
@@ -4885,9 +4926,28 @@ describe("applyTailorDB migration label reconciliation", () => {
     expect(error).toMatchObject({
       code: "MIGRATION_REMOTE_DRIFT",
       message: "Remote schema verification failed",
-      suggestion:
-        "Use `schemaCheck: false` / `--no-schema-check` to skip this check (not recommended).",
+      details: [
+        "This may indicate:",
+        "  - Another developer applied different migrations",
+        "  - Manual schema changes were made directly",
+        "  - Migration history is out of sync",
+      ].join("\n"),
     });
+    expect((error as CLIError).suggestion?.split("\n")).toEqual([
+      expect.stringMatching(
+        /^Run `tailor tailordb migration status --config=\S+ --workspace-id=test-workspace` to compare local vs remote\.$/,
+      ),
+      expect.stringMatching(
+        /^If remote is correct, update local tables and run `tailor tailordb migration generate --config=\S+`\.$/,
+      ),
+      expect.stringMatching(
+        /^If local migration history is correct, run `tailor tailordb migration sync '<N>' --namespace test-tailordb --config=\S+ --workspace-id=test-workspace` to overwrite remote\.$/,
+      ),
+      expect.stringMatching(
+        /^If remote already matches another migration, run `tailor tailordb migration sync '<N>' --namespace test-tailordb [^`]+` with that migration to move only the checkpoint\.$/,
+      ),
+      "Use `schemaCheck: false` / `--no-schema-check` to skip this check (not recommended).",
+    ]);
     expect((error as CLIError).context).toStrictEqual({
       namespaces: [
         {
@@ -4899,6 +4959,8 @@ describe("applyTailorDB migration label reconciliation", () => {
     });
     expect(stderr.output).toContain("Remote schema drift detected");
     expect(stderr.output).not.toContain("to skip this check");
+    expect(stderr.output).not.toContain("This may indicate");
+    expect(stderr.output).not.toContain("To resolve");
     expect(client.setMetadata).not.toHaveBeenCalled();
   });
 
@@ -5274,6 +5336,11 @@ describe("applyTailorDB migration label reconciliation", () => {
     expect((error as { suggestion: string }).suggestion).toMatch(
       /`tailor tailordb migration generate --init --namespace test-tailordb --config=\S+tailor\.config\.ts`,/,
     );
+    expect((error as CLIError).details).toBeUndefined();
+    expect((error as { suggestion: string }).suggestion.split("\n")).toEqual([
+      expect.stringContaining("has no migration checkpoint yet"),
+      "Use `schemaCheck: false` / `--no-schema-check` to skip this check (not recommended).",
+    ]);
     expect(client.setMetadata).not.toHaveBeenCalled();
   });
 

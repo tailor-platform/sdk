@@ -947,44 +947,47 @@ describe("v3/config-to-workspace", () => {
     );
   });
 
-  test("warns about setup targets the conversion cannot retarget, and retargets the autofix workflow", async () => {
-    const project = createProject({
-      ...multiApplication,
-      ".github/tailor.lock": `${JSON.stringify({
-        version: 2,
-        targets: [
-          {
-            kind: "preview",
-            workspaceName: "user",
-            inputs: { dir: "apps/user", environment: "user" },
-          },
-          {
-            kind: "branch",
-            workspaceName: "shop",
-            inputs: {
-              dir: ".",
-              erdPreview: true,
-              apps: [{ dir: "apps/user" }, { dir: "apps/admin" }],
+  test.each([{ erdPreview: true }, { architecturePreview: true }, { migrationTest: true }])(
+    "warns about setup targets the conversion cannot retarget, and retargets the autofix workflow (%j)",
+    async (unsupported) => {
+      const project = createProject({
+        ...multiApplication,
+        ".github/tailor.lock": `${JSON.stringify({
+          version: 2,
+          targets: [
+            {
+              kind: "preview",
+              workspaceName: "user",
+              inputs: { dir: "apps/user", environment: "user" },
             },
-          },
-        ],
-        autofix: { inputs: { dirs: ["apps/user", "apps/admin"] } },
-      })}\n`,
-    });
+            {
+              kind: "branch",
+              workspaceName: "shop",
+              inputs: {
+                dir: ".",
+                ...unsupported,
+                apps: [{ dir: "apps/user" }, { dir: "apps/admin" }],
+              },
+            },
+          ],
+          autofix: { inputs: { dirs: ["apps/user", "apps/admin"] } },
+        })}\n`,
+      });
 
-    const result = await runOnProject(CODEMODS, project);
+      const result = await runOnProject(CODEMODS, project);
 
-    const lock = JSON.parse(project.read(".github/tailor.lock")!);
-    expect(lock.targets[1].inputs.apps).toHaveLength(2);
-    expect(lock.autofix.inputs.dirs).toEqual(["."]);
-    expect(result.warnings).toEqual(
-      expect.arrayContaining([
-        ".github/tailor.lock: the preview user workflow deploys only apps/user, whose config was merged into tailor.config.ts. Run `tailor setup ci preview` again for the workspace config, or delete the workflow.",
-        ".github/tailor.lock: the branch shop workflow previews ERDs or runs migration tests, which a workspace config does not support yet. Run `tailor setup ci branch` again without --erd-preview and --migration-test. Until then, it deploys the deleted configs.",
-        ".github/tailor.lock: the autofix workflow now deploys tailor.config.ts. Run `tailor setup update` to regenerate it.",
-      ]),
-    );
-  });
+      const lock = JSON.parse(project.read(".github/tailor.lock")!);
+      expect(lock.targets[1].inputs.apps).toHaveLength(2);
+      expect(lock.autofix.inputs.dirs).toEqual(["."]);
+      expect(result.warnings).toEqual(
+        expect.arrayContaining([
+          ".github/tailor.lock: the preview user workflow deploys only apps/user, whose config was merged into tailor.config.ts. Run `tailor setup ci preview` again for the workspace config, or delete the workflow.",
+          ".github/tailor.lock: the branch shop workflow previews ERDs or the architecture, or runs migration tests, which a workspace config does not support yet. Run `tailor setup ci branch` again without --erd-preview, --architecture-preview, and --migration-test. Until then, it deploys the deleted configs.",
+          ".github/tailor.lock: the autofix workflow now deploys tailor.config.ts. Run `tailor setup update` to regenerate it.",
+        ]),
+      );
+    },
+  );
 
   const idpConfig = (name: string) =>
     lines(

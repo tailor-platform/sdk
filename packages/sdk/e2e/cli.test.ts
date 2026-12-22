@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { isProcessRunning } from "@tailor-platform/shared/test-helpers/child-process";
 import { afterEach, beforeEach, describe, expect, test, vi, type MockInstance } from "vitest";
 import {
   type CliResult,
@@ -15,15 +16,6 @@ const node = process.execPath;
 
 function nodeScript(code: string): string[] {
   return ["-e", code];
-}
-
-function isAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 function pidFrom(message: string): number {
@@ -98,7 +90,7 @@ describe("tryProcess", () => {
     const timeout = error as CliTimeoutError;
     expect(timeout.message).toContain("probe exceeded its 2s budget");
     expect(timeout.message).toContain("still-running");
-    expect(isAlive(pidFrom(timeout.message))).toBe(false);
+    expect(isProcessRunning(pidFrom(timeout.message))).toBe(false);
   });
 
   test("escalates to SIGKILL when the child ignores SIGTERM", async () => {
@@ -113,7 +105,7 @@ describe("tryProcess", () => {
     expect(error).toBeInstanceOf(CliTimeoutError);
     const timeout = error as CliTimeoutError;
     expect(timeout.killSignal).toBe("SIGKILL");
-    expect(isAlive(pidFrom(timeout.message))).toBe(false);
+    expect(isProcessRunning(pidFrom(timeout.message))).toBe(false);
   });
 
   test("kills the child and rejects once the signal aborts", async () => {
@@ -133,7 +125,7 @@ describe("tryProcess", () => {
     expect(error).toBeInstanceOf(Error);
     const message = (error as Error).message;
     expect(message).toContain("probe was aborted: test timed out");
-    expect(isAlive(pidFrom(message))).toBe(false);
+    expect(isProcessRunning(pidFrom(message))).toBe(false);
   });
 
   test("does not start the child once the signal has aborted", async () => {

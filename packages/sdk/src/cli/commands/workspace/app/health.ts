@@ -2,7 +2,8 @@ import { arg } from "@politty/zod";
 import { z } from "zod";
 import { workspaceArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
-import { parseOptions } from "#/cli/args/parse-options";
+import { parseOptions, signalOption, uuidOption } from "#/cli/args/parse-options";
+import { type CallScope, withCallSignal } from "#/cli/platform/call-signal";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { logger } from "#/cli/ui/logger";
@@ -10,19 +11,22 @@ import { appHealthInfo, type AppHealthInfo } from "./transform";
 
 // strip unknown keys
 const healthOptionsSchema = z.object({
-  workspaceId: z.uuid({ message: "workspace-id must be a valid UUID" }).optional(),
+  workspaceId: uuidOption("workspaceId", "workspace-id").optional(),
   profile: z.string().optional(),
-  name: z.string().min(1, { message: "name is required" }),
+  name: z.string().min(1, { error: "name is required" }),
+  /** Stops the call, rejecting with the signal's reason. */
+  signal: signalOption(),
 });
 
 export type HealthOptions = z.input<typeof healthOptionsSchema>;
 
-async function loadOptions(deps: CliDeps, options: HealthOptions) {
+async function loadOptions(deps: CliDeps, options: HealthOptions, call: CallScope) {
   const validated = parseOptions(healthOptionsSchema, options);
 
   const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: validated.profile,
     workspaceId: validated.workspaceId,
+    call,
   });
 
   return {
@@ -42,14 +46,16 @@ export async function getAppHealth(options: HealthOptions): Promise<AppHealthInf
 }
 
 async function getAppHealthWith(deps: CliDeps, options: HealthOptions): Promise<AppHealthInfo> {
-  const { client, workspaceId, name } = await loadOptions(deps, options);
+  return await withCallSignal(options.signal, async (call) => {
+    const { client, workspaceId, name } = await loadOptions(deps, options, call);
 
-  const response = await client.getApplicationSchemaHealth({
-    workspaceId,
-    applicationName: name,
+    const response = await client.getApplicationSchemaHealth({
+      workspaceId,
+      applicationName: name,
+    });
+
+    return appHealthInfo(name, response);
   });
-
-  return appHealthInfo(name, response);
 }
 
 export const healthCommand = defineAppCommand({

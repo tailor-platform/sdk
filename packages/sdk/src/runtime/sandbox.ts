@@ -13,7 +13,7 @@
  * @example
  * import { sandbox } from "@tailor-platform/sdk/runtime/sandbox";
  *
- * const sb = await sandbox.create({ template: "guest" });
+ * const sb = await sandbox.create({ template: "universal" });
  * const result = await sb.exec(["sh", "-c", "echo hello"]);
  * console.log(result.stdout, result.exitCode);
  */
@@ -153,7 +153,7 @@ export interface ListExecutionsOptions {
 
 /** Options for {@link PlatformSandboxAPI.create}. */
 export interface CreateSandboxOptions {
-  /** Template to create the sandbox from. */
+  /** Template to create the sandbox from, such as `"universal"`. */
   template: string;
   /** Keeps the sandbox beyond this execution and makes it findable by name. */
   name?: string;
@@ -163,7 +163,7 @@ export interface CreateSandboxOptions {
 export interface GetOrCreateSandboxOptions {
   /** Name of the kept sandbox. */
   name: string;
-  /** Template to create the sandbox from when it does not exist. */
+  /** Template to create the sandbox from when it does not exist, such as `"universal"`. */
   template: string;
 }
 

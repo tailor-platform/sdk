@@ -38,7 +38,7 @@ const durationPattern = /^(\d+)(ms|s|m)$/;
 export const durationArg = z
   .string()
   .refine((val) => durationPattern.test(val), {
-    message: "Invalid duration format. Expected format: '3s', '500ms', '1m'",
+    error: "Invalid duration format. Expected format: '3s', '500ms', '1m'",
   })
   .refine(
     (val) => {
@@ -47,7 +47,7 @@ export const durationArg = z
       const digits = match[1];
       return digits !== undefined && parseInt(digits, 10) > 0;
     },
-    { message: "Duration must be greater than 0" },
+    { error: "Duration must be greater than 0" },
   );
 
 /**

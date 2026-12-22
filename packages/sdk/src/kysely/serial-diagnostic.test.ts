@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
-import ts from "typescript";
+import { flattenDiagnosticMessage } from "typescript/sync";
 import { describe, expect, test } from "vitest";
 import { typeCheckDiagnostics } from "#/utils/test-helpers/type-check";
 
@@ -18,8 +18,8 @@ function diagnosticsFor(source: string): string[] {
   writeFileSync(fileName, source);
 
   return typeCheckDiagnostics([fileName])
-    .filter((diagnostic) => diagnostic.file?.fileName === fileName)
-    .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, " "));
+    .filter((diagnostic) => diagnostic.fileName === fileName)
+    .map((diagnostic) => flattenDiagnosticMessage(diagnostic, " "));
 }
 
 const SERIAL_ASSIGNMENT_CASE = `

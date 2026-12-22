@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { isDeepStrictEqual } from "node:util";
 import { logger } from "#/cli/ui/logger";
 import { getErrorDiagnostics, withErrorDiagnostics } from "./error-diagnostics";
 import { plainRedactedCopy, type ErrorEnvelope } from "./error-json";
@@ -6,13 +7,8 @@ import { isCLIError } from "./errors";
 import type { CLIWarningType } from "./warning-types";
 import type { Jsonifiable } from "type-fest";
 
-/** The types whose warnings carry their facts as fields of their own, which a deploy result lists. */
-type FieldWarningType =
-  | "missingDependentApp"
-  | "onAppLabelsDropped"
-  | "skippedSecret"
-  | "unmanaged"
-  | "workspaceSdkVersionNotRecorded";
+/** The types whose warnings carry their facts as fields of their own, which a deploy plan lists. */
+type FieldWarningType = "missingDependentApp" | "skippedSecret" | "unmanaged";
 
 type MessageWarningType = Exclude<CLIWarningType, FieldWarningType>;
 
@@ -47,6 +43,7 @@ type WarningContexts = CheckedWarningContexts<{
   configIdNotInLock: { lockKey: string; configPath: string };
   configIdNotRemoved: { lockKey: string; configPath: string };
   deleteSkippedStillReferenced: { resourceType: string; name: string };
+  deployAborted: { error: WarningError };
   downstreamExecutionNotTracked: {
     executor: string;
     jobId: string;
@@ -65,6 +62,7 @@ type WarningContexts = CheckedWarningContexts<{
     namespace: string;
   };
   filePatternGlobFailed: { pattern: string; baseDir: string; error: string };
+  functionArgumentIgnored: { functionName?: string | undefined };
   filePatternsCwdFallback: { baseDir: string; patterns: string[] };
   httpAdapterBundleLarge: {
     name: string;
@@ -75,14 +73,19 @@ type WarningContexts = CheckedWarningContexts<{
   };
   idpAllowedEmailDomainsEmpty: { namespace: string };
   idpClientNotDeletable: { namespace: string; client: string };
+  idpClientSecretReplaced: { namespace: string; client: string };
+  idpClientVaultNotWritten: { namespace: string; client: string };
   idpPermissionMissing: { namespace: string };
   idpPermitOmitted: { namespace: string; rules: string[] };
   idpPermitsAnyLoggedInUser: { namespace: string; rules: string[] };
+  keyringStoreFailed: { error: WarningError };
+  keyringUnavailable: Record<string, never>;
   migrationCheckpointOutsideHistory: { namespace: string; remoteCheckpoint: number | null };
-  migrationCheckpointUnconfirmed: MigrationContext & {
-    remoteCheckpoint?: number | null | undefined;
-    error?: WarningError | undefined;
-  };
+  migrationCheckpointUnconfirmed: MigrationContext &
+    Partial<RestrictedTablesContext> & {
+      remoteCheckpoint?: number | null | undefined;
+      error?: WarningError | undefined;
+    };
   migrationCleanupFailed: MigrationContext;
   migrationInProgressRecordNotCleared: MigrationContext & { error: WarningError };
   migrationNotice: MigrationContext;
@@ -120,7 +123,12 @@ type WarningContexts = CheckedWarningContexts<{
   migrationStepsIgnored: MigrationContext;
   migrationTablesLeftToDelete: MigrationContext & { tables: string[] };
   nestedStartCall: { file: string; call: string; parentCall: string };
+  newerConfigVersionAvailable: {
+    latestVersion?: number | undefined;
+    latestMinSdkVersion: string;
+  };
   oauth2ClientsNotListed: { namespace: string };
+  onAppLabelsDropped: { resourceType: string; name: string; applications: string[] };
   preMigrationSchemaNotRestored: MigrationContext & { error: WarningError };
   replicationDestinationNotWritable: {
     name: string;
@@ -142,9 +150,12 @@ type WarningContexts = CheckedWarningContexts<{
     namespace?: string | undefined;
     patterns: string[];
   };
+  startedJobsNotRun: { job?: string | undefined };
+  staticWebsiteFilesNotFound: { name: string; directory: string };
   staticWebsiteLookupFailed: StaticWebsiteUrlContext & { error: string };
   staticWebsiteNotFound: StaticWebsiteUrlContext;
   staticWebsiteUrlNotAssigned: StaticWebsiteUrlContext;
+  tailordbNamespacesNotFound: Record<string, never>;
   tailordbPermitOmitted: { namespace: string; table: string; rules: string[] };
   temporaryResourcesRemain: {
     subject: string;
@@ -163,12 +174,24 @@ type WarningContexts = CheckedWarningContexts<{
     error: WarningError;
   };
   workspaceFolderNameUnresolved: { organizationId: string; folderId: string; error: string };
+  workspaceSdkVersionNotRecorded: { workspaceId: string; error: string };
   workspaceSelectionNotSaved: {
     workspaceId: string;
     configPaths?: string[] | undefined;
     error: string;
   };
 }>;
+
+/** The fields the warnings of a type keep beside `context` from the shape they had before it. */
+interface FieldsKeptBesideContext {
+  workspaceSdkVersionNotRecorded: {
+    /**
+     * The failure's message.
+     * @deprecated since 2.58.0 — read `context.error` instead. codemod: v3/workspace-sdk-version-warning-details
+     */
+    details: string;
+  };
+}
 
 /**
  * Something a call went on despite, which the caller may want to act on.
@@ -186,7 +209,7 @@ export type CLIWarning<T extends MessageWarningType = MessageWarningType> = T ex
       suggestion?: string | undefined;
       /** The facts behind it, such as the names of the resources it is about. */
       context: WarningContexts[T];
-    }
+    } & (T extends keyof FieldsKeptBesideContext ? FieldsKeptBesideContext[T] : unknown)
   : never;
 
 /** How {@link reportWarning} reports a warning. */
@@ -220,6 +243,7 @@ interface WarningScope {
   reported: ReportedWarning[];
   recordedKeys: Set<string>;
   parent: WarningScope | undefined;
+  forward?: ((warning: CLIWarning) => void) | undefined;
 }
 
 const scopes = new AsyncLocalStorage<WarningScope>();
@@ -255,13 +279,15 @@ export function recordWarning(warning: CLIWarning, options?: ReportWarningOption
       scope.recordedKeys.add(key);
     }
     scope.reported.push({ warning: recorded, onceKey: key });
+    scope.forward?.(recorded);
   }
 }
 
 /**
  * Run a call and collect the warnings it reports, so the caller can read them instead of stderr.
  * Calls running at once collect their own warnings. When the call throws, the error carries the
- * warnings in its JSON `context.warnings` (see `errorToJson`).
+ * warnings in its JSON `context.warnings` (see `errorToJson`); an error that several calls throw,
+ * such as one abort reason, carries the warnings of each.
  * @param run - The call, such as `() => listMachineUsers()`
  * @returns What the call returned, and its warnings in the order they were reported
  */
@@ -289,6 +315,21 @@ export async function captureWarnings<T>(run: () => Promise<T>): Promise<Capture
 }
 
 /**
+ * Run a call and hand each warning it reports to a listener as soon as it is recorded, for a call
+ * whose warnings reach the caller as events rather than in a result. They still reach each
+ * enclosing {@link collectWarnings} call, and an error the call throws passes through unchanged.
+ * @param onWarning - Receives each warning
+ * @param run - The call
+ * @returns What the call returned
+ */
+export async function forwardWarnings<T>(
+  onWarning: (warning: CLIWarning) => void,
+  run: () => Promise<T>,
+): Promise<T> {
+  return await scopes.run({ ...newScope(), forward: onWarning }, run);
+}
+
+/**
  * Run a call that returns an object, and add the warnings it reports to that object.
  * @param run - The call
  * @returns What the call returned, with `warnings` when it reported any
@@ -308,11 +349,16 @@ export async function withCollectedWarnings<T extends object>(
  */
 function withWarnings(error: unknown, warnings: readonly CLIWarning[]): unknown {
   if (warnings.length === 0 || !(error instanceof Error)) return error;
+  const { context } = getErrorDiagnostics(error);
+  const attached = (context?.warnings ?? []) as readonly CLIWarning[];
+  const listed = (list: readonly CLIWarning[], warning: CLIWarning) =>
+    list.some((other) => isDeepStrictEqual(other, warning));
+  const merged = [...attached.filter((earlier) => !listed(warnings, earlier)), ...warnings];
   return withErrorDiagnostics(error, {
     context: {
       ...(isCLIError(error) ? error.context : {}),
-      ...getErrorDiagnostics(error).context,
-      warnings: warnings.map((warning) => ({ ...warning })),
+      ...context,
+      warnings: merged.map((warning) => ({ ...warning })),
     },
   });
 }

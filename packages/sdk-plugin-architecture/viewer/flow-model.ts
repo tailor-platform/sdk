@@ -421,6 +421,33 @@ export function parseFlowHash(hash: string): FlowHash {
   };
 }
 
+/** Hash of the Architecture screen in a page that shows both Architecture and Data flow. */
+export const ARCHITECTURE_HASH = "#architecture";
+
+/**
+ * Hash of Data flow's default state in a page that shows both Architecture and Data flow,
+ * where an empty hash shows Architecture. {@link parseFlowHash} reads it as the default state.
+ */
+export const DATA_FLOW_HASH = "#data-flow";
+
+/**
+ * The screen a page that shows both Architecture and Data flow shows for a URL hash.
+ * @param hash - `location.hash`
+ * @returns `architecture` for an empty hash or {@link ARCHITECTURE_HASH}, otherwise `dataFlow`
+ */
+export function screenOfHash(hash: string): "architecture" | "dataFlow" {
+  return hash === "" || hash === ARCHITECTURE_HASH ? "architecture" : "dataFlow";
+}
+
+/**
+ * Write the Data flow state as a URL hash in a page that shows both Architecture and Data flow.
+ * @param state - Selected table, scope and filter
+ * @returns {@link flowHash}, or {@link DATA_FLOW_HASH} for the default state
+ */
+export function inPageFlowHash(state: FlowHash): string {
+  return flowHash(state) || DATA_FLOW_HASH;
+}
+
 interface FunctionRow {
   key: string;
   name: string;

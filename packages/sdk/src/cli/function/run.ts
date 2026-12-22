@@ -9,6 +9,7 @@ import {
 import { loadConfigFile, type LoadedConfigFile } from "#/cli/config/config-loader";
 import { CLIError } from "#/cli/errors/errors";
 import { type GenerateUserTypesResult } from "#/cli/generate/type-generator";
+import { withCallSignal } from "#/cli/platform/call-signal";
 import { type OperatorClient } from "#/cli/platform/client";
 import { loadMachineUserName } from "#/cli/platform/context";
 import { type CliDeps } from "#/cli/platform/deps";
@@ -49,6 +50,8 @@ export interface FunctionRunTargetOptions {
   machineUserSource?: MachineUserInputSource | undefined;
   /** Run a scaffolded script even when its schema snapshot no longer matches */
   allowSchemaDrift: boolean;
+  /** Stops the call, rejecting with the signal's reason. */
+  signal?: AbortSignal | undefined;
 }
 
 /**
@@ -65,7 +68,7 @@ export type FunctionRunTargetProgressEvent =
 /** What only the `tailor function run` command passes to {@link resolveFunctionRunTarget}. */
 export interface FunctionRunTargetHooks {
   /** Receives what the resolution does while it runs */
-  onProgress?: ((event: FunctionRunTargetProgressEvent) => void) | undefined;
+  report?: ((event: FunctionRunTargetProgressEvent) => void) | undefined;
   /** Build the rerun of the command that skips the schema snapshot check, from its context flags */
   allowSchemaDriftCommand?: ((contextFlags: readonly string[]) => string) | undefined;
 }
@@ -93,59 +96,62 @@ export async function resolveFunctionRunTarget(
   const { plugins } = loaded;
 
   // 3. Resolve workspace and machine user info (needed before bundling)
-  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
-    profile: options.profile,
-    workspaceId: options.workspaceId,
-  });
+  return await withCallSignal(options.signal, async (call) => {
+    const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
+      profile: options.profile,
+      workspaceId: options.workspaceId,
+      call,
+    });
 
-  const { authNamespace, machineUser } = await resolveRunMachineUser({
-    client,
-    workspaceId,
-    loaded,
-    cliMachineUser: options.machineUser,
-    cliMachineUserSource:
-      options.machineUserSource ??
-      resolveMachineUserInputSource(options.machineUser, [], { valueIsExplicit: true }),
-    profile: options.profile,
-  });
+    const { authNamespace, machineUser } = await resolveRunMachineUser({
+      client,
+      workspaceId,
+      loaded,
+      cliMachineUser: options.machineUser,
+      cliMachineUserSource:
+        options.machineUserSource ??
+        resolveMachineUserInputSource(options.machineUser, [], { valueIsExplicit: true }),
+      profile: options.profile,
+    });
 
-  // 4. Check a scaffolded script's schema snapshot
-  if (!filePath.endsWith(".js")) {
-    if (options.allowSchemaDrift) {
-      if (fs.existsSync(path.join(path.dirname(filePath), SCRIPT_SNAPSHOT_FILE_NAME))) {
-        hooks.onProgress?.({ type: "schemaSnapshotCheckSkipped" });
-      }
-    } else {
-      const sidecar = loadScriptSchemaSnapshot(filePath);
-      if (sidecar) {
-        hooks.onProgress?.({ type: "schemaSnapshotCheckStarted" });
-        await verifyScriptSchemaSnapshot({
-          client,
-          workspaceId,
-          loaded,
-          configArgValue: options.config,
-          scriptArgValue: options.file,
-          profileArgValue: options.profile,
-          sidecar,
-          onTypeDefinitions: (typeDefinitions) =>
-            hooks.onProgress?.({ type: "typeDefinitionsGenerated", typeDefinitions }),
-          allowSchemaDriftCommand: hooks.allowSchemaDriftCommand,
-        });
+    // 4. Check a scaffolded script's schema snapshot
+    if (!filePath.endsWith(".js")) {
+      if (options.allowSchemaDrift) {
+        if (fs.existsSync(path.join(path.dirname(filePath), SCRIPT_SNAPSHOT_FILE_NAME))) {
+          hooks.report?.({ type: "schemaSnapshotCheckSkipped" });
+        }
+      } else {
+        const sidecar = loadScriptSchemaSnapshot(filePath);
+        if (sidecar) {
+          hooks.report?.({ type: "schemaSnapshotCheckStarted" });
+          await verifyScriptSchemaSnapshot({
+            client,
+            workspaceId,
+            loaded,
+            configArgValue: options.config,
+            scriptArgValue: options.file,
+            profileArgValue: options.profile,
+            sidecar,
+            onTypeDefinitions: (typeDefinitions) =>
+              hooks.report?.({ type: "typeDefinitionsGenerated", typeDefinitions }),
+            allowSchemaDriftCommand: hooks.allowSchemaDriftCommand,
+          });
+        }
       }
     }
-  }
 
-  return {
-    filePath,
-    jobName: options.name,
-    config,
-    kyselyTemporal: resolvePluginConfig(plugins, KyselyGeneratorID)?.temporal ?? false,
-    kyselyDecimal: resolvePluginConfig(plugins, KyselyGeneratorID)?.decimal ?? false,
-    client,
-    workspaceId,
-    authNamespace,
-    machineUser,
-  };
+    return {
+      filePath,
+      jobName: options.name,
+      config,
+      kyselyTemporal: resolvePluginConfig(plugins, KyselyGeneratorID)?.temporal ?? false,
+      kyselyDecimal: resolvePluginConfig(plugins, KyselyGeneratorID)?.decimal ?? false,
+      client,
+      workspaceId,
+      authNamespace,
+      machineUser,
+    };
+  });
 }
 
 interface ArgOptions {

@@ -6,7 +6,8 @@ import { assertWritable } from "#/cli/args/readonly-guard";
 import { ownedNamespaces } from "#/cli/config/config-file";
 import { loadConfigFile } from "#/cli/config/config-loader";
 import { CLIError } from "#/cli/errors/errors";
-import { type CLIWarning, withCollectedWarnings } from "#/cli/errors/warnings";
+import { type CLIWarning, reportWarning, withCollectedWarnings } from "#/cli/errors/warnings";
+import { type CallScope, withCallSignal } from "#/cli/platform/call-signal";
 import { type initOperatorClient } from "#/cli/platform/client";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
@@ -41,6 +42,11 @@ export interface TruncateOptions {
    * not change what the call does or returns.
    */
   onProgress?: ((event: TruncateProgressEvent) => void) | undefined;
+  /**
+   * Stops the call before it truncates the first namespace or table, rejecting with the signal's
+   * reason; once the first truncation is sent, the call runs every remaining one.
+   */
+  signal?: AbortSignal | undefined;
 }
 
 /** What `tailor tailordb truncate` asks the user to confirm before truncating. */
@@ -128,19 +134,23 @@ async function $truncate(
   options: TruncateOptions = {},
   hooks: TruncateHooks = {},
 ): Promise<TruncateResult> {
-  return withCollectedWarnings(() => truncateInScope(deps, options, hooks));
+  return withCollectedWarnings(() =>
+    withCallSignal(options.signal, (call) => truncateInScope(deps, options, hooks, call)),
+  );
 }
 
 async function truncateInScope(
   deps: CliDeps,
   options: TruncateOptions,
   hooks: TruncateHooks,
+  call: CallScope,
 ): Promise<TruncateResult> {
   const onProgress = guardProgressListener(options.onProgress);
   // Load and validate options
   const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options.profile,
     workspaceId: options.workspaceId,
+    call,
   });
 
   // Validate arguments
@@ -175,7 +185,11 @@ async function truncateInScope(
   // Handle --all flag
   if (hasAll) {
     if (namespaces.length === 0) {
-      logger.warn("No namespaces found in config file.");
+      reportWarning({
+        type: "tailordbNamespacesNotFound",
+        message: "No namespaces found in config file.",
+        context: {},
+      });
       return { changed: false, workspaceId, namespaces: [], tables: [] };
     }
 

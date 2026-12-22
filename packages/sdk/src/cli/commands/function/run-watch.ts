@@ -22,12 +22,13 @@ export interface RunFunctionWatchOptions {
   /** Machine user name; the profile's default when undefined */
   machineUser?: string | undefined;
   /** Path of the config file; the default lookup when undefined */
-  config?: string | undefined;
+  configPath?: string | undefined;
   /** Run a scaffolded script even when its schema snapshot no longer matches the tables; false when undefined */
   allowSchemaDrift?: boolean | undefined;
   /**
    * Closes the watch when it aborts, like the handle's `close()`. Aborted before the watch is set
-   * up, the call rejects with its reason once its current step, such as reading the config, ends.
+   * up, the call rejects with its reason: at once while it waits for the Platform, and otherwise
+   * once its current step, such as reading the config, ends.
    */
   signal?: AbortSignal | undefined;
 }
@@ -47,7 +48,7 @@ export async function runFunctionWatch(
 ): Promise<FunctionRunWatch> {
   options.signal?.throwIfAborted();
   const checked: Pick<FunctionRunWatch, "typeDefinitions" | "schemaSnapshotCheckSkipped"> = {};
-  const onProgress = (event: FunctionRunTargetProgressEvent): void => {
+  const report = (event: FunctionRunTargetProgressEvent): void => {
     if (event.type === "typeDefinitionsGenerated") checked.typeDefinitions = event.typeDefinitions;
     if (event.type === "schemaSnapshotCheckSkipped") checked.schemaSnapshotCheckSkipped = true;
   };
@@ -55,13 +56,14 @@ export async function runFunctionWatch(
     defaultCliDeps,
     {
       file: options.file,
-      config: options.config,
+      config: options.configPath,
       profile: options.profile,
       workspaceId: options.workspaceId,
       machineUser: options.machineUser,
       allowSchemaDrift: options.allowSchemaDrift ?? false,
+      signal: options.signal,
     },
-    { onProgress },
+    { report },
   );
   options.signal?.throwIfAborted();
   const { startFunctionRunWatch } = await import("#/cli/function/watch");
