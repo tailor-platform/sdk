@@ -248,11 +248,6 @@ export function watchProject(projectDir: string, onChange: () => void): FSWatche
   return watcher;
 }
 
-/**
- * Watch a file again after it is deleted, so recreating it triggers a change.
- * @param watcher - Watcher that reports the deletion
- * @param files - Absolute paths of the files to keep watching
- */
 export function watchNewFiles(
   watcher: { add: (paths: string[]) => unknown },
   known: Set<string>,
@@ -264,6 +259,11 @@ export function watchNewFiles(
   watcher.add(added);
 }
 
+/**
+ * Watch a file again after it is deleted, so recreating it triggers a change.
+ * @param watcher - Watcher that reports the deletion
+ * @param files - Absolute paths of the files to keep watching
+ */
 export function keepWatching(watcher: FSWatcher, files: ReadonlySet<string>): void {
   watcher.on("unlink", (file) => {
     if (files.has(path.resolve(file))) watcher.add(file);
