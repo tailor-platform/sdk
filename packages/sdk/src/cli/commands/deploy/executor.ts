@@ -114,6 +114,19 @@ export async function planExecutor(context: PlanContext) {
   });
 
   const executors = forRemoval ? {} : ((await application.executorService?.loadExecutors()) ?? {});
+  const existingDetails = new Map(
+    await Promise.all(
+      Object.values(executors)
+        .filter((executor) => existingExecutors[executor.name])
+        .map(
+          async (executor) =>
+            [
+              executor.name,
+              (await client.getExecutorExecutor({ workspaceId, name: executor.name })).executor,
+            ] as const,
+        ),
+    ),
+  );
   for (const executor of Object.values(executors)) {
     const existing = existingExecutors[executor.name];
     const metaRequest = await buildMetaRequest({
@@ -137,7 +150,7 @@ export async function planExecutor(context: PlanContext) {
       if (
         owned &&
         hasMatchingSdkVersion(existing.allLabels, metaRequest.labels) &&
-        areExecutorsEqual(existing.resource, desiredExecutor)
+        areExecutorsEqual(existingDetails.get(executor.name) ?? existing.resource, desiredExecutor)
       ) {
         changeSet.unchanged.push({ name: executor.name });
       } else {
