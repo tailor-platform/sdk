@@ -592,6 +592,41 @@ describe("template-generator", () => {
         );
       });
 
+      test("starts a cycle at the table whose foreign keys into it are optional, and copies a table outside it after its parents", () => {
+        const renamedPointing = (
+          previous: string,
+          name: string,
+          target: string,
+          required: boolean,
+        ) =>
+          ({
+            ...renamedTable(previous, name),
+            after: {
+              name,
+              pluralForm: `${name}s`,
+              fields: { parentId: { type: "uuid", required, foreignKeyType: target } },
+            },
+          }) as const;
+
+        const script = generateMigrationScript(
+          stepsDiff(
+            renamedPointing("Item", "Line", "Purchase", true),
+            renamedPointing("Customer", "Client", "Purchase", false),
+            renamedPointing("Order", "Purchase", "Client", true),
+          ),
+        );
+
+        expect(order(script)).toEqual([
+          "copyCustomerToClient",
+          "copyOrderToPurchase",
+          "copyItemToLine",
+        ]);
+        expect(countUnresolvedTodos(script, "migrate.ts")).toBe(1);
+        expect(script).toContain(
+          'void TODO("copy Client with the foreign key to Purchase set to null, then fill it in after the copy of Purchase");',
+        );
+      });
+
       test("keeps the listed order for tables that do not reference each other", () => {
         const script = generateMigrationScript(
           stepsDiff(renamedTable("User", "Person"), renamedTable("Team", "Group")),
@@ -615,6 +650,27 @@ describe("template-generator", () => {
 
       expect(order(script)).toEqual(["copyUserToPerson", "updateOrderOwnerId"]);
       expect(script).toContain('updateOrderOwnerId: { dependsOn: ["copyUserToPerson"]');
+    });
+
+    test("orders the rename of a field after the copy of a table that a nested field of it points to", () => {
+      const nested = (target: string): SnapshotFieldConfig => ({
+        type: "nested",
+        required: false,
+        fields: { ownerId: { type: "uuid", required: false, foreignKeyType: target } },
+      });
+      const script = generateMigrationScript(
+        stepsDiff(renamedTable("User", "Person"), {
+          kind: "field_renamed",
+          tableName: "Order",
+          previousFieldName: "info",
+          fieldName: "details",
+          before: nested("User"),
+          after: nested("Person"),
+        }),
+      );
+
+      expect(order(script)).toEqual(["copyUserToPerson", "renameOrderDetails"]);
+      expect(script).toContain('renameOrderDetails: { dependsOn: ["copyUserToPerson"]');
     });
 
     test.each<{ change: string; before: SnapshotFieldConfig; heading: string }>([

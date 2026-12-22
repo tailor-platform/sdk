@@ -70,6 +70,7 @@ import {
   type NestedMemberRenameSpec,
   type RenameSpec,
   type TypeDropSpec,
+  type TypeRenameCandidate,
   type TypeRenameSpec,
 } from "#/cli/tailordb/migrate/rename-detection";
 import {
@@ -96,6 +97,7 @@ import { printMutationResult } from "#/cli/ui/mutation-result";
 import { guardProgressListener } from "#/cli/ui/progress-listener";
 import { canPrompt, prompt } from "#/cli/ui/prompt";
 import { assertDefined } from "#/utils/assert";
+import { collectForeignKeyTargets } from "#/utils/foreign-key-targets";
 import {
   resolveMigrationRuntimeModes,
   type MigrationRuntimeModes,
@@ -1272,8 +1274,63 @@ interface RenameQuestion {
   keyOf: (name: string) => string;
   claimed: Set<string>;
   dropped: ReadonlySet<string>;
-  kind: "table" | "field" | "member";
+  kind: "field" | "member";
   record: (newName: string) => void;
+}
+
+/**
+ * The table rename candidate to ask about next: one that points at no other
+ * candidate, so that declining a table does not leave a confirmed rename of a
+ * table that pointed at it. Candidates that point at each other are asked in
+ * diff order.
+ * @param {TypeRenameCandidate[]} candidates - Table rename candidates still undecided
+ * @returns {TypeRenameCandidate | undefined} The candidate to ask about, if any remain
+ */
+function firstToAsk(candidates: TypeRenameCandidate[]): TypeRenameCandidate | undefined {
+  const undecided = new Set(candidates.map(({ removed }) => removed.tableName));
+  return (
+    candidates.find(({ removed }) =>
+      collectForeignKeyTargets(removed.before.fields).every(
+        (target) => target === removed.tableName || !undecided.has(target),
+      ),
+    ) ?? candidates[0]
+  );
+}
+
+/**
+ * Remove the renames the user confirmed that a table removal decided since no longer
+ * allows, such as one table of two that point at each other when the other is removed.
+ * A removed rename leaves its tables as a removal and an addition.
+ * @param {MigrationDiff} diff - Diff computed without rename knowledge
+ * @param {TypeRenameSpec[]} typeRenames - Table renames decided so far; renames that no longer hold are removed
+ * @param {TypeDropSpec[]} typeDrops - Table removals decided so far
+ * @param {TypeRenameSpec[]} confirmedByAnswer - The renames among `typeRenames` that an answer confirmed; same removal applies
+ */
+function takeBackRenamesThatNoLongerHold(
+  diff: MigrationDiff,
+  typeRenames: TypeRenameSpec[],
+  typeDrops: TypeDropSpec[],
+  confirmedByAnswer: TypeRenameSpec[],
+): void {
+  const noLongerHolds = (rename: TypeRenameSpec): boolean => {
+    const others = typeRenames.filter((other) => other !== rename);
+    return !findTypeRenameCandidates(diff, { typeRenames: others, typeDrops }).some(
+      (candidate) =>
+        candidate.removed.tableName === rename.previousTableName &&
+        candidate.added.some((added) => added.tableName === rename.tableName),
+    );
+  };
+  for (
+    let lost = confirmedByAnswer.find(noLongerHolds);
+    lost;
+    lost = confirmedByAnswer.find(noLongerHolds)
+  ) {
+    typeRenames.splice(typeRenames.indexOf(lost), 1);
+    confirmedByAnswer.splice(confirmedByAnswer.indexOf(lost), 1);
+    logger.info(
+      `${lost.previousTableName} → ${lost.tableName} is no longer treated as a rename: a table it depends on was not renamed.`,
+    );
+  }
 }
 
 /**
@@ -1300,10 +1357,40 @@ async function resolveRenames(
   const fieldRenames = [...specs.fieldRenames];
   const typeRenames = [...specs.typeRenames];
   const nestedMemberRenames = [...specs.nestedMemberRenames];
-  const claimedTypes = new Set(
-    typeRenames.flatMap((spec) => [spec.previousTableName, spec.tableName]),
-  );
-  const droppedTypes = new Set(specs.typeDrops.map((spec) => spec.tableName));
+  const typeDrops = [...specs.typeDrops];
+  const settledTables = { typeRenames, typeDrops };
+  const unresolved: UnresolvedRenameCandidate[] = [];
+  let tableCandidates = findTypeRenameCandidates(diff, settledTables);
+  const confirmedByAnswer: TypeRenameSpec[] = [];
+  if (chooseRename) {
+    for (let next = firstToAsk(tableCandidates); next; next = firstToAsk(tableCandidates)) {
+      const { removed, added } = next;
+      const oldName = removed.tableName;
+      const newName = await chooseRename({
+        label: oldName,
+        oldName,
+        kind: "table",
+        targets: added.map((change) => change.tableName),
+      });
+      if (newName) {
+        const confirmed = { previousTableName: oldName, tableName: newName };
+        typeRenames.push(confirmed);
+        confirmedByAnswer.push(confirmed);
+      } else {
+        typeDrops.push({ tableName: oldName });
+        takeBackRenamesThatNoLongerHold(diff, typeRenames, typeDrops, confirmedByAnswer);
+      }
+      tableCandidates = findTypeRenameCandidates(diff, settledTables);
+    }
+  } else {
+    for (const { removed, added } of tableCandidates) {
+      unresolved.push({
+        namespace: diff.namespace,
+        label: removed.tableName,
+        targets: added.map((change) => change.tableName),
+      });
+    }
+  }
   const claimedFields = new Set(
     fieldRenames.flatMap((spec) => [
       fieldKey(spec.tableName, spec.previousFieldName),
@@ -1322,22 +1409,7 @@ async function resolveRenames(
   const droppedMembers = new Set(specs.nestedMemberDrops.map((spec) => nestedMemberKey(spec)));
 
   const questions: RenameQuestion[] = [
-    ...findTypeRenameCandidates(diff).map((candidate): RenameQuestion => {
-      const { removed, added } = candidate;
-      return {
-        label: removed.tableName,
-        oldName: removed.tableName,
-        added: added.map((change) => change.tableName),
-        keyOf: (name) => name,
-        claimed: claimedTypes,
-        dropped: droppedTypes,
-        kind: "table",
-        record: (tableName) => {
-          typeRenames.push({ previousTableName: removed.tableName, tableName });
-        },
-      };
-    }),
-    ...findRenameCandidates(diff).map((candidate): RenameQuestion => {
+    ...findRenameCandidates(diff, settledTables).map((candidate): RenameQuestion => {
       const { tableName, removed, added } = candidate;
       return {
         label: fieldKey(tableName, removed.fieldName),
@@ -1379,7 +1451,6 @@ async function resolveRenames(
       availableTargets(question).length > 0,
   );
 
-  const unresolved: UnresolvedRenameCandidate[] = [];
   if (!chooseRename) {
     for (const question of pending) {
       unresolved.push({
@@ -1402,7 +1473,10 @@ async function resolveRenames(
     }
   }
 
-  if (fieldRenames.length === 0 && typeRenames.length === 0 && nestedMemberRenames.length === 0) {
+  if (
+    unresolved.length > 0 ||
+    (fieldRenames.length === 0 && typeRenames.length === 0 && nestedMemberRenames.length === 0)
+  ) {
     return { diff, unresolved };
   }
   return {

@@ -51,6 +51,7 @@ import type {
 } from "#/cli/tailordb/migrate/diff-calculator";
 import type { ExpandContractPlan } from "#/cli/tailordb/migrate/expand-contract";
 import type { MigrationScriptForm } from "#/cli/tailordb/migrate/script-form";
+import type { SnapshotFieldConfig } from "#/cli/tailordb/migrate/snapshot-types";
 
 /**
  * Check if a file exists
@@ -370,6 +371,42 @@ function cycleCopyTodo(change: TableRenamedChange, parents: readonly string[]): 
 }
 
 /**
+ * Pick the table to copy first when every remaining copy waits for another: a table that
+ * is part of a cycle, preferring one whose foreign keys to the remaining tables are all
+ * optional, since only those can be copied as null. A table outside the cycle waits for
+ * its parents like any other.
+ * @param remaining - Table renames not copied yet, in the order they were listed
+ * @param parentsOf - The remaining renamed tables a rename references
+ * @returns Index in `remaining` of the table to copy next
+ */
+function cycleStart(
+  remaining: readonly TableRenamedChange[],
+  parentsOf: (rename: TableRenamedChange) => Set<string>,
+): number {
+  const inCycle = (rename: TableRenamedChange): boolean => {
+    const seen = new Set<string>();
+    const queue = [...parentsOf(rename)];
+    for (let name = queue.pop(); name !== undefined; name = queue.pop()) {
+      if (name === rename.tableName) return true;
+      if (seen.has(name)) continue;
+      seen.add(name);
+      const next = remaining.find((candidate) => candidate.tableName === name);
+      if (next) queue.push(...parentsOf(next));
+    }
+    return false;
+  };
+  const optionalInto = (rename: TableRenamedChange): boolean => {
+    const pending = parentsOf(rename);
+    return collectForeignKeyReferences(rename.after.fields).every(
+      (reference) => !pending.has(reference.table) || !reference.required,
+    );
+  };
+  const cycle = remaining.filter(inCycle);
+  const target = cycle.find(optionalInto) ?? cycle[0];
+  return Math.max(target ? remaining.indexOf(target) : 0, 0);
+}
+
+/**
  * Put the renamed tables a renamed table references before it, so its copy finds the
  * rows its foreign keys point to. The renames keep their slots among the other changes
  * and the order they were listed in, apart from that; a cycle keeps the listed order.
@@ -389,15 +426,38 @@ function orderTableRenames(changes: readonly DiffChange[]): DiffChange[] {
   const ordered: TableRenamedChange[] = [];
   while (remaining.length > 0) {
     const copied = new Set(ordered.map((rename) => rename.tableName));
-    const index = remaining.findIndex((rename) =>
+    const ready = remaining.findIndex((rename) =>
       [...parentsOf(rename)].every((p) => copied.has(p)),
     );
-    ordered.push(...remaining.splice(Math.max(index, 0), 1));
+    const index = ready >= 0 ? ready : cycleStart(remaining, parentsOf);
+    ordered.push(...remaining.splice(index, 1));
   }
   let next = 0;
   return changes.map((change) =>
     change.kind === "table_renamed" ? (ordered[next++] ?? change) : change,
   );
+}
+
+/**
+ * The tables and fields that a field, or a field nested in it, points to after the change
+ * although it pointed to another table or field before.
+ * @param before - Field configuration before the change
+ * @param after - Field configuration after the change
+ * @returns The new targets, as the fields a step touches
+ */
+function retargetedForeignKeys(
+  before: SnapshotFieldConfig,
+  after: SnapshotFieldConfig,
+): FieldTouch[] {
+  const previous = new Map(
+    collectForeignKeyReferences({ field: before }).map((reference) => [reference.path, reference]),
+  );
+  return collectForeignKeyReferences({ field: after })
+    .filter((reference) => {
+      const was = previous.get(reference.path);
+      return was !== undefined && (was.table !== reference.table || was.field !== reference.field);
+    })
+    .map((reference) => ({ table: reference.table, field: reference.field ?? "id" }));
 }
 
 /**
@@ -415,14 +475,17 @@ function describeChange(change: DiffChange): { preferredName: string; touches: F
         preferredName: `populate${table}${capitalize(change.fieldName)}`,
         touches: [{ table: change.tableName, field: change.fieldName }],
       };
-    case "field_renamed":
+    case "field_renamed": {
+      const { before, after } = change;
       return {
         preferredName: `rename${table}${capitalize(change.fieldName)}`,
         touches: [
           { table: change.tableName, field: change.previousFieldName },
           { table: change.tableName, field: change.fieldName },
+          ...retargetedForeignKeys(before, after),
         ],
       };
+    }
     case "table_renamed":
       return {
         preferredName: `copy${capitalize(change.previousTableName)}To${table}`,
@@ -879,7 +942,6 @@ function generateChangeStatements(
     ) {
       scripts.push(generateUniqueDedupeScript(change.tableName, change.fieldName, "suffix"));
     }
-    // Only the unique rule: a field rename may change a member's decimal scale, which the other rules reject.
     for (const member of collectNestedMemberChanges(change.before, change.after)) {
       if (member.kind === "modified" && becomesUnique(member.before, member.after)) {
         scripts.push(
