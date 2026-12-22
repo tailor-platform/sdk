@@ -313,10 +313,20 @@ function areExecutorsEqual(
   existing: MessageInitShape<typeof ExecutorExecutorSchema>,
   desired: MessageInitShape<typeof ExecutorExecutorSchema>,
 ): boolean {
-  return areNormalizedEqual(
-    normalizeComparableExecutor(existing),
-    normalizeComparableExecutor(desired),
-  );
+  const a = normalizeComparableExecutor(existing);
+  const b = normalizeComparableExecutor(desired);
+  const eq = areNormalizedEqual(a, b);
+  if (!eq) {
+    const rep = (_k: string, v: unknown) => (typeof v === "bigint" ? v.toString() : v);
+    const ja = JSON.parse(JSON.stringify(a, rep)) as Record<string, unknown>;
+    const jb = JSON.parse(JSON.stringify(b, rep)) as Record<string, unknown>;
+    for (const k of new Set([...Object.keys(ja), ...Object.keys(jb)])) {
+      if (JSON.stringify(ja[k]) !== JSON.stringify(jb[k])) {
+        console.error(`DRIFT ${String(a.name)} ${k}\n  existing=${JSON.stringify(ja[k])?.slice(0, 700)}\n  desired=${JSON.stringify(jb[k])?.slice(0, 700)}`);
+      }
+    }
+  }
+  return eq;
 }
 
 /**
