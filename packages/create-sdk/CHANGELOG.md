@@ -1,5 +1,11 @@
 # @tailor-platform/create-sdk
 
+## 1.85.6
+
+### Patch Changes
+
+- [#3739](https://github.com/tailor-platform/sdk/pull/3739) [`2582e84`](https://github.com/tailor-platform/sdk/commit/2582e842d8a55ab1fa34948b873818301a555ea5) Thanks [@github-actions](https://github.com/apps/github-actions)! - fix(templates): set `allowedEmailDomains: ["*"]` on the IdP user auth policy so the generated projects deploy
+
 ## 1.85.5
 
 ## 1.85.4
