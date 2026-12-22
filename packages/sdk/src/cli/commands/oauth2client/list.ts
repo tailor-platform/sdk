@@ -3,6 +3,7 @@ import { deploymentArgs, type Order, paginationArgs, toPageDirection } from "#/c
 import { defineAppCommand } from "#/cli/args/command";
 import { listAcrossAuthNamespaces, listedAuthNamespaces } from "#/cli/config/auth-applications";
 import { loadConfigFile } from "#/cli/config/config-loader";
+import { withCallSignal } from "#/cli/platform/call-signal";
 import { fetchPaged } from "#/cli/platform/client";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { fetchWithinLimit, reportTruncation } from "#/cli/platform/limit";
@@ -16,6 +17,8 @@ export interface ListOAuth2ClientsOptions {
   configPath?: string | undefined;
   order?: Order | undefined;
   limit?: number | undefined;
+  /** Stops the call, rejecting with the signal's reason. */
+  signal?: AbortSignal | undefined;
 }
 
 /**
@@ -39,36 +42,39 @@ export async function listOAuth2ClientsWith(
   deps: CliDeps,
   options?: ListOAuth2ClientsOptions,
 ): Promise<OAuth2ClientInfo[]> {
-  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
-    profile: options?.profile,
-    workspaceId: options?.workspaceId,
-  });
-  const loaded = await loadConfigFile(options?.configPath);
-  const authNamespaces = await listedAuthNamespaces({ client, workspaceId, loaded });
+  return await withCallSignal(options?.signal, async (call) => {
+    const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
+      profile: options?.profile,
+      workspaceId: options?.workspaceId,
+      call,
+    });
+    const loaded = await loadConfigFile(options?.configPath);
+    const authNamespaces = await listedAuthNamespaces({ client, workspaceId, loaded });
 
-  const pageDirection = toPageDirection(options?.order);
-  return await listAcrossAuthNamespaces({
-    authNamespaces,
-    order: options?.order,
-    limit: options?.limit,
-    itemLabel: "OAuth2 clients",
-    fetch: async (authNamespace, limit) => {
-      const oauth2Clients = await fetchPaged(
-        async (pageToken, pageSize) => {
-          const { oauth2Clients, nextPageToken } = await client.listAuthOAuth2Clients({
-            workspaceId,
-            pageToken,
-            pageSize,
-            namespaceName: authNamespace,
-            pageDirection,
-          });
-          return [oauth2Clients, nextPageToken];
-        },
-        { limit },
-      );
-      return oauth2Clients.map((oauth2Client) => toOAuth2ClientInfo(oauth2Client, authNamespace));
-    },
-    createdAt: (oauth2Client) => oauth2Client.createdAt,
+    const pageDirection = toPageDirection(options?.order);
+    return await listAcrossAuthNamespaces({
+      authNamespaces,
+      order: options?.order,
+      limit: options?.limit,
+      itemLabel: "OAuth2 clients",
+      fetch: async (authNamespace, limit) => {
+        const oauth2Clients = await fetchPaged(
+          async (pageToken, pageSize) => {
+            const { oauth2Clients, nextPageToken } = await client.listAuthOAuth2Clients({
+              workspaceId,
+              pageToken,
+              pageSize,
+              namespaceName: authNamespace,
+              pageDirection,
+            });
+            return [oauth2Clients, nextPageToken];
+          },
+          { limit },
+        );
+        return oauth2Clients.map((oauth2Client) => toOAuth2ClientInfo(oauth2Client, authNamespace));
+      },
+      createdAt: (oauth2Client) => oauth2Client.createdAt,
+    });
   });
 }
 

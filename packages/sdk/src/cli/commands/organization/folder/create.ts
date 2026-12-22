@@ -2,11 +2,12 @@ import { arg } from "@politty/zod";
 import { z } from "zod";
 import { organizationArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
-import { parseOptions, uuidOption } from "#/cli/args/parse-options";
+import { parseOptions, signalOption, uuidOption } from "#/cli/args/parse-options";
 import { assertWritable } from "#/cli/args/readonly-guard";
 import { internalError } from "#/cli/errors/errors";
-import { loadAccessToken } from "#/cli/platform/context";
+import { withCallSignal } from "#/cli/platform/call-signal";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
+import { loadOperatorClient } from "#/cli/platform/operator-context";
 import { logger } from "#/cli/ui/logger";
 import { folderInfo, type FolderInfo } from "../transform";
 
@@ -15,6 +16,11 @@ const createFolderOptionsSchema = z.object({
   organizationId: uuidOption("organizationId", "organization-id"),
   parentFolderId: z.string().optional(),
   name: z.string().min(1, "Name must not be empty"),
+  /**
+   * Stops the call before it creates the folder, rejecting with the signal's reason; once that
+   * request is sent, the call finishes.
+   */
+  signal: signalOption(),
 });
 
 export type CreateFolderOptions = z.input<typeof createFolderOptionsSchema>;
@@ -31,20 +37,21 @@ export async function createFolder(options: CreateFolderOptions): Promise<Folder
 async function createFolderWith(deps: CliDeps, options: CreateFolderOptions): Promise<FolderInfo> {
   const validated = parseOptions(createFolderOptionsSchema, options);
 
-  const accessToken = await loadAccessToken();
-  const client = await deps.initOperatorClient(accessToken);
+  return await withCallSignal(validated.signal, async (call) => {
+    const client = await loadOperatorClient(deps, { call });
 
-  const response = await client.createOrganizationFolder({
-    organizationId: validated.organizationId,
-    parentFolderId: validated.parentFolderId ?? "",
-    folderName: validated.name,
+    const response = await client.createOrganizationFolder({
+      organizationId: validated.organizationId,
+      parentFolderId: validated.parentFolderId ?? "",
+      folderName: validated.name,
+    });
+
+    if (!response.folder) {
+      throw internalError("Failed to create folder.");
+    }
+
+    return folderInfo(response.folder);
   });
-
-  if (!response.folder) {
-    throw internalError("Failed to create folder.");
-  }
-
-  return folderInfo(response.folder);
 }
 
 export const createCommand = defineAppCommand({

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { workspaceArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
+import { withCallSignal } from "#/cli/platform/call-signal";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { logBetaWarning } from "#/cli/ui/beta";
@@ -13,6 +14,8 @@ import { type SandboxInfo, toSandboxInfo } from "./transform";
 export type GetSandboxOptions = SandboxRef & {
   workspaceId?: string | undefined;
   profile?: string | undefined;
+  /** Stops the call, rejecting with the signal's reason. */
+  signal?: AbortSignal | undefined;
 };
 
 /**
@@ -36,11 +39,14 @@ export async function getSandboxWith(
   deps: CliDeps,
   options: GetSandboxOptions,
 ): Promise<SandboxInfo> {
-  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
-    profile: options.profile,
-    workspaceId: options.workspaceId,
+  return await withCallSignal(options.signal, async (call) => {
+    const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
+      profile: options.profile,
+      workspaceId: options.workspaceId,
+      call,
+    });
+    return toSandboxInfo(await resolveSandbox(client, workspaceId, options));
   });
-  return toSandboxInfo(await resolveSandbox(client, workspaceId, options));
 }
 
 export const getCommand = defineAppCommand({

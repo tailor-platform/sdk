@@ -20,6 +20,7 @@ import { type OperatorClient } from "#/cli/platform/client";
 import { defineApplication } from "#/cli/services/application";
 import { captureStderr, captureStdoutStream } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
+import { neverAnswers } from "#/cli/test-helpers/deadline-read";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import {
   mockOperatorClient,
@@ -550,6 +551,23 @@ describe("remove command", () => {
       reason,
     );
     expect(mocks.applyExecutor).not.toHaveBeenCalled();
+  });
+
+  test("remove() rejects with its signal's reason when the signal aborts while it reads what to remove", async () => {
+    const controller = new AbortController();
+    const sent = Promise.withResolvers<void>();
+    const client = mockClient({
+      listWorkflowJobFunctionExecutionPolicies: (_request, options) => {
+        sent.resolve();
+        return neverAnswers(options?.signal);
+      },
+    });
+
+    const removing = removeWith(fakeCliDeps({ client }), { signal: controller.signal });
+    await sent.promise;
+    controller.abort("stopped");
+
+    await expect(removing).rejects.toBe("stopped");
   });
 
   test("removes by the app id recorded in the governing lock", async () => {

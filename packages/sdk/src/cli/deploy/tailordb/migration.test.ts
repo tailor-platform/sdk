@@ -1412,13 +1412,15 @@ describe("migration", () => {
         },
       );
 
-      const error = await withDeploySignal(AbortSignal.abort(reason), () =>
-        executeMigrations(
+      const controller = new AbortController();
+      const error = await withDeploySignal(controller.signal, () => {
+        controller.abort(reason);
+        return executeMigrations(
           { ...createMockContext(), client: store.client },
           [migration],
           checkpoints,
-        ),
-      ).catch((rejection: unknown) => rejection);
+        );
+      }).catch((rejection: unknown) => rejection);
 
       expect(error).toMatchObject({
         code: "MIGRATION_PARTIALLY_APPLIED",
@@ -1528,11 +1530,13 @@ describe("migration", () => {
         const migration = createMockMigration({ scriptForm: stepsForm });
         executeMigrationStepsAsWorkflowMock.mockRejectedValueOnce(thrown);
 
-        const error = await withDeploySignal(AbortSignal.abort(stopReason), () =>
-          executeMigrations(stepsContext(), [migration], checkpoints, {
+        const controller = new AbortController();
+        const error = await withDeploySignal(controller.signal, () => {
+          controller.abort(stopReason);
+          return executeMigrations(stepsContext(), [migration], checkpoints, {
             tailordb: { number: 1, kind: "steps" },
-          }),
-        ).catch((rejection: unknown) => rejection);
+          });
+        }).catch((rejection: unknown) => rejection);
 
         expect(error).toMatchObject({ code: "MIGRATION_PARTIALLY_APPLIED", cause: thrown });
         expect((error as { suggestion?: string }).suggestion).toMatch(suggestion);
@@ -1544,22 +1548,17 @@ describe("migration", () => {
       "To keep a step that is not safe to run twice from running again, apply what the steps that have not completed do yourself (for example with `tailor query --engine sql`), " +
       "then run `tailor tailordb migration resolve --complete --namespace tailordb";
     test.each([
-      {
-        ended: "the signal's reason",
-        signal: AbortSignal.abort(stopReason),
-        thrown: stopReason,
-        lead: "",
-      },
-      { ended: "another error", signal: undefined, thrown: new Error("boom"), lead: "" },
+      { ended: "the signal's reason", aborts: true, thrown: stopReason, lead: "" },
+      { ended: "another error", aborts: false, thrown: new Error("boom"), lead: "" },
       {
         ended: "an error with its own suggestion",
-        signal: undefined,
+        aborts: false,
         thrown: CLIError({ code: "RPC_UNAVAILABLE", message: "down", suggestion: "Retry later." }),
         lead: "Retry later. ",
       },
     ])(
       "says that the earlier run is gone when the deploy stopped after it began replacing it: $ended",
-      async ({ signal, thrown, lead }) => {
+      async ({ aborts, thrown, lead }) => {
         const migration = createMockMigration({ scriptForm: stepsForm });
         executeMigrationStepsAsWorkflowMock.mockImplementationOnce(
           async (options: FailingRunOptions) => {
@@ -1569,11 +1568,13 @@ describe("migration", () => {
           },
         );
 
-        const error = await withDeploySignal(signal, () =>
-          executeMigrations(stepsContext(), [migration], checkpoints, {
+        const controller = new AbortController();
+        const error = await withDeploySignal(controller.signal, () => {
+          if (aborts) controller.abort(stopReason);
+          return executeMigrations(stepsContext(), [migration], checkpoints, {
             tailordb: { number: 1, kind: "steps" },
-          }),
-        ).catch((rejection: unknown) => rejection);
+          });
+        }).catch((rejection: unknown) => rejection);
 
         expect(error).toMatchObject({
           code: "MIGRATION_PARTIALLY_APPLIED",

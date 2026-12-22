@@ -3,8 +3,9 @@ import { arg } from "@politty/zod";
 import { z } from "zod";
 import { workspaceArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
-import { parseOptions, uuidOption } from "#/cli/args/parse-options";
+import { parseOptions, signalOption, uuidOption } from "#/cli/args/parse-options";
 import { CLIError } from "#/cli/errors/errors";
+import { type CallScope, withCallSignal } from "#/cli/platform/call-signal";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { logger } from "#/cli/ui/logger";
@@ -15,16 +16,19 @@ const getFunctionRegistryOptionsSchema = z.object({
   workspaceId: uuidOption("workspaceId", "workspace-id").optional(),
   profile: z.string().optional(),
   name: z.string().min(1, { message: "name is required" }),
+  /** Stops the call, rejecting with the signal's reason. */
+  signal: signalOption(),
 });
 
 export type GetFunctionRegistryOptions = z.input<typeof getFunctionRegistryOptionsSchema>;
 
-async function loadOptions(deps: CliDeps, options: GetFunctionRegistryOptions) {
+async function loadOptions(deps: CliDeps, options: GetFunctionRegistryOptions, call: CallScope) {
   const validated = parseOptions(getFunctionRegistryOptionsSchema, options);
 
   const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: validated.profile,
     workspaceId: validated.workspaceId,
+    call,
   });
 
   return {
@@ -55,26 +59,28 @@ export async function getFunctionRegistryWith(
   deps: CliDeps,
   options: GetFunctionRegistryOptions,
 ): Promise<FunctionRegistryInfo> {
-  const { client, workspaceId, name } = await loadOptions(deps, options);
+  return await withCallSignal(options.signal, async (call) => {
+    const { client, workspaceId, name } = await loadOptions(deps, options, call);
 
-  const notFoundErrorMessage = `Function registry "${name}" not found.`;
-  try {
-    const response = await client.getFunctionRegistry({
-      workspaceId,
-      name,
-    });
+    const notFoundErrorMessage = `Function registry "${name}" not found.`;
+    try {
+      const response = await client.getFunctionRegistry({
+        workspaceId,
+        name,
+      });
 
-    if (!response.function) {
-      throw CLIError({ code: "FUNCTION_NOT_FOUND", message: notFoundErrorMessage });
+      if (!response.function) {
+        throw CLIError({ code: "FUNCTION_NOT_FOUND", message: notFoundErrorMessage });
+      }
+
+      return functionRegistryInfo(response.function);
+    } catch (error) {
+      if (error instanceof ConnectError && error.code === Code.NotFound) {
+        throw CLIError({ code: "FUNCTION_NOT_FOUND", message: notFoundErrorMessage, cause: error });
+      }
+      throw error;
     }
-
-    return functionRegistryInfo(response.function);
-  } catch (error) {
-    if (error instanceof ConnectError && error.code === Code.NotFound) {
-      throw CLIError({ code: "FUNCTION_NOT_FOUND", message: notFoundErrorMessage, cause: error });
-    }
-    throw error;
-  }
+  });
 }
 
 export const getCommand = defineAppCommand({

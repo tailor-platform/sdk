@@ -6,7 +6,7 @@ import {
   WorkflowJobExecution_Status,
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { mockOperatorClient, withSendGate } from "#/cli/test-helpers/operator-client";
 import { assertDefined } from "#/utils/assert";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { writeMetadataLabelsDirect } from "../label";
@@ -433,6 +433,19 @@ describe("executeMigrationAsWorkflow", () => {
     });
 
     await expect(runWithSignal(client, controller.signal)).rejects.toBe(reason);
+    expect(client.startWorkflow).not.toHaveBeenCalled();
+    expect(deletesAfter(calls, "createWorkflow")).toContain("deleteWorkflow");
+  });
+
+  test("starts no run when the signal aborts while the start waits to be sent, removing what it created", async () => {
+    const { client, calls } = createMockClient();
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    const sending = withSendGate(client, (method) => {
+      if (method === "startWorkflow") controller.abort(reason);
+    });
+
+    await expect(runWithSignal(sending, controller.signal)).rejects.toBe(reason);
     expect(client.startWorkflow).not.toHaveBeenCalled();
     expect(deletesAfter(calls, "createWorkflow")).toContain("deleteWorkflow");
   });

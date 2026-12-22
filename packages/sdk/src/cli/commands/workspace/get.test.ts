@@ -1,9 +1,13 @@
 import { describe, expect, test } from "vitest";
+import { errorToJson } from "#/cli/errors/error-json";
+import { collectWarnings } from "#/cli/errors/warnings";
 import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
+import { neverAnswers } from "#/cli/test-helpers/deadline-read";
 import { mockOperatorClient, type OperatorClientMocks } from "#/cli/test-helpers/operator-client";
 import { platformLoginForTest } from "#/cli/test-helpers/platform-login";
 import { encodeExpiresAt, expiresAtLabelKey } from "#/cli/workspace/expiry";
 import { getWorkspaceWith } from "./get";
+import type { CallOptions } from "@connectrpc/connect";
 
 const workspaceId = "12345678-1234-4abc-8def-123456789012";
 
@@ -45,4 +49,41 @@ describe("getWorkspace", () => {
       expiresAt: "unavailable",
     });
   });
+
+  test.each(["getOrganizationFolder", "getMetadata"] as const)(
+    "rejects with the signal's reason, warning of nothing, when it aborts while %s is in flight",
+    async (silent) => {
+      const controller = new AbortController();
+      const reason = new Error("stopped");
+      const sent = Promise.withResolvers<void>();
+      const answer = (_request: unknown, options?: CallOptions) => {
+        sent.resolve();
+        return neverAnswers(options?.signal);
+      };
+      const client = mockOperatorClient({
+        getWorkspace: {
+          workspace: {
+            id: workspaceId,
+            name: "ws",
+            region: "us-west",
+            organizationId: "org-1",
+            folderId: "folder-1",
+          },
+        },
+        getOrganizationFolder:
+          silent === "getOrganizationFolder" ? answer : { folder: { name: "folder" } },
+        getMetadata: silent === "getMetadata" ? answer : { metadata: { labels: {} } },
+      });
+      platformLoginForTest();
+
+      const call = collectWarnings(() =>
+        getWorkspaceWith(fakeCliDeps({ client }), { workspaceId, signal: controller.signal }),
+      );
+      await sent.promise;
+      controller.abort(reason);
+
+      await expect(call).rejects.toBe(reason);
+      expect(errorToJson(reason).error.context).toBeUndefined();
+    },
+  );
 });

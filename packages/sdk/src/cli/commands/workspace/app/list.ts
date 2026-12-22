@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { orderArg, paginationArgs, toPageDirection, workspaceArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
-import { parseOptions, uuidOption } from "#/cli/args/parse-options";
+import { parseOptions, signalOption, uuidOption } from "#/cli/args/parse-options";
+import { type CallScope, withCallSignal } from "#/cli/platform/call-signal";
 import { fetchPaged } from "#/cli/platform/client";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { fetchWithinLimit, reportTruncation } from "#/cli/platform/limit";
@@ -16,16 +17,19 @@ const listAppsOptionsSchema = z.object({
   profile: z.string().optional(),
   order: orderArg.optional(),
   limit: z.coerce.number().int().nonnegative().optional(),
+  /** Stops the call, rejecting with the signal's reason. */
+  signal: signalOption(),
 });
 
 export type ListAppsOptions = z.input<typeof listAppsOptionsSchema>;
 
-async function loadOptions(deps: CliDeps, options: ListAppsOptions) {
+async function loadOptions(deps: CliDeps, options: ListAppsOptions, call: CallScope) {
   const validated = parseOptions(listAppsOptionsSchema, options);
 
   const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: validated.profile,
     workspaceId: validated.workspaceId,
+    call,
   });
 
   return {
@@ -46,25 +50,27 @@ export async function listApps(options: ListAppsOptions): Promise<AppInfo[]> {
 }
 
 async function listAppsWith(deps: CliDeps, options: ListAppsOptions): Promise<AppInfo[]> {
-  const { client, workspaceId, order, limit } = await loadOptions(deps, options);
+  return await withCallSignal(options.signal, async (call) => {
+    const { client, workspaceId, order, limit } = await loadOptions(deps, options, call);
 
-  const pageDirection = toPageDirection(order);
-  const applications = await fetchPaged(
-    async (pageToken, pageSize) => {
-      const { applications, nextPageToken } = await client.listApplications(
-        omitUndefined({
-          workspaceId,
-          pageToken,
-          pageSize,
-          pageDirection,
-        }),
-      );
-      return [applications, nextPageToken];
-    },
-    { limit },
-  );
+    const pageDirection = toPageDirection(order);
+    const applications = await fetchPaged(
+      async (pageToken, pageSize) => {
+        const { applications, nextPageToken } = await client.listApplications(
+          omitUndefined({
+            workspaceId,
+            pageToken,
+            pageSize,
+            pageDirection,
+          }),
+        );
+        return [applications, nextPageToken];
+      },
+      { limit },
+    );
 
-  return applications.map(appInfo);
+    return applications.map(appInfo);
+  });
 }
 
 export const listCommand = defineAppCommand({

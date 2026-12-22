@@ -6,11 +6,13 @@ import { isCLIError } from "#/cli/errors/errors";
 import { collectWarnings } from "#/cli/errors/warnings";
 import { captureStderr, captureStdoutStream } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
+import { neverAnswers } from "#/cli/test-helpers/deadline-read";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { platformLoginForTest, testAccessToken } from "#/cli/test-helpers/platform-login";
 import { tailorArgv } from "#/cli/test-helpers/process-argv";
 import { deployProgressPrinter, deployWorkspacePrompts } from "./cli-deploy";
 import { withDeployProgress } from "./progress";
+import { withDeploySignal } from "./signal";
 import {
   resolveDeployWorkspace as resolveWorkspace,
   type ResolveDeployWorkspaceOptions,
@@ -1480,5 +1482,29 @@ describe("resolveDeployWorkspace without the CLI's prompts", () => {
     );
     expect(stdout.output).toBe("");
     expect(stderr.output).toBe("");
+  });
+});
+
+describe("resolveDeployWorkspace under a deploy's signal", () => {
+  test("rejects with the signal's reason when it aborts while the workspace is read", async () => {
+    platformLoginForTest();
+    const controller = new AbortController();
+    const sent = Promise.withResolvers<void>();
+    const reader = mockOperatorClient({
+      getWorkspace: (_request, options) => {
+        sent.resolve();
+        return neverAnswers(options?.signal);
+      },
+    });
+
+    const resolving = withDeploySignal(controller.signal, () =>
+      resolveDeployWorkspace(fakeCliDeps({ client: reader }), {
+        workspaceId: "aaaaaaaa-2222-4222-8222-aaaaaaaaaaaa",
+      }),
+    );
+    await sent.promise;
+    controller.abort("stopped");
+
+    await expect(resolving).rejects.toBe("stopped");
   });
 });

@@ -16,6 +16,16 @@ export function uuidOption(option: string, flag: string) {
   return z.uuid({ message: `\`${option}\` / \`--${flag}\` must be a valid UUID` });
 }
 
+/**
+ * Schema of an optional `signal` option, which keeps the caller's `AbortSignal` itself.
+ * @returns The schema
+ */
+export function signalOption() {
+  return z
+    .custom<AbortSignal>((value) => value instanceof AbortSignal, "`signal` must be an AbortSignal")
+    .optional();
+}
+
 export function parseOptions<Schema extends z.ZodType>(
   schema: Schema,
   options: z.input<Schema>,

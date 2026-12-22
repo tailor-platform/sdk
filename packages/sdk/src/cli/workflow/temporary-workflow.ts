@@ -23,6 +23,7 @@ import {
 import { errorToJson } from "#/cli/errors/error-json";
 import { CLIError, internalError } from "#/cli/errors/errors";
 import { type CLIWarning, reportWarning } from "#/cli/errors/warnings";
+import { withCallSignal } from "#/cli/platform/call-signal";
 import { fetchPaged, getOrNull, isNotFoundError } from "#/cli/platform/client";
 import { readWithinDeadline } from "#/cli/platform/read-within-deadline";
 import { pollOnce, sleep } from "#/cli/platform/wait-error";
@@ -313,7 +314,10 @@ export interface ReclaimTemporaryWorkflowParams extends Omit<
   TeardownTemporaryWorkflowParams,
   "workflowId"
 > {
-  /** Stops the reclaim before it removes anything, rejecting with the signal's reason. */
+  /**
+   * Stops the reclaim before it removes anything, the search for the leftovers included, rejecting
+   * with the signal's reason; a removal that started finishes.
+   */
   signal?: AbortSignal | undefined;
   /** Called once the workflow has been looked up, before anything is removed. */
   onRemoving?: (() => void) | undefined;
@@ -331,10 +335,8 @@ export async function reclaimTemporaryWorkflow(
   params: ReclaimTemporaryWorkflowParams,
 ): Promise<void> {
   const { signal, onRemoving, ...removal } = params;
-  const workflowId = await findTemporaryWorkflowId(
-    removal.client,
-    removal.workspaceId,
-    removal.name,
+  const workflowId = await withCallSignal(signal, (call) =>
+    findTemporaryWorkflowId(call.bind(removal.client), removal.workspaceId, removal.name),
   );
   signal?.throwIfAborted();
   onRemoving?.();
@@ -537,8 +539,11 @@ const START_REFUSED_CODES: ReadonlySet<Code> = new Set([
 /**
  * Whether a failed start was refused before the platform created an execution.
  * @param error - Error thrown by the start call
+ * @param signal - Signal of the call that sent the start, which rejects with its reason only when
+ *   the start was not sent
  * @returns True when no execution can exist
  */
-export function isStartRefused(error: unknown): boolean {
+export function isStartRefused(error: unknown, signal?: AbortSignal): boolean {
+  if (signal?.aborted && error === signal.reason) return true;
   return error instanceof ConnectError && START_REFUSED_CODES.has(error.code);
 }

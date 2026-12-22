@@ -1,6 +1,6 @@
 import { describe, expect, expectTypeOf, test } from "vitest";
 import { z } from "zod";
-import { formatIssues, parseOptions, uuidOption } from "./parse-options";
+import { formatIssues, parseOptions, signalOption, uuidOption } from "./parse-options";
 
 describe("parseOptions", () => {
   test("returns the transformed schema output", () => {
@@ -57,5 +57,15 @@ describe("uuidOption", () => {
     expect(parseOptions(schema, { folderId: "12345678-1234-4abc-8def-123456789012" })).toEqual({
       folderId: "12345678-1234-4abc-8def-123456789012",
     });
+  });
+});
+
+describe("signalOption", () => {
+  test("rejects a value that is not an AbortSignal, naming the option", () => {
+    const schema = z.strictObject({ signal: signalOption() });
+
+    expect(() => parseOptions(schema, { signal: {} as AbortSignal })).toThrow(
+      /^`signal` must be an AbortSignal$/,
+    );
   });
 });
