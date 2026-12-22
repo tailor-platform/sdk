@@ -137,11 +137,7 @@ import type { HttpAdapterBundleResult } from "#/cli/services/http-adapter/bundle
 import type { DeployedApplication } from "#/plugin/types";
 import type { AppIdMoveConfirmation } from "./app-id-lock";
 import type { DeployProgressEvent } from "./progress-events";
-import type {
-  PlanContext,
-  TailorDBMigrationTestBaseline,
-  TailorDBMigrationTestSnapshots,
-} from "./types";
+import type { MigrationTestPlanInputs, PlanContext, TailorDBPlanInputs } from "./types";
 
 export interface DeployOptions {
   workspaceId?: string | undefined;
@@ -258,28 +254,12 @@ export interface DeployAdapter {
   onProgress?: ((event: DeployProgressEvent) => void) | undefined;
 }
 
-export interface DeployInternalContext {
-  migrationTestBaselines?: ReadonlyMap<string, TailorDBMigrationTestBaseline> | undefined;
-  migrationTestSnapshots?: TailorDBMigrationTestSnapshots | undefined;
-  migrationMachineUserOverride?: string | undefined;
+interface DeployInternalContext {
+  migrationTest?: MigrationTestPlanInputs | undefined;
   loadApplications?: boolean | undefined;
   skipDeployedHooks?: boolean | undefined;
 }
 
-function collectExpectedLocalStaticWebsiteNames(
-  targets: ReadonlyArray<BuiltDeploymentTarget>,
-): ReadonlySet<string> {
-  const websiteNames = new Set<string>();
-  for (const target of targets) {
-    for (const website of target.application.staticWebsiteServices) {
-      websiteNames.add(website.name);
-    }
-  }
-  return websiteNames;
-}
-
-// Same set as collectExpectedLocalStaticWebsiteNames, read from the loaded
-// configs so it is available before any of them is bundled.
 export function collectExpectedLocalStaticWebsiteNamesFromConfigs(
   configs: ReadonlyArray<LoadedConfigFile>,
 ): ReadonlySet<string> {
@@ -400,13 +380,8 @@ type PlanDeploymentTargetParams = {
   runInputs: DeployRunPlanInputs;
   client: OperatorClient;
   workspaceId: string;
-  noSchemaCheck: boolean | undefined;
-  migrationSkipSteps?: ReadonlyMap<string, readonly string[]> | undefined;
-  migrationRecoveryProfile?: string | undefined;
-  migrationTestBaselines?: ReadonlyMap<string, TailorDBMigrationTestBaseline> | undefined;
-  migrationTestSnapshots?: TailorDBMigrationTestSnapshots | undefined;
-  migrationMachineUserOverride?: string | undefined;
-  /** Resource kinds to reuse from `previous` instead of re-planning. */
+  tailorDBPlanInputs: TailorDBPlanInputs;
+  /** Resource kinds to reuse from the previous plan instead of re-planning. */
   skip?: ReadonlySet<ReusablePlanKind> | undefined;
   /** This target's own plan result from before the rebuild, source for `skip` reuse. */
   previous?: PlannedDeployment | undefined;
@@ -419,20 +394,8 @@ type ReviewDeploymentPlansParams = CollectPendingConfirmationsParams &
     dryRun?: boolean | undefined;
   };
 
-type PlanDeploymentTargetsParams = {
-  targets: ReadonlyArray<BuiltDeploymentTarget>;
-  runInputs: DeployRunPlanInputs;
-  client: OperatorClient;
-  workspaceId: string;
-  noSchemaCheck: boolean | undefined;
-  migrationSkipSteps?: ReadonlyMap<string, readonly string[]> | undefined;
-  migrationRecoveryProfile?: string | undefined;
-  migrationTestBaselines?: ReadonlyMap<string, TailorDBMigrationTestBaseline> | undefined;
-  migrationTestSnapshots?: TailorDBMigrationTestSnapshots | undefined;
-  migrationMachineUserOverride?: string | undefined;
+type PlanDeploymentTargetsParams = Omit<PlanDeploymentTargetParams, "target" | "previous"> & {
   planTarget?: ((params: PlanDeploymentTargetParams) => Promise<PlannedDeployment>) | undefined;
-  /** Resource kinds to reuse from `previousDeployments` instead of re-planning. */
-  skip?: ReadonlySet<ReusablePlanKind> | undefined;
   /** Prior plan results, matched to targets by config path, source for `skip` reuse. */
   previousDeployments?: ReadonlyArray<PlannedDeployment> | undefined;
 };
@@ -514,6 +477,7 @@ export function collectPlannedMachineUsers(
 function collectDeployRunPlanInputs(
   targets: ReadonlyArray<BuiltDeploymentTarget>,
   writes: boolean,
+  expectedLocalStaticWebsiteNames: ReadonlySet<string>,
 ): DeployRunPlanInputs {
   const eventSubscriptions = collectEventSubscriptions(targets);
   assertRecordableDependencies(eventSubscriptions, writes);
@@ -522,7 +486,7 @@ function collectDeployRunPlanInputs(
     runAppIds: new Set(
       targets.map((target) => applicationIdOf(target.owner)).filter((id) => id !== undefined),
     ),
-    expectedLocalStaticWebsiteNames: collectExpectedLocalStaticWebsiteNames(targets),
+    expectedLocalStaticWebsiteNames,
     externalAuthIdpConfigNames: collectExternalAuthIdpConfigNames(targets),
     plannedMachineUsers: collectPlannedMachineUsers(targets),
   };
@@ -531,21 +495,8 @@ function collectDeployRunPlanInputs(
 async function planDeploymentTarget(
   params: PlanDeploymentTargetParams,
 ): Promise<PlannedDeployment> {
-  const {
-    target,
-    targets,
-    runInputs,
-    client,
-    workspaceId,
-    noSchemaCheck,
-    migrationSkipSteps,
-    migrationRecoveryProfile,
-    migrationTestBaselines,
-    migrationTestSnapshots,
-    migrationMachineUserOverride,
-    skip,
-    previous,
-  } = params;
+  const { target, targets, runInputs, client, workspaceId, tailorDBPlanInputs, skip, previous } =
+    params;
   const {
     config,
     application,
@@ -558,7 +509,7 @@ async function planDeploymentTarget(
   const owned = ownedSubscriptions(runInputs.eventSubscriptions, target);
 
   const migrationTestServices = application.tailorDBServices.map((service) => {
-    const snapshot = migrationTestSnapshots?.get(service.namespace);
+    const snapshot = tailorDBPlanInputs.migrationTestSnapshots?.get(service.namespace);
     return snapshot ? { ...service, types: snapshot.tables, typeSourceInfo: {} } : service;
   });
   if (!(skip?.has("tailorDB") && previous)) {
@@ -600,12 +551,7 @@ async function planDeploymentTarget(
       forRemoval: false,
       config,
       envOverrides: target.envOverrides,
-      noSchemaCheck,
-      migrationSkipSteps,
-      migrationRecoveryProfile,
-      migrationTestBaselines,
-      migrationTestSnapshots,
-      migrationMachineUserOverride,
+      ...tailorDBPlanInputs,
       forceApplyAll,
       ...runInputs,
       idpUserTriggerTargets: subscribedIdps(owned),
@@ -839,17 +785,17 @@ export function assertEnvResolvedAfterRebuild(
  * event handlers or reference the final schema); every migration test deploy
  * omits workspace-bound static website custom domains.
  * @param application - Application built from the user's config
- * @param internalContext - Behavior the deploy entry points choose; only the migration test overrides are read here
+ * @param migrationTest - What `tailordb migration test` gives the deploy, absent for other deploys
  * @returns The application as the migration test deploy manages it
  */
 export function adjustApplicationForMigrationTest(
   application: ConfigServices,
-  internalContext: DeployInternalContext | undefined,
+  migrationTest: MigrationTestPlanInputs | undefined,
 ): ConfigServices {
-  if (!internalContext?.migrationTestSnapshots) {
+  if (!migrationTest?.migrationTestSnapshots) {
     return application;
   }
-  const forBaseline = internalContext.migrationTestBaselines !== undefined;
+  const forBaseline = migrationTest.migrationTestBaselines !== undefined;
   const authServices = forBaseline
     ? application.authServices.map((authService) => ({ ...authService, userProfile: undefined }))
     : application.authServices;
@@ -1184,7 +1130,10 @@ async function deployInternal(
     const plan = async (targets: ReadonlyArray<BuiltDeploymentTarget>, reuse?: PlanReuse) => {
       const planTargets = targets.map((target) => ({
         ...target,
-        application: adjustApplicationForMigrationTest(target.application, internalContext),
+        application: adjustApplicationForMigrationTest(
+          target.application,
+          internalContext?.migrationTest,
+        ),
       }));
       const metadataClient =
         reuse && firstMetadataClient
@@ -1197,18 +1146,22 @@ async function deployInternal(
               }),
             );
       firstMetadataClient = metadataClient;
-      const runInputs = collectDeployRunPlanInputs(planTargets, !options.dryRun);
+      const runInputs = collectDeployRunPlanInputs(
+        planTargets,
+        !options.dryRun,
+        expectedLocalStaticWebsiteNames,
+      );
       const deployments = await planDeploymentTargets({
         targets: planTargets,
         runInputs,
         client: metadataClient,
         workspaceId,
-        noSchemaCheck: options.schemaCheck === false,
-        migrationSkipSteps: options.migrationSkipSteps,
-        migrationRecoveryProfile: options.profile,
-        migrationTestBaselines: internalContext?.migrationTestBaselines,
-        migrationTestSnapshots: internalContext?.migrationTestSnapshots,
-        migrationMachineUserOverride: internalContext?.migrationMachineUserOverride,
+        tailorDBPlanInputs: {
+          noSchemaCheck: options.schemaCheck === false,
+          migrationSkipSteps: options.migrationSkipSteps,
+          migrationRecoveryProfile: options.profile,
+          ...internalContext?.migrationTest,
+        },
         skip: reuse?.skip,
         previousDeployments: reuse?.previousDeployments,
       });
