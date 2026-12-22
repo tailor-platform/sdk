@@ -76,8 +76,9 @@ asks which workspace to deploy to or whether to create one: where `tailor deploy
 terminal, it stops with the error `tailor deploy` gives outside one, such as
 `WORKSPACE_SELECTION_REQUIRED` (pass `workspaceId`).
 Pass `signal` to stop the deploy at its next step, or at once while it waits or, before its first
-change, while it reads from the Platform: it rejects with the signal's reason, or, when it aborts
-after the last step, such as during the last `onDeployed` hook, returns its result. A TailorDB
+change, while it reads from the Platform: when it aborts while the deploy runs, `onProgress` gets an
+`abortReceived` event, and the deploy rejects with the signal's reason, or, when it aborts after the
+last step, such as during the last `onDeployed` hook, returns its result. A TailorDB
 migration run it was waiting for goes on: the next deploy stops until the run is settled, or, for a
 `migrate.ts` that exports two or more `steps`, waits for the run and goes on from its outcome. When
 the reason is an `Error`, its `errorToJson(reason).error.context.warnings` then lists a

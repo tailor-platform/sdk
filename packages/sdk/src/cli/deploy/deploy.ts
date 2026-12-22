@@ -230,7 +230,8 @@ export interface DeployOptions {
    * lets the deploy return its result, without `reclaimedWorkflowRuns`. When the step it stopped at
    * ends with another error, such as the one for that migration run, the reason's `--json` form
    * (see `errorToJson`) lists that error under `context.warnings` as `deployAborted` when the
-   * reason is an `Error`; it is printed either way.
+   * reason is an `Error`; it is printed either way. `onProgress` gets `abortReceived` when the
+   * signal aborts while the deploy runs.
    */
   signal?: AbortSignal | undefined;
 }
@@ -1015,6 +1016,10 @@ export async function runDeploy(
     onProgress(event);
   };
   const { signal } = options;
+  const reportAbort = () => {
+    listener({ type: "abortReceived" });
+  };
+  signal?.addEventListener("abort", reportAbort);
   const { value: result, warnings } = await collectWarnings(async () => {
     try {
       return await withDeploySignal(signal, () =>
@@ -1033,6 +1038,8 @@ export async function runDeploy(
         context: { error: stopped },
       } satisfies DeployAbortedWarning);
       throw signal.reason;
+    } finally {
+      signal?.removeEventListener("abort", reportAbort);
     }
   });
   return withRunWarnings(result, warnings);

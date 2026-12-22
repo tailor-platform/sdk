@@ -209,6 +209,8 @@ export function deployProgressPrinter(
       case "replicationDestinationReady":
         logger.success(`Replication destination "${event.name}" can write to ${event.dataset}.`);
         return;
+      case "abortReceived":
+        return;
       default:
         event satisfies never;
     }
