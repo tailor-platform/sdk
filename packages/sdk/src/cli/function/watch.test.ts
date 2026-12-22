@@ -425,7 +425,7 @@ describe("startFunctionRunWatch", () => {
       await vi.waitFor(() => expect(executeScriptReportingStart).toHaveBeenCalledTimes(runs));
     }
 
-    expect(watcher.add).toHaveBeenCalledExactlyOnceWith([helper]);
+    expect(watcher.add).toHaveBeenCalledExactlyOnceWith([fs.realpathSync(helper)]);
   });
 
   describe("with the real file watcher", () => {
