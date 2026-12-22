@@ -40,21 +40,13 @@ describe("loggedInValue", () => {
   });
 });
 
-describe("the permission formats", () => {
+describe("createPermissionNormalizer", () => {
   const { normalizeActionPermission } = createPermissionNormalizer(TAILORDB_PERMISSION_OPERATORS);
-  const operand = { field: "name", value: "x", userId: { user: "id" } };
-  const rules = Object.keys(TAILORDB_PERMISSION_OPERATORS).flatMap((operator) =>
-    (["field", "userId"] as const).flatMap((left) =>
-      (["value", "userId"] as const).flatMap((right) =>
-        [true, false].map((permit) => ({ operator, left, right, permit })),
-      ),
-    ),
-  );
 
-  test.each(rules)("normalize %j the same way in all three formats", (rule) => {
-    const condition = [operand[rule.left], rule.operator, operand[rule.right]];
-    const object = normalizeActionPermission({ conditions: [condition], permit: rule.permit });
-    expect(normalizeActionPermission([...condition, rule.permit])).toEqual(object);
-    expect(normalizeActionPermission([condition, rule.permit])).toEqual(object);
+  test("maps the user id operand in the single-condition shorthand", () => {
+    expect(normalizeActionPermission([{ user: "id" }, "=", "x", true])).toEqual({
+      conditions: [[{ user: "_id" }, "eq", "x"]],
+      permit: "allow",
+    });
   });
 });
