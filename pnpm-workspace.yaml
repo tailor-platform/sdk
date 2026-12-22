@@ -47,6 +47,6 @@ packageExtensions:
 
 peerDependencyRules:
   allowedVersions:
-    # madge@8 still declares typescript ^5.4.4, but its parser
-    # (detective-typescript) supports typescript 6 and madge runs fine on it.
-    madge>typescript: "6"
+    # madge@8 declares typescript ^5.4.4 and fails on 7 when given a `tsConfig`
+    # path, which scripts/measure-bundle-size-sonda.js does not pass.
+    madge>typescript: "7"
