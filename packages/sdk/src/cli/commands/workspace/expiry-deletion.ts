@@ -1,7 +1,6 @@
 import * as c from "@toiroakr/chisel";
 import { internalError } from "#/cli/errors/errors";
 import type { WorkspaceExpiryRead } from "#/cli/workspace/expiry";
-import type { Rule } from "@toiroakr/chisel";
 
 const ExpiryRead = c.variants("state", {
   readFailed: c.object({}),
@@ -21,7 +20,6 @@ const decideExpiryDeletion = c.behavior("decide-expiry-deletion", {
   effects: c.variants("type", { none: c.object({}) }),
   ensures: (clause) => [
     clause.always("a candidate exactly when the expiry has passed", (read, answer) =>
-      // c.iff is typed boolean | Rule even when both sides are rules, which always() rejects
       c.iff(
         c.eq(answer.verdict, "candidate"),
         c.and(c.eq(read.state, "recorded"), c.lte(read.expiresAt, read.now)),
