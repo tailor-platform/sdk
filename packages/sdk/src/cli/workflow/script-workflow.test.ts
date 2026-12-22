@@ -96,7 +96,8 @@ function createMockClient(options: MockClientOptions = {}) {
           execution.status ?? WorkflowExecution_Status.UNSPECIFIED,
         ),
       );
-      return Promise.resolve({ executions, nextPageToken: "" });
+      const page = request.pageSize ? executions.slice(0, request.pageSize) : executions;
+      return Promise.resolve({ executions: page, nextPageToken: "" });
     },
     deleteWorkflow: () => record("deleteWorkflow", {}),
     deleteWorkflowJobFunction: () => record("deleteWorkflowJobFunction", {}),
@@ -801,6 +802,24 @@ describe("assertNoActiveScriptWorkflow", () => {
     await expect(
       assertNoActiveScriptWorkflow({ client, workspaceId: "ws", names: ["a"] }),
     ).resolves.toBeUndefined();
+  });
+
+  test("rejects with a running execution that sits behind more than 20 newer finished ones", async () => {
+    const finished = Array.from({ length: 25 }, (_, index) => ({
+      id: `exec-done-${index}`,
+      status: WorkflowExecution_Status.SUCCESS,
+    }));
+    const { client } = createMockClient({
+      leftoverWorkflowId: "wf-old",
+      leftoverExecutions: [
+        ...finished,
+        { id: "exec-old", status: WorkflowExecution_Status.RUNNING },
+      ],
+    });
+
+    await expect(
+      assertNoActiveScriptWorkflow({ client, workspaceId: "ws", names: ["a"] }),
+    ).rejects.toMatchObject({ context: { executionId: "exec-old" } });
   });
 
   test("asks the platform for the executions that have not finished, not the newest ones", async () => {
