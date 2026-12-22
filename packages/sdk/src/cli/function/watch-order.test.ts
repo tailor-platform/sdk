@@ -78,6 +78,8 @@ async function play(steps: string[], startPaused: boolean) {
     onEvent: (event) => events.push(event.type),
   });
   let closed: object | undefined;
+  let paused = startPaused;
+  let scheduledWhilePaused = false;
   for (const step of steps) {
     if (step === "change" || step === "edit") watcher.emit("change", "/p/fn.ts");
     if (step === "tick" || step === "edit") await vi.advanceTimersByTimeAsync(100);
@@ -85,23 +87,32 @@ async function play(steps: string[], startPaused: boolean) {
       pending.splice(0).forEach((finish) => finish());
       await vi.advanceTimersByTimeAsync(0);
     }
-    if (step === "resume") handle.resume();
+    if (step === "resume") {
+      paused = false;
+      handle.resume();
+    }
     if (step === "close") {
       await handle.close();
       closed ??= { events: events.length, sideEffects: sideEffects() };
     }
     await vi.advanceTimersByTimeAsync(0);
+    scheduledWhilePaused ||=
+      paused &&
+      (vi.getTimerCount() > 0 || events.includes("scheduled") || events.includes("started"));
   }
   const end = { events: events.length, sideEffects: sideEffects() };
   await handle.close();
-  return { events, maxActive, end, closed: closed ?? end };
+  return { events, maxActive, scheduledWhilePaused, end, closed: closed ?? end };
 }
 
 test("every order of 4 steps keeps the watch loop's promises", { timeout: 60_000 }, async () => {
   const violations: string[] = [];
   for (const startPaused of [false, true]) {
     for (const steps of orders(4)) {
-      const { events, maxActive, end, closed } = await play(steps, startPaused);
+      const { events, maxActive, scheduledWhilePaused, end, closed } = await play(
+        steps,
+        startPaused,
+      );
       const check = (ok: boolean, promise: string) =>
         ok || violations.push(`${steps.join(",")} (startPaused=${startPaused}): ${promise}`);
       const started = events.includes("started");
@@ -113,6 +124,7 @@ test("every order of 4 steps keeps the watch loop's promises", { timeout: 60_000
       const count = (type: string) => events.filter((e) => e === type).length;
       const changes = steps.filter((s) => s === "change" || s === "edit").length;
       check(maxActive <= 1, "two runs at once");
+      check(!scheduledWhilePaused, "scheduled a run while paused");
       check(events[0] === "ready", "ready is not first");
       check(JSON.stringify(end) === JSON.stringify(closed), "something happened after close");
       check(count("started") <= ticks, "more runs than debounces");
