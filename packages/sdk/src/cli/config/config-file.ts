@@ -106,16 +106,26 @@ export function machineUserConfig(
   ];
 }
 
+/** The services a config file defines, with the plugin manager they process plugins through. */
+interface DefinedConfigFile {
+  services: ConfigServices;
+  /** Undefined when the config file exports no plugins. */
+  pluginManager: PluginManager | undefined;
+}
+
 /**
  * Define the services of a config file of either kind, without loading or bundling them.
  * @param loaded - Loaded config file
- * @returns The services
+ * @returns The services and their plugin manager
  */
-export async function defineConfigFileServices(loaded: LoadedConfigFile): Promise<ConfigServices> {
-  const services = await import("#/cli/services/application");
+export async function defineConfigFileServices(
+  loaded: LoadedConfigFile,
+): Promise<DefinedConfigFile> {
+  const application = await import("#/cli/services/application");
   const pluginManager = loaded.plugins.length > 0 ? new PluginManager(loaded.plugins) : undefined;
-  if (loaded.kind === "workspace") {
-    return services.defineWorkspaceServices({ workspace: loaded.workspace, pluginManager });
-  }
-  return services.defineApplication({ config: loaded.config, pluginManager });
+  const services =
+    loaded.kind === "workspace"
+      ? application.defineWorkspaceServices({ workspace: loaded.workspace, pluginManager })
+      : application.defineApplication({ config: loaded.config, pluginManager });
+  return { services, pluginManager };
 }

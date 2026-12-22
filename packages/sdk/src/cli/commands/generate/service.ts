@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "pathe";
 import { getDistDir } from "#/cli/bundler/dist-dir";
+import { configOf, defineConfigFileServices } from "#/cli/config/config-file";
 import {
   isLoadedWorkspaceConfig,
   loadConfigFile,
@@ -17,23 +18,21 @@ import {
   type GenerateUserTypesResult,
 } from "#/cli/generate/type-generator";
 import { defineUnambiguousContextField } from "#/cli/generate/unambiguous-context-field";
-import {
-  defineApplication,
-  definePluginResolverServices,
-  defineWorkspaceServices,
-  generatePluginFilesIfNeeded,
-  type ConfigServices,
-} from "#/cli/services/application";
+import { definePluginResolverServices, type ConfigServices } from "#/cli/services/application";
 import { getAuthInput } from "#/cli/services/auth/auth-input";
-import { createExecutorService } from "#/cli/services/executor/service";
+import {
+  definePluginExecutors,
+  loadExecutorDefinitions,
+  loadTailorDBTypes,
+} from "#/cli/services/project-loader";
 import { assertUniqueLocalTailorDBTypeNames } from "#/cli/services/tailordb/type-name-validation";
 import { withSpan } from "#/cli/telemetry/index";
 import { logger, plainRedacted, styles } from "#/cli/ui/logger";
 import { guardProgressListener } from "#/cli/ui/progress-listener";
-import { PluginManager } from "#/plugin/manager";
 import { assertDefined } from "#/utils/assert";
 import type { GENERATION_TIME_HOOK_KEYS } from "#/parser/plugin-config/hooks";
 import type { TypeSourceInfo, TailorDBType } from "#/parser/service/tailordb/types";
+import type { PluginManager } from "#/plugin/manager";
 import type {
   GeneratorResult,
   TailorDBNamespaceData,
@@ -349,11 +348,7 @@ export function createGenerationManager(params: CreateGenerationManagerParams): 
           const namespace = db.namespace;
           await withSpan(`generate.loadTypes.${namespace}`, async () => {
             try {
-              await db.loadTypes();
-
-              // Process namespace plugins after loading tables
-              // These plugins generate tables without requiring a source table
-              await db.processNamespacePlugins();
+              await loadTailorDBTypes([db], { checkTypeNamesOf: undefined });
 
               services.tailordb[namespace] = {
                 types: db.types,
@@ -385,19 +380,13 @@ export function createGenerationManager(params: CreateGenerationManagerParams): 
       // This must happen after TailorDB tables are loaded since plugins process during table loading
       const { pluginExecutorFiles, executorService } = await withSpan(
         "generate.pluginFiles",
-        async () => {
-          const pluginExecutorFiles = generatePluginFilesIfNeeded(
+        async () =>
+          definePluginExecutors({
+            executorService: configServices.executorService,
             pluginManager,
-            configServices.tailorDBServices,
+            tailorDBServices: configServices.tailorDBServices,
             configPath,
-          );
-          const executorService =
-            configServices.executorService ??
-            (pluginExecutorFiles.length > 0
-              ? createExecutorService({ config: { files: [] }, baseDir: configDir })
-              : undefined);
-          return { pluginExecutorFiles, executorService };
-        },
+          }),
       );
 
       // Resolve Auth namespaces (depends on TailorDB)
@@ -453,13 +442,7 @@ export function createGenerationManager(params: CreateGenerationManagerParams): 
 
       // Load Executors (can now import generated files)
       await withSpan("generate.loadExecutors", async () => {
-        if (executorService) {
-          await executorService.loadExecutors();
-          // Load plugin-generated executors from generated TypeScript files
-          if (pluginExecutorFiles.length > 0) {
-            await executorService.loadPluginExecutorFiles([...pluginExecutorFiles]);
-          }
-        }
+        await loadExecutorDefinitions(executorService, pluginExecutorFiles);
         // Get all executors (file-based and plugin-generated)
         const allExecutors = executorService?.executors ?? {};
         Object.entries(allExecutors).forEach(([key, executor]) => {
@@ -492,45 +475,24 @@ export async function generate(options?: GenerateOptions): Promise<GenerateResul
       const loaded = await withSpan("generate.loadConfig", async () => {
         return loadConfigFile(options?.configPath);
       });
-      const pluginManager =
-        loaded.plugins.length > 0 ? new PluginManager(loaded.plugins) : undefined;
-
       const onProgress = guardProgressListener(options?.onProgress);
 
-      if (loaded.kind === "workspace") {
-        const { workspace } = loaded;
-        const typeDefinitions = await withSpan("generate.generateUserTypes", async () =>
-          generateWorkspaceUserTypes({ workspace }),
-        );
-        onProgress({ type: "typeDefinitionsGenerated", typeDefinitions });
-        const configServices = defineWorkspaceServices({ workspace, pluginManager });
-        const files = await createGenerationManager({
-          configServices,
-          config: workspace,
-          pluginManager,
-          onProgress,
-        }).generate();
-        return { typeDefinitions, files };
-      }
-
-      const { config } = loaded;
       const typeDefinitions = await withSpan("generate.generateUserTypes", async () =>
-        generateUserTypes({ config, configPath: config.path }),
+        loaded.kind === "workspace"
+          ? generateWorkspaceUserTypes({ workspace: loaded.workspace })
+          : generateUserTypes({ config: loaded.config, configPath: loaded.config.path }),
       );
       onProgress({ type: "typeDefinitionsGenerated", typeDefinitions });
 
-      // Create a lightweight application (tables not yet loaded)
-      const application = defineApplication({ config, pluginManager });
+      const { services, pluginManager } = await defineConfigFileServices(loaded);
+      if (loaded.kind === "config") rootSpan.setAttribute("app.name", loaded.config.name);
 
-      rootSpan.setAttribute("app.name", application.config.name);
-
-      const manager = createGenerationManager({
-        configServices: application,
-        config,
+      const files = await createGenerationManager({
+        configServices: services,
+        config: configOf(loaded),
         pluginManager,
         onProgress,
-      });
-      const files = await manager.generate();
+      }).generate();
       return { typeDefinitions, files };
     }),
   );
