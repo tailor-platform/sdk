@@ -13,7 +13,10 @@ describe("controlplane", async () => {
     const { executors } = await client.listExecutorExecutors({ workspaceId });
     expect(executors.length).toBe(6);
 
-    const salesOrderCreated = executors.find((e) => e.name === "sales-order-created");
+    const { executor: salesOrderCreated } = await client.getExecutorExecutor({
+      workspaceId,
+      name: "sales-order-created",
+    });
     expect(salesOrderCreated).toMatchObject({
       name: "sales-order-created",
       description: "Triggered when a new sales order is created",
@@ -48,7 +51,10 @@ describe("controlplane", async () => {
       },
     });
 
-    const stepChainExecuted = executors.find((e) => e.name === "step-chain-executed");
+    const { executor: stepChainExecuted } = await client.getExecutorExecutor({
+      workspaceId,
+      name: "step-chain-executed",
+    });
     expect(stepChainExecuted).toMatchObject({
       name: "step-chain-executed",
       description: "Triggered when a step chain is executed",
@@ -101,7 +107,10 @@ describe("controlplane", async () => {
       },
     });
 
-    const userChanged = executors.find((e) => e.name === "user-changed");
+    const { executor: userChanged } = await client.getExecutorExecutor({
+      workspaceId,
+      name: "user-changed",
+    });
     expect(userChanged).toMatchObject({
       name: "user-changed",
       description: "Triggered when a user is created or updated",
@@ -125,7 +134,10 @@ describe("controlplane", async () => {
       targetType: ExecutorTargetType.FUNCTION,
     });
 
-    const userCreated = executors.find((e) => e.name === "user-created");
+    const { executor: userCreated } = await client.getExecutorExecutor({
+      workspaceId,
+      name: "user-created",
+    });
     expect(userCreated).toMatchObject({
       name: "user-created",
       description: "Triggered when a new user is created",

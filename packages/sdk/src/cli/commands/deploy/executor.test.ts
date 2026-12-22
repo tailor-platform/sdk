@@ -102,6 +102,7 @@ describe("planExecutor", () => {
       name: string;
       label?: string;
       resource?: Record<string, unknown>;
+      detail?: Record<string, unknown>;
       sdkVersion?: string;
     }>,
   ): OperatorClient {
@@ -109,6 +110,10 @@ describe("planExecutor", () => {
       listExecutorExecutors: vi.fn().mockResolvedValue({
         executors: existingExecutors.map((e) => e.resource ?? { name: e.name }),
         nextPageToken: "",
+      }),
+      getExecutorExecutor: vi.fn().mockImplementation(({ name }: { name: string }) => {
+        const executor = existingExecutors.find((e) => e.name === name);
+        return { executor: executor?.detail ?? executor?.resource ?? { name } };
       }),
       getMetadata: vi.fn().mockImplementation(({ trn }: { trn: string }) => {
         const name = trn.split(":").pop();
@@ -409,6 +414,33 @@ describe("planExecutor", () => {
 
       expect(result.changeSet.unchanged).toHaveLength(1);
       expect(result.changeSet.unchanged[0]!.name).toBe("existing-executor");
+      expect(result.changeSet.updates).toHaveLength(0);
+    });
+
+    test("existing executor is unchanged when only its detail carries the target config", async () => {
+      const executor = createMockExecutor("existing-executor");
+      const createResult = await planExecutor(buildPlanContext(createMockApplication([executor])));
+      const desiredExecutor = createResult.changeSet.creates[0]!.request.executor;
+      const { targetConfig: _omitted, ...listRow } = desiredExecutor as Record<string, unknown>;
+
+      const client = createMockClient([
+        {
+          name: "existing-executor",
+          label: appName,
+          resource: listRow,
+          detail: desiredExecutor as Record<string, unknown>,
+        },
+      ]);
+
+      const result = await planExecutor(
+        buildPlanContext(createMockApplication([executor]), { client }),
+      );
+
+      expect(client.getExecutorExecutor).toHaveBeenCalledWith({
+        workspaceId,
+        name: "existing-executor",
+      });
+      expect(result.changeSet.unchanged.map((item) => item.name)).toEqual(["existing-executor"]);
       expect(result.changeSet.updates).toHaveLength(0);
     });
 
