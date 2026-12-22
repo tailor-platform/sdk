@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
-import { rescanIntervalFromEnv } from "@tailor-platform/shared/watch-polling";
+import { reportOncePerLimit, rescanIntervalFromEnv } from "@tailor-platform/shared/watch-polling";
 import { format } from "date-fns";
 import { isEmptyObject } from "es-toolkit";
 import * as path from "pathe";
@@ -217,14 +217,12 @@ export async function startFunctionRunWatch(
   if (handleSignals)
     for (const signal of STOP_SIGNALS) process.prependListener(signal, onStopSignal);
 
-  const projectKey = comparisonKey(projectDir);
-  const buildOutputKey = comparisonKey(buildOutputDir);
   let watched = new Set([functionFile, argFile].map(comparisonKey));
   const skippedInProject = (file: string): boolean =>
-    isInside(projectKey, file) &&
-    (isInside(buildOutputKey, file) ||
+    isInside(projectDir, file) &&
+    (isInside(buildOutputDir, file) ||
       path
-        .relative(projectKey, file)
+        .relative(projectDir, file)
         .split("/")
         .some((segment) => segment === "node_modules" || segment.startsWith(".")));
   const ignored = (reported: string): boolean => {
@@ -244,7 +242,7 @@ export async function startFunctionRunWatch(
     // add() takes the current content as already seen, so a save not yet reported would be lost.
     const added = nextFiles.filter((file) => {
       const key = comparisonKey(file);
-      return !given.has(key) && (!isInside(projectKey, key) || skippedInProject(key));
+      return !given.has(key) && (!isInside(projectDir, key) || skippedInProject(key));
     });
     if (added.length === 0) return;
     for (const file of added) given.add(comparisonKey(file));
@@ -346,10 +344,16 @@ export async function startFunctionRunWatch(
   watcher.on("add", (file) => onFileEvent("add", file));
   watcher.on("change", (file) => onFileEvent("change", file));
   watcher.on("unlink", (file) => onFileEvent("unlink", file));
-  watcher.on("error", (error) => {
-    onEvent({ type: "watcherFailed", error: errorToJson(error, { includeStack: logger.verbose }) });
-    printFailure(error);
-  });
+  watcher.on(
+    "error",
+    reportOncePerLimit((error) => {
+      onEvent({
+        type: "watcherFailed",
+        error: errorToJson(error, { includeStack: logger.verbose }),
+      });
+      printFailure(error);
+    }),
+  );
 
   let resolveClosed: () => void = () => {};
   const closed = new Promise<void>((resolve) => {

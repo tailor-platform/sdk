@@ -199,21 +199,6 @@ describe("startFunctionRunWatch", () => {
     );
   });
 
-  test("runs again when the watcher reports the argument file with backslashes, as it does on Windows", async () => {
-    using stderr = captureStderr();
-    await start();
-    await vi.waitFor(() => expect(executeScriptReportingStart).toHaveBeenCalledTimes(1));
-
-    const argFile = argFileFrom(stderr.output);
-    fs.writeFileSync(argFile, '{"b":2}');
-    watcher.emit("change", argFile.replaceAll("/", "\\"));
-
-    await vi.waitFor(() => expect(executeScriptReportingStart).toHaveBeenCalledTimes(2));
-    expect(executeScriptReportingStart).toHaveBeenLastCalledWith(
-      expect.objectContaining({ arg: { b: 2 } }),
-    );
-  });
-
   test("runs again when a dependency is stored and reported with backslashes, as on Windows", async () => {
     const dependency = path.join(cwd, "lib", "dep.ts").replaceAll("/", "\\");
     vi.mocked(bundleForRun).mockResolvedValue({

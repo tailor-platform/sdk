@@ -17,7 +17,7 @@ import { openBrowser } from "@tailor-platform/shared/open-browser";
 import { envelopeText } from "@tailor-platform/shared/plugin-error";
 import { guardRequest } from "@tailor-platform/shared/request-guard";
 import { resolveStaticPath } from "@tailor-platform/shared/static-path";
-import { rescanIntervalFromEnv } from "@tailor-platform/shared/watch-polling";
+import { reportOncePerLimit, rescanIntervalFromEnv } from "@tailor-platform/shared/watch-polling";
 import { lookup as lookupMime } from "mime-types";
 import * as path from "pathe";
 import { z } from "zod";
@@ -292,7 +292,7 @@ function selectPrimaryResult(results: ErdBuildResult[]): ErdBuildResult {
 }
 
 export function syncWatchPaths(
-  watcher: { add: (paths: string[]) => unknown; unwatch: (paths: string[]) => unknown },
+  watcher: Pick<FSWatcher, "add" | "unwatch">,
   previous: readonly string[],
   next: readonly string[],
 ): void {
@@ -383,9 +383,12 @@ async function createErdWatcher(options: WatchOptions): Promise<FSWatcher> {
   watcher.on("add", scheduleRebuild);
   watcher.on("change", scheduleRebuild);
   watcher.on("unlink", scheduleRebuild);
-  watcher.on("error", (error) => {
-    logger.error(`ERD watcher error: ${String(error)}`, { mode: "stream" });
-  });
+  watcher.on(
+    "error",
+    reportOncePerLimit((error) => {
+      logger.error(`ERD watcher error: ${String(error)}`, { mode: "stream" });
+    }),
+  );
 
   return watcher;
 }

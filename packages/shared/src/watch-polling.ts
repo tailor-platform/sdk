@@ -13,3 +13,22 @@ export function rescanIntervalFromEnv(env: Record<string, string | undefined>): 
   const interval = Number.parseInt(env.CHOKIDAR_INTERVAL ?? "", 10);
   return interval > 0 && interval <= MAX_TIMER_MS ? interval : DEFAULT_INTERVAL_MS;
 }
+
+const LIMIT_CODES = new Set(["EMFILE", "ENOSPC"]);
+
+/**
+ * Report a watch-limit failure only once: zygiella hits the limit again on every rescan.
+ * @param report - Called with each failure worth showing
+ * @returns Listener for the watcher's `error` event
+ */
+export function reportOncePerLimit(report: (error: unknown) => void): (error: unknown) => void {
+  const reported = new Set<string>();
+  return (error) => {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code !== undefined && LIMIT_CODES.has(code)) {
+      if (reported.has(code)) return;
+      reported.add(code);
+    }
+    report(error);
+  };
+}

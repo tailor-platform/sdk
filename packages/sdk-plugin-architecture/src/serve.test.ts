@@ -11,7 +11,6 @@ import {
   architectureServeCommand,
   createArchitectureServer,
   createLatestAnalysis,
-  keepWatching,
   outsideSourceFiles,
   watchIgnored,
   watchNewFiles,
@@ -393,38 +392,6 @@ describe("watchProject", () => {
       expect.objectContaining({ rescanInterval: 100 }),
     );
   });
-});
-
-describe("keepWatching", () => {
-  test("keeps reporting a watched outside file after it is deleted and recreated", async () => {
-    const root = tempDirForTest("outside-watch-");
-    const projectDir = path.join(root, "app");
-    const file = path.join(root, "shared", "q.ts");
-    fs.mkdirSync(projectDir);
-    fs.mkdirSync(path.dirname(file));
-    fs.writeFileSync(file, "export const a = 1;");
-    let changes = 0;
-    // macOS reports directory changes through FSEvents, which lags by seconds under load.
-    vi.stubEnv("CHOKIDAR_USEPOLLING", "true");
-    const watcher = watchProject(projectDir, () => {
-      changes += 1;
-    });
-    vi.unstubAllEnvs();
-    try {
-      await new Promise<void>((resolve) => watcher.once("ready", () => resolve()));
-      watcher.add(file);
-      keepWatching(watcher, new Set([file]));
-      await new Promise((resolve) => setTimeout(resolve, 300));
-
-      fs.rmSync(file);
-      await vi.waitFor(() => expect(changes).toBe(1), { timeout: 5000 });
-
-      fs.writeFileSync(file, "export const a = 2;");
-      await vi.waitFor(() => expect(changes).toBeGreaterThan(1), { timeout: 5000 });
-    } finally {
-      await watcher.close();
-    }
-  }, 15_000);
 });
 
 describe("watchNewFiles", () => {

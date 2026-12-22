@@ -3,7 +3,7 @@ import * as http from "node:http";
 import { arg, configArg, defineAppCommand, loadConfig, logger } from "@tailor-platform/sdk/cli";
 import { openBrowser } from "@tailor-platform/shared/open-browser";
 import { guardRequest } from "@tailor-platform/shared/request-guard";
-import { rescanIntervalFromEnv } from "@tailor-platform/shared/watch-polling";
+import { reportOncePerLimit, rescanIntervalFromEnv } from "@tailor-platform/shared/watch-polling";
 import * as path from "pathe";
 import { z } from "zod";
 import { watch, type FSWatcher } from "zygiella";
@@ -242,14 +242,17 @@ export function watchProject(projectDir: string, onChange: () => void): FSWatche
   watcher.on("add", schedule);
   watcher.on("change", schedule);
   watcher.on("unlink", schedule);
-  watcher.on("error", (error) => {
-    logger.error(`Architecture watcher error: ${String(error)}`, { mode: "stream" });
-  });
+  watcher.on(
+    "error",
+    reportOncePerLimit((error) => {
+      logger.error(`Architecture watcher error: ${String(error)}`, { mode: "stream" });
+    }),
+  );
   return watcher;
 }
 
 export function watchNewFiles(
-  watcher: { add: (paths: string[]) => unknown },
+  watcher: Pick<FSWatcher, "add">,
   known: Set<string>,
   files: readonly string[],
 ): void {
@@ -257,17 +260,6 @@ export function watchNewFiles(
   if (added.length === 0) return;
   for (const file of added) known.add(file);
   watcher.add(added);
-}
-
-/**
- * Watch a file again after it is deleted, so recreating it triggers a change.
- * @param watcher - Watcher that reports the deletion
- * @param files - Absolute paths of the files to keep watching
- */
-export function keepWatching(watcher: FSWatcher, files: ReadonlySet<string>): void {
-  watcher.on("unlink", (file) => {
-    if (files.has(path.resolve(file))) watcher.add(file);
-  });
 }
 
 export const architectureServeCommand = defineAppCommand({
@@ -302,7 +294,6 @@ export const architectureServeCommand = defineAppCommand({
         if ("graph" in result) {
           const files = outsideSourceFiles(result.graph, projectDir);
           if (watching.watcher) watchNewFiles(watching.watcher, outsideFiles, files);
-          else for (const file of files) outsideFiles.add(file);
           logger.success("Analyzed the architecture.", { mode: "stream" });
         } else {
           logger.error("Failed to analyze the architecture.", { mode: "stream" });
@@ -318,8 +309,6 @@ export const architectureServeCommand = defineAppCommand({
     analysis.refresh();
     const watcher = watchProject(projectDir, () => analysis.refresh());
     watching.watcher = watcher;
-    watcher.add([...outsideFiles]);
-    keepWatching(watcher, outsideFiles);
 
     logger.newline();
     if (logger.jsonMode) {

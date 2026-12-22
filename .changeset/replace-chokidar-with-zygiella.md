@@ -4,7 +4,7 @@
 "@tailor-platform/sdk-plugin-tailordb-erd": patch
 ---
 
-Replace `chokidar` with `zygiella`, a dependency-free file watcher, for `function run --watch`, `architecture serve` and `tailordb-erd serve`. Watching behaves the same for edits, creations and deletions.
+Replace `chokidar` with `zygiella`, a dependency-free file watcher, for `function run --watch`, `architecture serve` and `tailordb-erd serve`. Unlike before, the two `serve` commands no longer notice an edit to the target of a symlinked file.
 
 `CHOKIDAR_USEPOLLING` and `CHOKIDAR_INTERVAL` keep working for file systems that send no change notifications. With polling on, the watched files are now re-read every `CHOKIDAR_INTERVAL` ms (100 by default) in addition to listening for notifications.
 

@@ -1,5 +1,5 @@
-import { describe, expect, test } from "vitest";
-import { rescanIntervalFromEnv } from "./watch-polling";
+import { describe, expect, test, vi } from "vitest";
+import { reportOncePerLimit, rescanIntervalFromEnv } from "./watch-polling";
 
 describe("rescanIntervalFromEnv", () => {
   test.each([undefined, "", "false", "FALSE", "0"])(
@@ -30,4 +30,28 @@ describe("rescanIntervalFromEnv", () => {
       );
     },
   );
+});
+
+describe("reportOncePerLimit", () => {
+  const failure = (code: string) => Object.assign(new Error(code), { code });
+
+  test.each(["ENOSPC", "EMFILE"])("reports %s only the first time", (code) => {
+    const report = vi.fn();
+    const onError = reportOncePerLimit(report);
+
+    onError(failure(code));
+    onError(failure(code));
+
+    expect(report).toHaveBeenCalledTimes(1);
+  });
+
+  test("reports every other failure", () => {
+    const report = vi.fn();
+    const onError = reportOncePerLimit(report);
+
+    onError(failure("EIO"));
+    onError(failure("EIO"));
+
+    expect(report).toHaveBeenCalledTimes(2);
+  });
 });
