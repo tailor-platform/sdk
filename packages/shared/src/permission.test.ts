@@ -1,5 +1,9 @@
 import { describe, expect, test } from "vitest";
-import { loggedInValue } from "./permission";
+import {
+  TAILORDB_PERMISSION_OPERATORS,
+  createPermissionNormalizer,
+  loggedInValue,
+} from "./permission";
 
 const loggedIn = { user: "_loggedIn" };
 
@@ -33,5 +37,16 @@ describe("loggedInValue", () => {
     [[null, "eq", true]],
   ])("leaves %j unknown", (condition) => {
     expect(loggedInValue(condition)).toBeNull();
+  });
+});
+
+describe("createPermissionNormalizer", () => {
+  const { normalizeActionPermission } = createPermissionNormalizer(TAILORDB_PERMISSION_OPERATORS);
+
+  test("maps the user id operand in the single-condition shorthand", () => {
+    expect(normalizeActionPermission([{ user: "id" }, "=", "x", true])).toEqual({
+      conditions: [[{ user: "_id" }, "eq", "x"]],
+      permit: "allow",
+    });
   });
 });
