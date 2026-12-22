@@ -125,6 +125,10 @@ export type BranchSetupInputs = CommonSetupInputs & {
   erdPreview: boolean;
   /** Upload the ERD preview the way GitHub Enterprise Server supports; requires `erdPreview`. */
   ghes?: boolean;
+  /** Also publish the ERD preview to the pull request's Artifacts tab; requires `erdPreview`, not with `ghes`. */
+  prArtifacts?: boolean;
+  /** Publish each app's architecture viewer to the pull request's Artifacts tab; not with `ghes`. */
+  architecturePreview?: boolean;
   restrictDispatch?: boolean;
   /** Add the label-triggered `tailordb migration test` job. */
   migrationTest?: boolean;
@@ -644,10 +648,13 @@ async function assertWorkspaceConfigOptions(
   configPath: string,
 ): Promise<void> {
   if (options.kind !== "branch") return;
-  if (options.erdPreview) {
-    throw new Error(
-      "A defineWorkspace() or defineApp() config does not support --erd-preview yet.",
-    );
+  for (const [given, option] of [
+    [options.erdPreview, "--erd-preview"],
+    [options.architecturePreview, "--architecture-preview"],
+  ] as const) {
+    if (given) {
+      throw new Error(`A defineWorkspace() or defineApp() config does not support ${option} yet.`);
+    }
   }
   if (!options.migrationTest) return;
   // Keep in step with migrationTestCloneApplication() in @tailor-platform/sdk, which this plugin cannot import.
@@ -679,9 +686,25 @@ async function resolve(options: SetupTargetOptions): Promise<Resolved> {
   if (multi) assertMultiDirTarget(options, dirs);
   const dir = multi ? "." : (dirs[0] ?? ".");
   const extraPaths = resolveExtraPaths(options, dirs);
+  // Reject the --ghes conflicts first: adding --erd-preview cannot resolve them.
+  if (options.kind === "branch" && options.prArtifacts && options.ghes) {
+    throw new Error(
+      "--pr-artifacts cannot be used with --ghes: pull request artifacts are available on GitHub.com only.",
+    );
+  }
+  if (options.kind === "branch" && options.architecturePreview && options.ghes) {
+    throw new Error(
+      "--architecture-preview cannot be used with --ghes: pull request artifacts are available on GitHub.com only.",
+    );
+  }
   if (options.kind === "branch" && options.ghes && !options.erdPreview) {
     throw new Error(
       "--ghes has no effect without --erd-preview: it only changes how the ERD preview uploads its viewers.",
+    );
+  }
+  if (options.kind === "branch" && options.prArtifacts && !options.erdPreview) {
+    throw new Error(
+      "--pr-artifacts has no effect without --erd-preview: it publishes the ERD preview to the pull request.",
     );
   }
   const workingDirectory = dir !== "." ? dir : undefined;
@@ -811,6 +834,8 @@ async function resolve(options: SetupTargetOptions): Promise<Resolved> {
       packageManager,
       erdPreview: options.erdPreview ? { namespaces: erdNamespaces } : null,
       ghes: options.ghes ?? false,
+      prArtifacts: options.prArtifacts,
+      architecturePreview: options.architecturePreview,
       migrationDriftCheck: hasMigrations,
       seedValidate: hasSeeds,
       migrationTest,
@@ -885,6 +910,8 @@ async function resolve(options: SetupTargetOptions): Promise<Resolved> {
     erdPreview: kind === "branch" ? options.erdPreview : false,
     erdNamespaces: kind === "branch" && options.erdPreview ? erdNamespaces : undefined,
     ghes: kind === "branch" && options.ghes ? true : undefined,
+    prArtifacts: kind === "branch" && options.prArtifacts ? true : undefined,
+    architecturePreview: kind === "branch" && options.architecturePreview ? true : undefined,
     migrationTest: migrationTest ? true : undefined,
     migrationTestLabel: migrationTest?.label,
     migrationTestEnvironment: migrationTest?.environment,

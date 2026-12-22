@@ -1,13 +1,12 @@
 import {
   type AllowedValues,
   type AllowedValuesOutput,
-  mapAllowedValues,
+  cloneNestedFields,
+  cloneWith,
+  createFieldMetadata,
+  createFieldMethods,
+  type FieldMethods,
 } from "#/configure/types/field";
-import {
-  parseInternal as parseFieldInternal,
-  type FieldParseArgs,
-  type FieldParseInternalArgs,
-} from "#/runtime/field-parse";
 import { brandValue } from "#/utils/brand";
 import { cloneDeep } from "./clone-deep";
 import type { TailorDBTableReplication } from "#/configure/services/tailordb-replication/types";
@@ -23,6 +22,7 @@ import type {
   PrecompiledScriptExprMap,
 } from "#/parser/service/tailordb/types";
 import type { PluginAttachment, PluginConfigs, PluginFieldExtensions } from "#/plugin/types";
+import type { FieldParseArgs } from "#/runtime/field-parse";
 import type { InferredAttributes } from "#/runtime/types";
 import type {
   output,
@@ -832,23 +832,20 @@ type TailorDBFieldRuntimeInstance<
 type TailorDBFieldRuntime<Defined extends DefinedDBFieldMetadata, Output> = Omit<
   TailorDBFieldBase<Defined, Output>,
   "fields"
-> & {
-  readonly fields: Record<string, TailorAnyDBField>;
-  _metadata: DBFieldMetadata;
-  description(description: string): object;
-  typeName(typeName: string): object;
-  validate(...validate: FieldValidateInput<Output>[]): object;
-  relation(config: RelationConfig<RelationType, TailorDBType> | RelationSelfConfig): object;
-  index(): object;
-  unique(): object;
-  vector(): object;
-  default(value: unknown): object;
-  hooks(hooks: Hook<Output>): object;
-  serial(config: SerialConfig): object;
-  clone(options?: FieldOptions): TailorDBFieldRuntime<DefinedDBFieldMetadata, AnyBuilderMethod>;
-  parse(args: FieldParseArgs): StandardSchemaV1.Result<Output>;
-  _setRawRelation(relation: RawRelationConfig): void;
-};
+> &
+  FieldMethods<Output> & {
+    readonly fields: Record<string, TailorAnyDBField>;
+    _metadata: DBFieldMetadata;
+    relation(config: RelationConfig<RelationType, TailorDBType> | RelationSelfConfig): object;
+    index(): object;
+    unique(): object;
+    vector(): object;
+    default(value: unknown): object;
+    hooks(hooks: Hook<Output>): object;
+    serial(config: SerialConfig): object;
+    clone(options?: FieldOptions): TailorDBFieldRuntime<DefinedDBFieldMetadata, AnyBuilderMethod>;
+    _setRawRelation(relation: RawRelationConfig): void;
+  };
 
 /**
  * Creates a new TailorDBField instance.
@@ -890,33 +887,8 @@ function createTailorDBFieldRuntime<
   type FieldValue = DBFieldOutput<T, TOptions, OutputBase>;
   type FieldType = TailorDBFieldRuntimeInstance<T, TOptions, OutputBase>;
 
-  const _metadata: DBFieldMetadata = { required: true };
+  const _metadata: DBFieldMetadata = createFieldMetadata(options, values);
   let _rawRelation: RawRelationConfig | undefined;
-
-  if (options) {
-    if (options.optional === true) {
-      _metadata.required = false;
-    }
-    if (options.array === true) {
-      _metadata.array = true;
-    }
-  }
-  if (values) {
-    _metadata.allowedValues = mapAllowedValues(values);
-  }
-
-  function parseInternal(args: FieldParseInternalArgs): StandardSchemaV1.Result<FieldValue> {
-    return parseFieldInternal<T, FieldValue>({
-      ...args,
-      field,
-    });
-  }
-
-  function cloneWith(metadataUpdates: Partial<DBFieldMetadata>) {
-    const cloned = field.clone();
-    Object.assign(cloned._metadata, metadataUpdates);
-    return cloned;
-  }
 
   const field: FieldType = {
     type,
@@ -933,26 +905,7 @@ function createTailorDBFieldRuntime<
       return _rawRelation ? { ..._rawRelation, toward: { ..._rawRelation.toward } } : undefined;
     },
 
-    description(description: string) {
-      return cloneWith({ description });
-    },
-
-    typeName(typeName: string) {
-      return cloneWith({ typeName });
-    },
-
-    validate(...validateInputs: FieldValidateInput<FieldValue>[]) {
-      return cloneWith({ validate: validateInputs });
-    },
-
-    parse(args: FieldParseArgs): StandardSchemaV1.Result<FieldValue> {
-      return parseInternal({
-        value: args.value,
-        data: args.data,
-        invoker: args.invoker,
-        pathArray: [],
-      });
-    },
+    ...createFieldMethods<T, FieldValue>(() => field),
 
     // TailorDBField specific methods
     relation(config: RelationConfig<RelationType, TailorDBType> | RelationSelfConfig) {
@@ -980,27 +933,27 @@ function createTailorDBFieldRuntime<
     },
 
     index() {
-      return cloneWith({ index: true });
+      return cloneWith(field, { index: true });
     },
 
     unique() {
-      return cloneWith({ unique: true, index: true });
+      return cloneWith(field, { unique: true, index: true });
     },
 
     vector() {
-      return cloneWith({ vector: true });
+      return cloneWith(field, { vector: true });
     },
 
     default(value: unknown) {
-      return cloneWith({ default: value });
+      return cloneWith(field, { default: value });
     },
 
     hooks(hooks: Hook<FieldValue>) {
-      return cloneWith({ hooks });
+      return cloneWith(field, { hooks });
     },
 
     serial(config: SerialConfig) {
-      return cloneWith({ serial: config });
+      return cloneWith(field, { serial: config });
     },
 
     clone(cloneOptions?: FieldOptions) {
@@ -1012,18 +965,13 @@ function createTailorDBFieldRuntime<
         throw new Error("Cannot change the array option on a field with custom validation");
       }
 
-      // Deep clone nested object fields if present
-      let clonedFields = fields;
-      if (fields) {
-        const cloned: Record<string, TailorAnyDBField> = {};
-        for (const [key, field] of Object.entries(fields)) {
-          cloned[key] = field.clone();
-        }
-        clonedFields = cloned;
-      }
-
       // Create a new field with cloned configuration
-      const clonedField = createTailorDBFieldRuntime(type, options, clonedFields, values);
+      const clonedField = createTailorDBFieldRuntime(
+        type,
+        options,
+        cloneNestedFields(fields),
+        values,
+      );
 
       // Deep copy metadata (preserves function references)
       Object.assign(clonedField._metadata, cloneDeep(this._metadata));

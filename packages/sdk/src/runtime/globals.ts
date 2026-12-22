@@ -54,6 +54,8 @@ import type {
   StartWorkflowOptions as WorkflowStartWorkflowOptions,
 } from "./workflow";
 
+// A namespace member cannot reference a same-named import directly: the declaration build writes the
+// imported name back inside `declare global`, so the member would refer to itself.
 type TailorIdpClientConfig = IdpClientConfig;
 type TailorIdpCreateUserInput = IdpCreateUserInput;
 type TailorIdpClientInstance = IdpClientInstance;
@@ -68,6 +70,22 @@ type TailorWorkflowInvoker = WorkflowInvoker;
 type TailorWorkflowStartWorkflowOptions = WorkflowStartWorkflowOptions;
 type TailorLoggerLogAttributeValue = LogAttributeValue;
 type TailorLoggerLogAttributes = LogAttributes;
+type TailorSandboxSandbox = SandboxTypes.Sandbox;
+type TailorSandboxSandboxInfo = SandboxTypes.SandboxInfo;
+type TailorSandboxSandboxStatus = SandboxTypes.SandboxStatus;
+type TailorSandboxSandboxError = SandboxTypes.SandboxError;
+type TailorSandboxExecution = SandboxTypes.Execution;
+type TailorSandboxExecutionInfo = SandboxTypes.ExecutionInfo;
+type TailorSandboxExecutionStatus = SandboxTypes.ExecutionStatus;
+type TailorSandboxExecutionPage = SandboxTypes.ExecutionPage;
+type TailorSandboxExecOptions = SandboxTypes.ExecOptions;
+type TailorSandboxExecResult = SandboxTypes.ExecResult;
+type TailorSandboxOutputChunk = SandboxTypes.OutputChunk;
+type TailorSandboxFileInfo = SandboxTypes.FileInfo;
+type TailorSandboxCreateSandboxOptions = SandboxTypes.CreateSandboxOptions;
+type TailorSandboxGetOrCreateSandboxOptions = SandboxTypes.GetOrCreateSandboxOptions;
+type TailorSandboxOutputOptions = SandboxTypes.OutputOptions;
+type TailorSandboxListExecutionsOptions = SandboxTypes.ListExecutionsOptions;
 
 declare global {
   namespace tailordb {
@@ -102,22 +120,22 @@ declare global {
     }
 
     namespace sandbox {
-      type Sandbox = SandboxTypes.Sandbox;
-      type SandboxInfo = SandboxTypes.SandboxInfo;
-      type SandboxStatus = SandboxTypes.SandboxStatus;
-      type SandboxError = SandboxTypes.SandboxError;
-      type Execution = SandboxTypes.Execution;
-      type ExecutionInfo = SandboxTypes.ExecutionInfo;
-      type ExecutionStatus = SandboxTypes.ExecutionStatus;
-      type ExecutionPage = SandboxTypes.ExecutionPage;
-      type ExecOptions = SandboxTypes.ExecOptions;
-      type ExecResult = SandboxTypes.ExecResult;
-      type OutputChunk = SandboxTypes.OutputChunk;
-      type FileInfo = SandboxTypes.FileInfo;
-      type CreateSandboxOptions = SandboxTypes.CreateSandboxOptions;
-      type GetOrCreateSandboxOptions = SandboxTypes.GetOrCreateSandboxOptions;
-      type OutputOptions = SandboxTypes.OutputOptions;
-      type ListExecutionsOptions = SandboxTypes.ListExecutionsOptions;
+      type Sandbox = TailorSandboxSandbox;
+      type SandboxInfo = TailorSandboxSandboxInfo;
+      type SandboxStatus = TailorSandboxSandboxStatus;
+      type SandboxError = TailorSandboxSandboxError;
+      type Execution = TailorSandboxExecution;
+      type ExecutionInfo = TailorSandboxExecutionInfo;
+      type ExecutionStatus = TailorSandboxExecutionStatus;
+      type ExecutionPage = TailorSandboxExecutionPage;
+      type ExecOptions = TailorSandboxExecOptions;
+      type ExecResult = TailorSandboxExecResult;
+      type OutputChunk = TailorSandboxOutputChunk;
+      type FileInfo = TailorSandboxFileInfo;
+      type CreateSandboxOptions = TailorSandboxCreateSandboxOptions;
+      type GetOrCreateSandboxOptions = TailorSandboxGetOrCreateSandboxOptions;
+      type OutputOptions = TailorSandboxOutputOptions;
+      type ListExecutionsOptions = TailorSandboxListExecutionsOptions;
     }
 
     namespace context {

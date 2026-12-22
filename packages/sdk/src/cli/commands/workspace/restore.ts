@@ -2,11 +2,12 @@ import { arg } from "@politty/zod";
 import { z } from "zod";
 import { confirmationArgs, SKIP_CONFIRMATION_SUGGESTION } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
-import { parseOptions } from "#/cli/args/parse-options";
+import { parseOptions, signalOption, uuidOption } from "#/cli/args/parse-options";
 import { assertWritable } from "#/cli/args/readonly-guard";
 import { CLIError } from "#/cli/errors/errors";
-import { loadAccessToken } from "#/cli/platform/context";
+import { type CallScope, withCallSignal } from "#/cli/platform/call-signal";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
+import { loadOperatorClient } from "#/cli/platform/operator-context";
 import { logger } from "#/cli/ui/logger";
 import { printMutationResult } from "#/cli/ui/mutation-result";
 import { prompt } from "#/cli/ui/prompt";
@@ -14,7 +15,12 @@ import type { OperatorClient } from "#/cli/platform/client";
 
 // strip unknown keys
 const restoreWorkspaceOptionsSchema = z.object({
-  workspaceId: z.uuid({ message: "workspace-id must be a valid UUID" }),
+  workspaceId: uuidOption("workspaceId", "workspace-id"),
+  /**
+   * Stops the call before it restores the workspace, rejecting with the signal's reason; once that
+   * request is sent, the call finishes.
+   */
+  signal: signalOption(),
 });
 
 export type RestoreWorkspaceOptions = z.input<typeof restoreWorkspaceOptionsSchema>;
@@ -25,11 +31,10 @@ export type RestoreWorkspaceResult = {
   workspaceId: string;
 };
 
-async function loadOptions(deps: CliDeps, options: RestoreWorkspaceOptions) {
+async function loadOptions(deps: CliDeps, options: RestoreWorkspaceOptions, call?: CallScope) {
   const validated = parseOptions(restoreWorkspaceOptionsSchema, options);
 
-  const accessToken = await loadAccessToken();
-  const client = await deps.initOperatorClient(accessToken);
+  const client = await loadOperatorClient(deps, { call });
 
   return {
     client,
@@ -68,9 +73,11 @@ export async function restoreWorkspaceWith(
   deps: CliDeps,
   options: RestoreWorkspaceOptions,
 ): Promise<RestoreWorkspaceResult> {
-  const { client, workspaceId } = await loadOptions(deps, options);
+  return await withCallSignal(options.signal, async (call) => {
+    const { client, workspaceId } = await loadOptions(deps, options, call);
 
-  return restoreLoadedWorkspace(client, workspaceId);
+    return await restoreLoadedWorkspace(client, workspaceId);
+  });
 }
 
 export const restoreCommand = defineAppCommand({

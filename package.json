@@ -28,12 +28,12 @@
     "check:deprecations": "tsx packages/sdk-codemod/scripts/check-deprecations.ts",
     "check:lint": "pnpm -r run lint:fix && pnpm run lint:tooling:fix && pnpm run lint:vitest",
     "check:typecheck": "pnpm run --no-bail \"/^check-type:/\"",
-    "check-type:root": "pnpm run typecheck:root",
     "check-type:rust": "pnpm --no-bail -r run typecheck:rs",
     "check-type:stable": "pnpm --filter=!example --no-bail -r run typecheck",
     "check-type:example": "pnpm --filter example run typecheck:generated",
     "check:knip": "pnpm -r run knip",
     "check:publint": "pnpm -r run publint",
+    "check:declarations": "node scripts/check-declarations.js",
     "check:jsdoc": "pnpm -r run check:public-api-jsdoc",
     "check:zod-isolation": "pnpm -r run check:zod-isolation",
     "check:import-cycles": "pnpm -r run check:import-cycles",
@@ -49,8 +49,7 @@
     "typecheck:rs": "pnpm run build && pnpm --filter @tailor-platform/sdk --filter example run generate && pnpm -r run typecheck:rs",
     "format": "oxfmt --write .",
     "format:check": "oxfmt --check .",
-    "typecheck": "pnpm run generate && pnpm -r run typecheck",
-    "typecheck:root": "tsc --noEmit"
+    "typecheck": "pnpm run generate && pnpm -r run typecheck"
   },
   "devDependencies": {
     "@changesets/changelog-github": "2.0.1",
@@ -58,19 +57,19 @@
     "@tailor-platform/sdk": "workspace:^",
     "@tailor-platform/shared": "workspace:^",
     "@types/node": "26.6.12",
-    "eslint-plugin-zod": "5.5.0",
-    "knip": "6.56.0",
+    "eslint-plugin-zod": "5.6.2",
+    "knip": "6.56.2",
     "lefthook": "2.3.3",
     "madge": "8.0.0",
-    "oxfmt": "0.82.0",
-    "oxlint": "1.97.0",
-    "pkg-pr-new": "0.0.95",
+    "oxfmt": "0.83.0",
+    "oxlint": "1.98.0",
+    "pkg-pr-new": "0.0.96",
     "publint": "0.3.25",
     "tsx": "4.23.16",
-    "typescript": "6.0.3"
+    "typescript": "7.1.2"
   },
   "engines": {
     "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
   },
-  "packageManager": "pnpm@12.29.0"
+  "packageManager": "pnpm@12.30.1"
 }

@@ -1,5 +1,4 @@
 import { internalError } from "#/cli/errors/errors";
-import { logger } from "#/cli/ui/logger";
 
 const SERVICE_NAME = "tailor-platform-cli";
 
@@ -25,9 +24,6 @@ async function getEntryClass(): Promise<EntryConstructor | false> {
     const mod = await import("@napi-rs/keyring");
     entryClass = mod.Entry;
   } catch {
-    logger.warn(
-      "System keyring is not available. Tokens will be stored in the config file. Set TAILOR_PLATFORM_TOKEN environment variable for CI environments.",
-    );
     entryClass = false;
   }
 

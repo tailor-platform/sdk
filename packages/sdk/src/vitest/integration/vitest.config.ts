@@ -11,7 +11,6 @@ export default defineConfig({
   plugins: [createBlockPlugin()],
   resolve: { alias: { "@": sdkSrc } },
   test: {
-    watch: false,
     environment: resolve(here, "../environment.ts"),
     setupFiles: [resolve(here, "fixtures/user-setup-probe.ts"), resolve(here, "../setup.ts")],
     include: ["./**/*.test.ts"],

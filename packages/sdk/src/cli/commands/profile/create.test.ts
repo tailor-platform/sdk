@@ -1,7 +1,17 @@
 import * as fs from "node:fs";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { runCommand } from "@politty/zod";
 import * as path from "pathe";
-import { afterEach, aroundEach, beforeEach, describe, expect, test, vi } from "vitest";
+import {
+  afterEach,
+  aroundEach,
+  beforeEach,
+  describe,
+  expect,
+  onTestFinished,
+  test,
+  vi,
+} from "vitest";
 import { readPlatformConfig, writePlatformConfig } from "#/cli/platform/context";
 import { resetKeyringState } from "#/cli/platform/token-store";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
@@ -179,16 +189,28 @@ describe("profile create while another process updates the config", () => {
     expect([profiles.other, profiles.myprofile?.workspace_id]).toEqual([otherProfile, validUUID]);
   });
 
-  test("rejects a console URL that is not a URL before it reads or writes anything", async () => {
+  test.each([
+    {
+      invalid: "a console URL that is not a URL",
+      options: { consoleUrl: "not-a-url" },
+      message: 'console URL "not-a-url" is not a URL',
+    },
+    {
+      invalid: "machineUserOverride deny without machineUser",
+      options: { machineUserOverride: "deny" as const },
+      message:
+        '`machineUserOverride: "deny"` / `--machine-user-override deny` requires `machineUser` / `--machine-user`.',
+    },
+  ])("rejects $invalid before it reads or writes anything", async ({ options, message }) => {
     const deps = fakeCliDeps();
     await expect(
       createProfileWith(deps, {
         name: "myprofile",
         user: "platform-user-sub",
         workspaceId: validUUID,
-        consoleUrl: "not-a-url",
+        ...options,
       }),
-    ).rejects.toThrow('console URL "not-a-url" is not a URL');
+    ).rejects.toThrow(message);
     expect(deps.initOperatorClient).not.toHaveBeenCalled();
     expect((await readPlatformConfig()).profiles.myprofile).toBeUndefined();
   });
@@ -252,6 +274,72 @@ describe("createProfile with the platform taken from the environment", () => {
 
     expect(created.platformUrl).toBeUndefined();
     expect((await readPlatformConfig()).profiles.myprofile?.platform_url).toBeUndefined();
+  });
+
+  test.each([
+    { token: "a valid", expiresAt: Date.now() + 3600 * 1000 },
+    { token: "an expired", expiresAt: Date.now() - 1000 },
+  ])(
+    "stops waiting for the config file another command holds when the signal aborts, refreshing and writing nothing, with $token token",
+    async ({ expiresAt }) => {
+      writePlatformConfig({
+        version: 3,
+        min_sdk_version: "2.0.0",
+        users: {
+          "platform-user-sub": {
+            storage: "file",
+            access_token: "access-token",
+            refresh_token: "refresh",
+            token_expires_at: new Date(expiresAt).toISOString(),
+          },
+        },
+        profiles: {},
+        current_user: "platform-user-sub",
+      });
+      const refresh = vi.fn(refreshRoute[`POST ${platformOAuth2Paths.token}`]);
+      platformHttpForTest({ [`POST ${platformOAuth2Paths.token}`]: refresh });
+      const heldLock = path.join(configDir, "config.yaml.lock");
+      writeHeldConfigLock(heldLock);
+      const controller = new AbortController();
+      const reason = new Error("stop");
+      setTimeout(() => controller.abort(reason), 50);
+      const release = setTimeout(() => fs.rmSync(heldLock, { force: true }), 400);
+      onTestFinished(() => clearTimeout(release));
+
+      await expect(
+        createProfileWith(deps, {
+          name: "myprofile",
+          user: "platform-user-sub",
+          workspaceId: validUUID,
+          signal: controller.signal,
+        }),
+      ).rejects.toBe(reason);
+      expect((await readPlatformConfig()).profiles).toEqual({});
+      expect(refresh).not.toHaveBeenCalled();
+    },
+  );
+
+  test("rejects with the signal's reason when it aborts while the workspaces are listed", async () => {
+    loginOn("platform-user-sub");
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    const listing = fakeCliDeps({
+      client: mockOperatorClient({
+        listWorkspaces: async () => {
+          controller.abort(reason);
+          throw ConnectError.from(reason, Code.Canceled);
+        },
+      }),
+    });
+
+    await expect(
+      createProfileWith(listing, {
+        name: "myprofile",
+        user: "platform-user-sub",
+        workspaceId: validUUID,
+        signal: controller.signal,
+      }),
+    ).rejects.toBe(reason);
   });
 
   test("keeps the platform given in the options over the environment", async () => {

@@ -57,7 +57,9 @@ function createEventQueue() {
   };
 }
 
-function toRunEvent(message: Exclude<WatchWorkerMessage, { type: "settling" }>): RunEvent {
+function toRunEvent(
+  message: Exclude<WatchWorkerMessage, { type: "settling" | "warning" | "watcherFailed" }>,
+): RunEvent {
   switch (message.type) {
     case "finished":
       return { type: "finished", record: message.record };
@@ -157,6 +159,8 @@ export function startWatchWorker(
       return;
     }
     if (thread.role === "leaving") return;
+    // The worker's stderr already shows them as notes.
+    if (message.type === "warning" || message.type === "watcherFailed") return;
     if (thread.role === "successor") {
       if (message.type === "scheduled" || message.type === "queued" || message.type === "started") {
         abandonSuccessor();

@@ -2,6 +2,7 @@
 export interface ForeignKeyTargetField {
   foreignKeyType?: string | undefined;
   foreignKeyField?: string | undefined;
+  required?: boolean | undefined;
   fields?: Readonly<Record<string, ForeignKeyTargetField>> | undefined;
 }
 
@@ -11,6 +12,8 @@ export interface ForeignKeyReference {
   field?: string | undefined;
   /** Dotted path of the referencing field from the fields passed in, e.g. `links.parentID`. */
   path: string;
+  /** Whether a row must hold a value for it: the field and every nested field around it are required. */
+  required: boolean;
 }
 
 /**
@@ -25,16 +28,23 @@ export function collectForeignKeyReferences(
   const visit = (
     current: Readonly<Record<string, ForeignKeyTargetField>>,
     prefix: string,
+    enclosingRequired: boolean,
   ): void => {
     for (const [name, field] of Object.entries(current)) {
       const path = `${prefix}${name}`;
+      const required = enclosingRequired && field.required === true;
       if (field.foreignKeyType !== undefined) {
-        references.push({ table: field.foreignKeyType, field: field.foreignKeyField, path });
+        references.push({
+          table: field.foreignKeyType,
+          field: field.foreignKeyField,
+          path,
+          required,
+        });
       }
-      if (field.fields) visit(field.fields, `${path}.`);
+      if (field.fields) visit(field.fields, `${path}.`, required);
     }
   };
-  visit(fields, "");
+  visit(fields, "", true);
   return references;
 }
 

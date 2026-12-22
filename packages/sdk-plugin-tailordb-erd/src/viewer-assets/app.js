@@ -51,6 +51,7 @@ const elements = {
   viewModeCurrent: document.getElementById("view-mode-current"),
   viewModeDiff: document.getElementById("view-mode-diff"),
   copyLink: document.getElementById("copy-link"),
+  reload: document.getElementById("reload"),
 };
 
 let schema;
@@ -274,6 +275,8 @@ function writeHashState() {
 
 const SCHEMA_BLOCK_PATTERN =
   /<script type="application\/json" id="erd-schema">([\s\S]*?)<\/script>/;
+const LOAD_ERROR_BLOCK_PATTERN =
+  /<script type="application\/json" id="erd-load-error">([\s\S]*?)<\/script>/;
 
 function embeddedJson(id) {
   if (typeof document === "undefined") return undefined;
@@ -302,8 +305,9 @@ function embeddedCurrentSchema() {
 
 const relationKindByType = embeddedJson("erd-relation-kinds");
 
-// Studio adds the Data flow tab's address when it mounts the viewer.
+// Studio adds the Data flow tab's address and the reload address when it mounts the viewer.
 const studioLinks = embeddedJson("erd-studio-links") ?? {};
+const loadError = embeddedJson("erd-load-error");
 
 function dataFlowHref(table) {
   if (!studioLinks.dataFlow || !schema?.namespace) return undefined;
@@ -321,12 +325,14 @@ function externalIcon() {
 
 // Re-fetch the served HTML and extract its embedded schema. Used by watch mode
 // to pick up rebuilds without a separate schema.json.
-async function fetchServedSchema() {
-  const response = await fetch(`./?t=${Date.now()}`, { cache: "no-store" });
+async function fetchServedSchema(url = `./?t=${Date.now()}`) {
+  const response = await fetch(url, { cache: "no-store" });
+  const html = await response.text();
   if (!response.ok) {
-    throw new Error(`Failed to load ERD (${response.status})`);
+    const failure = LOAD_ERROR_BLOCK_PATTERN.exec(html);
+    throw new Error(failure ? JSON.parse(failure[1]) : `Failed to load ERD (${response.status})`);
   }
-  const match = SCHEMA_BLOCK_PATTERN.exec(await response.text());
+  const match = SCHEMA_BLOCK_PATTERN.exec(html);
   if (!match) {
     throw new Error("ERD schema block not found.");
   }
@@ -1258,6 +1264,7 @@ function applyInitialView() {
 }
 
 function renderAll(options = {}) {
+  if (!schema) return;
   layout = computeLayout(schema);
   applyManualNodePositions();
   elements.emptyState.textContent =
@@ -1414,6 +1421,7 @@ function wireInteractions() {
   });
   elements.viewModeCurrent.addEventListener("click", () => setViewMode("current"));
   elements.viewModeDiff.addEventListener("click", () => setViewMode("diff"));
+  elements.reload.addEventListener("click", () => void reloadSchema());
   elements.copyLink.addEventListener("click", async () => {
     try {
       await navigator.clipboard.writeText(location.href);
@@ -1471,14 +1479,60 @@ function wireInteractions() {
   });
 }
 
-function showStatus(message, danger = false) {
+function showStatus(message, danger = false, { keep = false } = {}) {
   elements.status.hidden = false;
   elements.status.textContent = message;
   elements.status.style.color = danger ? "var(--studio-error)" : "var(--primary)";
   clearTimeout(showStatus.timer);
+  if (keep) return;
   showStatus.timer = setTimeout(() => {
     elements.status.hidden = true;
   }, 3000);
+}
+
+function showSchema(nextSchema) {
+  schema = nextSchema;
+  diffViewSchema = nextSchema;
+  currentViewSchema = undefined;
+  diffMetadata = undefined;
+  setDiff(undefined);
+  if (selectedTable && !tableByName(selectedTable)) {
+    selectedTable = undefined;
+  }
+  clearSelectionIfHidden();
+  renderAll();
+}
+
+function showLoadError(message) {
+  elements.title.textContent = "ERD";
+  elements.revision.textContent = "Schema load failed";
+  elements.emptyState.classList.add("load-error");
+  elements.emptyState.textContent = message;
+  elements.emptyState.hidden = false;
+}
+
+async function reloadSchema() {
+  elements.reload.disabled = true;
+  elements.reload.setAttribute("aria-busy", "true");
+  try {
+    const nextSchema = await fetchServedSchema(studioLinks.reload);
+    if (!schema) {
+      elements.emptyState.classList.remove("load-error");
+      showSchema(nextSchema);
+      applyInitialView();
+      showStatus("Schema loaded");
+    } else if (nextSchema.revision !== schema.revision) {
+      showSchema(nextSchema);
+      showStatus("Schema updated");
+    } else {
+      showStatus("No changes");
+    }
+  } catch (error) {
+    showStatus(error.message, true, { keep: true });
+  } finally {
+    elements.reload.disabled = false;
+    elements.reload.removeAttribute("aria-busy");
+  }
 }
 
 function startPolling() {
@@ -1489,16 +1543,7 @@ function startPolling() {
     try {
       const nextSchema = await fetchServedSchema();
       if (nextSchema.revision !== schema.revision) {
-        schema = nextSchema;
-        diffViewSchema = nextSchema;
-        currentViewSchema = undefined;
-        diffMetadata = undefined;
-        setDiff(undefined);
-        if (selectedTable && !tableByName(selectedTable)) {
-          selectedTable = undefined;
-        }
-        clearSelectionIfHidden();
-        renderAll();
+        showSchema(nextSchema);
         showStatus("Schema updated");
       }
     } catch (error) {
@@ -1510,6 +1555,11 @@ function startPolling() {
 async function main() {
   readHashState();
   wireInteractions();
+  elements.reload.hidden = !studioLinks.reload;
+  if (loadError !== undefined) {
+    showLoadError(loadError);
+    return;
+  }
   try {
     diffViewSchema = embeddedSchema() ?? (await fetchServedSchema());
     currentViewSchema = embeddedCurrentSchema();

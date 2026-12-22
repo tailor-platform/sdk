@@ -107,6 +107,28 @@ export interface SnapshotIndexConfig {
 }
 
 /**
+ * How two table-level indexes differ. Every comparator over snapshot indexes
+ * reads this single list, so a difference one of them ignores (field order,
+ * an absent `unique`) is ignored by all of them.
+ * @param {SnapshotIndexConfig} before - Previous index configuration
+ * @param {SnapshotIndexConfig} after - Current index configuration
+ * @returns {string[]} The differences, empty when the indexes are the same
+ */
+export function indexDifferences(
+  before: SnapshotIndexConfig,
+  after: SnapshotIndexConfig,
+): string[] {
+  const differences: string[] = [];
+  if (JSON.stringify(before.fields.toSorted()) !== JSON.stringify(after.fields.toSorted())) {
+    differences.push("fields changed");
+  }
+  if ((before.unique ?? false) !== (after.unique ?? false)) {
+    differences.push("unique constraint changed");
+  }
+  return differences;
+}
+
+/**
  * Relationship configuration in schema snapshot
  */
 export interface SnapshotRelationship {

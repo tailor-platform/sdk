@@ -13,6 +13,7 @@ import { readPackageJson } from "#/cli/process/package-json";
 import { plainRedacted } from "#/cli/ui/logger";
 import { assertDefined } from "#/utils/assert";
 import { MANAGED_RESOURCE_LABELS, type ManagedResourceType } from "./managed-resource-type";
+import { isDeployAbortReason } from "./signal";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type {
   BulkSetMetadataRequestSchema,
@@ -559,6 +560,9 @@ export interface DroppedOnAppLabels {
 /** Receives the `sdk-on-app-*` labels a write left off. */
 export type DroppedOnAppLabelsSink = (dropped: DroppedOnAppLabels) => void;
 
+/** The suggestion of a warning about a resource that has no room for a label `tailor` sets. */
+export const MAKE_ROOM_FOR_LABELS = "Remove labels that tailor does not set from it to make room.";
+
 const onAppLabelledResourceTypes = {
   tailordb: "tailordb.service",
   pipeline: "pipeline.service",
@@ -898,6 +902,8 @@ export async function withMetadataWriteBatch<TClient extends MetadataLabelBulkCl
     try {
       await batch.flush();
     } catch (flushError) {
+      // The deploy's signal refuses a flush only when the step it ran in sent nothing.
+      if (isDeployAbortReason(flushError)) throw applyError;
       throw metadataRecoveryError(applyError, flushError);
     }
     throw applyError;

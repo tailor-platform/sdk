@@ -1,9 +1,11 @@
 import {
-  parseInternal as parseFieldInternal,
-  type FieldParseArgs,
-  type FieldParseInternalArgs,
-} from "#/runtime/field-parse";
-import { type AllowedValues, type AllowedValuesOutput, mapAllowedValues } from "./field";
+  type AllowedValues,
+  type AllowedValuesOutput,
+  cloneNestedFields,
+  createFieldMetadata,
+  createFieldMethods,
+  type FieldMethods,
+} from "./field";
 import type {
   DefinedFieldMetadata,
   TailorFieldType,
@@ -28,6 +30,7 @@ import type {
   HasDateDefaultConflict,
   HasDecimalDefaultConflict,
 } from "#/configure/types/field.types";
+import type { FieldParseArgs } from "#/runtime/field-parse";
 import type { InferFieldsOutput, Prettify, TypeLevelError, output } from "#/types/helpers";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 
@@ -158,31 +161,17 @@ export interface TailorField<
   parse(args: FieldParseArgs): StandardSchemaV1.Result<Output>;
 }
 
-/**
- * Internal shape carried by every runtime field for clone-on-write support.
- *
- * `clone()` is intentionally kept off the public {@link TailorField} interface:
- * adding it there would force `TailorDBField` (which has a differently-typed
- * `clone`) to stop being assignable to `TailorField`, breaking the supported
- * `t.object({ field: db.string() })` usage. Every `t.*` and `db.*` field carries
- * a `clone()` at runtime, so the internal cast in `clone()` is safe.
- */
-type CloneableField = { clone(): TailorAnyField };
-
 type TailorFieldRuntime<
   Defined extends DefinedFieldMetadata,
   Output,
   M extends FieldMetadata = FieldMetadata,
   T extends TailorFieldType = TailorFieldType,
-> = TailorFieldBase<Defined, Output, M, T> & {
-  readonly fields: Record<string, TailorAnyField>;
-  _metadata: M;
-  description(description: string): object;
-  typeName(typeName: string): object;
-  validate(...validate: FieldValidateInput<Output>[]): object;
-  parse(args: FieldParseArgs): StandardSchemaV1.Result<Output>;
-  clone(): TailorAnyField;
-};
+> = TailorFieldBase<Defined, Output, M, T> &
+  FieldMethods<Output> & {
+    readonly fields: Record<string, TailorAnyField>;
+    _metadata: M;
+    clone(): TailorAnyField;
+  };
 
 /**
  * Creates a new TailorField instance.
@@ -225,6 +214,7 @@ function createTailorField<
   // When cloning, take ownership of the source metadata and deep-copy its mutable
   // containers (enum value objects and `[fn, message]` validator tuples; validator
   // functions are kept by reference) so no two instances share mutable state.
+  // Copied by hand because `cloneDeep` would add to every resolver bundle.
   const _metadata: FieldMetadata = metadata
     ? {
         ...metadata,
@@ -235,43 +225,7 @@ function createTailorField<
           validate: metadata.validate.map((v) => (Array.isArray(v) ? ([...v] as typeof v) : v)),
         }),
       }
-    : { required: true };
-
-  if (!metadata) {
-    if (options) {
-      if (options.optional === true) {
-        _metadata.required = false;
-      }
-      if (options.array === true) {
-        _metadata.array = true;
-      }
-    }
-    if (values) {
-      _metadata.allowedValues = mapAllowedValues(values);
-    }
-  }
-
-  function parseInternal(
-    args: FieldParseInternalArgs,
-  ): StandardSchemaV1.Result<FieldOutput<OutputBase, TOptions>> {
-    return parseFieldInternal<T, FieldOutput<OutputBase, TOptions>>({
-      ...args,
-      field,
-    });
-  }
-
-  /**
-   * Clone the field and apply metadata updates to the clone.
-   * The original instance is never mutated, so a field shared across places
-   * cannot leak metadata between them.
-   * @param metadataUpdates - Metadata properties to overwrite on the clone
-   * @returns A new field with the updated metadata
-   */
-  function cloneWith(metadataUpdates: Partial<FieldMetadata>) {
-    const cloned = field.clone();
-    Object.assign(cloned._metadata, metadataUpdates);
-    return cloned;
-  }
+    : createFieldMetadata(options, values);
 
   const field: TailorFieldRuntime<
     { type: T; array: TOptions extends { array: true } ? true : false },
@@ -292,45 +246,12 @@ function createTailorField<
       return { ...this._metadata };
     },
 
-    description(description: string) {
-      // Clone-on-write so a shared field instance never leaks metadata.
-      return cloneWith({ description });
-    },
-
-    typeName(typeName: string) {
-      // Clone-on-write so a shared field instance never leaks metadata.
-      return cloneWith({ typeName });
-    },
-
-    validate(...validateInputs: FieldValidateInput<FieldValue>[]) {
-      // Clone-on-write so a shared field instance never leaks metadata.
-      return cloneWith({ validate: validateInputs });
-    },
-
-    parse(args: FieldParseArgs): StandardSchemaV1.Result<FieldOutput<OutputBase, TOptions>> {
-      return parseInternal({
-        value: args.value,
-        data: args.data,
-        invoker: args.invoker,
-        pathArray: [],
-      });
-    },
+    ...createFieldMethods<T, FieldValue>(() => field),
 
     clone() {
-      // Deep clone nested object fields so the new instance shares no mutable state.
-      let clonedFields = fields;
-      if (fields) {
-        const cloned: Record<string, TailorAnyField> = {};
-        for (const [key, nestedField] of Object.entries(fields)) {
-          // Both t.* and db.* fields carry clone() at runtime (see CloneableField).
-          cloned[key] = (nestedField as TailorAnyField & CloneableField).clone();
-        }
-        clonedFields = cloned;
-      }
-
-      // Rebuild via the factory, handing it this field's metadata so the new
-      // parseInternal closure rebinds to the clone and the factory owns the metadata deep-copy.
-      return createTailorField(type, options, clonedFields, values, this._metadata);
+      // Rebuild via the factory, handing it this field's metadata so the
+      // methods bind to the clone and the factory owns the metadata deep-copy.
+      return createTailorField(type, options, cloneNestedFields(fields), values, this._metadata);
     },
   };
 

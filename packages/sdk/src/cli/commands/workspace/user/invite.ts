@@ -2,8 +2,9 @@ import { arg } from "@politty/zod";
 import { z } from "zod";
 import { workspaceArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
-import { parseOptions } from "#/cli/args/parse-options";
+import { parseOptions, signalOption, uuidOption } from "#/cli/args/parse-options";
 import { assertWritable } from "#/cli/args/readonly-guard";
+import { type CallScope, withCallSignal } from "#/cli/platform/call-signal";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { logger } from "#/cli/ui/logger";
@@ -12,10 +13,15 @@ import { stringToRole, validRoles } from "./transform";
 
 // strip unknown keys
 const inviteUserOptionsSchema = z.object({
-  workspaceId: z.uuid({ message: "workspace-id must be a valid UUID" }).optional(),
+  workspaceId: uuidOption("workspaceId", "workspace-id").optional(),
   profile: z.string().optional(),
-  email: z.email({ message: "email must be a valid email address" }),
-  role: z.enum(validRoles, { message: `role must be one of: ${validRoles.join(", ")}` }),
+  email: z.email({ error: "email must be a valid email address" }),
+  role: z.enum(validRoles, { error: `role must be one of: ${validRoles.join(", ")}` }),
+  /**
+   * Stops the call before it invites the user, rejecting with the signal's reason; once that
+   * request is sent, the call finishes.
+   */
+  signal: signalOption(),
 });
 
 export type InviteUserOptions = z.input<typeof inviteUserOptionsSchema>;
@@ -28,12 +34,13 @@ export type InviteUserResult = {
   role: InviteUserOptions["role"];
 };
 
-async function loadOptions(deps: CliDeps, options: InviteUserOptions) {
+async function loadOptions(deps: CliDeps, options: InviteUserOptions, call: CallScope) {
   const validated = parseOptions(inviteUserOptionsSchema, options);
 
   const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: validated.profile,
     workspaceId: validated.workspaceId,
+    call,
   });
 
   return {
@@ -63,14 +70,16 @@ async function inviteUserWith(
   deps: CliDeps,
   options: InviteUserOptions,
 ): Promise<InviteUserResult> {
-  const { client, workspaceId, email, role } = await loadOptions(deps, options);
+  return await withCallSignal(options.signal, async (call) => {
+    const { client, workspaceId, email, role } = await loadOptions(deps, options, call);
 
-  await client.inviteWorkspacePlatformUser({
-    workspaceId,
-    email,
-    role: stringToRole(role),
+    await client.inviteWorkspacePlatformUser({
+      workspaceId,
+      email,
+      role: stringToRole(role),
+    });
+    return { changed: true, workspaceId, email, role };
   });
-  return { changed: true, workspaceId, email, role };
 }
 
 export const inviteCommand = defineAppCommand({

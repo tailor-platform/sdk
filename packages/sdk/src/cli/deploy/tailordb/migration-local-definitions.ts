@@ -6,7 +6,11 @@ import { toError } from "#/cli/errors/errors";
 import { formatMigrationGenerateHint } from "#/cli/tailordb/migrate/hints";
 import { formatMigrationNumber, type TailorDBSnapshotType } from "#/cli/tailordb/migrate/snapshot";
 import { generateTailorDBTypeManifestFromSnapshot } from "#/cli/tailordb/migrate/snapshot-manifest";
-import { isRequiredFieldNullValuesError } from "#/cli/tailordb/migrate/types";
+import { adoptRecordedScripts } from "#/cli/tailordb/migrate/snapshot-script-compatibility";
+import {
+  isEnumValueInUseError,
+  isRequiredFieldNullValuesError,
+} from "#/cli/tailordb/migrate/types";
 import { assertDefined } from "#/utils/assert";
 import { isRequestUnchanged } from "../compare";
 import { reportDeployProgress } from "../progress";
@@ -52,7 +56,13 @@ function collectLocalDefinitionWrites(flow: MigrationFlow): LocalDefinitionWrite
         subscribed: migrationContext.executorUsedTables.has(namespaceName, type.name),
         namespaceGqlOperations: input.config.gqlOperations,
       });
-    const differing = Object.entries(input.types).filter(([tableName, localType]) => {
+    const localTypes = Object.entries(input.types).map(
+      ([tableName, type]): [string, TailorDBSnapshotType] => {
+        const settledType = settledTables[tableName];
+        return [tableName, settledType ? adoptRecordedScripts(type, settledType) : type];
+      },
+    );
+    const differing = localTypes.filter(([tableName, localType]) => {
       const key = namespacedTableKey(namespaceName, tableName);
       if (createKeys.has(key)) return false;
       const settledType = settledTables[tableName];
@@ -84,7 +94,8 @@ function collectLocalDefinitionWrites(flow: MigrationFlow): LocalDefinitionWrite
 function isRefusedByRecords(error: unknown): boolean {
   return (
     (error instanceof ConnectError && error.code === Code.AlreadyExists) ||
-    isRequiredFieldNullValuesError(error)
+    isRequiredFieldNullValuesError(error) ||
+    isEnumValueInUseError(error)
   );
 }
 

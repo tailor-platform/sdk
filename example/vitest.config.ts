@@ -17,7 +17,6 @@ export default defineConfig({
       {
         test: {
           name: { label: "e2e", color: "green" },
-          environment: "node",
           include: ["e2e/**/*.{test,spec}.ts"],
           globalSetup: "e2e/globalSetup.ts",
           testTimeout: 60_000,

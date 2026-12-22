@@ -1,10 +1,16 @@
 import { EventEmitter } from "node:events";
 import * as fs from "node:fs";
 import { logger, runCommand } from "@tailor-platform/sdk/cli";
+import {
+  isProcessRunning,
+  killProcessInPidFile,
+  leaveProcessHoldingOutput,
+  waitForPidFile,
+} from "@tailor-platform/shared/test-helpers/child-process";
 import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import open from "open";
 import * as path from "pathe";
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { prepareErdBuildsFromContext } from "./export";
 import { loadLocalErdSchema } from "./local-schema";
 import { erdServeCommand, resolveWatchPaths, runFreshErdExport, syncWatchPaths } from "./serve";
@@ -116,38 +122,71 @@ describe("runFreshErdExport", () => {
     tempDir = tempDirForTest("tailordb-erd-export-");
   });
 
-  function isRunning(pid: number): boolean {
-    try {
-      process.kill(pid, 0);
-      return true;
-    } catch {
-      return false;
-    }
-  }
+  test.each([
+    {
+      when: "the signal aborts, so an abandoned load does not keep a full export running",
+      timeoutMs: 60_000,
+      abort: true,
+      error: { name: "AbortError" },
+    },
+    {
+      when: "it does not finish in time, and fails",
+      timeoutMs: 3000,
+      abort: false,
+      error: {
+        message:
+          "Fresh ERD export failed: did not finish within 3 seconds. Check that the config file and every file it imports or lists finish loading.",
+      },
+    },
+  ])(
+    "stops the export child and settles only after it has exited when $when",
+    async ({ timeoutMs, abort, error }) => {
+      const cliEntry = path.join(tempDir, "slow-export.mjs");
+      const pidFile = path.join(tempDir, "pid");
+      fs.writeFileSync(
+        cliEntry,
+        [
+          `import * as fs from "node:fs";`,
+          `process.on("SIGTERM", () => setTimeout(() => process.exit(0), 300));`,
+          `fs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));`,
+          `setInterval(() => {}, 1000);`,
+        ].join("\n"),
+      );
+      const abandoned = new AbortController();
+      const exporting = runFreshErdExport({
+        cliEntry,
+        outputDir: path.join(tempDir, "out"),
+        signal: abort ? abandoned.signal : undefined,
+        timeoutMs,
+      });
+      const outcome = exporting.then(
+        () => undefined,
+        (reason: unknown) => reason,
+      );
+      const pid = await waitForPidFile(pidFile);
+      expect(isProcessRunning(pid)).toBe(true);
 
-  test("stops the export child when the signal aborts, so an abandoned load does not keep a full export running", async () => {
-    const cliEntry = path.join(tempDir, "slow-export.mjs");
-    const pidFile = path.join(tempDir, "pid");
+      if (abort) abandoned.abort();
+
+      expect(await outcome).toMatchObject(error);
+      expect(isProcessRunning(pid)).toBe(false);
+    },
+    12_000,
+  );
+
+  test("returns the results of an export that exited while a process it left holds its output", async () => {
+    const holderPidFile = path.join(tempDir, "holder-pid");
+    onTestFinished(() => killProcessInPidFile(holderPidFile));
+    const results = [{ namespace: "main", distDir: "/dist/main" }];
+    const cliEntry = path.join(tempDir, "export.mjs");
     fs.writeFileSync(
       cliEntry,
-      `import * as fs from "node:fs";\nfs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));\nsetInterval(() => {}, 1000);\n`,
+      `${leaveProcessHoldingOutput(holderPidFile)}console.log(${JSON.stringify(JSON.stringify(results))});\n`,
     );
-    const abandoned = new AbortController();
-    const exporting = runFreshErdExport({
-      cliEntry,
-      outputDir: path.join(tempDir, "out"),
-      signal: abandoned.signal,
-    });
-    const outcome = exporting.then(
-      () => undefined,
-      (error: unknown) => error,
+
+    expect(await runFreshErdExport({ cliEntry, outputDir: path.join(tempDir, "out") })).toEqual(
+      results,
     );
-    await vi.waitFor(() => expect(fs.existsSync(pidFile)).toBe(true), { timeout: 5000 });
-    const pid = Number(fs.readFileSync(pidFile, "utf8"));
-
-    abandoned.abort();
-
-    expect(await outcome).toMatchObject({ name: "AbortError" });
-    await vi.waitFor(() => expect(isRunning(pid)).toBe(false), { timeout: 5000 });
+    expect(isProcessRunning(await waitForPidFile(holderPidFile))).toBe(true);
   }, 12_000);
 });

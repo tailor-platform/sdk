@@ -54,9 +54,16 @@ import { defaultCliDeps } from "./platform/deps";
 import { dispatchPluginWithInstallHint } from "./plugin/plugin";
 import { readPackageJson } from "./process/package-json";
 import { registerTsHook } from "./process/register-ts-hook";
+import { isSourceMapsOptedOut } from "./process/source-maps";
 import { annotateTerminalError } from "./ui/github-actions";
 import { logger, setJsonDefaultAgent, styles } from "./ui/logger";
 
+if (
+  process.sourceMapsEnabled === false &&
+  !isSourceMapsOptedOut({ execArgv: process.execArgv, nodeOptions: process.env.NODE_OPTIONS })
+) {
+  process.setSourceMapsEnabled(true);
+}
 await registerTsHook(new URL("./ts-hook.mjs", import.meta.url));
 
 // Runs before `setup` loads --env-file, so env-file TAILOR_CRASH_REPORTS_* values miss startup failures.

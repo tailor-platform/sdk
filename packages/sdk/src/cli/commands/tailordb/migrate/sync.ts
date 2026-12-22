@@ -37,7 +37,7 @@ import {
   formatMigrationNumber,
   reconstructSnapshotFromMigrations,
 } from "#/cli/tailordb/migrate/snapshot";
-import { handleOptionalToRequiredError } from "#/cli/tailordb/migrate/types";
+import { handlePreconditionViolation } from "#/cli/tailordb/migrate/types";
 import { subscribesToEvents } from "#/cli/tailordb/publish-events";
 import { logBetaWarning } from "#/cli/ui/beta";
 import { logger, styles } from "#/cli/ui/logger";
@@ -338,11 +338,14 @@ async function sync(deps: CliDeps, options: SyncOptions): Promise<SyncResult> {
       plan,
     });
   } catch (error) {
-    handleOptionalToRequiredError(
-      error,
-      "The target snapshot marks a field as required, but existing remote records have no value for it. " +
+    handlePreconditionViolation(error, {
+      requiredFieldHasNullValues:
+        "The target snapshot marks a field as required, but existing remote records have no value for it. " +
         "Fill in those records first (for example with a migration script applied via `tailor deploy`), then run the sync again.",
-    );
+      enumValueInUse:
+        "The target snapshot removes enum values that existing remote records still hold. " +
+        "Change those records to a value the field keeps first (for example with `tailor query --engine sql`), then run the sync again.",
+    });
   }
 
   const removesMaintenanceRecord = currentState.maintenanceModeCheckpoint !== null;

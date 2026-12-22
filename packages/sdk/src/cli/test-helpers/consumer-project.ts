@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import { pathToFileURL } from "node:url";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
-import ts from "typescript";
+import { flattenDiagnosticMessage } from "typescript/sync";
 import { expect } from "vitest";
 import { typeCheckDiagnostics } from "#/utils/test-helpers/type-check";
 
@@ -67,10 +67,10 @@ export function builtSdkDiagnostics(files: Record<string, string>): string[] {
     return filePath;
   });
   return typeCheckDiagnostics(rootNames)
-    .filter((diagnostic) => diagnostic.file?.fileName.startsWith(dir))
+    .filter((diagnostic) => diagnostic.fileName?.startsWith(dir))
     .map(
       (diagnostic) =>
-        `${diagnostic.file?.fileName.slice(dir.length + 1)}: TS${diagnostic.code} ${ts.flattenDiagnosticMessageText(diagnostic.messageText, " ")}`,
+        `${diagnostic.fileName?.slice(dir.length + 1)}: TS${diagnostic.code} ${flattenDiagnosticMessage(diagnostic, " ")}`,
     );
 }
 

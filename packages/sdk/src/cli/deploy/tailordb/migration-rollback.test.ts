@@ -8,9 +8,11 @@ import { describe, test, expect, vi, aroundEach } from "vitest";
 import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
 import { errorToJson } from "#/cli/errors/error-json";
 import { type CLIWarning, collectWarnings } from "#/cli/errors/warnings";
+import { withSendGate } from "#/cli/test-helpers/operator-client";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { logger } from "#/cli/ui/logger";
 import { withDeployProgress } from "../progress";
+import { deployCall, withDeploySignal } from "../signal";
 import { RESTRICTION_EFFECT, warnTablesLeftRestricted } from "./migration-execution";
 import { applyTailorDB, preflightTailorDB } from "./index";
 import type { LoadedConfig } from "#/cli/config/config-loader";
@@ -139,7 +141,10 @@ vi.mock(import("#/cli/tailordb/migrate/snapshot"), async (importOriginal) => {
   };
 });
 
-import { requiredFieldNullValuesError } from "#/cli/commands/tailordb/migrate/test-helpers/platform-errors";
+import {
+  enumValueInUseError,
+  requiredFieldNullValuesError,
+} from "#/cli/commands/tailordb/migrate/test-helpers/platform-errors";
 import { CLIError } from "#/cli/errors/errors";
 import { reconstructSnapshotFromMigrations } from "#/cli/tailordb/migrate/snapshot";
 import { protoGqlPermission } from "#/cli/tailordb/migrate/snapshot-manifest";
@@ -461,6 +466,53 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
       delete: true,
       read: false,
     });
+  });
+
+  test("lifts the restrictions when the signal aborts while the migration's first change waits to be sent", async () => {
+    const client = createMockClient();
+    const planResult = withInputs(createMockPlanResult());
+    planResult.context.pendingMigrations = setPendingMigrations([
+      mkAddTypeMigration(1, "StockReservation"),
+    ]);
+    const controller = new AbortController();
+    const reason = new Error("stopped");
+    const sending = withSendGate(client, (method) => {
+      if (method === "createTailorDBType") controller.abort(reason);
+    });
+
+    const { value: error, warnings } = await collectWarnings(() =>
+      withDeploySignal(controller.signal, () =>
+        applyTailorDB(deployCall()?.bind(sending) ?? sending, planResult, "create-update"),
+      ).catch((rejection: unknown) => rejection),
+    );
+
+    expect(error).toBe(reason);
+    expect(warnings).toEqual([]);
+    expect(client.createTailorDBType).not.toHaveBeenCalled();
+    expect(client.deleteTailorDBType).not.toHaveBeenCalled();
+    expect(lastGoodsReceiptSettings(client)?.disableGqlOperations).toBeUndefined();
+  });
+
+  test("rolls back the Pre-phase when the signal stops the migration's script after the Pre-phase wrote", async () => {
+    const client = createMockClient();
+    const planResult = createMockPlanResult();
+    planResult.context.pendingMigrations = setPendingMigrations([
+      mkAddTypeMigration(1, "StockReservation"),
+    ]);
+    const controller = new AbortController();
+    const reason = new Error("stopped");
+    vi.mocked(migrationModule.executeMigrations).mockImplementationOnce(async () => {
+      controller.abort(reason);
+      throw reason;
+    });
+
+    const error = await withDeploySignal(controller.signal, () =>
+      applyTailorDB(deployCall()?.bind(client) ?? client, planResult, "create-update"),
+    ).catch((rejection: unknown) => rejection);
+
+    expect(error).toBe(reason);
+    expect(client.createTailorDBType).toHaveBeenCalledTimes(1);
+    expect(deletedTableNames(client)).toContain("StockReservation");
   });
 
   test("deletes the new table's GQL permission before dropping the table on rollback", async () => {
@@ -2335,6 +2387,38 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
       warn.mockRestore();
     });
 
+    test("keeps a resumed migration's Pre-phase schema when the signal aborts while its first change waits to be sent", async () => {
+      const client = createMockClient();
+      const planResult = withInputs(createMockPlanResult());
+      planResult.context.pendingMigrations = remoteInProgress({
+        inProgress: { number: 1, executionId: "exec-1", kind: "steps" },
+      });
+      const controller = new AbortController();
+      const reason = new Error("stopped");
+      let updatesBeforeAbort: number | undefined;
+      const sending = withSendGate(client, (method) => {
+        if (method !== "createTailorDBType") return;
+        updatesBeforeAbort = client.updateTailorDBType.mock.calls.length;
+        controller.abort(reason);
+      });
+
+      const { value: error, warnings } = await collectWarnings(() =>
+        withDeploySignal(controller.signal, () =>
+          applyTailorDB(deployCall()?.bind(sending) ?? sending, planResult, "create-update"),
+        ).catch((rejection: unknown) => rejection),
+      );
+
+      expect(error).toBe(reason);
+      expect(client.createTailorDBType).not.toHaveBeenCalled();
+      expect(client.updateTailorDBType).toHaveBeenCalledTimes(updatesBeforeAbort ?? -1);
+      expect(warnings).toMatchObject([
+        {
+          type: "migrationPartiallyApplied",
+          context: { namespace: "test-ns", migrationNumber: 1 },
+        },
+      ]);
+    });
+
     describe("a script that asks to roll back on failure", () => {
       const rollbackForm: MigrationScriptForm = {
         kind: "steps",
@@ -3243,6 +3327,28 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
       expect(removeMigrationWorkflowResources).not.toHaveBeenCalled();
     });
 
+    test("says how to change the records when a removed enum value they hold fails the post-phase after every step succeeded", async () => {
+      const client = createMockClient();
+      const planResult = withInputs(createUpdatePlanResult());
+      planResult.context.pendingMigrations = setPendingMigrations([
+        { ...mkAddFieldMigration(1, "GoodsReceipt", "note"), scriptForm: stepsForm },
+      ]);
+      vi.mocked(migrationModule.executeMigrations).mockResolvedValue(undefined);
+      failPostPhase(client, enumValueInUseError());
+
+      const error = await applyTailorDB(client, planResult, "create-update").catch(
+        (caught: unknown) => caught,
+      );
+
+      expect(errorToJson(error).error).toMatchObject({
+        code: "TAILORDB_ENUM_VALUE_IN_USE",
+        suggestion: expect.stringMatching(
+          /To change the records that hold a removed enum value, rename the step that should change them .* or add a step that changes them\..*pass test-ns\/backfill,test-ns\/recompute as `migrationSkipSteps` \/ `--migration-skip-steps` to that deploy/,
+        ),
+      });
+      expect(migrationModule.updateMigrationLabel).not.toHaveBeenCalled();
+    });
+
     describe("a script with a single step", () => {
       const singleStep: MigrationScriptForm = { kind: "steps", order: ["backfill"] };
 
@@ -3294,6 +3400,28 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
         // The schema goes back to the state before the migration, as for a main script;
         // the Pre-phase schema is not written again, which only a resumable run needs.
         expect(goodsReceiptWrites[3]).not.toEqual(goodsReceiptWrites[1]);
+        expect(migrationModule.updateMigrationLabel).not.toHaveBeenCalled();
+      });
+
+      test("asks for a script that changes the records when a removed enum value they hold fails the post-phase", async () => {
+        const client = createMockClient();
+        const planResult = withInputs(createUpdatePlanResult());
+        planResult.context.pendingMigrations = setPendingMigrations([
+          { ...mkAddFieldMigration(1, "GoodsReceipt", "note"), scriptForm: singleStep },
+        ]);
+        vi.mocked(migrationModule.executeMigrations).mockResolvedValue(undefined);
+        failPostPhase(client, enumValueInUseError());
+
+        const error = await applyTailorDB(client, planResult, "create-update").catch(
+          (caught: unknown) => caught,
+        );
+
+        expect(errorToJson(error).error).toMatchObject({
+          code: "TAILORDB_ENUM_VALUE_IN_USE",
+          suggestion: expect.stringContaining(
+            "Please check your migration script. Ensure the script changes every record that holds an enum value the migration removes.",
+          ),
+        });
         expect(migrationModule.updateMigrationLabel).not.toHaveBeenCalled();
       });
 
@@ -3538,10 +3666,17 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
       warn.mockRestore();
       expect(warnings).toContainEqual({
         type: "migrationCheckpointUnconfirmed",
-        message:
-          "Migration checkpoint test-ns/0001 could not be confirmed after its update failed; remote remains at 0000. Leaving the post-migration schema unchanged to avoid rolling back a concurrent deployment. Deploy again to resume the migration; steps that already completed do not run again unless you add, remove, or rename a step, change the order the steps run in, or the earlier run was canceled or is no longer available.",
-        context: { namespace: "test-ns", migrationNumber: 1, remoteCheckpoint: 0 },
+        message: `Migration checkpoint test-ns/0001 could not be confirmed after its update failed; remote remains at 0000. Leaving the post-migration schema unchanged to avoid rolling back a concurrent deployment. The tables the migration created stay restricted (${RESTRICTION_EFFECT}) until a later deploy completes: StockReservation. Deploy again to resume the migration; steps that already completed do not run again unless you add, remove, or rename a step, change the order the steps run in, or the earlier run was canceled or is no longer available.`,
+        context: {
+          namespace: "test-ns",
+          migrationNumber: 1,
+          remoteCheckpoint: 0,
+          restrictedTables: [{ namespace: "test-ns", tables: ["StockReservation"] }],
+        },
       });
+      expect(
+        client.updateTailorDBType.mock.calls.map((call) => call[0].tailordbType?.name),
+      ).not.toContain("StockReservation");
     });
 
     test("leaves an in-progress migration's schema alone when the deploy fails before reaching it", async () => {

@@ -459,7 +459,7 @@ describe("loadConfig", () => {
   });
 });
 
-// The CLI strips types with amaro, which reports source it cannot parse as a
+// The CLI TypeScript hook reports source it cannot parse as a
 // plain object rather than an Error. Vitest transforms these files with Vite
 // instead, so the diagnostic is reproduced from its observed shape.
 const syntaxDiagnostic = {

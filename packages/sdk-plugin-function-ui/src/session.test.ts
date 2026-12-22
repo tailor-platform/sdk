@@ -122,7 +122,6 @@ describe("start", () => {
   });
 
   test("records the failure and stops when the run cannot be started", () => {
-    const run = controllableRun();
     const session = createRunSession({
       noWorkspaceReason: "Select a workspace in the bar at the top of the page.",
       startRun: () => {
@@ -132,7 +131,6 @@ describe("start", () => {
       runArgFile: "a",
       getSelection: () => ({ workspaceId: "ws" }),
     });
-    void run;
 
     const result = session.start();
 

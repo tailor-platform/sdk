@@ -102,7 +102,7 @@ const passwordLengthSchema = (key: string) =>
     .number()
     .int()
     .refine((length) => length !== 0, {
-      message: `${key} must not be 0; omit it to use the default`,
+      error: `${key} must not be 0; omit it to use the default`,
     });
 
 export const IdPUserAuthPolicySchema = z
@@ -142,7 +142,7 @@ export const IdPUserAuthPolicySchema = z
       // The Platform compares entries as written; entries differing only in case are still one domain.
       .refine(
         (domains) => new Set(domains.map((d) => d.toLowerCase())).size === new Set(domains).size,
-        { message: "allowedEmailDomains entries must be unique, compared case-insensitively" },
+        { error: "allowedEmailDomains entries must be unique, compared case-insensitively" },
       )
       .optional()
       .describe(
@@ -245,7 +245,7 @@ const IdPActionPermissionSchema = z.union([
         const boolIndex = arr.findIndex((item) => typeof item === "boolean");
         return boolIndex === -1 || boolIndex === arr.length - 1;
       },
-      { message: "Boolean permit flag must only appear at the end" },
+      { error: "Boolean permit flag must only appear at the end" },
     )
     .readonly(),
 ]);
@@ -298,7 +298,7 @@ export const IdPSchema = z
       data.gqlOperations?.unenrollMfa === false ||
       (data.permission !== undefined && data.permission.unenrollMfa !== undefined),
     {
-      message:
+      error:
         "permission.unenrollMfa must be set explicitly when userAuthPolicy.enableMfa is true (set [{ conditions: [...], permit: true }] to allow, or [] to deny all). permission itself must also be defined. The requirement is only relaxed when gqlOperations.unenrollMfa is false.",
       path: ["permission", "unenrollMfa"],
     },
@@ -310,7 +310,7 @@ export const IdPSchema = z
       data.gqlOperations?.sendPasswordResetEmail === false ||
       data.permission.sendPasswordResetEmail !== undefined,
     {
-      message:
+      error:
         "permission.sendPasswordResetEmail must be set explicitly when password authentication is enabled (set [{ conditions: [...], permit: true }] to allow, or [] to deny; only optional when userAuthPolicy.disablePasswordAuth is true or gqlOperations.sendPasswordResetEmail is false)",
       path: ["permission", "sendPasswordResetEmail"],
     },

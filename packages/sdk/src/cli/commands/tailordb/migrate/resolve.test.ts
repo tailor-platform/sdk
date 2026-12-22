@@ -21,7 +21,7 @@ import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { platformLoginForTest, testAccessToken } from "#/cli/test-helpers/platform-login";
 import { prompt } from "#/cli/ui/prompt";
 import { resolveCommand } from "./resolve";
-import { requiredFieldNullValuesError } from "./test-helpers/platform-errors";
+import { enumValueInUseError, requiredFieldNullValuesError } from "./test-helpers/platform-errors";
 
 const state = vi.hoisted(() => ({
   migrationsDir: "",
@@ -681,18 +681,36 @@ describe("tailordb migration resolve", () => {
     expectNothingWritten();
   });
 
-  test("--complete explains how to go on when records without a value reject the update", async () => {
-    client.updateTailorDBType.mockRejectedValue(requiredFieldNullValuesError());
-
-    const result = await runCommand(resolveCommand, ["--complete", "--yes"], { deps });
-
-    expect(result.success).toBe(false);
-    expect(errorToJson(result.error).error).toMatchObject({
+  test.each([
+    {
+      records: "records without a value",
+      rejection: requiredFieldNullValuesError,
       code: "TAILORDB_REQUIRED_FIELD_HAS_NULL_VALUES",
-      suggestion: expect.stringMatching(/run the command again.*stays in progress/s),
-    });
-    expect(client.setMetadata).not.toHaveBeenCalled();
-  });
+      cause: "marks a field as required",
+    },
+    {
+      records: "records holding a removed enum value",
+      rejection: enumValueInUseError,
+      code: "TAILORDB_ENUM_VALUE_IN_USE",
+      cause: "removes enum values that records still hold",
+    },
+  ])(
+    "--complete explains how to go on when $records reject the update",
+    async ({ rejection, code, cause }) => {
+      client.updateTailorDBType.mockRejectedValue(rejection());
+
+      const result = await runCommand(resolveCommand, ["--complete", "--yes"], { deps });
+
+      expect(result.success).toBe(false);
+      const { error } = errorToJson(result.error);
+      expect(error.code).toBe(code);
+      expect(error.suggestion).toContain(cause);
+      expect(error.suggestion).toMatch(
+        /`tailor query --engine sql`.*run the command again.*stays in progress/s,
+      );
+      expect(client.setMetadata).not.toHaveBeenCalled();
+    },
+  );
 
   describe("a `main` run whose outcome an earlier deploy could not settle", () => {
     const executionId = "0190f3a2-7c1e-7d4b-9a6f-1b2c3d4e5f60";

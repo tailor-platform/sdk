@@ -2,13 +2,25 @@ import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "pathe";
-import { describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { errorToJson } from "#/cli/errors/error-json";
 import { createConcurrencyProbe } from "#/cli/test-helpers/concurrency-probe";
 import { writeHeldConfigLock } from "#/cli/test-helpers/config-lock";
 import { tempCwd } from "#/cli/test-helpers/temp-cwd";
 import { logger } from "#/cli/ui/logger";
 import { isConfigLockTimeout, withConfigLock } from "./config-lock";
+import type * as ArgsModule from "#/cli/args/args";
+
+const commandRun = vi.hoisted(() => ({ argsApplied: false }));
+
+afterEach(() => {
+  commandRun.argsApplied = false;
+});
+
+vi.mock("#/cli/args/args", async (importOriginal) => ({
+  ...(await importOriginal<typeof ArgsModule>()),
+  globalArgsApplied: () => commandRun.argsApplied,
+}));
 
 const THREE_MINUTES_MS = 3 * 60 * 1000;
 const otherHost = `${os.hostname()}-other`;
@@ -38,6 +50,61 @@ describe("withConfigLock", () => {
 
     expect(probe.maxInFlight()).toBe(1);
     expect(fs.existsSync(lockPath)).toBe(false);
+  });
+
+  test("stops waiting for a lock another process holds when the signal aborts", async () => {
+    using tempDir = tempCwd("tailor-config-lock-");
+    const lockPath = path.join(tempDir.dir, "config.yaml.lock");
+    writeHeldConfigLock(lockPath);
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    setTimeout(() => controller.abort(reason), 50);
+    setTimeout(() => fs.rmSync(lockPath, { force: true }), 400);
+    const fn = vi.fn(async () => "entered");
+
+    await expect(withConfigLock(lockPath, fn, { signal: controller.signal })).rejects.toBe(reason);
+    expect(fn).not.toHaveBeenCalled();
+  });
+
+  test("gives up the turn of a caller that aborts while queued, without letting a later caller in before the holder releases", async () => {
+    using tempDir = tempCwd("tailor-config-lock-");
+    const lockPath = path.join(tempDir.dir, "config.yaml.lock");
+    let release: () => void = () => {};
+    const holding = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const holder = withConfigLock(lockPath, () => holding);
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    const abortedFn = vi.fn(async () => "aborted");
+    const aborted = withConfigLock(lockPath, abortedFn, { signal: controller.signal });
+    setTimeout(() => controller.abort(reason), 20);
+    setTimeout(release, 400);
+
+    await expect(aborted).rejects.toBe(reason);
+    let releaseLater: () => void = () => {};
+    const laterHolding = new Promise<void>((resolve) => {
+      releaseLater = resolve;
+    });
+    const laterFn = vi.fn(async () => {
+      await laterHolding;
+      return fs.existsSync(lockPath);
+    });
+    const later = withConfigLock(lockPath, laterFn);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(laterFn).not.toHaveBeenCalled();
+
+    await holder;
+    await vi.waitFor(() => expect(laterFn).toHaveBeenCalledWith());
+    const lastFn = vi.fn(async () => "last");
+    const last = withConfigLock(lockPath, lastFn);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(lastFn).not.toHaveBeenCalled();
+
+    releaseLater();
+    await expect(later).resolves.toBe(true);
+    await expect(last).resolves.toBe("last");
+    expect(abortedFn).not.toHaveBeenCalled();
   });
 
   test("lets the holder take the lock again", async () => {
@@ -179,7 +246,11 @@ describe("withConfigLock", () => {
     expect(createdAt - startedAt).toBeGreaterThanOrEqual(150);
   });
 
-  test("says once that it is waiting for another command", async () => {
+  test.each([
+    { run: "a tailor command", argsApplied: true, info: 1 },
+    { run: "a programmatic call", argsApplied: false, info: 0 },
+  ])("says once in $run that it is waiting for another command", async ({ argsApplied, info }) => {
+    commandRun.argsApplied = argsApplied;
     using tempDir = tempCwd("tailor-config-lock-");
     const lockPath = path.join(tempDir.dir, "config.yaml.lock");
     writeHeldConfigLock(lockPath);
@@ -197,7 +268,7 @@ describe("withConfigLock", () => {
     }
     expect(
       infoSpy.mock.calls.filter(([message]) => String(message).startsWith("Waiting for another")),
-    ).toHaveLength(1);
+    ).toHaveLength(info);
   });
 
   test("leaves a lock that another process took over in place on release", async () => {

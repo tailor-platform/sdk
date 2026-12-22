@@ -27,9 +27,19 @@ permissions: {}
 
 jobs:
   audit-fix:
-    name: Audit and fix lockfile
+    name: Audit and fix lockfile (${{ matrix.base }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - base: main
+            node-version: "26.15.1"
+            branch: chore/lockfile-audit-fix
+          - base: maintenance/v1
+            node-version: "24.18.1"
+            branch: chore/lockfile-audit-fix-maintenance-v1
     permissions:
       contents: write # push the fix branch
       pull-requests: write # open or update the pull request and label it
@@ -38,6 +48,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ matrix.base }}
           persist-credentials: false
 
       - name: Install pnpm
@@ -49,7 +60,7 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "26.15.1"
+          node-version: ${{ matrix.node-version }}
 
       - name: Audit and fix lockfile
         id: audit_fix
@@ -75,7 +86,8 @@ jobs:
         uses: tailor-platform/actions/create-signed-pr@72e1af9e74b46c146562e34512e295ae047daa8b # v2.12.0
         with:
           token: ${{ github.token }}
-          branch: chore/lockfile-audit-fix
+          branch: ${{ matrix.branch }}
+          base: ${{ matrix.base }}
           commit-message: "fix(deps): automated lockfile security fix"
           title: "fix(deps): automated lockfile security fix"
           body: ${{ steps.audit_fix.outputs.summary }}
@@ -93,8 +105,10 @@ jobs:
         env:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_SDK_WEBHOOK_URL }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          BASE: ${{ matrix.base }}
         run: |
           jq -n \
             --arg run "$RUN_URL" \
-            '{text: ":rotating_light: Lockfile audit auto-fix workflow <\($run)|failed>"}' \
+            --arg base "$BASE" \
+            '{text: ":rotating_light: Lockfile audit auto-fix workflow (\($base)) <\($run)|failed>"}' \
             | curl -fsS -X POST -H 'Content-Type: application/json' --data @- "$SLACK_WEBHOOK_URL"

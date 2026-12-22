@@ -4,6 +4,7 @@ import { z } from "zod";
 import { workspaceArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { CLIError } from "#/cli/errors/errors";
+import { withCallSignal } from "#/cli/platform/call-signal";
 import { type initOperatorClient } from "#/cli/platform/client";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
@@ -25,6 +26,8 @@ export type GetExecutorTypedOptions<E extends ExecutorLike = ExecutorLike> = {
   executor: E;
   workspaceId?: string | undefined;
   profile?: string | undefined;
+  /** Stops the call, rejecting with the signal's reason. */
+  signal?: AbortSignal | undefined;
 };
 
 /**
@@ -64,25 +67,28 @@ async function getExecutorWith<E extends ExecutorLike>(
   deps: CliDeps,
   options: GetExecutorTypedOptions<E>,
 ): Promise<ExecutorInfo> {
-  const name = options.executor.name;
-  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
-    profile: options.profile,
-    workspaceId: options.workspaceId,
-  });
+  return await withCallSignal(options.signal, async (call) => {
+    const name = options.executor.name;
+    const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
+      profile: options.profile,
+      workspaceId: options.workspaceId,
+      call,
+    });
 
-  try {
-    const executor = await resolveExecutor(client, workspaceId, name);
-    return toExecutorInfo(executor);
-  } catch (error) {
-    if (error instanceof ConnectError && error.code === Code.NotFound) {
-      throw CLIError({
-        code: "EXECUTOR_NOT_FOUND",
-        message: `Executor '${name}' not found.`,
-        cause: error,
-      });
+    try {
+      const executor = await resolveExecutor(client, workspaceId, name);
+      return toExecutorInfo(executor);
+    } catch (error) {
+      if (error instanceof ConnectError && error.code === Code.NotFound) {
+        throw CLIError({
+          code: "EXECUTOR_NOT_FOUND",
+          message: `Executor '${name}' not found.`,
+          cause: error,
+        });
+      }
+      throw error;
     }
-    throw error;
-  }
+  });
 }
 
 export const getCommand = defineAppCommand({

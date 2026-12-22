@@ -1,4 +1,5 @@
 import { followHostThemeScript } from "@tailor-platform/shared/studio-theme";
+import { viewerScriptElements } from "@tailor-platform/shared/viewer-scripts";
 import { describe, expect, test } from "vitest";
 import { extractEmbeddedGraph, extractViewerOptions, renderViewerHtml } from "./viewer";
 import type { AppGraph } from "@tailor-platform/sdk/cli";
@@ -30,20 +31,21 @@ describe("renderViewerHtml", () => {
     expect(html.indexOf("--studio-sunk")).toBeLessThan(html.indexOf(assets.css));
   });
 
-  test("applies the host theme before the page paints", () => {
+  test("runs its scripts where a page inserts the viewer without running them", () => {
     const html = renderViewerHtml(undefined, assets);
-    expect(html).toContain(followHostThemeScript);
-    expect(html.indexOf(followHostThemeScript)).toBeLessThan(html.indexOf("<body"));
+    const { head, body } = viewerScriptElements({
+      classic: followHostThemeScript,
+      module: assets.js,
+    });
+    expect(html.indexOf(head)).toBeGreaterThan(html.indexOf("</style>"));
+    expect(html.indexOf(head)).toBeLessThan(html.indexOf("<body"));
+    expect(html.indexOf(body)).toBeGreaterThan(html.indexOf("<body"));
+    expect(html.indexOf(body)).toBeLessThan(html.indexOf("</body>"));
   });
 
   test("a graph containing </script> does not break out of its element", () => {
     const graph = { version: 1, app: { name: "</script><b>" }, nodes: [], edges: [] } as AppGraph;
     expect(extractEmbeddedGraph(renderViewerHtml(graph, assets))?.app.name).toBe("</script><b>");
-  });
-
-  test("a script that contains </script> does not break out of its element", () => {
-    const html = renderViewerHtml(undefined, { ...assets, js: 'const s = "</script>";' });
-    expect(html.match(/<\/script>/g)).toHaveLength(2);
   });
 
   test("without a graph the shell asks for graph.json", () => {

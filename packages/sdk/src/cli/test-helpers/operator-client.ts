@@ -1,6 +1,7 @@
 import { vi, type Mock } from "vitest";
+import { markGated, sendGate } from "#/cli/platform/call-signal";
 import type { OperatorClient } from "#/cli/platform/client";
-import type { ServiceImpl } from "@connectrpc/connect";
+import type { CallOptions, ServiceImpl } from "@connectrpc/connect";
 import type { OperatorService } from "@tailor-platform/tailor-proto/service_pb";
 
 type OperatorMethod = keyof OperatorClient;
@@ -70,4 +71,31 @@ export function withOperatorClientMocks<C extends OperatorClient, K extends Oper
   methods: OperatorClientMocks<K> | undefined,
 ): C & OperatorClientMock<K> {
   return Object.assign({}, client, methods && mockOperatorClient(methods));
+}
+
+/**
+ * Copy a client so that, as a client from `initOperatorClient()` does, it checks the send gate a
+ * request carries before passing the request to the client.
+ * @param client - The client to copy, such as one from {@link mockOperatorClient}
+ * @param beforeSend - Runs as each request starts, before its check, as the waits before a send do
+ * @returns A new client whose methods call those of `client`
+ */
+export function withSendGate<C extends OperatorClient>(
+  client: C,
+  beforeSend?: (method: string) => void,
+): C {
+  const methods = Object.entries(client).map(([name, method]: [string, unknown]) => {
+    if (typeof method !== "function") return [name, method];
+    const send = (request: unknown, options?: CallOptions): unknown => {
+      beforeSend?.(name);
+      const gate = options?.contextValues?.get(sendGate);
+      if (!gate) return method.call(client, request, options);
+      return (async () => {
+        gate();
+        return await method.call(client, request, options);
+      })();
+    };
+    return [name, send];
+  });
+  return markGated(Object.fromEntries(methods) as C);
 }
