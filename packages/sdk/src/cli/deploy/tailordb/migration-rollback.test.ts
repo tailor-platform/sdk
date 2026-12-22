@@ -2387,6 +2387,38 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
       warn.mockRestore();
     });
 
+    test("keeps a resumed migration's Pre-phase schema when the signal aborts while its first change waits to be sent", async () => {
+      const client = createMockClient();
+      const planResult = withInputs(createMockPlanResult());
+      planResult.context.pendingMigrations = remoteInProgress({
+        inProgress: { number: 1, executionId: "exec-1", kind: "steps" },
+      });
+      const controller = new AbortController();
+      const reason = new Error("stopped");
+      let updatesBeforeAbort: number | undefined;
+      const sending = withSendGate(client, (method) => {
+        if (method !== "createTailorDBType") return;
+        updatesBeforeAbort = client.updateTailorDBType.mock.calls.length;
+        controller.abort(reason);
+      });
+
+      const { value: error, warnings } = await collectWarnings(() =>
+        withDeploySignal(controller.signal, () =>
+          applyTailorDB(deployCall()?.bind(sending) ?? sending, planResult, "create-update"),
+        ).catch((rejection: unknown) => rejection),
+      );
+
+      expect(error).toBe(reason);
+      expect(client.createTailorDBType).not.toHaveBeenCalled();
+      expect(client.updateTailorDBType).toHaveBeenCalledTimes(updatesBeforeAbort ?? -1);
+      expect(warnings).toMatchObject([
+        {
+          type: "migrationPartiallyApplied",
+          context: { namespace: "test-ns", migrationNumber: 1 },
+        },
+      ]);
+    });
+
     describe("a script that asks to roll back on failure", () => {
       const rollbackForm: MigrationScriptForm = {
         kind: "steps",

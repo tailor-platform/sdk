@@ -101,8 +101,9 @@ export async function runPreMigrationPhase(
       );
     }
   } catch (error) {
-    // The deploy's signal stops the Pre-phase only before its first write is sent.
-    if (!prePhaseApplied && isDeployAbortReason(error)) throw error;
+    // The deploy's signal stops the Pre-phase only before its first write is sent, but a resumed
+    // migration's tables already hold the Pre-phase schema of an earlier deploy.
+    if (!prePhaseApplied && !inProgress && isDeployAbortReason(error)) throw error;
     const shouldKeepPreMigrationSchema =
       isMigrationOutcomeUnknown(error) ||
       (rollsBackOnFailure
