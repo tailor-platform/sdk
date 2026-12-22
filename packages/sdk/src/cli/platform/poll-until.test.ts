@@ -10,11 +10,13 @@ describe("pollUntil", () => {
     vi.useRealTimers();
   });
 
+  const onRetry = vi.fn<(error: unknown) => void>();
   const run = (read: () => Promise<string | undefined>, deadline?: number) =>
     pollUntil<string>({
       pollInterval: 1000,
       deadline,
       read,
+      onRetry,
       onTimeout: (stage) => `timeout:${stage}`,
       onError: (error) => `error:${(error as Error).message}`,
     });
@@ -32,16 +34,18 @@ describe("pollUntil", () => {
     expect(read).toHaveBeenCalledTimes(2);
   });
 
-  test("keeps reading after a transient failure", async () => {
+  test("reports a transient failure and keeps reading", async () => {
+    const busy = new ConnectError("busy", Code.Unavailable);
     const read = vi
       .fn<() => Promise<string | undefined>>()
-      .mockRejectedValueOnce(new ConnectError("busy", Code.Unavailable))
+      .mockRejectedValueOnce(busy)
       .mockResolvedValueOnce("done");
 
     const result = run(read);
     await vi.advanceTimersByTimeAsync(1000);
 
     await expect(result).resolves.toBe("done");
+    expect(onRetry.mock.calls).toEqual([[busy]]);
   });
 
   test("ends with the error handler's result on a failure that cannot be retried", async () => {
@@ -50,6 +54,7 @@ describe("pollUntil", () => {
     });
 
     await expect(result).resolves.toBe("error:boom");
+    expect(onRetry).not.toHaveBeenCalled();
   });
 
   test("ends as timed out at the deadline without reading once it has passed", async () => {

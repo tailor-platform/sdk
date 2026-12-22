@@ -4,7 +4,7 @@ import {
   WorkflowExecution_Status,
   WorkflowJobExecution_Status,
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, onTestFinished, test, vi } from "vitest";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { logger } from "#/cli/ui/logger";
 import {
@@ -358,22 +358,30 @@ describe("waitForWorkflowExecution", () => {
   });
 
   test("returns timeout diagnostics with the last observed status", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const client = mockOperatorClient({
-      getWorkflowExecution: {
-        execution: workflowExecution(WorkflowExecution_Status.PENDING),
-      },
+      getWorkflowExecution: () => Promise.reject(new ConnectError("busy", Code.Unavailable)),
+    });
+    client.getWorkflowExecution.mockResolvedValueOnce({
+      execution: workflowExecution(WorkflowExecution_Status.PENDING),
     });
 
-    const result = await wait(client, { timeout: 5 });
+    const waiting = wait(client, { interval: 1000, timeout: 2500 });
+    await vi.advanceTimersByTimeAsync(5000);
+    const result = await waiting;
 
     expect(result).toMatchObject({
       id: "execution-1",
       status: "PENDING",
       statusClass: "transient",
+      elapsedMs: 2500,
+      attempts: 3,
       timedOut: true,
-      lastError: null,
+      lastError: "[unavailable] busy",
     } satisfies Partial<WorkflowWaitResult>);
-    expect(result.attempts).toBeGreaterThan(0);
     expect(getWorkflowWaitFailure(result, "success")).toMatchObject({
       code: "WORKFLOW_WAIT_TIMEOUT",
       message: expect.stringContaining("Timed out"),

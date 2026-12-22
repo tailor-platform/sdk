@@ -1,4 +1,3 @@
-import { setTimeout as delay } from "node:timers/promises";
 import { stripVTControlCharacters } from "node:util";
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -17,7 +16,7 @@ import {
   WorkflowExecution_Status,
   WorkflowJobExecution_Status,
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
-import { aroundEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { aroundEach, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { collectWarnings } from "#/cli/errors/warnings";
 import { captureStderr, captureStdout } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
@@ -187,51 +186,77 @@ describe("watchExecutorJob", () => {
 
   test.each([
     {
-      when: "while it polls",
+      when: "while it polls the job",
+      target: ExecutorTargetType.WEBHOOK,
       lookupMs: 0,
-      timeout: 50,
-      status: "PENDING",
-      fewestPolls: 1,
-      mostPolls: 51,
+      expected: {
+        targetType: "WEBHOOK",
+        elapsedMs: 2500,
+        attempts: 3,
+        lastError: "[unavailable] busy",
+        job: { id: "job-1", executorName: "my-executor", status: "PENDING" },
+      },
+    },
+    {
+      when: "while it polls the downstream function",
+      target: ExecutorTargetType.FUNCTION,
+      lookupMs: 0,
+      expected: {
+        targetType: "FUNCTION",
+        elapsedMs: 2500,
+        attempts: 4,
+        lastError: "[unavailable] busy",
+        job: { id: "job-1", executorName: "my-executor", status: "SUCCESS" },
+        functionExecutionId: "function-execution-1",
+        functionStatus: "RUNNING",
+      },
     },
     {
       when: "before the first poll",
-      lookupMs: 10,
-      timeout: 5,
-      status: "UNKNOWN",
-      fewestPolls: 0,
-      mostPolls: 0,
+      target: ExecutorTargetType.WEBHOOK,
+      lookupMs: 3000,
+      expected: {
+        targetType: "WEBHOOK",
+        elapsedMs: 3000,
+        attempts: 0,
+        lastError: null,
+        job: { id: "job-1", executorName: "my-executor", status: "UNKNOWN" },
+      },
     },
   ])(
-    "returns timeout diagnostics with the last observed job status when the deadline passes $when",
-    async ({ lookupMs, timeout, status, fewestPolls, mostPolls }) => {
-      client.getExecutorJob.mockReset().mockResolvedValue({
-        job: executorJob(ExecutorJobStatus.PENDING),
+    "returns timeout diagnostics with the last observed status when the deadline passes $when",
+    async ({ target, lookupMs, expected }) => {
+      vi.useFakeTimers();
+      onTestFinished(() => {
+        vi.useRealTimers();
       });
-      client.getExecutorExecutor.mockImplementation(async () => {
-        await delay(lookupMs);
-        return { executor: { targetType: ExecutorTargetType.WEBHOOK } };
+      const busy = () => Promise.reject(new ConnectError("busy", Code.Unavailable));
+      const { client: slowClient, deps: slowDeps } = mockClient(target, {
+        getExecutorExecutor: async () => {
+          vi.setSystemTime(Date.now() + lookupMs);
+          return { executor: { targetType: target } };
+        },
+        listExecutorJobAttempts: attemptsReferencing("function-execution-1"),
+        getFunctionExecution: busy,
+      });
+      if (target === ExecutorTargetType.WEBHOOK) {
+        slowClient.getExecutorJob
+          .mockImplementation(busy)
+          .mockResolvedValueOnce({ job: executorJob(ExecutorJobStatus.PENDING) });
+      }
+      slowClient.getFunctionExecution.mockResolvedValueOnce({
+        execution: { status: FunctionExecution_Status.RUNNING },
       });
 
-      const result = await watchExecutorJobWith(deps, {
+      const watch = watchExecutorJobWith(slowDeps, {
         executor: { name: "my-executor" },
         jobId: "job-1",
-        interval: 1,
-        timeout,
+        interval: 1000,
+        timeout: 2500,
       });
+      await vi.advanceTimersByTimeAsync(5000);
 
-      expect(result).toMatchObject({
-        targetType: "WEBHOOK",
-        timedOut: true,
-        lastError: null,
-        job: {
-          id: "job-1",
-          executorName: "my-executor",
-          status,
-        },
-      });
-      expect(result.attempts).toBeGreaterThanOrEqual(fewestPolls);
-      expect(result.attempts).toBeLessThanOrEqual(mostPolls);
+      await expect(watch).resolves.toMatchObject({ ...expected, timedOut: true });
     },
   );
 
@@ -571,15 +596,17 @@ describe("watchExecutorJob", () => {
     expect({
       executionId: result.functionExecutionId ?? result.workflowExecutionId,
       timedOut: result.timedOut,
+      lastError: result.lastError,
       status: result.functionStatus ?? result.workflowStatus,
       warnings: result.warnings,
       events: events.slice(2),
-    }).toEqual({ executionId: reference, timedOut: false, ...expected });
+    }).toEqual({ executionId: reference, timedOut: false, lastError: null, ...expected });
     expect(warnings).toEqual(result.warnings ?? []);
   });
 
   test.each([
     { what: "the executor loads", target: ExecutorTargetType.WEBHOOK, rpc: "getExecutorExecutor" },
+    { what: "the job is polled", target: ExecutorTargetType.WEBHOOK, rpc: "getExecutorJob" },
     {
       what: "the job's attempts load",
       target: ExecutorTargetType.WEBHOOK,
@@ -612,6 +639,10 @@ describe("watchExecutorJob", () => {
         getExecutorExecutor: async (_request, options) => {
           await abortedRequest("getExecutorExecutor", options?.signal);
           return { executor: { targetType: target } };
+        },
+        getExecutorJob: async (_request, options) => {
+          await abortedRequest("getExecutorJob", options?.signal);
+          return { job: executorJob(ExecutorJobStatus.SUCCESS) };
         },
         listExecutorJobAttempts: async (_request, options) => {
           await abortedRequest("listExecutorJobAttempts", options?.signal);
@@ -649,22 +680,58 @@ describe("watchExecutorJob", () => {
     },
   );
 
-  test("rejects with the reason of a signal that aborts on the downstream function's final poll", async () => {
+  test.each([
+    { target: "job", events: ["polled", "jobCompleted"] },
+    { target: "function", events: ["polled", "jobCompleted", "downstreamStarted", "polled"] },
+  ])(
+    "rejects with the reason of a signal that aborts on the $target's final poll",
+    async ({ target, events: expected }) => {
+      const controller = new AbortController();
+      const { deps: functionDeps } = mockClient(ExecutorTargetType.FUNCTION, {
+        listExecutorJobAttempts: async (_request, options) => {
+          if (options?.signal?.aborted) {
+            throw new ConnectError("the operation was aborted", Code.Canceled);
+          }
+          return attemptsReferencing("function-execution-1");
+        },
+        getFunctionExecution: { execution: { status: FunctionExecution_Status.SUCCESS } },
+      });
+      const events: string[] = [];
+
+      await expect(
+        watchExecutorJobWith(functionDeps, {
+          executor: { name: "my-executor" },
+          jobId: "job-1",
+          interval: 1,
+          timeout: 100,
+          signal: controller.signal,
+          onProgress: (event) => {
+            events.push(event.type);
+            if (event.type === "polled" && event.target === target) controller.abort("stopped");
+          },
+        }),
+      ).rejects.toBe("stopped");
+      expect(events).toEqual(expected);
+    },
+  );
+
+  test("stops the pause between polls of the downstream function with the reason of a signal that aborts", async () => {
     const controller = new AbortController();
     const { deps: functionDeps } = mockClient(ExecutorTargetType.FUNCTION, {
       listExecutorJobAttempts: attemptsReferencing("function-execution-1"),
-      getFunctionExecution: { execution: { status: FunctionExecution_Status.SUCCESS } },
+      getFunctionExecution: { execution: { status: FunctionExecution_Status.RUNNING } },
     });
 
     await expect(
       watchExecutorJobWith(functionDeps, {
         executor: { name: "my-executor" },
         jobId: "job-1",
-        interval: 1,
-        timeout: 100,
+        interval: 60_000,
         signal: controller.signal,
         onProgress: (event) => {
-          if (event.type === "polled" && event.target === "function") controller.abort("stopped");
+          if (event.type === "polled" && event.target === "function") {
+            setTimeout(() => controller.abort("stopped"), 5);
+          }
         },
       }),
     ).rejects.toBe("stopped");

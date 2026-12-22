@@ -34,7 +34,8 @@ import { fetchAll, fetchPaged, isRequestFailure } from "#/cli/platform/client";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { fetchWithinLimit, reportTruncation } from "#/cli/platform/limit";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
-import { formatWaitError, pollOnce, sendUntilAborted, sleep } from "#/cli/platform/wait-error";
+import { pollWithTimeout } from "#/cli/platform/poll-with-timeout";
+import { formatWaitError, sendUntilAborted } from "#/cli/platform/wait-error";
 import { formatKeyValueTable } from "#/cli/ui/format";
 import { logger, styles } from "#/cli/ui/logger";
 import { guardProgressListener } from "#/cli/ui/progress-listener";
@@ -432,26 +433,23 @@ async function watchExecutorJobReporting<E extends ExecutorLike>(
   const targetTypeStr = executorTargetTypeToString(targetType);
 
   // Phase 1: Wait for executor job to complete
-  let job: Awaited<ReturnType<typeof client.getExecutorJob>>["job"];
-  while (true) {
-    signal?.throwIfAborted();
-    const remainingMs = remainingTimeout();
-    if (remainingMs !== undefined && remainingMs <= 0) {
-      return timeoutResult(targetTypeStr, job);
-    }
-
-    attempts += 1;
-    const request = { workspaceId, executorName, jobId: options.jobId };
-    const polled = await pollOnce(
-      () => (signal ? client.getExecutorJob(request, { signal }) : client.getExecutorJob(request)),
-      signal,
-    );
-    if ("failure" in polled) {
-      lastError = polled.failure;
-      onProgress({ type: "pollFailed", target: "job", error: lastError });
-    } else {
-      job = polled.response.job;
-      if (!job) {
+  let lastJob: Awaited<ReturnType<typeof client.getExecutorJob>>["job"];
+  const job = await pollWithTimeout({
+    interval,
+    remainingMs: remainingTimeout,
+    signal,
+    send: () => {
+      attempts += 1;
+      const request = { workspaceId, executorName, jobId: options.jobId };
+      return signal ? client.getExecutorJob(request, { signal }) : client.getExecutorJob(request);
+    },
+    onPollFailed: (error) => {
+      lastError = error;
+      onProgress({ type: "pollFailed", target: "job", error });
+    },
+    onResponse: (response) => {
+      lastJob = response.job;
+      if (!lastJob) {
         throw CLIError({
           code: "EXECUTOR_JOB_NOT_FOUND",
           message: `Job '${options.jobId}' not found.`,
@@ -459,22 +457,11 @@ async function watchExecutorJobReporting<E extends ExecutorLike>(
       }
       lastError = null;
       onProgress({ type: "polled", target: "job" });
-
-      if (classifyExecutorJobStatus(job.status) !== "transient") {
-        break;
-      }
-    }
-
-    const nextRemainingMs = remainingTimeout();
-    if (nextRemainingMs !== undefined && nextRemainingMs <= 0) {
-      return timeoutResult(targetTypeStr, job);
-    }
-
-    await sleep(
-      nextRemainingMs === undefined ? interval : Math.min(interval, nextRemainingMs),
-      signal,
-    );
-  }
+      return classifyExecutorJobStatus(lastJob.status) === "transient" ? undefined : lastJob;
+    },
+    onTimeout: () => null,
+  });
+  if (!job) return timeoutResult(targetTypeStr, lastJob);
 
   const jobInfo = toExecutorJobInfo(job);
   onProgress({ type: "jobCompleted", job: { ...jobInfo } });
@@ -613,35 +600,22 @@ async function watchExecutorJobReporting<E extends ExecutorLike>(
 
           try {
             let functionStatus: string | undefined;
-            while (true) {
-              signal?.throwIfAborted();
-              const functionTimeout = remainingTimeout();
-              if (functionTimeout !== undefined && functionTimeout <= 0) {
-                return withWaitMetadata(
-                  {
-                    job: jobDetail,
-                    targetType: targetTypeStr,
-                    functionExecutionId: operationReference,
-                    functionStatus,
-                  },
-                  true,
-                );
-              }
-
-              attempts += 1;
-              const request = { workspaceId, executionId: operationReference };
-              const polled = await pollOnce(
-                () =>
-                  signal
-                    ? client.getFunctionExecution(request, { signal })
-                    : client.getFunctionExecution(request),
-                signal,
-              );
-              if ("failure" in polled) {
-                lastError = polled.failure;
-                onProgress({ type: "pollFailed", target: "function", error: lastError });
-              } else {
-                const { execution } = polled.response;
+            return await pollWithTimeout({
+              interval,
+              remainingMs: remainingTimeout,
+              signal,
+              send: () => {
+                attempts += 1;
+                const request = { workspaceId, executionId: operationReference };
+                return signal
+                  ? client.getFunctionExecution(request, { signal })
+                  : client.getFunctionExecution(request);
+              },
+              onPollFailed: (error) => {
+                lastError = error;
+                onProgress({ type: "pollFailed", target: "function", error });
+              },
+              onResponse: ({ execution }) => {
                 if (!execution) {
                   throw CLIError({
                     code: "FUNCTION_EXECUTION_NOT_FOUND",
@@ -653,27 +627,24 @@ async function watchExecutorJobReporting<E extends ExecutorLike>(
                 functionStatus = functionExecutionStatusToString(execution.status);
                 onProgress({ type: "polled", target: "function" });
 
-                if (isFunctionExecutionTerminalStatus(execution.status)) {
-                  const functionLogs = options.logs
-                    ? collectFunctionExecutionLogs(execution.logEntries)
-                    : undefined;
-                  return withWaitMetadata(
-                    {
-                      job: jobDetail,
-                      targetType: targetTypeStr,
-                      functionExecutionId: operationReference,
-                      functionStatus,
-                      functionLogs: functionLogs?.logs,
-                      functionLogEntries: functionLogs?.logEntries,
-                    },
-                    false,
-                  );
-                }
-              }
-
-              const nextFunctionTimeout = remainingTimeout();
-              if (nextFunctionTimeout !== undefined && nextFunctionTimeout <= 0) {
+                if (!isFunctionExecutionTerminalStatus(execution.status)) return undefined;
+                const functionLogs = options.logs
+                  ? collectFunctionExecutionLogs(execution.logEntries)
+                  : undefined;
                 return withWaitMetadata(
+                  {
+                    job: jobDetail,
+                    targetType: targetTypeStr,
+                    functionExecutionId: operationReference,
+                    functionStatus,
+                    functionLogs: functionLogs?.logs,
+                    functionLogEntries: functionLogs?.logEntries,
+                  },
+                  false,
+                );
+              },
+              onTimeout: () =>
+                withWaitMetadata(
                   {
                     job: jobDetail,
                     targetType: targetTypeStr,
@@ -681,16 +652,8 @@ async function watchExecutorJobReporting<E extends ExecutorLike>(
                     functionStatus,
                   },
                   true,
-                );
-              }
-
-              await sleep(
-                nextFunctionTimeout === undefined
-                  ? interval
-                  : Math.min(interval, nextFunctionTimeout),
-                signal,
-              );
-            }
+                ),
+            });
           } catch (error) {
             recordNotTracked("function", operationReference, error);
             return withWaitMetadata(

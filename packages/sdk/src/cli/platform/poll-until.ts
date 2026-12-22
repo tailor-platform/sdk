@@ -10,8 +10,10 @@ export interface PollUntilParams<T> {
   read: (signal: AbortSignal | undefined) => Promise<T | undefined>;
   /** Result when the deadline passed before a read (`deadline`) or while one was running (`read`) */
   onTimeout: (stage: "deadline" | "read") => T;
-  /** Result for a failure that is not retryable */
+  /** Result for a failure that is not retryable, or for an error `onTimeout` throws */
   onError: (error: unknown) => T;
+  /** Called with each retryable failure */
+  onRetry?: ((error: unknown) => void) | undefined;
 }
 
 /**
@@ -29,6 +31,7 @@ export async function pollUntil<T>(params: PollUntilParams<T>): Promise<T> {
       if (outcome.value !== undefined) return outcome.value;
     } catch (error) {
       if (!isRetryableWaitError(error)) return params.onError(error);
+      params.onRetry?.(error);
     }
     const remaining = deadline === undefined ? pollInterval : deadline - Date.now();
     if (remaining <= 0) return params.onTimeout("deadline");

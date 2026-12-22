@@ -1,4 +1,3 @@
-import { setTimeout } from "node:timers/promises";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { arg } from "@politty/zod";
 import {
@@ -37,13 +36,10 @@ import { fetchPaged, type OperatorClient } from "#/cli/platform/client";
 import { cliDeps } from "#/cli/platform/deps";
 import { fetchWithinLimit, reportTruncation } from "#/cli/platform/limit";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
+import { pollUntil } from "#/cli/platform/poll-until";
 import { protoEnumName } from "#/cli/platform/proto-enum";
-import {
-  type DeadlineRead,
-  MAX_DEADLINE_DELAY_MS,
-  readWithinDeadline,
-} from "#/cli/platform/read-within-deadline";
-import { formatWaitError, isRetryableWaitError } from "#/cli/platform/wait-error";
+import { MAX_DEADLINE_DELAY_MS } from "#/cli/platform/read-within-deadline";
+import { formatWaitError } from "#/cli/platform/wait-error";
 import { formatKeyValueTable } from "#/cli/ui/format";
 import { logger, styles } from "#/cli/ui/logger";
 import { omitUndefined } from "#/utils/omit-undefined";
@@ -250,79 +246,63 @@ async function followFunctionExecution(
   let printedEntries = 0;
   let lastStatus: FunctionExecution_Status | undefined;
 
-  const timeoutError = (): Error => {
-    const lastStatusText =
-      lastStatus === undefined ? "unknown" : functionExecutionStatusToString(lastStatus);
-    return CLIError({
-      code: "FUNCTION_EXECUTION_TIMEOUT",
-      message: `Timed out waiting for function execution '${options.executionId}' to complete. Last status: ${lastStatusText}.`,
-    });
-  };
-  const sleep = async (): Promise<void> => {
-    if (deadline === undefined) {
-      await setTimeout(interval);
-      return;
-    }
-    const remaining = deadline - Date.now();
-    if (remaining <= 0) throw timeoutError();
-    await setTimeout(Math.min(interval, remaining));
-  };
+  return await pollUntil<FollowFunctionExecutionResult>({
+    pollInterval: interval,
+    deadline,
+    read: async (signal) => {
+      const execution = await fetchFunctionExecution({ ...options, signal });
 
-  while (true) {
-    let poll: DeadlineRead<FunctionExecution>;
-    try {
-      poll = await readWithinDeadline(deadline, (signal) =>
-        fetchFunctionExecution({ ...options, signal }),
-      );
-    } catch (error) {
-      if (!isRetryableWaitError(error)) {
-        throw error;
+      if (showProgress) {
+        if (lastStatus === undefined) {
+          printFunctionExecutionSummary(toFunctionExecutionListInfo(execution));
+          if (!isFunctionExecutionTerminalStatus(execution.status)) {
+            logger.info("Following log entries until the execution completes (Ctrl+C to stop)", {
+              mode: "stream",
+            });
+          }
+        }
+        if (execution.logEntries.length > printedEntries) {
+          if (printedEntries === 0) {
+            logger.log(styles.bold("\nLogs:"));
+          }
+          const lines = formatFunctionLogLines(
+            execution.logEntries.slice(printedEntries).map(toFunctionLogEntryInfo),
+          );
+          for (const line of lines) {
+            logger.log(`  ${line}`);
+          }
+          printedEntries = execution.logEntries.length;
+        }
+        if (lastStatus !== undefined && execution.status !== lastStatus) {
+          const status = colorizeFunctionExecutionStatus(
+            functionExecutionStatusToString(execution.status),
+          );
+          logger.info(`Status: ${status}`, { mode: "stream" });
+        }
       }
+      const followed = lastStatus !== undefined;
+      lastStatus = execution.status;
+      return isFunctionExecutionTerminalStatus(execution.status)
+        ? { execution, printedEntries, followed }
+        : undefined;
+    },
+    onRetry: (error) => {
       logger.warn(`Retrying function execution poll: ${formatWaitError(error)}`, {
         mode: "stream",
       });
-      await sleep();
-      continue;
-    }
-    if (poll.timedOut) throw timeoutError();
-    const execution = poll.value;
-
-    if (showProgress) {
-      if (lastStatus === undefined) {
-        printFunctionExecutionSummary(toFunctionExecutionListInfo(execution));
-        if (!isFunctionExecutionTerminalStatus(execution.status)) {
-          logger.info("Following log entries until the execution completes (Ctrl+C to stop)", {
-            mode: "stream",
-          });
-        }
-      }
-      if (execution.logEntries.length > printedEntries) {
-        if (printedEntries === 0) {
-          logger.log(styles.bold("\nLogs:"));
-        }
-        const lines = formatFunctionLogLines(
-          execution.logEntries.slice(printedEntries).map(toFunctionLogEntryInfo),
-        );
-        for (const line of lines) {
-          logger.log(`  ${line}`);
-        }
-        printedEntries = execution.logEntries.length;
-      }
-      if (lastStatus !== undefined && execution.status !== lastStatus) {
-        const status = colorizeFunctionExecutionStatus(
-          functionExecutionStatusToString(execution.status),
-        );
-        logger.info(`Status: ${status}`, { mode: "stream" });
-      }
-    }
-    const followed = lastStatus !== undefined;
-    lastStatus = execution.status;
-
-    if (isFunctionExecutionTerminalStatus(execution.status)) {
-      return { execution, printedEntries, followed };
-    }
-    await sleep();
-  }
+    },
+    onTimeout: () => {
+      const lastStatusText =
+        lastStatus === undefined ? "unknown" : functionExecutionStatusToString(lastStatus);
+      throw CLIError({
+        code: "FUNCTION_EXECUTION_TIMEOUT",
+        message: `Timed out waiting for function execution '${options.executionId}' to complete. Last status: ${lastStatusText}.`,
+      });
+    },
+    onError: (error) => {
+      throw error;
+    },
+  });
 }
 
 export const logsCommand = defineAppCommand({
