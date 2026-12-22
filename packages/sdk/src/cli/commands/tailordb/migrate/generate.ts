@@ -261,7 +261,7 @@ const memberPath = z.array(specName).min(1);
  */
 function specEntry<S>(shapes: readonly z.ZodType<S>[], message: string) {
   return z.custom<S>((value) => shapes.some((shape) => shape.safeParse(value).success), {
-    message,
+    error: message,
   });
 }
 

@@ -1,5 +1,5 @@
 import * as path from "pathe";
-import ts from "typescript";
+import { flattenDiagnosticMessage } from "typescript/sync";
 import { typeCheckDiagnostics } from "#/utils/test-helpers/type-check";
 
 const packageRoot = path.resolve(import.meta.dirname, "../../../../../..");
@@ -16,9 +16,9 @@ export function getTypeScriptDiagnostics(
       vitest: [path.join(packageRoot, "node_modules/vitest")],
     },
   })
-    .filter((diagnostic) => diagnostic.file?.fileName === filePath)
+    .filter((diagnostic) => diagnostic.fileName === filePath)
     .map((diagnostic) => ({
       code: diagnostic.code,
-      messageText: ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"),
+      messageText: flattenDiagnosticMessage(diagnostic, "\n"),
     }));
 }

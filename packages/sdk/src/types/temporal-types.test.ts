@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
-import ts from "typescript";
+import { flattenDiagnosticMessage } from "typescript/sync";
 import { describe, expect, test } from "vitest";
 import { typeCheckDiagnostics } from "#/utils/test-helpers/type-check";
 
@@ -15,7 +15,7 @@ function diagnosticsFor(source: string, lib: string[]): string[] {
 
   return typeCheckDiagnostics([fileName], { skipLibCheck: false, lib }).map(
     (diagnostic) =>
-      `${diagnostic.file?.fileName ?? "<unknown>"}: ${ts.flattenDiagnosticMessageText(diagnostic.messageText, " ")}`,
+      `${diagnostic.fileName ?? "<unknown>"}: ${flattenDiagnosticMessage(diagnostic, " ")}`,
   );
 }
 

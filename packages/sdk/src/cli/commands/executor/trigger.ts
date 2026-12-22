@@ -34,7 +34,7 @@ const jsonDataArg = z
     }
   })
   .refine((v): v is JsonObject => typeof v === "object" && v !== null && !Array.isArray(v), {
-    message: "JSON data must be an object, not an array or primitive value",
+    error: "JSON data must be an object, not an array or primitive value",
   });
 
 /**
@@ -59,7 +59,7 @@ const headerArg = z
     };
   })
   .refine((h) => h.key.length > 0, {
-    message: "Header name cannot be empty",
+    error: "Header name cannot be empty",
   });
 
 type HeaderEntry = z.output<typeof headerArg>;

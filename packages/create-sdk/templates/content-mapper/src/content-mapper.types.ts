@@ -25,7 +25,7 @@ const envTypeChecks = createResolver({
     const greeting: string = env.greeting;
     const pageSize: number = env.pageSize;
     // @ts-expect-error - env has only the keys defined in tailor.config.ts
-    void env.missing;
+    const _missing: unknown = env.missing;
     return `${greeting} ${pageSize}`;
   },
   output: t.string(),
