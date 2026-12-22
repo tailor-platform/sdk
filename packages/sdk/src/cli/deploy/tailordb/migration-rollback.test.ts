@@ -3585,8 +3585,7 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
       warn.mockRestore();
       expect(warnings).toContainEqual({
         type: "migrationCheckpointUnconfirmed",
-        message:
-          "Migration checkpoint test-ns/0001 could not be confirmed after its update failed; remote remains at 0000. Leaving the post-migration schema unchanged to avoid rolling back a concurrent deployment. The tables the migration created stay restricted (the GraphQL create, update, and delete operations and bulk upsert are disabled, and record events are not published) until a later deploy completes: StockReservation. Deploy again to resume the migration; steps that already completed do not run again unless you add, remove, or rename a step, change the order the steps run in, or the earlier run was canceled or is no longer available.",
+        message: `Migration checkpoint test-ns/0001 could not be confirmed after its update failed; remote remains at 0000. Leaving the post-migration schema unchanged to avoid rolling back a concurrent deployment. The tables the migration created stay restricted (${RESTRICTION_EFFECT}) until a later deploy completes: StockReservation. Deploy again to resume the migration; steps that already completed do not run again unless you add, remove, or rename a step, change the order the steps run in, or the earlier run was canceled or is no longer available.`,
         context: {
           namespace: "test-ns",
           migrationNumber: 1,

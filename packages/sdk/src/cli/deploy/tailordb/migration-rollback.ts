@@ -398,17 +398,7 @@ async function rollbackSingleMigrationPrePhase(
       await restoreGqlPermission(client, workspaceId, migration.namespace, tableName, undo);
     } catch (rollbackError) {
       leftPermissions.push(tableName);
-      reportWarning({
-        type: "migrationRollbackFailed",
-        message:
-          `Failed to roll back the GraphQL permission of table '${tableName}' in namespace '${migration.namespace}': ` +
-          `${rollbackError instanceof Error ? rollbackError.message : String(rollbackError)}`,
-        context: {
-          ...migrationWarningContext(migration),
-          permission: tableName,
-          error: errorToJson(rollbackError).error,
-        },
-      });
+      reportPermissionRollbackFailure(migration, tableName, "roll back", rollbackError);
     }
   }
 
@@ -455,6 +445,25 @@ function reportTableRollbackFailure(
   });
 }
 
+function reportPermissionRollbackFailure(
+  migration: PendingMigration,
+  tableName: string,
+  action: "roll back" | "write",
+  error: unknown,
+): void {
+  reportWarning({
+    type: "migrationRollbackFailed",
+    message:
+      `Failed to ${action} the GraphQL permission of table '${tableName}' in namespace '${migration.namespace}': ` +
+      `${error instanceof Error ? error.message : String(error)}`,
+    context: {
+      ...migrationWarningContext(migration),
+      permission: tableName,
+      error: errorToJson(error).error,
+    },
+  });
+}
+
 /**
  * Give the tables this deploy created from a checkpoint that checkpoint's GraphQL permission, in
  * the namespaces whose first pending migration never started.
@@ -468,9 +477,9 @@ export async function restoreUnreachedCheckpointPermissions(
   runLog: MigrationRunLog,
 ): Promise<void> {
   const { client, migrationContext } = flow;
-  for (const [namespace, snapshot] of flow.preMigrationSnapshots) {
-    const first = flow.pending.firstByNamespace.get(namespace);
-    if (!first || !restoration.snapshots.has(namespace)) continue;
+  for (const [namespace, first] of flow.pending.firstByNamespace) {
+    const snapshot = restoration.snapshots.get(namespace);
+    if (!snapshot) continue;
     if ([...runLog.reached].some((reached) => reached.namespace === namespace)) continue;
     for (const tableName of tablesCreatedFromCheckpoint(flow, namespace)) {
       const gql = snapshot.tables[tableName]?.permissions?.gql;
@@ -480,17 +489,7 @@ export async function restoreUnreachedCheckpointPermissions(
           previous: protoGqlPermission(gql),
         });
       } catch (error) {
-        reportWarning({
-          type: "migrationRollbackFailed",
-          message:
-            `Failed to write the GraphQL permission of table '${tableName}' in namespace '${namespace}': ` +
-            `${error instanceof Error ? error.message : String(error)}`,
-          context: {
-            ...migrationWarningContext(first),
-            permission: tableName,
-            error: errorToJson(error).error,
-          },
-        });
+        reportPermissionRollbackFailure(first, tableName, "write", error);
       }
     }
   }

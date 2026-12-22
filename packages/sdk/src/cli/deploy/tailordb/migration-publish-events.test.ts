@@ -15,6 +15,7 @@ import { withDeployProgress } from "../progress";
 import * as migrationModule from "./migration";
 import {
   generateMigrationPhaseManifest,
+  RESTRICTION_EFFECT,
   resolveMigrationSnapshotSettings,
 } from "./migration-execution";
 import {
@@ -641,8 +642,7 @@ describe("migration flow: namespace restrictions while migrations run", () => {
 
   describe("a migration that created a table and whose checkpoint remains uncommitted", () => {
     const restricted = { create: true, update: true, delete: true, read: false };
-    const keptRestricted =
-      "The tables the migration created stay restricted (the GraphQL create, update, and delete operations and bulk upsert are disabled, and record events are not published) until a later deploy completes: Shipment.";
+    const keptRestricted = `The tables the migration created stay restricted (${RESTRICTION_EFFECT}) until a later deploy completes: Shipment.`;
 
     function planAddingShipment() {
       const planResult = createMockPlanResult({ creates: ["Shipment"] });
@@ -689,6 +689,43 @@ describe("migration flow: namespace restrictions while migrations run", () => {
           restrictedTables: [{ namespace: "test-ns", tables: ["Shipment"] }],
         },
       });
+    });
+
+    test("names a table from the checkpoint that the migration changed, which stays restricted", async () => {
+      const client = createMockClient();
+      const planResult = createMockPlanResult({ creates: ["Order"] });
+      const before = snapshotTable("Order", { value: { type: "string", required: true } });
+      const after = snapshotTable("Order", {
+        value: { type: "string", required: true },
+        note: { type: "string", required: false },
+      });
+      snapshotState.tablesByVersion = { 0: { Order: before }, 1: { Order: after } };
+      const added: FieldAddedChange = {
+        kind: "field_added",
+        tableName: "Order",
+        fieldName: "note",
+        after: { type: "string", required: false },
+      };
+      planResult.context.pendingMigrations = checkpoint.mockPending([mkPendingMigration([added])]);
+      vi.mocked(migrationModule.updateMigrationLabel).mockRejectedValueOnce(
+        new Error("checkpoint update failed"),
+      );
+
+      const { warnings } = await collectWarnings(() =>
+        expect(applyTailorDB(client, planResult, "create-update")).rejects.toThrow(
+          /checkpoint update failed/,
+        ),
+      );
+
+      expect(operationWritesOf(client, "Order").at(-1)).toEqual(restricted);
+      expect(warnings).toContainEqual(
+        expect.objectContaining({
+          type: "migrationCheckpointUnconfirmed",
+          context: expect.objectContaining({
+            restrictedTables: [{ namespace: "test-ns", tables: ["Order"] }],
+          }),
+        }),
+      );
     });
 
     test("names the created table when the checkpoint cannot be read back", async () => {

@@ -31,6 +31,7 @@ import {
   type RestorationState,
   type MigrationRunLog,
   deployCommandContext,
+  tablesCreatedFromCheckpoint,
 } from "./migration-flow";
 import { deleteRemovedTables, clearCleanupRecord } from "./table-deletions";
 import type { PendingMigration } from "#/cli/tailordb/migrate/types";
@@ -163,7 +164,19 @@ async function confirmCheckpointAfterUpdateFailure(
 ): Promise<void> {
   const { migration } = attempt;
   const expectedHistoryId = flow.validation.migrationHistoryIds[migration.namespace] ?? null;
-  const keptRestricted = createdTablesKeptRestricted(flow, restoration, migration);
+  const fromCheckpoint = tablesCreatedFromCheckpoint(flow, migration.namespace);
+  const changedTables = new Set(
+    migration.diff.changes
+      .map((change) => change.tableName)
+      .filter((tableName) => fromCheckpoint.has(tableName)),
+  );
+  const keptRestricted = createdTablesKeptRestricted(
+    flow,
+    restoration,
+    migration,
+    postMigrationSnapshot,
+    changedTables,
+  );
   const restrictedTables = [{ namespace: migration.namespace, tables: keptRestricted }];
   const keptRestrictedNotice =
     keptRestricted.length > 0
@@ -188,6 +201,7 @@ async function confirmCheckpointAfterUpdateFailure(
         ...(keptRestricted.length > 0 && { restrictedTables }),
       },
     });
+    keepTablesRestricted(restoration, migration.namespace, changedTables);
     logger.log(
       `Leaving the post-migration schema unchanged to avoid rolling back a committed checkpoint.${keptRestrictedNotice}`,
     );
@@ -214,6 +228,7 @@ async function confirmCheckpointAfterUpdateFailure(
   }
 
   if (remoteMigrationNumber !== migration.number) {
+    keepTablesRestricted(restoration, migration.namespace, changedTables);
     restoration.snapshots.set(
       migration.namespace,
       includeTablesDeletedAfterCheckpoint(postMigrationSnapshot, migration.diff),
@@ -243,25 +258,43 @@ async function confirmCheckpointAfterUpdateFailure(
 
 /**
  * List the tables this deploy created that stay in maintenance mode when a migration's checkpoint
- * is not confirmed: the restore releases only the tables whose settings it holds.
+ * is not confirmed: the restore releases only the tables whose settings it holds, and the tables
+ * the migration changed are not among them.
  * @param flow - Migration flow
  * @param restoration - What the tables return to
  * @param migration - Migration whose checkpoint is not confirmed
+ * @param postMigrationSnapshot - Schema state the migration produced
+ * @param changedTables - Names of the tables the migration changed
  * @returns Names of the tables, none without maintenance mode
  */
 function createdTablesKeptRestricted(
   flow: MigrationFlow,
   restoration: RestorationState,
   migration: PendingMigration,
+  postMigrationSnapshot: SchemaSnapshot,
+  changedTables: ReadonlySet<string>,
 ): string[] {
   if (!flow.phaseSettings.restricted) return [];
   const { namespace } = migration;
   const restored = restoration.settings.get(namespace);
-  return Object.keys(flow.tracking.migrationSnapshots.load(migration).tables)
+  return Object.keys(postMigrationSnapshot.tables)
     .filter(
       (tableName) =>
-        !restored?.has(tableName) &&
+        (!restored?.has(tableName) || changedTables.has(tableName)) &&
         flow.tracking.processedTables.created.has(namespacedTableKey(namespace, tableName)),
     )
     .toSorted();
+}
+
+function keepTablesRestricted(
+  restoration: RestorationState,
+  namespace: string,
+  tableNames: ReadonlySet<string>,
+): void {
+  const settings = restoration.settings.get(namespace);
+  if (!settings) return;
+  restoration.settings.set(
+    namespace,
+    new Map([...settings].filter(([tableName]) => !tableNames.has(tableName))),
+  );
 }
