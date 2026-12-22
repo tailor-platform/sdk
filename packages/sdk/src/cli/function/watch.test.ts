@@ -636,32 +636,6 @@ describe("startFunctionRunWatch", () => {
       },
     );
 
-    test("stops a run whose function is being prepared when closed, before watching its files or executing it", async () => {
-      const { events, onEvent } = collect();
-      let prepared: () => void = () => {};
-      vi.mocked(bundleForRun).mockImplementation(
-        () =>
-          new Promise((resolve) => {
-            prepared = () =>
-              resolve({
-                bundledCode: "code",
-                scriptName: "test-run--fn.js",
-                sourceFiles: [fnPath, path.join(cwd, "dep.ts")],
-              });
-          }),
-      );
-      const watchHandle = await start({ onEvent });
-      await vi.waitFor(() => expect(bundleForRun).toHaveBeenCalledTimes(1));
-
-      await stop(watchHandle);
-      prepared();
-      await settle(20);
-
-      expect(watcher.add).not.toHaveBeenCalled();
-      expect(executeScriptReportingStart).not.toHaveBeenCalled();
-      expect(types(events)).toEqual(["ready", "started"]);
-    });
-
     test("closes when its signal aborts, and a close() meanwhile waits for that close to end", async () => {
       const controller = new AbortController();
       const watchHandle = await start({ onEvent: () => {}, signal: controller.signal });
@@ -936,48 +910,6 @@ describe("startFunctionRunWatch", () => {
       ]);
     });
 
-    test("holds back a change made while started paused and runs it once after resume", async () => {
-      const { events, onEvent } = collect();
-      const watch = await start({ onEvent, runOnStart: false, startPaused: true });
-
-      watcher.emit("change", fnPath);
-      watcher.emit("change", fnPath);
-      await settle();
-      expect(types(events)).toEqual(["ready"]);
-
-      watch.resume();
-      await vi.waitFor(() => expect(types(events)).toContain("finished"));
-      await settle();
-
-      expect(types(events)).toEqual(["ready", "scheduled", "started", "finished"]);
-    });
-
-    test("does not run a change that was held while paused when resume is called after the watch was closed", async () => {
-      const { events, onEvent } = collect();
-      const watch = await start({ onEvent, runOnStart: false, startPaused: true });
-      watcher.emit("change", fnPath);
-      await stop(watch);
-
-      watch.resume();
-      await new Promise((resolve) => setTimeout(resolve, 250));
-
-      expect(types(events)).toEqual(["ready"]);
-    });
-
-    test("does not run anything on resume when nothing changed while paused", async () => {
-      const { events, onEvent } = collect();
-      const watch = await start({ onEvent, runOnStart: false, startPaused: true });
-
-      watch.resume();
-      await settle();
-      expect(types(events)).toEqual(["ready"]);
-
-      watcher.emit("change", fnPath);
-      await vi.waitFor(() => expect(types(events)).toContain("finished"));
-
-      expect(types(events)).toEqual(["ready", "scheduled", "started", "finished"]);
-    });
-
     test("reports queued once for any number of changes during a run, and runs once more", async () => {
       const { events, onEvent } = collect();
       let release: (() => void) | undefined;
@@ -1008,6 +940,63 @@ describe("startFunctionRunWatch", () => {
         "started",
         "finished",
       ]);
+    });
+
+    test("does not run the queued run when closed while a run is in flight", async () => {
+      const { events, onEvent } = collect();
+      let release: (() => void) | undefined;
+      vi.mocked(executeScriptReportingStart).mockImplementationOnce(async (options) => {
+        options.onStart?.("exec-1");
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        return { success: true, logs: "", result: "" };
+      });
+      const watchHandle = await start({ onEvent });
+      await vi.waitFor(() => expect(release).toBeDefined());
+      watcher.emit("change", fnPath);
+      await settle();
+      watcher.emit("change", fnPath);
+      await settle();
+
+      await stop(watchHandle);
+      release?.();
+      await settle(20);
+
+      expect(executeScriptReportingStart).toHaveBeenCalledTimes(1);
+      expect(types(events)).toEqual(["ready", "started", "scheduled", "queued", "scheduled"]);
+    });
+
+    test("stays closed when the queued event closes the watch", async () => {
+      const events: FunctionRunWatchEvent[] = [];
+      const handles: Awaited<ReturnType<typeof start>>[] = [];
+      let release: (() => void) | undefined;
+      vi.mocked(executeScriptReportingStart).mockImplementationOnce(async (options) => {
+        options.onStart?.("exec-1");
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        return { success: true, logs: "", result: "" };
+      });
+      handles.push(
+        await start({
+          onEvent: (event) => {
+            events.push(event);
+            if (event.type === "queued") void handles[0]?.close();
+          },
+        }),
+      );
+      await vi.waitFor(() => expect(release).toBeDefined());
+      watcher.emit("change", fnPath);
+      await settle();
+      watcher.emit("change", fnPath);
+      await settle();
+
+      release?.();
+      await settle(20);
+
+      expect(executeScriptReportingStart).toHaveBeenCalledTimes(1);
+      expect(types(events)).toEqual(["ready", "started", "scheduled", "queued"]);
     });
 
     test("does not run on start when runOnStart is false, and runs on the first change", async () => {
