@@ -7,7 +7,7 @@ function isStringLiteral(node: AstNode | null | undefined): boolean {
   return node?.type === "Literal" && typeof node.value === "string";
 }
 
-const rule: Rule.RuleModule = {
+const rule = {
   meta: {
     type: "problem",
     docs: {
@@ -49,6 +49,6 @@ const rule: Rule.RuleModule = {
       },
     };
   },
-};
+} satisfies Rule.RuleModule;
 
 export default rule;
