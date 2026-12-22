@@ -454,7 +454,7 @@ snapshots:
 				"get-tsconfig": "4.14.8",
 				"globals": "17.15.0",
 				"inflection": "3.0.2",
-				"kysely": "0.29.9",
+				"kysely": "0.29.10",
 				"lines-db": "0.19.6",
 				"mime-types": "3.0.2",
 				"open": "11.0.4",
@@ -3689,7 +3689,7 @@ snapshots:
 			"peerDependencies": {
 				"kysely": {
 					"specifier": ">= 0.24.0 < 1",
-					"version": "0.29.9",
+					"version": "0.29.10",
 				},
 			},
 		},
@@ -5753,8 +5753,8 @@ snapshots:
 			},
 		},
 
-		"kysely@0.29.9": {
-			"integrity": "sha512-K48ErswC3MlIcBqR0pYIIEl+n9rIgwxgzaM1FxKHMXn7egxr1NHj7bCeF98mXl9A3/QoL5I7mo5S/mLXgeDgGA==",
+		"kysely@0.29.10": {
+			"integrity": "sha512-iA90P/U8gpUd2LNn3rm4Y+aZnOdBkN+AWzHHgBPe8tVNC3BtOvmMY1uYngwFSK/bZ71a9b6EXY8hoEwAt2rgNA==",
 			"engines": {"node": ">=22.0.0"},
 		},
 
