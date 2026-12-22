@@ -1026,6 +1026,17 @@ describe("tailordb migration generate with a foreign key to a renamed table", ()
       return entry;
     };
 
+    test("reports the undecided referenced table when only the table that points at it is renamed", async () => {
+      const entry = addPointingAtEachOther();
+
+      const result = await runCommand(generateCommand, ["--yes", "--rename", "Order:Purchase"]);
+
+      expect(result.success).toBe(false);
+      expect(result.error).toMatchObject({ code: "MIGRATION_RENAME_UNRESOLVED" });
+      expect(String(result.error)).toContain("- Customer → Client? (namespace: tailordb)");
+      expect(fs.existsSync(path.join(entry.migrationsDir, "0001"))).toBe(false);
+    });
+
     test("takes back a confirmed rename when the rename it points at is declined afterwards", async () => {
       const entry = addPointingAtEachOther();
       vi.mocked(canPrompt).mockReturnValue(true);
@@ -1102,6 +1113,21 @@ describe("tailordb migration generate with a foreign key to a renamed table", ()
       expect(result.success).toBe(false);
       expect(result.error).toMatchObject({ code: "MIGRATION_RENAME_UNRESOLVED" });
       expect(String(result.error)).toContain("- Order.userId → personId? (namespace: tailordb)");
+      expect(fs.existsSync(path.join(entry.migrationsDir, "0001"))).toBe(false);
+    });
+
+    test("reports the undecided table when only the field rename is given", async () => {
+      const entry = addFieldRenamed();
+
+      const result = await runCommand(generateCommand, [
+        "--yes",
+        "--rename",
+        "Order.userId:personId",
+      ]);
+
+      expect(result.success).toBe(false);
+      expect(result.error).toMatchObject({ code: "MIGRATION_RENAME_UNRESOLVED" });
+      expect(String(result.error)).toContain("- User → Person? (namespace: tailordb)");
       expect(fs.existsSync(path.join(entry.migrationsDir, "0001"))).toBe(false);
     });
 

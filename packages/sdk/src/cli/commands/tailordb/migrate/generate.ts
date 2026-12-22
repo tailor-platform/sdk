@@ -1384,7 +1384,10 @@ async function resolveRenames(
     }
   }
 
-  if (fieldRenames.length === 0 && typeRenames.length === 0 && nestedMemberRenames.length === 0) {
+  if (
+    unresolved.length > 0 ||
+    (fieldRenames.length === 0 && typeRenames.length === 0 && nestedMemberRenames.length === 0)
+  ) {
     return { diff, unresolved };
   }
   return {
