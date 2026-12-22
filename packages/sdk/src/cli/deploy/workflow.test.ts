@@ -1,3 +1,4 @@
+import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { describe, test, expect, vi } from "vitest";
 import { collectWarnings } from "#/cli/errors/warnings";
@@ -1326,10 +1327,17 @@ describe("planWorkflow", () => {
      */
     function createWorkspace(workflowNames: string[]) {
       let uploadedScript = "old";
+      let clock = 0;
       const versions = ["old"];
+      const versionCreatedAt = [new Date(clock)];
+      let registryUpdatedAt = new Date(clock);
       const pinned = new Map(workflowNames.map((name) => [name, 1n]));
       const register = async () => {
-        if (versions.at(-1) !== uploadedScript) versions.push(uploadedScript);
+        if (versions.at(-1) !== uploadedScript) {
+          versions.push(uploadedScript);
+          clock += 1000;
+          versionCreatedAt.push(new Date(clock));
+        }
         return { jobFunction: { name: jobName, version: BigInt(versions.length) } };
       };
       const client = mockOperatorClient({
@@ -1344,7 +1352,12 @@ describe("planWorkflow", () => {
         }),
         listWorkflowJobFunctions: async () => ({
           jobFunctions: [
-            { name: jobName, version: BigInt(versions.length), publishExecutionEvents: false },
+            {
+              name: jobName,
+              version: BigInt(versions.length),
+              createdAt: timestampFromDate(versionCreatedAt.at(-1)!),
+              publishExecutionEvents: false,
+            },
           ],
           nextPageToken: "",
         }),
@@ -1366,7 +1379,10 @@ describe("planWorkflow", () => {
         client,
         upload: (script: string) => {
           uploadedScript = script;
+          clock += 1000;
+          registryUpdatedAt = new Date(clock);
         },
+        registryUpdatedAt: () => registryUpdatedAt,
         scriptOf: (workflowName: string) => versions[Number(pinned.get(workflowName)) - 1],
       };
     }
@@ -1376,12 +1392,14 @@ describe("planWorkflow", () => {
      * @param client - Operator client instance
      * @param workflowNames - Workflows of the config
      * @param scriptChanged - Whether this deploy uploads a script the function registry does not hold
+     * @param registryUpdatedAt - When the function registry last stored the job's script
      * @returns The workflows the deploy planned to update
      */
     async function deployWorkflows(
       client: OperatorClient,
       workflowNames: string[],
       scriptChanged: boolean,
+      registryUpdatedAt?: Date,
     ) {
       const result = await planWorkflow(
         client,
@@ -1390,6 +1408,9 @@ describe("planWorkflow", () => {
         Object.fromEntries(workflowNames.map((name) => [name, createMockWorkflow(name, jobName)])),
         { [jobName]: [jobName] },
         new Set(scriptChanged ? [] : [jobName]),
+        {},
+        undefined,
+        registryUpdatedAt && new Map([[jobName, timestampFromDate(registryUpdatedAt)]]),
       );
       const updated = result.changeSet.updates.map((update) => update.name);
       await applyWorkflow(client, result);
@@ -1437,6 +1458,20 @@ describe("planWorkflow", () => {
       expect(workflowNames.map(scriptOf)).toEqual(["new", "new"]);
       await expect(deployWorkflows(client, workflowNames, false)).resolves.toEqual([]);
       expect(client.updateWorkflow).toHaveBeenCalledTimes(1);
+    });
+
+    test("registers the job function when the function registry was updated after the latest version was registered", async () => {
+      const { client, upload, scriptOf, registryUpdatedAt } = createWorkspace(["orders"]);
+      upload("new");
+
+      await expect(
+        deployWorkflows(client, ["orders"], false, registryUpdatedAt()),
+      ).resolves.toEqual(["orders"]);
+
+      expect(scriptOf("orders")).toBe("new");
+      await expect(
+        deployWorkflows(client, ["orders"], false, registryUpdatedAt()),
+      ).resolves.toEqual([]);
     });
 
     test("leaves an unchanged workflow alone when its job functions are registered at the versions it runs", async () => {

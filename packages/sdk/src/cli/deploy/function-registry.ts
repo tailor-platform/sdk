@@ -22,6 +22,7 @@ import type { CollectedJob } from "#/cli/services/workflow/service";
 import type { ListingApplication } from "./deploy-application";
 import type { ApplyPhase } from "./phase";
 import type { MessageInitShape } from "@bufbuild/protobuf";
+import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import type {
   CreateFunctionRegistryRequestSchema,
   UpdateFunctionRegistryRequestSchema,
@@ -100,6 +101,29 @@ export function collectUnchangedWorkflowJobs(
       .filter((item) => item.name.startsWith(WORKFLOW_PREFIX))
       .map((item) => item.name.slice(WORKFLOW_PREFIX.length)),
   );
+}
+
+/**
+ * Collect when the function registry last stored the script of each workflow job it leaves unchanged.
+ * @param plan - Function registry plan
+ * @param plan.changeSet - Function registry change set
+ * @param plan.existingMap - Entries the registry listed
+ * @returns Update time by workflow job name
+ */
+export function collectUnchangedWorkflowJobUpdatedAt(plan: {
+  changeSet: Pick<ChangeSet<HasName, HasName, HasName>, "unchanged">;
+  existingMap: Readonly<
+    Record<string, { resource: { updatedAt?: Timestamp | undefined } } | undefined>
+  >;
+}): Map<string, Timestamp> {
+  const updatedAt = new Map<string, Timestamp>();
+  for (const { name } of plan.changeSet.unchanged) {
+    const stored = plan.existingMap[name]?.resource.updatedAt;
+    if (name.startsWith(WORKFLOW_PREFIX) && stored) {
+      updatedAt.set(name.slice(WORKFLOW_PREFIX.length), stored);
+    }
+  }
+  return updatedAt;
 }
 
 /**
@@ -280,6 +304,7 @@ export function filterBundledWorkflowJobs(
 type ExistingFunction = {
   name: string;
   contentHash: string;
+  updatedAt?: Timestamp | undefined;
 };
 
 /**
@@ -323,6 +348,7 @@ export async function planFunctionRegistry(
           response.functions.map((f): ExistingFunction => ({
             name: f.name,
             contentHash: f.contentHash,
+            updatedAt: f.updatedAt,
           })),
           response.nextPageToken,
         ];

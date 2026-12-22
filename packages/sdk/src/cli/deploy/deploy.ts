@@ -75,6 +75,7 @@ import { planExecutor } from "./executor";
 import {
   collectFunctionEntries,
   collectUnchangedWorkflowJobs,
+  collectUnchangedWorkflowJobUpdatedAt,
   filterBundledWorkflowJobs,
   planFunctionRegistry,
 } from "./function-registry";
@@ -602,6 +603,7 @@ async function planDeploymentTarget(
       ),
     );
     const unchangedWorkflowJobs = collectUnchangedWorkflowJobs(functionRegistry.changeSet);
+    const unchangedWorkflowJobUpdatedAt = collectUnchangedWorkflowJobUpdatedAt(functionRegistry);
     const tailorDBPlan =
       skip?.has("tailorDB") && previous
         ? Promise.resolve(previous.tailorDB)
@@ -672,6 +674,7 @@ async function planDeploymentTarget(
             existingJobFunctions: previous.workflow.existingJobFunctions,
             existingWorkflows: previous.workflow.existingWorkflows,
           },
+          unchangedWorkflowJobUpdatedAt,
         ),
       ),
       skip?.has("workflowExecutionPolicy") && previous

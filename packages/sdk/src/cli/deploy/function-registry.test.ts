@@ -1,3 +1,4 @@
+import { timestampDate, timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { describe, test, expect, vi } from "vitest";
 import { resolverBundleKey } from "#/cli/bundler/resolver-bundle-key";
@@ -9,6 +10,7 @@ import {
   authHookFunctionName,
   collectFunctionEntries,
   collectUnchangedWorkflowJobs,
+  collectUnchangedWorkflowJobUpdatedAt,
   executorFunctionName,
   planFunctionRegistry,
   resolverFunctionName,
@@ -76,6 +78,7 @@ describe("planFunctionRegistry", () => {
     existingFunctions: Array<{
       name: string;
       contentHash: string;
+      updatedAt?: Date;
       label?: string;
       sdkVersion?: string;
       appId?: string;
@@ -86,6 +89,7 @@ describe("planFunctionRegistry", () => {
         functions: existingFunctions.map((f): MessageInitShape<typeof FunctionRegistrySchema> => ({
           name: f.name,
           contentHash: f.contentHash,
+          ...(f.updatedAt && { updatedAt: timestampFromDate(f.updatedAt) }),
         })),
         nextPageToken: "",
       },
@@ -426,6 +430,46 @@ describe("planFunctionRegistry", () => {
       expect(second.changeSet.updates).toHaveLength(1);
       expect(second.changeSet.updates[0]!.entry.contentHash).toBe("new-hash");
     });
+  });
+});
+
+describe("collectUnchangedWorkflowJobUpdatedAt", () => {
+  test("reports when the registry last stored the script of each unchanged workflow job", async () => {
+    const owner = { kind: "application", name: "my-app", id: undefined } as const;
+    const unchangedAt = new Date("2026-12-20T10:00:00Z");
+    const client = mockOperatorClient({
+      listFunctionRegistries: {
+        functions: [
+          {
+            name: "workflow--check-inventory",
+            contentHash: "hash-check-inventory",
+            updatedAt: timestampFromDate(unchangedAt),
+          },
+          {
+            name: "workflow--send-mail",
+            contentHash: "stale-hash",
+            updatedAt: timestampFromDate(new Date("2026-12-20T11:00:00Z")),
+          },
+        ],
+        nextPageToken: "",
+      },
+      getMetadata: { metadata: { labels: { [sdkNameLabelKey]: "my-app" } } },
+    });
+    const entry = (name: string, contentHash: string): FunctionEntry => ({
+      name,
+      scriptContent: "export default {}",
+      contentHash,
+      description: name,
+    });
+
+    const plan = await planFunctionRegistry(client, "ws-1", owner, [
+      entry("workflow--check-inventory", "hash-check-inventory"),
+      entry("workflow--send-mail", "new-hash"),
+    ]);
+    const updatedAt = collectUnchangedWorkflowJobUpdatedAt(plan);
+
+    expect([...updatedAt.keys()]).toEqual(["check-inventory"]);
+    expect(timestampDate(updatedAt.get("check-inventory")!)).toEqual(unchangedAt);
   });
 });
 

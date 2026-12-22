@@ -1,4 +1,4 @@
-import { DurationSchema } from "@bufbuild/protobuf/wkt";
+import { DurationSchema, type Timestamp, timestampDate } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError } from "@connectrpc/connect";
 import {
   type CreateWorkflowJobFunctionRequestSchema,
@@ -453,19 +453,28 @@ function resolveJobPublishEvents(params: ResolveJobPublishEventsParams): Map<str
 }
 
 /**
- * Collect job functions whose remote publishing flag no longer matches the plan.
+ * Collect job functions whose remote publishing flag no longer matches the plan, or whose script
+ * the function registry stored after the job function was last registered.
  * @param existing - Existing job functions keyed by name
  * @param resolved - Resolved `publishExecutionEvents` keyed by job function name
+ * @param functionUpdatedAt - When the function registry last stored each job's script, by job name
  * @returns Job function names needing re-registration
  */
 function collectStaleJobFunctionNames(
   existing: ReadonlyMap<string, ExistingJobFunction>,
   resolved: ReadonlyMap<string, boolean>,
+  functionUpdatedAt: ReadonlyMap<string, Timestamp>,
 ): Set<string> {
   const stale = new Set<string>();
   for (const [jobName, publishEvents] of resolved) {
     const remote = existing.get(jobName);
     if (remote && remote.publishExecutionEvents !== publishEvents) {
+      stale.add(jobName);
+    }
+  }
+  for (const [jobName, updatedAt] of functionUpdatedAt) {
+    const registeredAt = existing.get(jobName)?.createdAt;
+    if (registeredAt && timestampDate(updatedAt) > timestampDate(registeredAt)) {
       stale.add(jobName);
     }
   }
@@ -494,6 +503,7 @@ export interface PreviousWorkflowExisting {
  * @param eventPublishing - Executor subscriptions and explicit job flags driving execution event publishing
  * @param previousExisting - A prior call's fetched existing job functions/workflows, reused instead of
  *   re-querying the platform
+ * @param functionUpdatedAt - When the function registry last stored each job's script, by job name
  * @returns Planned workflow changes
  */
 export async function planWorkflow(
@@ -505,6 +515,7 @@ export async function planWorkflow(
   unchangedJobFunctions: ReadonlySet<string> = new Set<string>(),
   eventPublishing: WorkflowEventPublishing = {},
   previousExisting?: PreviousWorkflowExisting,
+  functionUpdatedAt: ReadonlyMap<string, Timestamp> = new Map(),
 ) {
   const changeSet = createChangeSet<
     CreateWorkflow,
@@ -540,6 +551,7 @@ export async function planWorkflow(
   const staleJobFunctionNames = collectStaleJobFunctionNames(
     existingJobFunctions,
     jobFunctionPublishEvents,
+    functionUpdatedAt,
   );
 
   const fetchedWorkflows =
@@ -724,7 +736,7 @@ export async function planWorkflow(
 /** Existing job function as reported by the platform's job function listing. */
 type ExistingJobFunction = Pick<
   WorkflowJobFunctionSummary,
-  "name" | "version" | "publishExecutionEvents"
+  "name" | "version" | "createdAt" | "publishExecutionEvents"
 >;
 
 async function fetchExistingJobFunctions(
