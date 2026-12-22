@@ -39,9 +39,9 @@
     "publint": "publint --strict"
   },
   "dependencies": {
-    "@lines-db/studio": "0.17.0",
+    "@lines-db/studio": "0.18.0",
     "@politty/zod": "0.10.0",
-    "lines-db": "0.19.6",
+    "lines-db": "0.19.7",
     "open": "11.0.4",
     "pathe": "2.0.3",
     "pkg-types": "2.4.0",
