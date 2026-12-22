@@ -18,8 +18,34 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read # checkout the repository
+      pull-requests: read
 
     steps:
+      - name: Verify pull request commit signatures
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          unverified=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/commits?per_page=100" \
+            --jq '.[] | {sha, verification: (.commit.verification | {verified, reason})}' |
+            jq -ser --arg head "$PR_HEAD" '
+              if length == 0 or .[-1].sha != $head then
+                  error("Could not verify the full commit list for the pull request head")
+                else
+                  map(select(.verification.verified != true)
+                      | "\(.sha) (\(.verification.reason // "missing verification"))")
+                  | join("\n")
+                end
+            ')
+          if [[ -n "$unverified" ]]; then
+            echo "::error::GitHub could not verify every pull request commit signature. Sign the listed commits and push again."
+            printf '%s\n' "$unverified"
+            exit 1
+          fi
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

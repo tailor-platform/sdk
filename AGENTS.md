@@ -29,6 +29,11 @@ When editing files matching these globs, read and follow the linked rule documen
 
 <!-- agent-rules:end -->
 
+## Commit Signing
+
+- Use `git commit -S` with the configured signer and check for a `gpgsig` header on every new commit before pushing. If signing is unavailable, leave the changes in the worktree for a signing-capable environment.
+- Check that GitHub verifies every commit on the current PR head before approval or merge. Repeat after the head changes.
+
 ## Commands
 
 - `pnpm test:changed` in `packages/sdk` runs only the unit tests that import files changed in the working tree (add a ref, e.g. `pnpm test:changed origin/main`, to compare against a branch). Prefer it over the full suite while iterating; CI still runs everything. Avoid `--since-last-run`: tests that create and delete temp files are always re-selected.
