@@ -45,6 +45,40 @@ describe("startWithDeadline", () => {
     expect(child.kill).not.toHaveBeenCalled();
   });
 
+  test.each([
+    { when: "at once after an abort", abort: true, closed: false, before: undefined, at: 0 },
+    {
+      when: "2 seconds after it exits by itself",
+      abort: false,
+      closed: false,
+      before: 1999,
+      at: 1,
+    },
+    { when: "never once it has closed", abort: false, closed: true, before: undefined, at: 2000 },
+  ])("closes the output of an exited child $when", ({ abort, closed, before, at }) => {
+    const caller = new AbortController();
+    const stdout = { destroy: vi.fn() };
+    const stderr = { destroy: vi.fn() };
+    const { child } = startWithDeadline(
+      () => Object.assign(fakeChild(), { stdout, stderr }) as unknown as ChildProcess,
+      { signal: caller.signal, timeoutMs: 60_000 },
+    );
+
+    if (abort) caller.abort();
+    child.emit("exit", abort ? null : 0, abort ? "SIGTERM" : null);
+    if (closed) child.emit("close");
+    if (before !== undefined) vi.advanceTimersByTime(before);
+    const early = [stdout.destroy.mock.calls.length, stderr.destroy.mock.calls.length];
+    vi.advanceTimersByTime(at);
+
+    const count = closed ? 0 : 1;
+    expect([early, stdout.destroy.mock.calls.length, stderr.destroy.mock.calls.length]).toEqual([
+      [0, 0],
+      count,
+      count,
+    ]);
+  });
+
   test("sends SIGKILL to the children still running when the process exits, and leaves no exit listener once they have exited", () => {
     const listenersBefore = process.listeners("exit");
     const addedListeners = () =>

@@ -1,11 +1,13 @@
 import * as fs from "node:fs";
 import {
   isProcessRunning,
+  killProcessInPidFile,
+  leaveProcessHoldingOutput,
   waitForPidFile,
 } from "@tailor-platform/shared/test-helpers/child-process";
 import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { analyzeInChildProcess } from "./fresh-analysis";
 
 describe("analyzeInChildProcess", () => {
@@ -127,12 +129,14 @@ describe("analyzeInChildProcess", () => {
       error: timedOut,
     },
   ])(
-    "stops the child when $when",
+    "stops the child when $when, and settles while a process the child left holds its stderr",
     async ({ timeoutMs, abort, work, error }) => {
       const pidFile = path.join(tempDir, "pid");
+      const holderPidFile = path.join(tempDir, "holder-pid");
+      onTestFinished(() => killProcessInPidFile(holderPidFile));
       const cliEntry = script(
         "slow.mjs",
-        `import * as fs from "node:fs";\nfs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));\n${work}\n`,
+        `${leaveProcessHoldingOutput(holderPidFile)}import * as fs from "node:fs";\nfs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));\n${work}\n`,
       );
       const abandoned = new AbortController();
       const outcome = analyzeInChildProcess({
@@ -149,6 +153,7 @@ describe("analyzeInChildProcess", () => {
       if (abort) abandoned.abort();
 
       expect(await outcome).toMatchObject(error);
+      expect(isProcessRunning(await waitForPidFile(holderPidFile))).toBe(true);
       await vi.waitFor(() => expect(isProcessRunning(pid)).toBe(false), { timeout: 5000 });
     },
     12_000,

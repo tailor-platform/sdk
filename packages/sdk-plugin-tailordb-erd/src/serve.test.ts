@@ -3,12 +3,14 @@ import * as fs from "node:fs";
 import { logger, runCommand } from "@tailor-platform/sdk/cli";
 import {
   isProcessRunning,
+  killProcessInPidFile,
+  leaveProcessHoldingOutput,
   waitForPidFile,
 } from "@tailor-platform/shared/test-helpers/child-process";
 import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import open from "open";
 import * as path from "pathe";
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { prepareErdBuildsFromContext } from "./export";
 import { loadLocalErdSchema } from "./local-schema";
 import { erdServeCommand, resolveWatchPaths, runFreshErdExport } from "./serve";
@@ -146,4 +148,20 @@ describe("runFreshErdExport", () => {
     },
     12_000,
   );
+
+  test("returns the results of an export that exited while a process it left holds its output", async () => {
+    const holderPidFile = path.join(tempDir, "holder-pid");
+    onTestFinished(() => killProcessInPidFile(holderPidFile));
+    const results = [{ namespace: "main", distDir: "/dist/main" }];
+    const cliEntry = path.join(tempDir, "export.mjs");
+    fs.writeFileSync(
+      cliEntry,
+      `${leaveProcessHoldingOutput(holderPidFile)}console.log(${JSON.stringify(JSON.stringify(results))});\n`,
+    );
+
+    expect(await runFreshErdExport({ cliEntry, outputDir: path.join(tempDir, "out") })).toEqual(
+      results,
+    );
+    expect(isProcessRunning(await waitForPidFile(holderPidFile))).toBe(true);
+  }, 12_000);
 });
