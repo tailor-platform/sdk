@@ -726,7 +726,7 @@ function retargetSelfReferences(
  * @param {unknown} value - Value to serialize
  * @returns {string} Canonical JSON representation
  */
-export function stableStringify(value: unknown): string {
+function stableStringify(value: unknown): string {
   if (Array.isArray(value)) {
     return `[${value.map(stableStringify).join(",")}]`;
   }

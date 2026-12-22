@@ -1,4 +1,5 @@
 import * as inflection from "inflection";
+import { stableStringify } from "#/cli/deploy/compare";
 import { assertDefined } from "#/utils/assert";
 import {
   type MigrationDiff,
@@ -21,7 +22,6 @@ import {
   assertValidFieldRenames,
   assertValidNestedMemberRenames,
   assertValidTypeRenames,
-  stableStringify,
   type FieldRenameSpec,
   type NestedMemberRenameSpec,
   type TypeRenameSpec,
