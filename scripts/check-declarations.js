@@ -11,7 +11,7 @@ const targetRoot = resolve(process.argv[2] ?? repoRoot);
 
 function declarationTargets(exported) {
   if (typeof exported === "string") {
-    return /\.d\.[cm]?ts$/.test(exported) && !exported.includes("*") ? [exported] : [];
+    return /\.d\.[cm]?ts$/.test(exported) ? [exported] : [];
   }
   return Object.values(exported ?? {}).flatMap(declarationTargets);
 }
@@ -19,9 +19,15 @@ function declarationTargets(exported) {
 const files = globSync("packages/*/package.json", { cwd: targetRoot }).flatMap((manifest) => {
   const packageJson = JSON.parse(readFileSync(join(targetRoot, manifest), "utf8"));
   if (packageJson.private) return [];
-  return declarationTargets(packageJson.exports).map((target) =>
-    join(targetRoot, dirname(manifest), target),
-  );
+  const packageDir = join(targetRoot, dirname(manifest));
+  return declarationTargets(packageJson.exports).flatMap((target) => {
+    // `*` in an export target also spans directories.
+    const matches = target.includes("*")
+      ? globSync(target.replaceAll("*", "**/*"), { cwd: packageDir })
+      : [];
+    // An unmatched target stays, so tsc reports it as missing.
+    return (matches.length > 0 ? matches : [target]).map((file) => join(packageDir, file));
+  });
 });
 
 if (files.length === 0) {

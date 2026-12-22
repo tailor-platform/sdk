@@ -63,14 +63,30 @@ describe("check-declarations", { timeout: 60_000 }, () => {
     expect(output).toContain("TS6053");
   });
 
-  test("does not take a wildcard export for a file", () => {
-    writePackage(
-      "wildcard",
-      { exports: { ".": "./dist/index.d.ts", "./vendor/*": "./dist/vendor/*.d.mts" } },
-      { "dist/index.d.ts": "export {};\n" },
-    );
+  const wildcard = { exports: { "./vendor/*": "./dist/vendor/*.d.mts" } };
 
-    expect(check().status).toBe(0);
+  test("checks every declaration a wildcard export matches, nested ones included", () => {
+    writePackage("wildcard", wildcard, {
+      "dist/vendor/fine.d.mts": "export {};\n",
+      "dist/vendor/nested/broken.d.mts": circularAlias,
+    });
+
+    const { status, output } = check();
+
+    expect(status).toBe(1);
+    expect(output).toContain("TS2456");
+  });
+
+  test("fails when a wildcard export matches nothing", () => {
+    writePackage("published", exportingTypes("./dist/index.d.ts"), {
+      "dist/index.d.ts": "export {};\n",
+    });
+    writePackage("unbuilt", wildcard, {});
+
+    const { status, output } = check();
+
+    expect(status).toBe(1);
+    expect(output).toContain("TS6053");
   });
 
   test("leaves private packages out", () => {
