@@ -1,12 +1,11 @@
 import { z } from "zod";
 import { recoveryContextArgs, workspaceArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
-import { resolveProfileName } from "#/cli/args/env-vars";
-import { CLIError, profileNotFoundError } from "#/cli/errors/errors";
+import { CLIError } from "#/cli/errors/errors";
 import {
   hasUserTokenEntry,
-  platformConfigFromProfile,
   readPlatformConfig,
+  requireSelectedProfile,
 } from "#/cli/platform/context";
 import { logger } from "#/cli/ui/logger";
 
@@ -16,13 +15,11 @@ export const currentCommand = defineAppCommand({
   args: z.strictObject({ profile: workspaceArgs.profile }),
   run: async (args) => {
     const config = await readPlatformConfig();
-    const profile = resolveProfileName(args.profile);
-    const profileEntry = profile ? config.profiles[profile] : undefined;
-    if (profile && !profileEntry) {
-      throw profileNotFoundError(profile);
-    }
-    const platformConfig = profileEntry ? platformConfigFromProfile(profileEntry) : undefined;
-    const currentUser = profile ? (profileEntry?.user ?? null) : config.current_user;
+    const {
+      profile,
+      user: currentUser,
+      platformConfig,
+    } = requireSelectedProfile(config, args.profile);
 
     // Check if current user is set
     if (!currentUser) {

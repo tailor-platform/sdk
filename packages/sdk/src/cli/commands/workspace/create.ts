@@ -13,9 +13,9 @@ import {
   type PlatformClientConfig,
 } from "#/cli/platform/client";
 import {
-  platformConfigFromProfile,
   readPlatformConfig,
   resolveConfigUser,
+  selectProfile,
   writePlatformConfig,
 } from "#/cli/platform/context";
 import { cliDeps } from "#/cli/platform/deps";
@@ -136,12 +136,9 @@ export const createCommand = defineAppCommand({
         });
       }
 
-      const activeProfileName = args.profile;
-      const activeProfileEntry = activeProfileName ? config.profiles[activeProfileName] : undefined;
-      const platformConfig = activeProfileEntry
-        ? platformConfigFromProfile(activeProfileEntry)
-        : undefined;
-      const profileUser = args["profile-user"] || activeProfileEntry?.user || config.current_user;
+      const selected = selectProfile(config, args.profile);
+      const platformConfig = selected?.platformConfig;
+      const profileUser = args["profile-user"] || selected?.user || config.current_user;
       if (!profileUser) {
         throw CLIError({
           code: "USER_NOT_SET",
@@ -159,7 +156,7 @@ export const createCommand = defineAppCommand({
           suggestion: "Verify the user name and log in.",
           next: {
             command: "tailor",
-            args: ["login", ...recoveryContextArgs({ profile: activeProfileName })],
+            args: ["login", ...recoveryContextArgs({ profile: args.profile })],
           },
         });
       }
