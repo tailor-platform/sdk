@@ -97,6 +97,27 @@ describe("syncWatchPaths", () => {
     }
   });
 
+  test("keeps watching a listed file after the directory that covered it is dropped", async () => {
+    const dir = fs.realpathSync(tempDirForTest("tailordb-erd-sync-"));
+    const file = path.join(dir, "new.ts");
+    fs.writeFileSync(file, "export const a = 1;");
+    const watcher = watch([dir], { ignoreInitial: true });
+    const reported: string[] = [];
+    watcher.on("change", (changed) => reported.push(path.normalize(changed)));
+    try {
+      await watcher.ready;
+      syncWatchPaths(watcher, [dir], [dir, file]);
+      syncWatchPaths(watcher, [dir, file], [file]);
+      await watcher.ready;
+
+      fs.writeFileSync(file, "export const a = 22;");
+
+      await vi.waitFor(() => expect(reported).toContain(file), { timeout: 3000 });
+    } finally {
+      await watcher.close();
+    }
+  });
+
   test("does nothing when the paths are the same", () => {
     const watcher = { add: vi.fn(), unwatch: vi.fn() };
 

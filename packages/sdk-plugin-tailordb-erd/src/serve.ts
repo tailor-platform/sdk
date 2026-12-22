@@ -299,10 +299,13 @@ export function syncWatchPaths(
   const kept = new Set(previous);
   const wanted = new Set(next);
   const removed = previous.filter((entry) => !wanted.has(entry));
-  const covered = (entry: string) =>
-    previous.some((dir) => wanted.has(dir) && entry.startsWith(`${dir}/`));
+  const isUnder = (entry: string) => (dir: string) => entry.startsWith(`${dir}/`);
+  const stillCovered = (entry: string) =>
+    previous.filter((dir) => wanted.has(dir)).some(isUnder(entry));
   // add() takes the current content as already seen, so a save not yet reported would be lost.
-  const added = next.filter((entry) => !kept.has(entry) && !covered(entry));
+  const added = next.filter(
+    (entry) => !stillCovered(entry) && (!kept.has(entry) || removed.some(isUnder(entry))),
+  );
   if (removed.length > 0) watcher.unwatch(removed);
   if (added.length > 0) watcher.add(added);
 }
