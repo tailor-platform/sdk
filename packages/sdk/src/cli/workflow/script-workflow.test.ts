@@ -15,6 +15,7 @@ import {
 import { collectWarnings } from "#/cli/errors/warnings";
 import { neverAnswers } from "#/cli/test-helpers/deadline-read";
 import { mockOperatorClient, withSendGate } from "#/cli/test-helpers/operator-client";
+import { matchesStatusFilter } from "#/cli/test-helpers/status-filter";
 import { assertDefined } from "#/utils/assert";
 import { omitUndefined } from "#/utils/omit-undefined";
 import {
@@ -25,6 +26,7 @@ import {
   readOutcome,
   withScriptWorkflow,
 } from "./script-workflow";
+import { activeWorkflowExecutionFilter } from "./temporary-workflow";
 import type { ScriptInvoker } from "#/cli/function/script-executor";
 import type * as LoggerModule from "#/cli/ui/logger";
 import type { MessageInitShape } from "@bufbuild/protobuf";
@@ -83,12 +85,19 @@ function createMockClient(options: MockClientOptions = {}) {
       }
       return Promise.resolve({ workflow: { id: options.leftoverWorkflowId } });
     },
-    listWorkflowExecutions: () => {
+    listWorkflowExecutions: (request) => {
       calls.push("listWorkflowExecutions");
       if (options.leftoverWorkflowId === undefined) {
         return Promise.reject(new ConnectError("not found", Code.NotFound));
       }
-      return Promise.resolve({ executions: options.leftoverExecutions ?? [], nextPageToken: "" });
+      const executions = (options.leftoverExecutions ?? []).filter((execution) =>
+        matchesStatusFilter(
+          request.filter,
+          execution.status ?? WorkflowExecution_Status.UNSPECIFIED,
+        ),
+      );
+      const page = request.pageSize ? executions.slice(0, request.pageSize) : executions;
+      return Promise.resolve({ executions: page, nextPageToken: "" });
     },
     deleteWorkflow: () => record("deleteWorkflow", {}),
     deleteWorkflowJobFunction: () => record("deleteWorkflowJobFunction", {}),
@@ -793,6 +802,38 @@ describe("assertNoActiveScriptWorkflow", () => {
     await expect(
       assertNoActiveScriptWorkflow({ client, workspaceId: "ws", names: ["a"] }),
     ).resolves.toBeUndefined();
+  });
+
+  test("rejects with a running execution that sits behind more than 20 newer finished ones", async () => {
+    const finished = Array.from({ length: 25 }, (_, index) => ({
+      id: `exec-done-${index}`,
+      status: WorkflowExecution_Status.SUCCESS,
+    }));
+    const { client } = createMockClient({
+      leftoverWorkflowId: "wf-old",
+      leftoverExecutions: [
+        ...finished,
+        { id: "exec-old", status: WorkflowExecution_Status.RUNNING },
+      ],
+    });
+
+    await expect(
+      assertNoActiveScriptWorkflow({ client, workspaceId: "ws", names: ["a"] }),
+    ).rejects.toMatchObject({ context: { executionId: "exec-old" } });
+  });
+
+  test("asks the platform for the executions that have not finished, not the newest ones", async () => {
+    const { client } = createMockClient({ leftoverWorkflowId: "wf-old", leftoverExecutions: [] });
+
+    await assertNoActiveScriptWorkflow({ client, workspaceId: "ws", names: ["a"] });
+
+    expect(client.listWorkflowExecutions).toHaveBeenCalledWith(
+      expect.objectContaining({
+        workflowName: "a",
+        pageSize: 1,
+        filter: activeWorkflowExecutionFilter(),
+      }),
+    );
   });
 });
 

@@ -7,6 +7,8 @@ import {
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { mockOperatorClient, withSendGate } from "#/cli/test-helpers/operator-client";
+import { matchesStatusFilter } from "#/cli/test-helpers/status-filter";
+import { activeWorkflowExecutionFilter } from "#/cli/workflow/temporary-workflow";
 import { assertDefined } from "#/utils/assert";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { writeMetadataLabelsDirect } from "../label";
@@ -118,13 +120,18 @@ function createMockClient(options: MockClientOptions = {}) {
       if (failure) return Promise.reject(failure.error);
       return Promise.resolve({ executionId: "exec-1" });
     },
-    listWorkflowExecutions: () => {
+    listWorkflowExecutions: (request) => {
       calls.push("listWorkflowExecutions");
       const failure = startAttempted ? pendingListFailures.shift() : undefined;
       if (failure) return Promise.reject(failure);
       if (!workflowExists) return Promise.reject(new ConnectError("not found", Code.NotFound));
       return Promise.resolve({
-        executions: [...executions, ...priorExecutions],
+        executions: [...executions, ...priorExecutions].filter((execution) =>
+          matchesStatusFilter(
+            request.filter,
+            execution.status ?? WorkflowExecution_Status.UNSPECIFIED,
+          ),
+        ),
         nextPageToken: "",
       });
     },
@@ -288,6 +295,21 @@ describe("executeMigrationAsWorkflow", () => {
       code: "MIGRATION_OUTCOME_UNKNOWN",
     });
     expect(onBeforeStart).not.toHaveBeenCalled();
+  });
+
+  test("looks for the earlier run among the executions that have not finished", async () => {
+    const { client } = createMockClient({
+      leftoverWorkflowId: "stale-wf",
+      leftoverExecutions: [{ id: "exec-0", status: WorkflowExecution_Status.RUNNING }],
+    });
+
+    await expect(run(client, true)).rejects.toMatchObject({
+      code: "MIGRATION_OUTCOME_UNKNOWN",
+    });
+
+    expect(client.listWorkflowExecutions).toHaveBeenCalledWith(
+      expect.objectContaining({ pageSize: 1, filter: activeWorkflowExecutionFilter() }),
+    );
   });
 
   test("records the execution a start with a lost response created", async () => {

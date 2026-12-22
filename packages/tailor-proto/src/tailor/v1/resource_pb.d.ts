@@ -204,6 +204,11 @@ export enum Condition_Operator {
    * @generated from enum value: OPERATOR_NOT_CONTAINS = 7;
    */
   NOT_CONTAINS = 7,
+
+  /**
+   * @generated from enum value: OPERATOR_NE = 8;
+   */
+  NE = 8,
 }
 
 /**

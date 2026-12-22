@@ -73,8 +73,7 @@ describe("listSandboxes", () => {
     expect(listed).toMatchObject([{ id: sandboxId, name: "chat-123", status: "SUSPENDED" }]);
     const [req] = client.listSandboxes.mock.calls[0]!;
     expect(statusConditions(req.filter as Filter)).toEqual([
-      [Condition_Operator.LT, Sandbox_Status.DESTROYED],
-      [Condition_Operator.GT, Sandbox_Status.DESTROYED],
+      [Condition_Operator.NE, Sandbox_Status.DESTROYED],
     ]);
   });
 
@@ -136,7 +135,7 @@ describe("getSandbox", () => {
       operator: Condition_Operator.EQ,
       value: { kind: { case: "stringValue", value: "chat-123" } },
     });
-    expect(statusConditions(filter)).toHaveLength(2);
+    expect(statusConditions(filter)).toEqual([[Condition_Operator.NE, Sandbox_Status.DESTROYED]]);
   });
 
   test("reports an unknown name as SANDBOX_NOT_FOUND", async () => {
