@@ -8,6 +8,7 @@ import { loadConfigForBareName } from "#/cli/config/bare-name-config";
 import { machineUserAuths } from "#/cli/config/config-file";
 import { CLIError } from "#/cli/errors/errors";
 import { type CLIWarning, withCollectedWarnings } from "#/cli/errors/warnings";
+import { withCallSignal } from "#/cli/platform/call-signal";
 import { type OperatorClient } from "#/cli/platform/client";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { parseMachineUserRef, resolveMachineUser } from "#/cli/platform/machine-user";
@@ -52,6 +53,11 @@ export interface RotateMachineUserSecretOptions {
   workspaceId?: string | undefined;
   profile?: string | undefined;
   configPath?: string | undefined;
+  /**
+   * Stops the call before it rotates the secret, rejecting with the signal's reason; once the
+   * rotation is sent, the call finishes.
+   */
+  signal?: AbortSignal | undefined;
 }
 
 interface RotateMachineUserSecretParams {
@@ -138,15 +144,18 @@ async function runRotation(
   options: RotateMachineUserSecretOptions,
   adapter: RotationAdapter = {},
 ): Promise<RotatedMachineUserSecret> {
-  return withCollectedWarnings(async () => {
-    const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
-      profile: options.profile,
-      workspaceId: options.workspaceId,
-    });
-    const target = await resolveTarget(options.name, options.configPath);
-    await adapter.confirm?.();
-    return await rotateResolvedMachineUserSecret({ client, workspaceId, target });
-  });
+  return withCollectedWarnings(() =>
+    withCallSignal(options.signal, async (call) => {
+      const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
+        profile: options.profile,
+        workspaceId: options.workspaceId,
+        call,
+      });
+      const target = await resolveTarget(options.name, options.configPath);
+      await adapter.confirm?.();
+      return await rotateResolvedMachineUserSecret({ client, workspaceId, target });
+    }),
+  );
 }
 
 export const rotateSecretCommand = defineAppCommand({

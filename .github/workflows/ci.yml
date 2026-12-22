@@ -25,6 +25,10 @@ jobs:
         with:
           persist-credentials: false
 
+      # Before Install deps: some workflows run these scripts without installing dependencies.
+      - name: Test GitHub scripts
+        run: node --test '.github/scripts/*.test.mjs'
+
       - name: Install deps
         uses: $/.github/actions/install-deps
 
@@ -76,13 +80,7 @@ jobs:
           fi
 
       - name: Check format
-        id: format
-        continue-on-error: true
         run: pnpm format:check
-
-      - name: Fail if format failed
-        if: steps.format.outcome == 'failure'
-        run: exit 1
 
       - name: Check actions.lock
         env:
@@ -92,9 +90,6 @@ jobs:
             echo "::error file=.github/workflows/actions.lock::actions.lock check failed. If it is out of date, run 'pnpm actions:lock:update' and commit the result."
             exit 1
           }
-
-      - name: Check gh api output
-        run: node --test .github/scripts/gh-api-output.test.mjs
 
       - name: Generate code
         run: pnpm -r run generate
@@ -140,6 +135,10 @@ jobs:
           # `@deprecated` declaration fails here.
           - name: Check deprecations
             run: pnpm run check:deprecations
+
+      # Not in the group above, which is at its cap (operates on dist/).
+      - name: Check published type declarations
+        run: pnpm run check:declarations
 
       # Not in the group above, which is at its cap. Fetches the latest release tag over the network.
       - name: Check released CLI error codes are still listed

@@ -35,13 +35,30 @@ describe("collectForeignKeyReferences", () => {
   test("keeps the referenced field of a reference inside a nested field", () => {
     expect(
       collectForeignKeyReferences({
-        ownerID: { foreignKeyType: "User" },
-        info: { fields: { ownerCode: { foreignKeyType: "User", foreignKeyField: "code" } } },
+        ownerID: { foreignKeyType: "User", required: true },
+        info: {
+          required: true,
+          fields: {
+            ownerCode: { foreignKeyType: "User", foreignKeyField: "code", required: true },
+          },
+        },
       }),
     ).toEqual([
-      { table: "User", path: "ownerID" },
-      { table: "User", field: "code", path: "info.ownerCode" },
+      { table: "User", path: "ownerID", required: true },
+      { table: "User", field: "code", path: "info.ownerCode", required: true },
     ]);
+  });
+
+  test("treats a reference as optional when its field or a nested field around it is optional", () => {
+    expect(
+      collectForeignKeyReferences({
+        ownerID: { foreignKeyType: "User", required: false },
+        info: {
+          required: false,
+          fields: { managerID: { foreignKeyType: "User", required: true } },
+        },
+      }).map((reference) => reference.required),
+    ).toEqual([false, false]);
   });
 
   test("names each reference by its dotted path through nested fields", () => {

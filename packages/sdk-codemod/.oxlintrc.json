@@ -2,7 +2,7 @@
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "extends": ["../../oxlint.shared.json"],
   "plugins": [],
-  "ignorePatterns": ["dist/", "codemods/**/tests/**"],
+  "ignorePatterns": ["codemods/**/tests/**"],
   "rules": {
     "tailor-zod/require-object-policy-comment": "error",
     "zod/prefer-loose-object": "error",

@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import {
   compareToBase,
@@ -23,6 +24,13 @@ const benchFiles = readdirSync(benchDir)
 const baseRootIndex = process.argv.indexOf("--base-root");
 const baseRoot = baseRootIndex === -1 ? undefined : process.argv[baseRootIndex + 1];
 
+// attest would pick tsrs on TypeScript 7, but tsrs does not export the `unstable` API it loads.
+const checkerEnv = (root: string): Record<string, string> => {
+  const requireFromRoot = createRequire(path.join(root, "package.json"));
+  const { version } = requireFromRoot("typescript/package.json") as { version: string };
+  return Number.parseInt(version, 10) >= 7 ? { ATTEST_checker: JSON.stringify("tsgo") } : {};
+};
+
 const measure = (root: string, formatCmd: string | undefined) => {
   let failed = false;
   const counts: Record<string, number> = {};
@@ -34,6 +42,7 @@ const measure = (root: string, formatCmd: string | undefined) => {
       stdio: "inherit",
       env: {
         ...process.env,
+        ...checkerEnv(root),
         ATTEST_updateSnapshots: "1",
         ...(formatCmd
           ? { ATTEST_formatCmd: JSON.stringify(formatCmd) }

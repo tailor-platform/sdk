@@ -8,11 +8,12 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import pLimit, { type LimitFunction } from "p-limit";
 import * as path from "pathe";
 import { z } from "zod";
 import { getDistDir } from "#/cli/bundler/dist-dir";
 import { CLIError, internalError } from "#/cli/errors/errors";
+import { TurnQueue } from "#/cli/platform/turn-queue";
+import { sleep } from "#/cli/platform/wait-error";
 import type { PlanContext } from "#/cli/deploy/types";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 
@@ -177,7 +178,7 @@ const LOCK_ACQUIRE_TIMEOUT_MS = 5 * 60 * 1000;
 const LOCK_HEARTBEAT_INTERVAL_MS = 10 * 1000;
 const LOCK_LEASE_MS = 60 * 1000;
 
-const lockQueues = new Map<string, LimitFunction>();
+const localTurns = new TurnQueue();
 
 /**
  * Run a remote-update/state-save sequence exclusively for one target's secrets state.
@@ -187,23 +188,20 @@ const lockQueues = new Map<string, LimitFunction>();
  * always reflects the last remote write.
  * @param scope - Workspace and application identity for the deployment
  * @param fn - Critical section performing remote updates and the state save
+ * @param signal - Stops the wait for the lock; the call then rejects with the signal's reason
  * @returns The value returned by fn
  */
 export async function withSecretsStateLock<T>(
   scope: SecretsStateScope,
   fn: () => Promise<T>,
+  signal?: AbortSignal,
 ): Promise<T> {
   if (stateKeyOf(scope) === undefined) {
     return fn();
   }
   const lockPath = `${getSecretsStatePath(scope)}.lock`;
-  let queue = lockQueues.get(lockPath);
-  if (!queue) {
-    queue = pLimit(1);
-    lockQueues.set(lockPath, queue);
-  }
-  return queue(async () => {
-    const token = await acquireFileLock(lockPath);
+  return await localTurns.run(lockPath, signal, async () => {
+    const token = await acquireFileLock(lockPath, signal);
     const heartbeat = setInterval(() => refreshLock(lockPath, token), LOCK_HEARTBEAT_INTERVAL_MS);
     heartbeat.unref();
     try {
@@ -215,7 +213,7 @@ export async function withSecretsStateLock<T>(
   });
 }
 
-async function acquireFileLock(lockPath: string): Promise<string> {
+async function acquireFileLock(lockPath: string, signal: AbortSignal | undefined): Promise<string> {
   mkdirSync(path.dirname(lockPath), { recursive: true });
   const token = randomUUID();
   const deadline = Date.now() + LOCK_ACQUIRE_TIMEOUT_MS;
@@ -256,7 +254,7 @@ async function acquireFileLock(lockPath: string): Promise<string> {
         context: { lockPath: resolvedLockPath },
       });
     }
-    await new Promise((resolve) => setTimeout(resolve, LOCK_POLL_INTERVAL_MS));
+    await sleep(LOCK_POLL_INTERVAL_MS, signal);
   }
 }
 

@@ -155,3 +155,15 @@ describe("workspace delete command", () => {
     expect(client.deleteWorkspace).toHaveBeenCalledWith({ workspaceId });
   });
 });
+
+describe("deleteWorkspace options", () => {
+  test("rejects a workspaceId that is not a UUID, naming the option beside its flag", async () => {
+    const deps = fakeCliDeps();
+
+    await expect(deleteWorkspaceWith(deps, { workspaceId: "not-a-uuid" })).rejects.toMatchObject({
+      code: "OPTIONS_INVALID",
+      message: "`workspaceId` / `--workspace-id` must be a valid UUID",
+    });
+    expect(deps.initOperatorClient).not.toHaveBeenCalled();
+  });
+});

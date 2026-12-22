@@ -2,7 +2,8 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { z } from "zod";
 import { paginationArgs, toPageDirection, workspaceArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
-import { parseOptions } from "#/cli/args/parse-options";
+import { parseOptions, signalOption, uuidOption } from "#/cli/args/parse-options";
+import { type CallScope, withCallSignal } from "#/cli/platform/call-signal";
 import { fetchPaged } from "#/cli/platform/client";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { fetchWithinLimit, reportTruncation } from "#/cli/platform/limit";
@@ -13,20 +14,23 @@ import { functionRegistryInfo, type FunctionRegistryInfo } from "./transform";
 
 // strip unknown keys
 const listFunctionRegistriesOptionsSchema = z.object({
-  workspaceId: z.uuid({ message: "workspace-id must be a valid UUID" }).optional(),
+  workspaceId: uuidOption("workspaceId", "workspace-id").optional(),
   profile: z.string().optional(),
   order: z.enum(["asc", "desc"]).optional(),
   limit: z.coerce.number().int().nonnegative().optional(),
+  /** Stops the call, rejecting with the signal's reason. */
+  signal: signalOption(),
 });
 
 export type ListFunctionRegistriesOptions = z.input<typeof listFunctionRegistriesOptionsSchema>;
 
-async function loadOptions(deps: CliDeps, options: ListFunctionRegistriesOptions) {
+async function loadOptions(deps: CliDeps, options: ListFunctionRegistriesOptions, call: CallScope) {
   const validated = parseOptions(listFunctionRegistriesOptionsSchema, options);
 
   const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: validated.profile,
     workspaceId: validated.workspaceId,
+    call,
   });
 
   return {
@@ -58,33 +62,35 @@ export async function listFunctionRegistriesWith(
   deps: CliDeps,
   options: ListFunctionRegistriesOptions,
 ): Promise<FunctionRegistryInfo[]> {
-  const { client, workspaceId, order, limit } = await loadOptions(deps, options);
-  const pageDirection = toPageDirection(order);
+  return await withCallSignal(options.signal, async (call) => {
+    const { client, workspaceId, order, limit } = await loadOptions(deps, options, call);
+    const pageDirection = toPageDirection(order);
 
-  const registries = await fetchPaged(
-    async (pageToken, pageSize) => {
-      try {
-        const { functions, nextPageToken } = await client.listFunctionRegistries(
-          omitUndefined({
-            workspaceId,
-            pageToken,
-            pageSize,
-            sortBy: "updated_at",
-            pageDirection,
-          }),
-        );
-        return [functions, nextPageToken];
-      } catch (error) {
-        if (error instanceof ConnectError && error.code === Code.NotFound) {
-          return [[], ""];
+    const registries = await fetchPaged(
+      async (pageToken, pageSize) => {
+        try {
+          const { functions, nextPageToken } = await client.listFunctionRegistries(
+            omitUndefined({
+              workspaceId,
+              pageToken,
+              pageSize,
+              sortBy: "updated_at",
+              pageDirection,
+            }),
+          );
+          return [functions, nextPageToken];
+        } catch (error) {
+          if (error instanceof ConnectError && error.code === Code.NotFound) {
+            return [[], ""];
+          }
+          throw error;
         }
-        throw error;
-      }
-    },
-    { limit },
-  );
+      },
+      { limit },
+    );
 
-  return registries.map(functionRegistryInfo);
+    return registries.map(functionRegistryInfo);
+  });
 }
 
 export const listCommand = defineAppCommand({

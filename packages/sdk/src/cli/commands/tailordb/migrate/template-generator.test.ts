@@ -2,7 +2,8 @@ import * as fs from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
-import ts from "typescript";
+import { isCallExpression, isIdentifier } from "typescript/ast/is";
+import { API } from "typescript/sync";
 import { describe, expect, test, aroundEach } from "vitest";
 import {
   DECIMAL_MIGRATION_FILE_VERSION,
@@ -44,21 +45,24 @@ import type {
   SnapshotFieldConfig,
   SnapshotIndexConfig,
 } from "#/cli/tailordb/migrate/snapshot-types";
+import type { CallExpression, Node } from "typescript/ast";
 
 type FieldRename = Omit<FieldRenamedChange, "kind">;
 
 function replaceTodoCalls(source: string, replacement: string): string {
-  const ast = ts.createSourceFile("migrate.ts", source, ts.ScriptTarget.Latest, true);
-  const calls: ts.CallExpression[] = [];
-  const visit = (node: ts.Node) => {
+  using api = new API();
+  using retained = api.createSourceFile("migrate.ts", source);
+  const ast = retained.sourceFile;
+  const calls: CallExpression[] = [];
+  const visit = (node: Node) => {
     if (
-      ts.isCallExpression(node) &&
-      ts.isIdentifier(node.expression) &&
+      isCallExpression(node) &&
+      isIdentifier(node.expression) &&
       node.expression.text === "TODO"
     ) {
       calls.push(node);
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(ast);
   return calls
@@ -191,14 +195,17 @@ describe("template-generator", () => {
           User: {
             name: "User",
             pluralForm: "Users",
-            fields: { name: { type: "string", required: true } },
+            fields: { joinedOn: { type: "date", required: true } },
           },
         }),
-        temporal: true,
+        modes: { temporal: true },
       });
 
       const parsed = JSON.parse(await fs.readFile(result.diffFilePath, "utf-8"));
       expect(parsed.temporal).toBe(true);
+      expect(await fs.readFile(result.dbTypesFilePath, "utf-8")).toContain(
+        "joinedOn: TemporalDate;",
+      );
     });
 
     test("records decimal: true in diff.json and writes it as a format version older SDKs refuse", async () => {
@@ -213,7 +220,7 @@ describe("template-generator", () => {
             fields: { price: { type: "decimal", required: true } },
           },
         }),
-        decimal: true,
+        modes: { decimal: true },
       });
 
       const parsed = JSON.parse(await fs.readFile(result.diffFilePath, "utf-8"));
@@ -254,7 +261,7 @@ describe("template-generator", () => {
             fields: { name: { type: "string", required: true } },
           },
         }),
-        dateDefault: "temporal",
+        modes: { dateDefault: "temporal" },
       });
 
       const parsed = JSON.parse(await fs.readFile(result.diffFilePath, "utf-8"));
@@ -585,6 +592,41 @@ describe("template-generator", () => {
         );
       });
 
+      test("starts a cycle at the table whose foreign keys into it are optional, and copies a table outside it after its parents", () => {
+        const renamedPointing = (
+          previous: string,
+          name: string,
+          target: string,
+          required: boolean,
+        ) =>
+          ({
+            ...renamedTable(previous, name),
+            after: {
+              name,
+              pluralForm: `${name}s`,
+              fields: { parentId: { type: "uuid", required, foreignKeyType: target } },
+            },
+          }) as const;
+
+        const script = generateMigrationScript(
+          stepsDiff(
+            renamedPointing("Item", "Line", "Purchase", true),
+            renamedPointing("Customer", "Client", "Purchase", false),
+            renamedPointing("Order", "Purchase", "Client", true),
+          ),
+        );
+
+        expect(order(script)).toEqual([
+          "copyCustomerToClient",
+          "copyOrderToPurchase",
+          "copyItemToLine",
+        ]);
+        expect(countUnresolvedTodos(script, "migrate.ts")).toBe(1);
+        expect(script).toContain(
+          'void TODO("copy Client with the foreign key to Purchase set to null, then fill it in after the copy of Purchase");',
+        );
+      });
+
       test("keeps the listed order for tables that do not reference each other", () => {
         const script = generateMigrationScript(
           stepsDiff(renamedTable("User", "Person"), renamedTable("Team", "Group")),
@@ -608,6 +650,27 @@ describe("template-generator", () => {
 
       expect(order(script)).toEqual(["copyUserToPerson", "updateOrderOwnerId"]);
       expect(script).toContain('updateOrderOwnerId: { dependsOn: ["copyUserToPerson"]');
+    });
+
+    test("orders the rename of a field after the copy of a table that a nested field of it points to", () => {
+      const nested = (target: string): SnapshotFieldConfig => ({
+        type: "nested",
+        required: false,
+        fields: { ownerId: { type: "uuid", required: false, foreignKeyType: target } },
+      });
+      const script = generateMigrationScript(
+        stepsDiff(renamedTable("User", "Person"), {
+          kind: "field_renamed",
+          tableName: "Order",
+          previousFieldName: "info",
+          fieldName: "details",
+          before: nested("User"),
+          after: nested("Person"),
+        }),
+      );
+
+      expect(order(script)).toEqual(["copyUserToPerson", "renameOrderDetails"]);
+      expect(script).toContain('renameOrderDetails: { dependsOn: ["copyUserToPerson"]');
     });
 
     test.each<{ change: string; before: SnapshotFieldConfig; heading: string }>([
@@ -1027,8 +1090,7 @@ describe("template-generator", () => {
         previousSnapshot,
         undefined,
         [],
-        { temporal: false },
-        "temporal",
+        { temporal: false, dateDefault: "temporal" },
       );
       expect(JSON.parse(await fs.readFile(pinned.diffFilePath, "utf-8")).dateRepresentation).toBe(
         "temporal",

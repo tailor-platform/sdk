@@ -5,6 +5,7 @@ import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { loadConfigFile } from "#/cli/config/config-loader";
+import { errorToJson } from "#/cli/errors/error-json";
 import {
   parsedType,
   snapshotType,
@@ -20,6 +21,7 @@ import { platformLoginForTest, testAccessToken } from "#/cli/test-helpers/platfo
 import { prompt } from "#/cli/ui/prompt";
 import { syncCommand } from "./sync";
 import { migrationDbConfig } from "./test-helpers/migration-config";
+import { enumValueInUseError, requiredFieldNullValuesError } from "./test-helpers/platform-errors";
 
 const state = vi.hoisted(() => ({
   migrationsDir: "",
@@ -625,4 +627,34 @@ describe("tailordb migration sync", () => {
     expect(client.deleteTailorDBType).not.toHaveBeenCalled();
     expect(client.setMetadata).not.toHaveBeenCalled();
   });
+
+  test.each([
+    {
+      records: "records without a value",
+      rejection: requiredFieldNullValuesError,
+      code: "TAILORDB_REQUIRED_FIELD_HAS_NULL_VALUES",
+      remedy: /marks a field as required.*a migration script applied via `tailor deploy`/s,
+    },
+    {
+      records: "records holding a removed enum value",
+      rejection: enumValueInUseError,
+      code: "TAILORDB_ENUM_VALUE_IN_USE",
+      remedy:
+        /removes enum values that existing remote records still hold.*`tailor query --engine sql`/s,
+    },
+  ])(
+    "explains how to go on when $records reject the update",
+    async ({ rejection, code, remedy }) => {
+      client.updateTailorDBType.mockRejectedValue(rejection());
+
+      const result = await runCommand(syncCommand, ["1", "--yes"], { deps });
+
+      expect(result.success).toBe(false);
+      const { error } = errorToJson(result.error);
+      expect(error.code).toBe(code);
+      expect(error.suggestion).toMatch(remedy);
+      expect(error.suggestion).toContain("run the sync again");
+      expect(client.setMetadata).not.toHaveBeenCalled();
+    },
+  );
 });

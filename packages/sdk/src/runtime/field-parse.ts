@@ -33,7 +33,7 @@ export type FieldParseArgs = {
   invoker: TailorPrincipal | null;
 };
 
-export type FieldParseInternalArgs = {
+type FieldParseInternalArgs = {
   value: unknown;
   data: unknown;
   invoker: TailorPrincipal | null;

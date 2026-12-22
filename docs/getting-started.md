@@ -42,9 +42,7 @@ In `packages/sdk/`:
 | `pnpm docs:check`           | Verify CLI docs match commands, and the `tailor` skill's docs page list matches the docs |
 | `pnpm docs:update`          | Regenerate CLI docs and the `tailor` skill's docs page list                              |
 
-After `pnpm docs:update` changes the `tailor` skill, run `bash .github/scripts/sync-skills.sh` at the repository root to copy it to `skills/`.
-
-The native compiler check is `pnpm typecheck:rs`; `pnpm typecheck` uses stable TypeScript.
+In `packages/sdk/` and `example/`, `pnpm typecheck` uses `tsc` and `pnpm typecheck:rs` uses `tsrs`. CI runs both.
 
 ## Example App
 

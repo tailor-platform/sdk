@@ -21,13 +21,7 @@ import {
   confirmWorkspaceTakeover,
   type ConfirmMode,
 } from "./confirm";
-import {
-  type DeployAdapter,
-  type DeployInternalContext,
-  type DeployResult,
-  type DeployRunOptions,
-  runDeploy,
-} from "./deploy";
+import { type DeployAdapter, type DeployResult, type DeployRunOptions, runDeploy } from "./deploy";
 import { sourceApplicationName } from "./deployment-target";
 import { printDeploymentPlanTexts } from "./plan-report";
 import {
@@ -39,7 +33,11 @@ import type { CliDeps } from "#/cli/platform/deps";
 import type { PendingConfirmations } from "./pending-confirmations";
 import type { DeployProgressEvent, DeployWorkspaceSummary } from "./progress-events";
 import type { ReviewDeployPlan } from "./review";
-import type { TailorDBMigrationTestBaseline, TailorDBMigrationTestSnapshots } from "./types";
+import type {
+  MigrationTestPlanInputs,
+  TailorDBMigrationTestBaseline,
+  TailorDBMigrationTestSnapshots,
+} from "./types";
 import type { DeployWorkspacePrompts } from "./workspace";
 
 /** Options of `tailor deploy`: a run's options, and whether `--yes` accepts its confirmations. */
@@ -209,6 +207,8 @@ export function deployProgressPrinter(
       case "replicationDestinationReady":
         logger.success(`Replication destination "${event.name}" can write to ${event.dataset}.`);
         return;
+      case "abortReceived":
+        return;
       default:
         event satisfies never;
     }
@@ -360,10 +360,10 @@ export function deployFromCLI(
 async function deployMigrationTest(
   deps: CliDeps,
   options: DeployCLIOptions,
-  internalContext: DeployInternalContext,
+  migrationTest: MigrationTestPlanInputs,
 ) {
   const result = await runDeploy(deps, options, terminalAdapter(options), {
-    ...internalContext,
+    migrationTest,
     skipDeployedHooks: true,
   });
   printReclaimedWorkflowRuns(result);

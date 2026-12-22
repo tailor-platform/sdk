@@ -38,6 +38,10 @@ describe("studioThemeCss", () => {
     expect(block(".studio-page-heading")).not.toContain("flex-direction: column");
   });
 
+  test("a hidden button stays hidden", () => {
+    expect(block(".studio-button[hidden]")).toContain("display: none");
+  });
+
   test("defines the inspector parts every tab shares", () => {
     for (const selector of [
       ".studio-ident",

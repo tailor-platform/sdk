@@ -6,7 +6,7 @@ import { openBrowser } from "@tailor-platform/shared/open-browser";
 import { z } from "zod";
 import { recoveryContextArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
-import { CLIError, profileNotFoundError, toError } from "#/cli/errors/errors";
+import { CLIError, toError } from "#/cli/errors/errors";
 import { sendCallbackFailure, sendCallbackSuccess } from "#/cli/platform/callback-page";
 import {
   closeConnectionPool,
@@ -17,10 +17,10 @@ import {
   type PlatformClientConfig,
 } from "#/cli/platform/client";
 import {
-  platformConfigFromProfile,
   readPlatformConfig,
   registerTokenSecrets,
   removeLegacyUserAlias,
+  requireSelectedProfile,
   saveUserTokens,
   writePlatformConfig,
 } from "#/cli/platform/context";
@@ -311,13 +311,9 @@ export const loginCommand = defineAppCommand({
       let platformConfig: PlatformClientConfig | undefined;
       let profileUser: string | undefined;
       if ("profile" in args && args.profile) {
-        const pfConfig = await readPlatformConfig();
-        const profileEntry = pfConfig.profiles[args.profile];
-        if (!profileEntry) {
-          throw profileNotFoundError(args.profile);
-        }
-        platformConfig = platformConfigFromProfile(profileEntry);
-        profileUser = profileEntry.user;
+        const selected = requireSelectedProfile(await readPlatformConfig(), args.profile);
+        platformConfig = selected.platformConfig;
+        profileUser = selected.user ?? undefined;
       }
       const updateCurrentUser = shouldUpdateCurrentUser(args.profile, platformConfig);
       let loggedIn: LoggedInUser;

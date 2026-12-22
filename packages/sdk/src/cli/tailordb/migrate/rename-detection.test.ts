@@ -24,7 +24,11 @@ import {
 } from "./rename-detection";
 import { normalizeSchemaSnapshot } from "./snapshot";
 import { createMockMigrationDiff } from "./test-helpers/migration-diff";
-import type { SnapshotFieldConfig, TailorDBSnapshotType } from "./snapshot-types";
+import type {
+  SnapshotFieldConfig,
+  SnapshotIndexConfig,
+  TailorDBSnapshotType,
+} from "./snapshot-types";
 
 const stringField = (overrides: Partial<SnapshotFieldConfig> = {}): SnapshotFieldConfig => ({
   type: "string",
@@ -44,6 +48,12 @@ const snapshotType = (
   },
   ...overrides,
 });
+
+const referenceTo = (
+  target: string,
+  overrides: Partial<SnapshotFieldConfig> = {},
+): SnapshotFieldConfig =>
+  stringField({ type: "uuid", foreignKey: true, foreignKeyType: target, ...overrides });
 
 describe("isRenameCompatible", () => {
   test("accepts same type and array-ness", () => {
@@ -71,6 +81,24 @@ describe("isRenameCompatible", () => {
         stringField({ type: "uuid", foreignKey: true, foreignKeyType: "Company" }),
         stringField({ type: "uuid", foreignKey: true, foreignKeyType: "Team" }),
       ),
+    ).toBe(false);
+  });
+
+  test("accepts a foreign key target that follows a table rename", () => {
+    const renamedTables = new Map([["Company", new Set(["Organization"])]]);
+    const nested = (target: string): SnapshotFieldConfig =>
+      stringField({ type: "nested", fields: { ownerId: referenceTo(target) } });
+
+    expect(
+      isRenameCompatible(referenceTo("Company"), referenceTo("Organization"), renamedTables),
+    ).toBe(true);
+    expect(isRenameCompatible(nested("Company"), nested("Organization"), renamedTables)).toBe(true);
+    expect(isRenameCompatible(referenceTo("Company"), referenceTo("Organization"))).toBe(false);
+    expect(isRenameCompatible(referenceTo("Company"), referenceTo("Team"), renamedTables)).toBe(
+      false,
+    );
+    expect(
+      isRenameCompatible(referenceTo("Team"), referenceTo("Organization"), renamedTables),
     ).toBe(false);
   });
 
@@ -125,6 +153,26 @@ describe("isRenameCompatible", () => {
     ).toBe(true);
   });
 
+  test("rejects nested renames whose member decimal scale differs", () => {
+    const money = (scale: number): SnapshotFieldConfig =>
+      stringField({
+        type: "nested",
+        fields: { amount: stringField({ type: "decimal", scale }) },
+      });
+    const wrapped = (scale: number): SnapshotFieldConfig =>
+      stringField({ type: "nested", fields: { price: money(scale) } });
+
+    expect(isRenameCompatible(money(6), money(2))).toBe(false);
+    expect(isRenameCompatible(wrapped(6), wrapped(2))).toBe(false);
+    expect(isRenameCompatible(money(6), money(6))).toBe(true);
+    expect(
+      isRenameCompatible(
+        stringField({ type: "decimal", scale: 6 }),
+        stringField({ type: "decimal", scale: 2 }),
+      ),
+    ).toBe(true);
+  });
+
   test("rejects enum renames that remove values", () => {
     const before = stringField({
       type: "enum",
@@ -159,7 +207,34 @@ describe("assertValidFieldRenames", () => {
         snapshot({ displayName: nested({ replacement: stringField() }) }),
         [{ tableName: "User", previousFieldName: "fullName", fieldName: "displayName" }],
       ),
-    ).toThrow("nested member names, requiredness, and types must match recursively");
+    ).toThrow("nested member names, requiredness, decimal scale, and types must match recursively");
+  });
+
+  test("accepts a foreign key field renamed together with the table it points to", () => {
+    const tables = (owner: string, fields: Record<string, SnapshotFieldConfig>) =>
+      normalizeSchemaSnapshot({
+        version: 1,
+        namespace: "tailordb",
+        createdAt: new Date().toISOString(),
+        tables: {
+          [owner]: snapshotType(owner),
+          Order: { name: "Order", pluralForm: "Orders", fields },
+        },
+      });
+    const previous = tables("User", { userId: referenceTo("User") });
+    const current = tables("Person", { personId: referenceTo("Person") });
+    const fieldRenames = [
+      { tableName: "Order", previousFieldName: "userId", fieldName: "personId" },
+    ];
+
+    expect(() =>
+      assertValidFieldRenames(previous, current, fieldRenames, [
+        { previousTableName: "User", tableName: "Person" },
+      ]),
+    ).not.toThrow();
+    expect(() => assertValidFieldRenames(previous, current, fieldRenames)).toThrow(
+      "not rename-compatible",
+    );
   });
 });
 
@@ -236,6 +311,77 @@ describe("findRenameCandidates", () => {
     });
 
     expect(findRenameCandidates(diff)).toHaveLength(0);
+  });
+
+  test("pairs a foreign key field renamed together with the table it points to", () => {
+    const fieldChanges = [
+      {
+        kind: "field_removed",
+        tableName: "Order",
+        fieldName: "userId",
+        before: referenceTo("User"),
+      },
+      {
+        kind: "field_added",
+        tableName: "Order",
+        fieldName: "personId",
+        after: referenceTo("Person"),
+      },
+    ] as const;
+    const removedNames = (
+      diff: ReturnType<typeof createMockMigrationDiff>,
+      settled?: Parameters<typeof findRenameCandidates>[1],
+    ) => findRenameCandidates(diff, settled).map((candidate) => candidate.removed.fieldName);
+    const tableRemovedAndAdded = () =>
+      createMockMigrationDiff({
+        changes: [
+          { kind: "table_removed", tableName: "User", before: snapshotType("User") },
+          { kind: "table_added", tableName: "Person", after: snapshotType("Person") },
+          ...fieldChanges,
+        ],
+      });
+
+    expect(
+      removedNames(
+        createMockMigrationDiff({
+          changes: [
+            {
+              kind: "table_renamed",
+              tableName: "Person",
+              previousTableName: "User",
+              before: snapshotType("User"),
+              after: snapshotType("Person"),
+            },
+            ...fieldChanges,
+          ],
+        }),
+      ),
+    ).toEqual(["userId"]);
+    expect(removedNames(tableRemovedAndAdded())).toEqual(["userId"]);
+    expect(
+      removedNames(tableRemovedAndAdded(), {
+        typeRenames: [{ previousTableName: "User", tableName: "Person" }],
+        typeDrops: [],
+      }),
+    ).toEqual(["userId"]);
+    expect(
+      removedNames(tableRemovedAndAdded(), { typeRenames: [], typeDrops: [{ tableName: "User" }] }),
+    ).toEqual([]);
+    expect(
+      removedNames(
+        createMockMigrationDiff({
+          changes: [
+            { kind: "table_removed", tableName: "User", before: snapshotType("User") },
+            {
+              kind: "table_added",
+              tableName: "Person",
+              after: snapshotType("Person", { fields: { id: { type: "uuid", required: true } } }),
+            },
+            ...fieldChanges,
+          ],
+        }),
+      ),
+    ).toEqual([]);
   });
 
   test("lists multiple compatible added fields for one removed field", () => {
@@ -417,6 +563,36 @@ describe("isTypeRenameCompatible", () => {
     expect(isTypeRenameCompatible(withSelfFk("User", "Team"), withSelfFk("Person", "Person"))).toBe(
       false,
     );
+  });
+
+  test("accepts a foreign key to another renamed table retargeted at its new name", () => {
+    const order = (name: string, target: string, nestedTarget = target) =>
+      snapshotType(name, {
+        fields: {
+          id: { type: "uuid", required: true },
+          customerId: referenceTo(target, { required: true }),
+          info: stringField({ type: "nested", fields: { customerId: referenceTo(nestedTarget) } }),
+        },
+      });
+    const renamedTables = new Map([["Customer", new Set(["Client"])]]);
+
+    expect(
+      isTypeRenameCompatible(
+        order("Order", "Customer"),
+        order("Purchase", "Client"),
+        renamedTables,
+      ),
+    ).toBe(true);
+    expect(isTypeRenameCompatible(order("Order", "Customer"), order("Purchase", "Client"))).toBe(
+      false,
+    );
+    expect(
+      isTypeRenameCompatible(
+        order("Order", "Customer"),
+        order("Purchase", "Client", "Team"),
+        renamedTables,
+      ),
+    ).toBe(false);
   });
 
   test("rejects differing field sets or field shapes", () => {
@@ -644,6 +820,32 @@ describe("isTypeRenameCompatible", () => {
     ).toBe(true);
   });
 
+  test("accepts indexes that differ only in field order or an explicit unique: false", () => {
+    const withIndex = (name: string, index: SnapshotIndexConfig) =>
+      snapshotType(name, { indexes: { byName: index } });
+    const before = withIndex("User", { fields: ["id", "name"] });
+
+    expect(isTypeRenameCompatible(before, withIndex("Person", { fields: ["name", "id"] }))).toBe(
+      true,
+    );
+    expect(
+      isTypeRenameCompatible(
+        before,
+        withIndex("Person", { fields: ["id", "name"], unique: false }),
+      ),
+    ).toBe(true);
+    expect(isTypeRenameCompatible(before, withIndex("Person", { fields: ["name"] }))).toBe(false);
+    expect(
+      isTypeRenameCompatible(before, withIndex("Person", { fields: ["id", "name"], unique: true })),
+    ).toBe(false);
+    expect(
+      isTypeRenameCompatible(
+        before,
+        snapshotType("Person", { indexes: { byId: { fields: ["id", "name"] } } }),
+      ),
+    ).toBe(false);
+  });
+
   test("rejects differing decimal scales", () => {
     const withScale = (name: string, scale?: number) =>
       snapshotType(name, {
@@ -733,6 +935,206 @@ describe("findTypeRenameCandidates", () => {
   });
 });
 
+describe("findTypeRenameCandidates for tables that reference each other", () => {
+  const withReference = (name: string, field: string, target: string) =>
+    snapshotType(name, {
+      fields: { id: { type: "uuid", required: true }, [field]: referenceTo(target) },
+    });
+  const pairs = (
+    diff: ReturnType<typeof createMockMigrationDiff>,
+    settled?: Parameters<typeof findTypeRenameCandidates>[1],
+  ) =>
+    findTypeRenameCandidates(diff, settled).map((candidate) => [
+      candidate.removed.tableName,
+      candidate.added.map((a) => a.tableName),
+    ]);
+  const bothRemovedAndAdded = () =>
+    createMockMigrationDiff({
+      changes: [
+        { kind: "table_removed", tableName: "Customer", before: snapshotType("Customer") },
+        {
+          kind: "table_removed",
+          tableName: "Order",
+          before: withReference("Order", "customerId", "Customer"),
+        },
+        { kind: "table_added", tableName: "Client", after: snapshotType("Client") },
+        {
+          kind: "table_added",
+          tableName: "Purchase",
+          after: withReference("Purchase", "customerId", "Client"),
+        },
+      ],
+    });
+
+  test("pairs a removed table whose foreign key points at another rename candidate", () => {
+    expect(pairs(bothRemovedAndAdded())).toEqual([
+      ["Customer", ["Client"]],
+      ["Order", ["Purchase"]],
+    ]);
+  });
+
+  test("pairs it once the rename of the table it points at is settled, and not once its removal is", () => {
+    expect(
+      pairs(bothRemovedAndAdded(), {
+        typeRenames: [{ previousTableName: "Customer", tableName: "Client" }],
+        typeDrops: [],
+      }),
+    ).toEqual([["Order", ["Purchase"]]]);
+    expect(
+      pairs(bothRemovedAndAdded(), { typeRenames: [], typeDrops: [{ tableName: "Customer" }] }),
+    ).toEqual([]);
+  });
+
+  test("pairs a removed table whose foreign key points at a table the diff records as renamed", () => {
+    const diff = createMockMigrationDiff({
+      changes: [
+        {
+          kind: "table_renamed",
+          tableName: "Client",
+          previousTableName: "Customer",
+          before: snapshotType("Customer"),
+          after: snapshotType("Client"),
+        },
+        {
+          kind: "table_removed",
+          tableName: "Order",
+          before: withReference("Order", "customerId", "Customer"),
+        },
+        {
+          kind: "table_added",
+          tableName: "Purchase",
+          after: withReference("Purchase", "customerId", "Client"),
+        },
+      ],
+    });
+
+    expect(pairs(diff)).toEqual([["Order", ["Purchase"]]]);
+  });
+
+  test("pairs no removed table of a cycle whose foreign keys are all required", () => {
+    const required = (name: string, field: string, target: string) =>
+      snapshotType(name, {
+        fields: {
+          id: { type: "uuid", required: true },
+          [field]: referenceTo(target, { required: true }),
+        },
+      });
+    const diff = createMockMigrationDiff({
+      changes: [
+        {
+          kind: "table_removed",
+          tableName: "Customer",
+          before: required("Customer", "lastOrderId", "Order"),
+        },
+        {
+          kind: "table_removed",
+          tableName: "Order",
+          before: required("Order", "customerId", "Customer"),
+        },
+        {
+          kind: "table_added",
+          tableName: "Client",
+          after: required("Client", "lastOrderId", "Purchase"),
+        },
+        {
+          kind: "table_added",
+          tableName: "Purchase",
+          after: required("Purchase", "customerId", "Client"),
+        },
+      ],
+    });
+
+    expect(pairs(diff)).toEqual([]);
+  });
+
+  test("pairs two removed tables that point at each other", () => {
+    const diff = createMockMigrationDiff({
+      changes: [
+        {
+          kind: "table_removed",
+          tableName: "Customer",
+          before: withReference("Customer", "lastOrderId", "Order"),
+        },
+        {
+          kind: "table_removed",
+          tableName: "Order",
+          before: withReference("Order", "customerId", "Customer"),
+        },
+        {
+          kind: "table_added",
+          tableName: "Client",
+          after: withReference("Client", "lastOrderId", "Purchase"),
+        },
+        {
+          kind: "table_added",
+          tableName: "Purchase",
+          after: withReference("Purchase", "customerId", "Client"),
+        },
+      ],
+    });
+
+    expect(pairs(diff)).toEqual([
+      ["Customer", ["Client"]],
+      ["Order", ["Purchase"]],
+    ]);
+  });
+
+  test("does not pair tables whose references would need one removed table renamed to two", () => {
+    const twoReferences = (name: string, first: string, second: string) =>
+      snapshotType(name, {
+        fields: {
+          id: { type: "uuid", required: true },
+          customerId: referenceTo(first),
+          billingId: referenceTo(second),
+        },
+      });
+    const diff = createMockMigrationDiff({
+      changes: [
+        { kind: "table_removed", tableName: "Customer", before: snapshotType("Customer") },
+        {
+          kind: "table_removed",
+          tableName: "Order",
+          before: twoReferences("Order", "Customer", "Customer"),
+        },
+        { kind: "table_added", tableName: "Client", after: snapshotType("Client") },
+        { kind: "table_added", tableName: "Account", after: snapshotType("Account") },
+        {
+          kind: "table_added",
+          tableName: "Purchase",
+          after: twoReferences("Purchase", "Client", "Account"),
+        },
+      ],
+    });
+
+    expect(pairs(diff)).toEqual([["Customer", ["Client", "Account"]]]);
+  });
+
+  test("does not pair a removed table whose foreign key target has no rename candidate", () => {
+    const diff = createMockMigrationDiff({
+      changes: [
+        { kind: "table_removed", tableName: "Customer", before: snapshotType("Customer") },
+        {
+          kind: "table_removed",
+          tableName: "Order",
+          before: withReference("Order", "customerId", "Customer"),
+        },
+        {
+          kind: "table_added",
+          tableName: "Client",
+          after: snapshotType("Client", { fields: { id: { type: "uuid", required: true } } }),
+        },
+        {
+          kind: "table_added",
+          tableName: "Purchase",
+          after: withReference("Purchase", "customerId", "Client"),
+        },
+      ],
+    });
+
+    expect(pairs(diff)).toEqual([]);
+  });
+});
+
 describe("typeRenameSpecApplies", () => {
   const snapshot = (tables: Record<string, TailorDBSnapshotType>) => ({
     version: 1,
@@ -815,6 +1217,53 @@ describe("assertValidTypeRenames", () => {
         { previousTableName: "User", tableName: "Person" },
       ]),
     ).toThrow('table "Person" does not exist in the current schema');
+  });
+
+  test("accepts two renamed tables where one references the other", () => {
+    const order = (name: string, target: string) =>
+      snapshotType(name, {
+        fields: { id: { type: "uuid", required: true }, customerId: referenceTo(target) },
+      });
+    const previous = normalized({
+      Customer: snapshotType("Customer"),
+      Order: order("Order", "Customer"),
+    });
+    const current = normalized({
+      Client: snapshotType("Client"),
+      Purchase: order("Purchase", "Client"),
+    });
+    const parent = { previousTableName: "Customer", tableName: "Client" };
+    const child = { previousTableName: "Order", tableName: "Purchase" };
+
+    expect(() => assertValidTypeRenames(previous, current, [child, parent])).not.toThrow();
+    expect(() => assertValidTypeRenames(previous, current, [child])).toThrow(
+      "Cannot rename Order:Purchase: the tables are not rename-compatible",
+    );
+  });
+
+  test("rejects two renamed tables whose foreign keys to each other are all required", () => {
+    const required = (name: string, field: string, target: string) =>
+      snapshotType(name, {
+        fields: {
+          id: { type: "uuid", required: true },
+          [field]: referenceTo(target, { required: true }),
+        },
+      });
+    const previous = normalized({
+      Customer: required("Customer", "lastOrderId", "Order"),
+      Order: required("Order", "customerId", "Customer"),
+    });
+    const current = normalized({
+      Client: required("Client", "lastOrderId", "Purchase"),
+      Purchase: required("Purchase", "customerId", "Client"),
+    });
+
+    expect(() =>
+      assertValidTypeRenames(previous, current, [
+        { previousTableName: "Customer", tableName: "Client" },
+        { previousTableName: "Order", tableName: "Purchase" },
+      ]),
+    ).toThrow("require each other");
   });
 
   test("explains shape incompatibility", () => {

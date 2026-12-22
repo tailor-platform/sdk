@@ -1,5 +1,6 @@
 import path from "node:path";
-import ts from "typescript";
+import { createFileSystemLayer } from "typescript/fs";
+import { API, flattenDiagnosticMessage, ScriptTarget } from "typescript/sync";
 import { expect, test } from "vitest";
 import { generateUnifiedFileUtils } from "#/plugin/builtin/file-utils/generate-file-utils";
 import { consumerCompilerOptions } from "#/utils/test-helpers/type-check";
@@ -46,46 +47,34 @@ uploadFile("Doc", "missing", "id", bytes);
   const generated = generateUnifiedFileUtils([
     { namespace: "ns", types: [{ name: "Doc", fileFields: ["blob"] }] },
   ]).replaceAll("@tailor-platform/sdk/runtime/file", "./file");
-  const files = new Map([
-    [consumerPath, source],
-    [generatedPath, generated],
-  ]);
-  const options: ts.CompilerOptions = {
-    ...consumerCompilerOptions,
-    target: ts.ScriptTarget.ESNext,
-    types: [],
-  };
-  const host: ts.LanguageServiceHost = {
-    getScriptFileNames: () => [...files.keys()],
-    getScriptVersion: () => "0",
-    getScriptSnapshot: (name) => {
-      const text = files.get(name) ?? ts.sys.readFile(name);
-      return text === undefined ? undefined : ts.ScriptSnapshot.fromString(text);
-    },
-    getCurrentDirectory: () => import.meta.dirname,
-    getCompilationSettings: () => options,
-    getDefaultLibFileName: ts.getDefaultLibFilePath,
-    fileExists: (name) => files.has(name) || ts.sys.fileExists(name),
-    readFile: (name) => files.get(name) ?? ts.sys.readFile(name),
-  };
-  const service = ts.createLanguageService(host);
+  const api = new API();
   try {
-    for (const name of [...files.keys(), path.join(import.meta.dirname, "file.ts")]) {
-      const errors = service.getSemanticDiagnostics(name);
-      expect(
-        errors.map((error) => ts.flattenDiagnosticMessageText(error.messageText, "\n")),
-      ).toEqual([]);
+    using snapshot = api.createSnapshot({
+      createPrograms: [
+        {
+          rootFiles: [consumerPath, generatedPath],
+          compilerOptions: { ...consumerCompilerOptions, target: ScriptTarget.ESNext, types: [] },
+        },
+      ],
+      fileSystem: createFileSystemLayer([
+        [consumerPath, source],
+        [generatedPath, generated],
+      ]),
+    });
+    const [program] = snapshot.operation.createdPrograms;
+    for (const name of [consumerPath, generatedPath, path.join(import.meta.dirname, "file.ts")]) {
+      const errors = program.getSemanticDiagnostics(name);
+      expect(errors.map((error) => flattenDiagnosticMessage(error, "\n"))).toEqual([]);
     }
-    const sourceFile = service.getProgram()!.getSourceFile(consumerPath)!;
-    const deprecatedLines = service
+    const deprecatedLines = program
       .getSuggestionDiagnostics(consumerPath)
       .filter((diagnostic) => diagnostic.reportsDeprecated)
-      .map((diagnostic) => sourceFile.getLineAndCharacterOfPosition(diagnostic.start).line);
+      .map((diagnostic) => diagnostic.startPosition!.line);
     const expectedLines = source
       .split("\n")
       .flatMap((line, index) => (line.endsWith("// deprecated") ? [index] : []));
     expect(deprecatedLines).toEqual(expectedLines);
   } finally {
-    service.dispose();
+    api.close();
   }
 }, 15_000);

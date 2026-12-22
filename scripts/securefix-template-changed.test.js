@@ -295,9 +295,4 @@ describe("securefix: template change reaches the changeset decision", () => {
       "TEMPLATE_CHANGED: ${{ steps.template.outputs.changed }}",
     );
   });
-
-  test("the skip-changeset label is not added for a template change", () => {
-    const line = workflowLines().find((l) => l.startsWith("      skip-changeset:"));
-    expect(line).toContain("steps.template.outputs.changed != 'true'");
-  });
 });

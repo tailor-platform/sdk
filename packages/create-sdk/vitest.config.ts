@@ -10,7 +10,6 @@ export default defineConfig({
         },
       },
     ],
-    environment: "node",
     watch: false,
   },
 });

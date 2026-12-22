@@ -114,14 +114,6 @@ pnpm test:mutation --since origin/main $(git diff --name-only --relative --diff-
 
 In `packages/sdk`, Vitest type-checks only `*.test-d.ts`, yet reports `Type Errors  no errors` on every run. A type assertion (`assertType`, `expectTypeOf`, `@ts-expect-error`) in a `*.test.ts` fails only under `pnpm typecheck`.
 
-`toMatchTypeOf` is **deprecated**. Use one of:
-
-- `toEqualTypeOf` — Exact type match
-- `toMatchObjectType` — Structural match
-- `toExtend` — Subtype check
-
-This is enforced by oxlint's local plugin (see `packages/sdk/oxlint-plugins/index.js` and `.oxlintrc.json`).
-
 ### Operator Client Mocks
 
 Build an `OperatorClient` mock with `mockOperatorClient()` from `packages/sdk/src/cli/test-helpers/operator-client.ts`, giving each method its response or an implementation, so `tsc` checks them against the RPC (unknown fields only in a response given directly). A streaming method takes only an implementation, such as an async generator function, which starts a new stream on each call. `tsc` also rejects a `vi.fn` spy given as a method, whose response would go unchecked. To mock more methods on a client, such as a test's overrides on top of a helper's defaults, use `withOperatorClientMocks(client, methods)`, which returns a copy that keeps the spy types a spread loses. In `*.test.ts` files and files under `test-helpers/`, oxlint's `local/typed-operator-client-mock` rejects a cast to the client type or to a type naming it (such as `loadOperatorWorkspaceContext`'s result), and an `as never` or `as any` handed to a mocked client loader (`vi.mocked(initOperatorClient)` or a fake deps member such as `deps.initOperatorClient`) or given as `fakeCliDeps()`'s `client`, including when the client type or the loader is imported under an alias or through a namespace. On a mocked client method and in the methods given to `mockOperatorClient()` or `withOperatorClientMocks()`, it also rejects an `as never` or `as any` response and an annotated request parameter, which `tsc` would leave unchecked. It has no type information, so it misses a client passed `as never` to a function under test or cast through a local type alias; build that client with `mockOperatorClient({})` too. For the same reason, it takes any type indexed with `["client"]`, such as an options type's `["client"]`, for the client, even when that field holds something else, and checks a method mock only when the method's receiver is named `client` or ends in `Client`.
@@ -173,6 +165,10 @@ To point `os.tmpdir()` at an existing directory, call `stubOsTempDir(dir)` from 
 
 oxlint's `local/no-direct-mkdtemp` (run by `pnpm lint:vitest`) rejects every `mkdtemp`, `mkdtempSync`, and `mkdtempDisposable(Sync)` call, whatever the parent. Under `packages/`, it checks `*.test.ts` files, `test-helpers/` and `test-helpers.ts` files, `vitest.setup.ts` and `vitest.global-setup.ts`, and `packages/sdk/e2e/`; it also checks the Vitest tests under `scripts/`. It misses a directory created with `mkdirSync`, such as a fixed-name scratch directory, and calls through a renamed import or a computed member. `create-sdk` templates are not checked, since a generated project cannot import the helpers. The `node --test` scripts under `.github/scripts/` keep their own `mkdtemp` calls: `tempDirForTest` needs Vitest, and most of the workflows that run them check out the repository without installing dependencies.
 
+### Child Processes
+
+A test that has a child process write its pid to a file reads it with `waitForPidFile(file)`, and checks whether the process runs with `isProcessRunning(pid)`, both from `@tailor-platform/shared/test-helpers/child-process`. The file exists before the child writes the pid into it, so `waitForPidFile` waits for the pid itself.
+
 ### Stored Logins and Keyring
 
 `packages/sdk/vitest.setup.ts` points `XDG_CONFIG_HOME` at a temporary directory for each test file and replaces `@napi-rs/keyring` with the in-memory fake in `packages/sdk/src/cli/test-helpers/fake-keyring.ts`, emptied before each test, so no unit test reads or writes the developer's stored logins or OS keyring. A test that reads or writes the platform config takes a directory of its own from `tempPlatformConfigDirForTest()` (`packages/sdk/src/cli/test-helpers/platform-config-dir.ts`). Call it before anything writes the config: in the `aroundEach` that seeds the config when a suite seeds there, since `aroundEach` runs before `beforeEach`. Seed or inspect keyring tokens through `fakeKeyringPasswords`; mock `@napi-rs/keyring` in a file only to test keyring behavior the fake lacks, such as a failing call, since a `vi.mock` moves the file into the isolated `unit` project.
@@ -189,7 +185,7 @@ pnpm docs:check
 pnpm docs:update
 ```
 
-The same commands check and regenerate the docs page list in `packages/sdk/agent-skills/tailor/SKILL.md`, which is built from each page's frontmatter `description`. After `pnpm docs:update` changes it, run `bash .github/scripts/sync-skills.sh` at the repository root to copy it to `skills/`.
+The same commands check and regenerate the docs page list in `packages/sdk/agent-skills/tailor/SKILL.md`, which is built from each page's frontmatter `description`.
 
 `packages/sdk/src/cli/command-mentions.test.ts` fails when a message, doc, README, or script in `packages/` names a `tailor` command that neither the CLI nor its plugins define. After renaming or removing a command, update the places it lists.
 

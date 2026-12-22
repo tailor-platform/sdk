@@ -1,22 +1,12 @@
-.eslintcache
-
-
 # Performance measurement results
 runtime-perf.json
 runtime-perf-summary.json
-bundle-size.json
 attest-metrics.json
 attest-changes.md
 .attest/
 
 # Mutation testing report
 .mootant/
-
-# Integration test fixtures output
-src/cli/deploy/__test_fixtures__/dist/
-src/cli/deploy/__test_fixtures__/generated/
-src/cli/deploy/__test_fixtures__/generators-compat-out/
-src/cli/deploy/__test_fixtures__/plugins-compat-out/
 
 # Test output
 src/**/__test_*__/

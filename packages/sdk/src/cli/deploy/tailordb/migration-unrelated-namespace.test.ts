@@ -7,7 +7,10 @@
  */
 
 import { describe, test, expect, vi, beforeEach } from "vitest";
-import { requiredFieldNullValuesError } from "#/cli/commands/tailordb/migrate/test-helpers/platform-errors";
+import {
+  enumValueInUseError,
+  requiredFieldNullValuesError,
+} from "#/cli/commands/tailordb/migrate/test-helpers/platform-errors";
 import { errorToJson } from "#/cli/errors/error-json";
 import * as migrationModule from "./migration";
 import {
@@ -116,27 +119,48 @@ describe("migration flow: namespaces without pending migrations", () => {
     expect(deletedTypes).toContain("analytics-ns/Legacy");
   });
 
-  test.each([
-    ["alongside another namespace's migration", () => [mkPendingMigration()]],
-    ["when no migration is pending", () => []],
-  ])(
-    "says how to proceed when records without a value refuse a table update %s",
-    async (_case, pendingMigrations) => {
+  const refusals = [
+    {
+      records: "records without a value",
+      rejection: requiredFieldNullValuesError,
+      code: "TAILORDB_REQUIRED_FIELD_HAS_NULL_VALUES",
+      remedy: "Fill in those records first",
+    },
+    {
+      records: "records holding a removed enum value",
+      rejection: enumValueInUseError,
+      code: "TAILORDB_ENUM_VALUE_IN_USE",
+      remedy: "Change those records to a value the field keeps first",
+    },
+  ];
+  test.each(
+    refusals.flatMap((refusal) => [
+      {
+        ...refusal,
+        when: "alongside another namespace's migration",
+        pending: () => [mkPendingMigration()],
+      },
+      { ...refusal, when: "when no migration is pending", pending: () => [] },
+    ]),
+  )(
+    "says how to proceed when $records refuse a table update $when",
+    async ({ rejection, code, remedy, pending }) => {
       const client = checkpoint.createMockClient();
-      vi.mocked(client.updateTailorDBType).mockRejectedValue(requiredFieldNullValuesError());
+      vi.mocked(client.updateTailorDBType).mockRejectedValue(rejection());
       const planResult = createMockPlanResult();
-      planResult.context.pendingMigrations = checkpoint.mockPending(pendingMigrations());
+      planResult.context.pendingMigrations = checkpoint.mockPending(pending());
 
       const error = await applyTailorDB(client, planResult, "create-update").catch(
         (failure: unknown) => failure,
       );
 
       expect(errorToJson(error).error).toMatchObject({
-        code: "TAILORDB_REQUIRED_FIELD_HAS_NULL_VALUES",
+        code,
         suggestion: expect.stringMatching(
           /`tailor query`, then deploy again\..*`migration` configured.*`tailor tailordb migration generate --config=\S*\/test\/tailor\.config\.ts`/s,
         ),
       });
+      expect(errorToJson(error).error.suggestion).toContain(remedy);
     },
   );
 

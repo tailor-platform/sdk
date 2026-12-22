@@ -25,10 +25,10 @@ export const PluginConfigSchema = z
     ...hookFields,
   })
   .refine((p) => !hasDefinitionTimeHooks(p) || !!p.importPath, {
-    message: `importPath is required when plugin has definition-time hooks (${DEFINITION_TIME_HOOK_KEYS.join("/")})`,
+    error: `importPath is required when plugin has definition-time hooks (${DEFINITION_TIME_HOOK_KEYS.join("/")})`,
   })
   .refine((p) => !definesBothTailorDBNamespaceHooks(p), {
-    message: BOTH_TAILORDB_NAMESPACE_HOOKS_MESSAGE,
+    error: BOTH_TAILORDB_NAMESPACE_HOOKS_MESSAGE,
     path: ["onNamespaceLoaded"],
   })
   .transform(

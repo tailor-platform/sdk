@@ -48,13 +48,14 @@ body,
   font-family: var(--studio-font-sans);
   font-size: 14px;
 }
-/* Studio's type labels carry no data-studio-part hook yet, so they are matched by the 10px class. */
 .lines-db-studio [data-studio-part="row-count"],
-.lines-db-studio [data-studio-part="data-grid"] .text-\[10px\],
-.lines-db-studio [data-studio-part="row-form"] .text-\[10px\] {
+.lines-db-studio [data-studio-part="badge"],
+.lines-db-studio [data-studio-part="column-type"],
+.lines-db-studio [data-studio-part="field-type"] {
   font-size: 12px;
 }
-.lines-db-studio span.text-\[10px\].uppercase {
+.lines-db-studio [data-studio-part="column-type"],
+.lines-db-studio [data-studio-part="field-type"] {
   margin-left: 6px;
   padding: 0 6px;
   border: 1px solid var(--border);
@@ -148,6 +149,41 @@ body,
 .seed-dataset select {
   max-width: 180px;
   background-color: var(--card);
+  padding-inline: 10px 8px;
+}
+@supports (appearance: base-select) {
+  .seed-dataset select,
+  .seed-dataset select::picker(select) {
+    appearance: base-select;
+  }
+  .seed-dataset select {
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    cursor: pointer;
+  }
+  .seed-dataset select::picker-icon {
+    color: var(--muted-foreground);
+  }
+  .seed-dataset select::picker(select) {
+    margin-block: 4px;
+    padding: 4px;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    background: var(--popover);
+    color: var(--foreground);
+  }
+  .seed-dataset option {
+    padding: 6px 10px;
+    border-radius: 5px;
+    cursor: pointer;
+  }
+  .seed-dataset option:hover,
+  .seed-dataset option:focus-visible {
+    background: var(--accent);
+    outline: none;
+  }
 }
 .seed-toolbar input,
 .seed-toolbar button,
@@ -245,4 +281,70 @@ body,
     padding-inline: 12px;
     font-size: 12px;
   }
+}
+
+.seed-header-actions .icon-button {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  flex: none;
+}
+.seed-header-actions .icon-button svg {
+  width: 16px;
+  height: 16px;
+}
+.seed-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-inline-start: auto;
+  min-width: 0;
+}
+
+.seed-apply-target {
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.seed-apply-dialog {
+  width: min(560px, calc(100vw - 32px));
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--popover);
+  color: var(--foreground);
+}
+
+.seed-apply-dialog::backdrop {
+  background: color-mix(in oklab, var(--foreground) 40%, transparent);
+}
+
+.seed-apply-dialog h2 {
+  margin: 0 0 8px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.seed-apply-dialog p {
+  margin: 0 0 8px;
+}
+
+.seed-apply-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.seed-apply-output {
+  max-height: 320px;
+  margin: 8px 0 0;
+  padding: 8px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  font-size: 12px;
+  white-space: pre-wrap;
 }

@@ -52,11 +52,8 @@ tailor.d.ts
 !.claude/skills/tailor
 !.claude/skills/e2e-test
 !.claude/skills/studio-feature
-/.agents/skills/e2e-setup/ids.local.env
 AGENTS.local.md
 CLAUDE.local.md
-
-.claude/tmp/
 
 # llm-challenge artifacts
 llm-challenge/results/

@@ -40,8 +40,7 @@ Read `.agents/skills/e2e-test/ids.local.env` first. It is gitignored and may con
 - `TAILOR_PLATFORM_ORGANIZATION_ID` for `packages/sdk/e2e`
 - `TAILOR_PLATFORM_FOLDER_ID` for `packages/sdk/e2e`
 
-If the file is missing but `.agents/skills/e2e-setup/ids.local.env` exists, move that legacy file to
-the new location and set mode `0600`. Never store tokens, client IDs, or client secrets in this file.
+Never store tokens, client IDs, or client secrets in this file.
 A valid `TAILOR_PLATFORM_PROFILE` can supply the example workspace without this file.
 
 Never source the file. Run commands through the loader, which accepts only the three UUID fields and

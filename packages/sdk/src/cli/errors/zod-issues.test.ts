@@ -78,7 +78,7 @@ describe("flattenZodIssues", () => {
 
   test("keeps a union's own message when no branch got further", () => {
     const schema = z.union([z.literal(false), z.literal("deploy")], {
-      message: "must be false or deploy",
+      error: "must be false or deploy",
     });
 
     expect(issuesOf(schema, "yes")).toEqual([{ path: [], message: "must be false or deploy" }]);

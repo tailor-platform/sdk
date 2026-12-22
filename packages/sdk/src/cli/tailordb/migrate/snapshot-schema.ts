@@ -66,7 +66,7 @@ function snapshotRecordSchema<T>(valueSchema: z.ZodType<T>): z.ZodType<Record<st
   return z
     .custom<Record<string, unknown>>(
       (value) => typeof value === "object" && value !== null && !Array.isArray(value),
-      { message: "Expected record" },
+      { error: "Expected record" },
     )
     .transform((value, ctx) => {
       const record = Object.create(null) as Record<string, T>;
@@ -395,7 +395,7 @@ const fieldModifiedChangeSchema = z.looseObject({
             previousPath.length === path.length &&
             previousPath.slice(0, -1).every((segment, index) => segment === path[index]) &&
             previousPath.at(-1) !== path.at(-1),
-          { message: "memberRenames entries must rename a member within its parent" },
+          { error: "memberRenames entries must rename a member within its parent" },
         ),
     )
     .optional(),

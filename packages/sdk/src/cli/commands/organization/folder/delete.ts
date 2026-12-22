@@ -2,11 +2,13 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { z } from "zod";
 import { confirmationArgs, folderArgs, organizationArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
-import { parseOptions } from "#/cli/args/parse-options";
+import { parseOptions, signalOption, uuidOption } from "#/cli/args/parse-options";
 import { assertWritable } from "#/cli/args/readonly-guard";
 import { CLIError } from "#/cli/errors/errors";
+import { withCallSignal } from "#/cli/platform/call-signal";
 import { loadAccessToken } from "#/cli/platform/context";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
+import { loadOperatorClient } from "#/cli/platform/operator-context";
 import { logger } from "#/cli/ui/logger";
 import { printMutationResult } from "#/cli/ui/mutation-result";
 import { prompt } from "#/cli/ui/prompt";
@@ -14,8 +16,13 @@ import type { OperatorClient } from "#/cli/platform/client";
 
 // strip unknown keys
 const deleteFolderOptionsSchema = z.object({
-  organizationId: z.uuid({ message: "organization-id must be a valid UUID" }),
-  folderId: z.uuid({ message: "folder-id must be a valid UUID" }),
+  organizationId: uuidOption("organizationId", "organization-id"),
+  folderId: uuidOption("folderId", "folder-id"),
+  /**
+   * Stops the call before it deletes the folder, rejecting with the signal's reason; once that
+   * request is sent, the call finishes.
+   */
+  signal: signalOption(),
 });
 
 export type DeleteFolderOptions = z.input<typeof deleteFolderOptionsSchema>;
@@ -59,10 +66,11 @@ export async function deleteFolderWith(
 ): Promise<DeleteFolderResult> {
   const validated = parseOptions(deleteFolderOptionsSchema, options);
 
-  const accessToken = await loadAccessToken();
-  const client = await deps.initOperatorClient(accessToken);
+  return await withCallSignal(validated.signal, async (call) => {
+    const client = await loadOperatorClient(deps, { call });
 
-  return deleteLoadedFolder(client, validated);
+    return deleteLoadedFolder(client, validated);
+  });
 }
 
 export const deleteCommand = defineAppCommand({

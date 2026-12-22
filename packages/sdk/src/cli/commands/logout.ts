@@ -1,16 +1,15 @@
 import { arg } from "@politty/zod";
 import { z } from "zod";
 import { defineAppCommand } from "#/cli/args/command";
-import { resolveProfileName } from "#/cli/args/env-vars";
-import { errorSummary, profileNotFoundError } from "#/cli/errors/errors";
+import { errorSummary } from "#/cli/errors/errors";
 import { defaultPlatformBaseUrl, initOAuth2Client, isDefaultPlatform } from "#/cli/platform/client";
 import {
   deleteUserTokens,
   hasAnyUserTokenEntry,
   hasUserTokenEntry,
   loadStoredUserTokens,
-  platformConfigFromProfile,
   readPlatformConfig,
+  requireSelectedProfile,
   withPlatformConfigLock,
   writePlatformConfig,
 } from "#/cli/platform/context";
@@ -23,23 +22,23 @@ export const logoutCommand = defineAppCommand({
   args: z.strictObject({
     profile: arg(z.string().optional(), {
       alias: "p",
-      description: "Workspace profile whose platform settings should be used for logout.",
+      description:
+        "Workspace profile whose user to log out, using the profile's platform settings.",
       env: "TAILOR_PLATFORM_PROFILE",
     }),
   }),
   run: async (args) => {
-    await withPlatformConfigLock(() => logout(resolveProfileName(args.profile)));
+    await withPlatformConfigLock(() => logout(args.profile));
   },
 });
 
-async function logout(profile: string | undefined) {
+async function logout(profileOption: string | undefined) {
   const pfConfig = await readPlatformConfig();
-  const profileEntry = profile ? pfConfig.profiles[profile] : undefined;
-  if (profile && !profileEntry) {
-    throw profileNotFoundError(profile);
-  }
-  const platformConfig = profileEntry ? platformConfigFromProfile(profileEntry) : undefined;
-  const currentUser = profileEntry ? profileEntry.user : pfConfig.current_user;
+  const {
+    profile,
+    user: currentUser,
+    platformConfig,
+  } = requireSelectedProfile(pfConfig, profileOption);
   const deletesDefaultToken = isDefaultPlatform(platformConfig);
   const lookupOptions = profile ? { allowLegacyUserKey: true } : undefined;
   if (!currentUser) {

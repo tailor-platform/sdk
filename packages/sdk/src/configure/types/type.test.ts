@@ -783,12 +783,21 @@ describe("TailorField runtime validation tests", () => {
 
 describe("TailorField clone-on-write / no aliasing", () => {
   test("description() returns a clone and never mutates the original", () => {
-    const original = t.string();
+    const original = t.string({ optional: false, array: false });
     const updated = original.description("for A");
 
-    expect(original.metadata.description).toBeUndefined();
-    expect(updated.metadata.description).toBe("for A");
+    expect(original.metadata).toEqual({ required: true });
+    expect(updated.metadata).toEqual({ required: true, description: "for A" });
     expect(updated).not.toBe(original);
+  });
+
+  test("builder methods and parse() work when detached from the field", () => {
+    const { description, typeName, validate, parse } = t.enum(["a"]);
+
+    expect(description("for A").metadata.description).toBe("for A");
+    expect(typeName("Custom").metadata.typeName).toBe("Custom");
+    expect(validate(() => undefined).metadata.validate).toHaveLength(1);
+    expect(parse({ value: "a", data, invoker })).toEqual({ value: "a" });
   });
 
   test("typeName() returns a clone and never mutates the original", () => {

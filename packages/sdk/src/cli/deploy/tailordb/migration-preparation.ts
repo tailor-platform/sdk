@@ -7,7 +7,11 @@ import {
   formatMigrationNumber,
   type SchemaSnapshot,
 } from "#/cli/tailordb/migrate/snapshot";
-import { handleOptionalToRequiredError } from "#/cli/tailordb/migrate/types";
+import {
+  handlePreconditionViolation,
+  type PendingMigration,
+  type PreconditionViolationSuggestions,
+} from "#/cli/tailordb/migrate/types";
 import { omitUndefined } from "#/utils/omit-undefined";
 import {
   createSnapshotGqlPermission,
@@ -15,18 +19,28 @@ import {
   type MigrationSnapshotCache,
   namespacedTableKey,
   releaseRecordedMaintenanceMode,
+  resolveMigrationSnapshotSettings,
   type MigrationRestrictionState,
 } from "./migration-execution";
+import {
+  tablesCreatedFromCheckpoint,
+  type PendingMigrationIndex,
+  type MigrationFlow,
+} from "./migration-flow";
 import { isRecreated, plansTable, type TailorDBPlanResult } from "./plan";
-import type { PendingMigration } from "#/cli/tailordb/migrate/types";
-import type { PendingMigrationIndex, MigrationFlow } from "./migration-flow";
 
-export function optionalToRequiredSuggestion(context: TailorDBPlanResult["context"]): string {
+export function preconditionViolationSuggestions(
+  context: TailorDBPlanResult["context"],
+): PreconditionViolationSuggestions {
   const generateCommand = formatMigrationGenerateHint(context.config.path);
-  return (
-    "Fill in those records first, for example with `tailor query`, then deploy again. " +
-    `For a namespace with \`migration\` configured, run ${generateCommand} instead to fill them in with a migration script during the deploy.`
-  );
+  return {
+    requiredFieldHasNullValues:
+      "Fill in those records first, for example with `tailor query`, then deploy again. " +
+      `For a namespace with \`migration\` configured, run ${generateCommand} instead to fill them in with a migration script during the deploy.`,
+    enumValueInUse:
+      "Change those records to a value the field keeps first, for example with `tailor query`, then deploy again. " +
+      `For a namespace with \`migration\` configured, run ${generateCommand} instead to change them with a migration script during the deploy.`,
+  };
 }
 
 export function indexPendingMigrations(
@@ -221,7 +235,7 @@ export async function applyChangesBeforeMigrations(flow: MigrationFlow): Promise
       await client.updateTailorDBType(update.request);
     }
   } catch (error) {
-    handleOptionalToRequiredError(error, optionalToRequiredSuggestion(migrationContext));
+    handlePreconditionViolation(error, preconditionViolationSuggestions(migrationContext));
   }
   await Promise.all([
     ...changeSet.gqlPermission.creates
@@ -232,6 +246,36 @@ export async function applyChangesBeforeMigrations(flow: MigrationFlow): Promise
       .map((update) => client.updateTailorDBGQLPermission(update.request)),
   ]);
   return deferredGqlPermissionKeys;
+}
+
+/**
+ * List what each migrating namespace's tables return to before any migration commits: the
+ * settings captured before maintenance mode, and the checkpoint's settings for the tables this
+ * deploy created from it.
+ * @param flow - Migration flow, once the changes before the migrations are applied
+ * @returns Settings to restore, by namespace and table name
+ */
+export function settingsAtCheckpoint(flow: MigrationFlow): MigrationRestrictionState {
+  const { tailorDBInputs, executorUsedTables } = flow.migrationContext;
+  const settings = new Map(flow.settingsBeforeMaintenanceMode);
+  for (const [namespaceName, snapshot] of flow.preMigrationSnapshots) {
+    const input = tailorDBInputs.find((entry) => entry.namespace === namespaceName);
+    const created = tablesCreatedFromCheckpoint(flow, namespaceName);
+    if (!input || created.size === 0) continue;
+    const checkpointSettings = resolveMigrationSnapshotSettings(
+      snapshot,
+      input,
+      executorUsedTables,
+    );
+    settings.set(
+      namespaceName,
+      new Map([
+        ...(settings.get(namespaceName) ?? []),
+        ...[...checkpointSettings].filter(([tableName]) => created.has(tableName)),
+      ]),
+    );
+  }
+  return settings;
 }
 
 /**

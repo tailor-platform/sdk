@@ -929,7 +929,7 @@ function protoExecutor(
               target.args !== undefined
                 ? typeof target.args === "function"
                   ? { expr: `(${stringifyFunction(target.args)})(${argsExpr})` }
-                  : { expr: JSON.stringify(target.args) }
+                  : { expr: `(${JSON.stringify(target.args)})` }
                 : undefined,
             invoker: normalizeInvoker(target.invoker, invokerScope, definition),
           }),

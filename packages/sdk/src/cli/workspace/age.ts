@@ -11,7 +11,7 @@ const ageUnitToMs = {
 } as const;
 
 export const ageArg = z.string().regex(agePattern, {
-  message: "Invalid duration format. Expected a number with a unit: '30m', '24h', '7d'",
+  error: "Invalid duration format. Expected a number with a unit: '30m', '24h', '7d'",
 });
 
 // Half the largest Date offset from the epoch leaves room for the creation time.
@@ -19,7 +19,7 @@ const maxTtlDays = 50_000_000;
 export const ttlLimit = `less than ${maxTtlDays.toLocaleString("en-US")} days`;
 export const ttlArg = ageArg.pipe(
   z.string().refine((ttl) => parseAge(ttl) < maxTtlDays * ageUnitToMs.d, {
-    message: `TTL must be ${ttlLimit}`,
+    error: `TTL must be ${ttlLimit}`,
   }),
 );
 

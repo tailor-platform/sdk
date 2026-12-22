@@ -23,6 +23,7 @@ import {
 import { errorToJson } from "#/cli/errors/error-json";
 import { CLIError, internalError } from "#/cli/errors/errors";
 import { type CLIWarning, reportWarning } from "#/cli/errors/warnings";
+import { withCallSignal } from "#/cli/platform/call-signal";
 import { fetchPaged, getOrNull, isNotFoundError } from "#/cli/platform/client";
 import { readWithinDeadline } from "#/cli/platform/read-within-deadline";
 import { pollOnce, sleep } from "#/cli/platform/wait-error";
@@ -308,6 +309,20 @@ export async function listAllTemporaryWorkflowExecutions(
   });
 }
 
+/** Leftovers {@link reclaimTemporaryWorkflow} removes. */
+export interface ReclaimTemporaryWorkflowParams extends Omit<
+  TeardownTemporaryWorkflowParams,
+  "workflowId"
+> {
+  /**
+   * Stops the reclaim before it removes anything, the search for the leftovers included, rejecting
+   * with the signal's reason; a removal that started finishes.
+   */
+  signal?: AbortSignal | undefined;
+  /** Called once the workflow has been looked up, before anything is removed. */
+  onRemoving?: (() => void) | undefined;
+}
+
 /**
  * Remove any leftovers from an earlier interrupted run under the same name.
  *
@@ -317,11 +332,16 @@ export async function listAllTemporaryWorkflowExecutions(
  * @param params - Resources to remove
  */
 export async function reclaimTemporaryWorkflow(
-  params: Omit<TeardownTemporaryWorkflowParams, "workflowId">,
+  params: ReclaimTemporaryWorkflowParams,
 ): Promise<void> {
-  const workflowId = await findTemporaryWorkflowId(params.client, params.workspaceId, params.name);
+  const { signal, onRemoving, ...removal } = params;
+  const workflowId = await withCallSignal(signal, (call) =>
+    findTemporaryWorkflowId(call.bind(removal.client), removal.workspaceId, removal.name),
+  );
+  signal?.throwIfAborted();
+  onRemoving?.();
   // A removal given up on can still land after the create that follows and remove the new resource.
-  await removeTemporaryResources({ ...params, workflowId }, "waitForAnswer");
+  await removeTemporaryResources({ ...removal, workflowId }, "waitForAnswer");
 }
 
 export interface CreateTemporaryWorkflowParams extends TemporaryResourceOwner {
@@ -519,8 +539,11 @@ const START_REFUSED_CODES: ReadonlySet<Code> = new Set([
 /**
  * Whether a failed start was refused before the platform created an execution.
  * @param error - Error thrown by the start call
+ * @param signal - Signal of the call that sent the start, which rejects with its reason only when
+ *   the start was not sent
  * @returns True when no execution can exist
  */
-export function isStartRefused(error: unknown): boolean {
+export function isStartRefused(error: unknown, signal?: AbortSignal): boolean {
+  if (signal?.aborted && error === signal.reason) return true;
   return error instanceof ConnectError && START_REFUSED_CODES.has(error.code);
 }

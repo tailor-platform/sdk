@@ -1,6 +1,6 @@
 {
   "name": "@tailor-platform/sdk-codemod",
-  "version": "0.18.0",
+  "version": "0.19.0",
   "description": "Codemod runner for Tailor Platform SDK upgrades",
   "license": "MIT",
   "repository": {
@@ -30,7 +30,7 @@
     "@ast-grep/napi": "0.51.4",
     "@politty/zod": "0.10.0",
     "diff": "9.0.0",
-    "get-tsconfig": "4.14.7",
+    "get-tsconfig": "4.14.8",
     "pathe": "2.0.3",
     "picomatch": "4.0.7",
     "pkg-types": "2.4.0",
@@ -43,11 +43,11 @@
     "@types/node": "26.6.12",
     "@types/picomatch": "4.0.3",
     "@types/semver": "7.8.0",
-    "eslint-plugin-zod": "5.5.0",
-    "oxlint": "1.97.0",
-    "tsdown": "0.23.10",
-    "tsrs": "0.25.0-ts7.1.0-beta",
-    "typescript": "6.0.3",
+    "eslint-plugin-zod": "5.6.2",
+    "oxlint": "1.98.0",
+    "tsdown": "0.23.11",
+    "tsrs": "7.1.0",
+    "typescript": "7.1.2",
     "vitest": "5.1.2"
   },
   "engines": {
