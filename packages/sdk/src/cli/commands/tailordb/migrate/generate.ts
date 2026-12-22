@@ -18,7 +18,6 @@ import { configOf, defineConfigFileServices } from "#/cli/config/config-file";
 import { loadConfigFile } from "#/cli/config/config-loader";
 import { CLIError } from "#/cli/errors/errors";
 import { type CLIWarning, withCollectedWarnings } from "#/cli/errors/warnings";
-import { effectiveDateDefault } from "#/cli/services/tailordb/date-default";
 import {
   getNamespacesWithMigrations,
   type NamespaceWithMigrations,
@@ -96,16 +95,17 @@ import { logger, styles } from "#/cli/ui/logger";
 import { printMutationResult } from "#/cli/ui/mutation-result";
 import { guardProgressListener } from "#/cli/ui/progress-listener";
 import { canPrompt, prompt } from "#/cli/ui/prompt";
-import { resolveKyselyColumnTypes } from "#/plugin/builtin/kysely-type/index";
 import { assertDefined } from "#/utils/assert";
+import {
+  resolveMigrationRuntimeModes,
+  type MigrationRuntimeModes,
+} from "./pglite-schema-generator";
 import { markMigrationScriptSkipped, resolveTargetNamespace } from "./script";
 import {
   generateSchemaFile,
   generateDiffFiles,
   generateDataOnlyMigrationFiles,
 } from "./template-generator";
-import type { EffectiveDateDefault } from "#/runtime/types";
-import type { ColumnTypeOptions } from "#/utils/field-column-type";
 
 /** **Beta:** This API may change in future releases. */
 export interface GenerateOptions {
@@ -567,11 +567,9 @@ async function generateMigrations(
   });
   // Load configuration
   const loaded = await loadConfigFile(options.configPath);
-  const { plugins } = loaded;
   const config = configOf(loaded);
   const configDir = path.dirname(config.path);
-  const columnTypes: ColumnTypeOptions = resolveKyselyColumnTypes(plugins);
-  const dateDefault = effectiveDateDefault(config);
+  const modes = resolveMigrationRuntimeModes(loaded);
 
   // Get namespaces with migrations config
   const namespacesWithMigrations: NamespaceWithMigrations[] = getNamespacesWithMigrations(
@@ -729,13 +727,7 @@ async function generateMigrations(
   }
 
   if (options.dataOnly && targetNamespace !== undefined) {
-    const migration = await generateDataOnlyMigration(
-      generations,
-      targetNamespace,
-      options,
-      columnTypes,
-      dateDefault,
-    );
+    const migration = await generateDataOnlyMigration(generations, targetNamespace, options, modes);
     return {
       changed: true,
       clearedNamespaces: [],
@@ -931,7 +923,7 @@ async function generateMigrations(
           diff: assertDefined(diff, "Migration diff was not resolved during preflight"),
           expandPlans: expandPlans ?? [],
         },
-        { options, hooks, columnTypes, dateDefault },
+        { options, hooks, modes },
       );
       if (generated.declined) skippedNamespaces.push(namespace);
       migrations.push(...generated.migrations);
@@ -951,16 +943,14 @@ async function generateMigrations(
  * @param {readonly NamespaceGeneration[]} generations - Snapshots per namespace
  * @param {string} namespace - Target namespace
  * @param {GenerateOptions} options - Generate options
- * @param columnTypes - Which opt-in column representations, such as Temporal, the migration files use
- * @param dateDefault - Representation applied to `t` date fields that omit `as`; recorded in `diff.json`
+ * @param modes - Runtime modes of the script; recorded in `diff.json`
  * @returns {Promise<GeneratedMigration>} The migration written
  */
 async function generateDataOnlyMigration(
   generations: readonly NamespaceGeneration[],
   namespace: string,
   options: GenerateOptions,
-  columnTypes: ColumnTypeOptions,
-  dateDefault: EffectiveDateDefault,
+  modes: MigrationRuntimeModes,
 ): Promise<GeneratedMigration> {
   const onProgress = guardProgressListener(options.onProgress);
   const generation = generations.find((g) => g.namespace === namespace);
@@ -997,8 +987,7 @@ async function generateDataOnlyMigration(
     migrationNumber,
     snapshot: previousSnapshot,
     description: options.name,
-    ...columnTypes,
-    dateDefault,
+    modes,
   });
 
   const migration = generatedMigration(namespace, "dataOnly", result);
@@ -1447,10 +1436,7 @@ interface ResolvedNamespaceGeneration {
 interface GenerationContext {
   options: GenerateOptions;
   hooks: GenerateHooks;
-  /** Which opt-in column representations, such as Temporal, `db.ts` uses instead of the defaults. */
-  columnTypes: ColumnTypeOptions;
-  /** Representation applied to `t` date fields that omit `as`; recorded in `diff.json`. */
-  dateDefault: EffectiveDateDefault;
+  modes: MigrationRuntimeModes;
 }
 
 /**
@@ -1518,7 +1504,7 @@ function unsupportedChangeSuggestion(
 /**
  * Generate migration files from a diff resolved during preflight
  * @param {ResolvedNamespaceGeneration} generation - The namespace, its snapshots, diff, and confirmed field conversions
- * @param {GenerationContext} context - Options, hooks, and column settings every namespace shares
+ * @param {GenerationContext} context - Options, hooks, and runtime modes every namespace shares
  * @returns {Promise<DiffGeneration>} Whether `confirm` declined, and the migrations written otherwise
  */
 async function generateDiffFromSnapshot(
@@ -1527,7 +1513,7 @@ async function generateDiffFromSnapshot(
 ): Promise<DiffGeneration> {
   const { namespace, migrationsDir, previousSnapshot, currentSnapshot, diff, expandPlans } =
     generation;
-  const { options, hooks, columnTypes, dateDefault } = context;
+  const { options, hooks, modes } = context;
   const onProgress = guardProgressListener(options.onProgress);
   if (!hasChanges(diff)) {
     onProgress({ type: "noSchemaChanges", namespace });
@@ -1600,8 +1586,7 @@ async function generateDiffFromSnapshot(
       plans: expandPlans,
       migrationsDir,
       description: options.name,
-      ...columnTypes,
-      dateDefault,
+      modes,
     });
     const expand = generatedMigration(namespace, "expand", pair.expand);
     const contract = generatedMigration(namespace, "contract", pair.contract, diff.warnings);
@@ -1626,8 +1611,7 @@ async function generateDiffFromSnapshot(
     previousSnapshot,
     options.name,
     [],
-    columnTypes,
-    dateDefault,
+    modes,
   );
 
   const migration = generatedMigration(namespace, "diff", result, diff.warnings);
@@ -1643,15 +1627,14 @@ async function generateDiffFromSnapshot(
 }
 
 /** Inputs for {@link generateExpandContractMigrations}. */
-interface GenerateExpandContractOptions extends ColumnTypeOptions {
+interface GenerateExpandContractOptions {
   previousSnapshot: NormalizedSchemaSnapshot;
   currentSnapshot: NormalizedSchemaSnapshot;
   resolvedDiff: MigrationDiff;
   plans: readonly ExpandContractPlan[];
   migrationsDir: string;
   description?: string | undefined;
-  /** Representation applied to `t` date fields that omit `as`; recorded in `diff.json`. */
-  dateDefault?: EffectiveDateDefault | undefined;
+  modes: MigrationRuntimeModes;
 }
 
 /**
@@ -1670,9 +1653,8 @@ async function generateExpandContractMigrations(
     plans,
     migrationsDir,
     description,
-    dateDefault = "legacy",
+    modes,
   } = input;
-  const columnTypes: ColumnTypeOptions = { temporal: input.temporal, decimal: input.decimal };
   const intermediateSnapshot = buildIntermediateSnapshot(previousSnapshot, plans);
   // Comparing from the relaxed base records the removal with an optional
   // contract, which is what the deploy restores while the script clears it.
@@ -1717,8 +1699,7 @@ async function generateExpandContractMigrations(
     previousSnapshot,
     description,
     plans,
-    columnTypes,
-    dateDefault,
+    modes,
   );
   const contract = await generateDiffFiles(
     contractDiff,
@@ -1727,8 +1708,7 @@ async function generateExpandContractMigrations(
     intermediateSnapshot,
     description,
     [],
-    columnTypes,
-    dateDefault,
+    modes,
     plans,
   );
 

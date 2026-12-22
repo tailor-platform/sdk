@@ -191,14 +191,17 @@ describe("template-generator", () => {
           User: {
             name: "User",
             pluralForm: "Users",
-            fields: { name: { type: "string", required: true } },
+            fields: { joinedOn: { type: "date", required: true } },
           },
         }),
-        temporal: true,
+        modes: { temporal: true },
       });
 
       const parsed = JSON.parse(await fs.readFile(result.diffFilePath, "utf-8"));
       expect(parsed.temporal).toBe(true);
+      expect(await fs.readFile(result.dbTypesFilePath, "utf-8")).toContain(
+        "joinedOn: TemporalDate;",
+      );
     });
 
     test("records decimal: true in diff.json and writes it as a format version older SDKs refuse", async () => {
@@ -213,7 +216,7 @@ describe("template-generator", () => {
             fields: { price: { type: "decimal", required: true } },
           },
         }),
-        decimal: true,
+        modes: { decimal: true },
       });
 
       const parsed = JSON.parse(await fs.readFile(result.diffFilePath, "utf-8"));
@@ -254,7 +257,7 @@ describe("template-generator", () => {
             fields: { name: { type: "string", required: true } },
           },
         }),
-        dateDefault: "temporal",
+        modes: { dateDefault: "temporal" },
       });
 
       const parsed = JSON.parse(await fs.readFile(result.diffFilePath, "utf-8"));
@@ -1027,8 +1030,7 @@ describe("template-generator", () => {
         previousSnapshot,
         undefined,
         [],
-        { temporal: false },
-        "temporal",
+        { temporal: false, dateDefault: "temporal" },
       );
       expect(JSON.parse(await fs.readFile(pinned.diffFilePath, "utf-8")).dateRepresentation).toBe(
         "temporal",

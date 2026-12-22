@@ -3,6 +3,7 @@ import { runCommand } from "@politty/zod";
 import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { afterEach, assert, beforeEach, describe, expect, expectTypeOf, test, vi } from "vitest";
+import { configOf } from "#/cli/config/config-file";
 import { loadConfigFile } from "#/cli/config/config-loader";
 import { errorToJson } from "#/cli/errors/error-json";
 import { isCLIError } from "#/cli/errors/errors";
@@ -27,8 +28,10 @@ import { tailorArgv } from "#/cli/test-helpers/process-argv";
 import { openInConfiguredEditor } from "#/cli/ui/editor";
 import { CIPromptError } from "#/cli/ui/logger";
 import { canPrompt, prompt } from "#/cli/ui/prompt";
+import { kyselyTypePlugin } from "#/plugin/builtin/kysely-type/index";
 import { generate, generateCommand } from "./generate";
 import type { MigrateGenerateProgressEvent, MigrateGenerateResult } from "#/cli/lib";
+import type { MigrationDiff } from "#/cli/tailordb/migrate/diff-calculator";
 import type * as SnapshotModule from "#/cli/tailordb/migrate/snapshot";
 import type * as EditorModule from "#/cli/ui/editor";
 
@@ -119,6 +122,17 @@ async function loadTestConfig(): ReturnType<typeof loadConfigFile> {
     },
     plugins: [],
   } as unknown as Awaited<ReturnType<typeof loadConfigFile>>;
+}
+
+function enableRuntimeModes(): Partial<MigrationDiff> {
+  vi.mocked(loadConfigFile).mockImplementation(async () => {
+    const loaded = await loadTestConfig();
+    Object.assign(configOf(loaded), { defaultDateRepresentation: "temporal" });
+    return Object.assign(loaded, {
+      plugins: [kyselyTypePlugin({ contentMapper: true, temporal: true, decimal: true })],
+    });
+  });
+  return { temporal: true, decimal: true, dateRepresentation: "temporal" };
 }
 
 beforeEach(() => {
@@ -380,12 +394,16 @@ describe("tailordb migration generate with an unsupported field type change", ()
     );
   });
 
-  test("writes a conversion migration and a rename migration when requested", async () => {
+  test("writes a conversion migration and a rename migration with the configured runtime modes when requested", async () => {
     const ns = addNamespace(tmpDir, "tailordb", "User", retypedType("User", "integer"));
+    const modes = enableRuntimeModes();
 
     const result = await runCommand(generateCommand, ["--yes", "--expand-contract", "User.name"]);
 
     expect(result.success).toBe(true);
+    for (const number of ["0001", "0002"]) {
+      expect(loadDiff(path.join(ns.migrationsDir, number, "diff.json"))).toMatchObject(modes);
+    }
     expect(loadDiff(path.join(ns.migrationsDir, "0001", "diff.json")).changes).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ kind: "field_added", fieldName: "nameMigrate" }),
@@ -804,8 +822,9 @@ describe("tailordb migration generate type rename preflight", () => {
     expect(fs.existsSync(path.join(entry.migrationsDir, "0001"))).toBe(false);
   });
 
-  test("records a type_renamed change with --rename Old:New", async () => {
+  test("records a type_renamed change and the configured runtime modes with --rename Old:New", async () => {
     const entry = addRenamedTypeNamespace("tailordb");
+    const modes = enableRuntimeModes();
 
     const result = await runCommand(generateCommand, ["--yes", "--rename", "User:Person"]);
 
@@ -818,6 +837,7 @@ describe("tailordb migration generate type rename preflight", () => {
         previousTableName: "User",
       }),
     ]);
+    expect(diff).toMatchObject(modes);
     expect(diff.requiresMigrationScript).toBe(true);
     expect(fs.existsSync(path.join(entry.migrationsDir, "0001", "migrate.ts"))).toBe(true);
     expect(fs.existsSync(path.join(entry.migrationsDir, "0001", "db.ts"))).toBe(true);
@@ -1407,14 +1427,16 @@ describe("tailordb migration generate --data-only", () => {
     expect(stderr.output.includes("Opening migrate.ts")).toBe(interactive);
   });
 
-  test("creates a script-only migration when the schema is unchanged", async () => {
+  test("creates a script-only migration with the configured runtime modes when the schema is unchanged", async () => {
     const entry = addNamespace(tmpDir, "tailordb", "User", parsedType("User"));
+    const modes = enableRuntimeModes();
 
     const result = await runCommand(generateCommand, ["--data-only", "--yes"]);
 
     expect(result.success).toBe(true);
     const diff = loadDiff(path.join(entry.migrationsDir, "0001", "diff.json"));
     expect(diff.changes).toEqual([]);
+    expect(diff).toMatchObject(modes);
     expect(diff.requiresMigrationScript).toBe(true);
     const script = fs.readFileSync(path.join(entry.migrationsDir, "0001", "migrate.ts"), "utf8");
     expect(script).toContain("export const steps = {");
