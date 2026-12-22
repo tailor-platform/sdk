@@ -3,15 +3,16 @@ import {
   count,
   edgesIn,
   edgesOut,
+  EXECUTORS_CARD,
   indexGraph,
   KIND_LABELS,
   nodesOfKind,
   untracedOf,
   where,
+  WORKFLOWS_CARD,
   type GraphIndex,
   type Untraced,
 } from "./graph";
-import { EXECUTORS_CARD, WORKFLOWS_CARD } from "./model";
 import type { AppGraph, GraphEdge, GraphNode, NodeKind } from "@tailor-platform/sdk/cli";
 
 /** What the Data flow screen keeps in the URL hash. */

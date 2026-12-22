@@ -2,6 +2,7 @@ import {
   childrenOf,
   count,
   edgesOut,
+  EXECUTORS_CARD,
   indexGraph,
   undeclaredOf,
   untracedOf,
@@ -9,6 +10,7 @@ import {
   KIND_LABELS,
   nodesOfKind,
   runsOnTableChange,
+  WORKFLOWS_CARD,
   type GraphIndex,
   type Untraced,
 } from "./graph";
@@ -72,11 +74,6 @@ const COLUMNS: { title: string; kinds: CardKind[] }[] = [
   { title: "Logic", kinds: ["resolverNamespace", "executor", "workflow"] },
   { title: "Data & secrets", kinds: ["tailordb", "secretVault"] },
 ];
-
-/** The one card that stands for all executors. */
-export const EXECUTORS_CARD = "executors";
-/** The one card that stands for all workflows and their jobs. */
-export const WORKFLOWS_CARD = "workflows";
 
 const GROUP_CARD: Partial<Record<NodeKind, string>> = {
   executor: EXECUTORS_CARD,

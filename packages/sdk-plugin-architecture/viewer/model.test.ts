@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { buildView, EXECUTORS_CARD, WORKFLOWS_CARD, type CardView, type View } from "./model";
+import { EXECUTORS_CARD, WORKFLOWS_CARD } from "./graph";
+import { buildView, type CardView, type View } from "./model";
 import { fixtureGraph } from "./model.fixture";
 import type { GraphNode } from "@tailor-platform/sdk/cli";
 

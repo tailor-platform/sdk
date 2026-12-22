@@ -12,7 +12,7 @@ import {
   usageSummary,
   type FlowState,
 } from "./flow-model";
-import { EXECUTORS_CARD, WORKFLOWS_CARD } from "./model";
+import { EXECUTORS_CARD, WORKFLOWS_CARD } from "./graph";
 import { fixtureGraph } from "./model.fixture";
 import type { GraphEdge, GraphNode } from "@tailor-platform/sdk/cli";
 
