@@ -14,12 +14,16 @@ export interface WriteViewerDistOptions {
   distDir: string;
 }
 
-export interface BuildViewerHtmlOptions {
-  schema: TailorDbErdSchema;
-  currentSchema?: TailorDbErdSchema;
-  diff?: unknown;
-  title?: string;
-}
+/** The schema to show, or the error that kept it from loading. */
+export type BuildViewerHtmlOptions = { title?: string } & (
+  | {
+      schema: TailorDbErdSchema;
+      currentSchema?: TailorDbErdSchema;
+      diff?: unknown;
+      loadError?: never;
+    }
+  | { loadError: string; currentSchema?: never; diff?: never }
+);
 
 function escapeHtml(value: string): string {
   return value
@@ -79,7 +83,9 @@ export function buildViewerHtml(options: BuildViewerHtmlOptions): string {
   }
 
   const dataBlocks = [
-    jsonDataBlock("erd-schema", options.schema),
+    options.loadError === undefined
+      ? jsonDataBlock("erd-schema", options.schema)
+      : jsonDataBlock("erd-load-error", options.loadError),
     jsonDataBlock("erd-relation-kinds", relationKindByType),
     ...(options.currentSchema === undefined
       ? []
