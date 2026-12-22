@@ -41,7 +41,7 @@
     "@tailor-platform/sdk": "workspace:^",
     "@tailor-platform/shared": "workspace:^",
     "@types/node": "26.6.12",
-    "oxlint": "1.97.0",
+    "oxlint": "1.98.0",
     "tsdown": "0.23.11",
     "tsrs": "0.25.0-ts7.1.0-beta",
     "typescript": "6.0.3",
