@@ -1005,6 +1005,41 @@ describe("tailordb migration generate with a foreign key to a renamed table", ()
     });
   });
 
+  describe("when the renamed tables point at each other", () => {
+    const addPointingAtEachOther = () => {
+      const migrationsDir = path.join(tmpDir, "tailordb");
+      const baselineCustomer = snapshotType("Customer");
+      baselineCustomer.fields.lastOrderId = reference("Order");
+      const baselineOrder = snapshotType("Order");
+      baselineOrder.fields.customerId = reference("Customer");
+      writeInitialSchema(migrationsDir, { Customer: baselineCustomer, Order: baselineOrder });
+      const localClient = parsedType("Client");
+      localClient.fields.lastOrderId = { name: "lastOrderId", config: reference("Purchase") };
+      const localPurchase = parsedType("Purchase");
+      localPurchase.fields.customerId = { name: "customerId", config: reference("Client") };
+      const entry = {
+        namespace: "tailordb",
+        migrationsDir,
+        localTypes: { Client: localClient, Purchase: localPurchase },
+      };
+      state.namespaces.push(entry);
+      return entry;
+    };
+
+    test("takes back a confirmed rename when the rename it points at is declined afterwards", async () => {
+      const entry = addPointingAtEachOther();
+      vi.mocked(canPrompt).mockReturnValue(true);
+      vi.mocked(prompt.confirm).mockResolvedValue(false).mockResolvedValueOnce(true);
+      vi.mocked(prompt.text).mockResolvedValue("The old table is no longer needed");
+
+      const result = await runCommand(generateCommand, []);
+
+      expect(result.success).toBe(true);
+      const diff = loadDiff(path.join(entry.migrationsDir, "0001", "diff.json"));
+      expect(diff.changes.every((change) => !change.kind.endsWith("_renamed"))).toBe(true);
+    });
+  });
+
   describe("when the foreign key field is renamed too", () => {
     const addFieldRenamed = () =>
       addNamespaceWithOrder(

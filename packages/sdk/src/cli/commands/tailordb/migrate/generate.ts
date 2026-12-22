@@ -1209,6 +1209,42 @@ function firstToAsk(candidates: TypeRenameCandidate[]): TypeRenameCandidate | un
 }
 
 /**
+ * Remove the renames the user confirmed that a table removal decided since no longer
+ * allows, such as one table of two that point at each other when the other is removed.
+ * A removed rename leaves its tables as a removal and an addition.
+ * @param {MigrationDiff} diff - Diff computed without rename knowledge
+ * @param {TypeRenameSpec[]} typeRenames - Table renames decided so far; renames that no longer hold are removed
+ * @param {TypeDropSpec[]} typeDrops - Table removals decided so far
+ * @param {TypeRenameSpec[]} confirmedByAnswer - The renames among `typeRenames` that an answer confirmed; same removal applies
+ */
+function takeBackRenamesThatNoLongerHold(
+  diff: MigrationDiff,
+  typeRenames: TypeRenameSpec[],
+  typeDrops: TypeDropSpec[],
+  confirmedByAnswer: TypeRenameSpec[],
+): void {
+  const noLongerHolds = (rename: TypeRenameSpec): boolean => {
+    const others = typeRenames.filter((other) => other !== rename);
+    return !findTypeRenameCandidates(diff, { typeRenames: others, typeDrops }).some(
+      (candidate) =>
+        candidate.removed.tableName === rename.previousTableName &&
+        candidate.added.some((added) => added.tableName === rename.tableName),
+    );
+  };
+  for (
+    let lost = confirmedByAnswer.find(noLongerHolds);
+    lost;
+    lost = confirmedByAnswer.find(noLongerHolds)
+  ) {
+    typeRenames.splice(typeRenames.indexOf(lost), 1);
+    confirmedByAnswer.splice(confirmedByAnswer.indexOf(lost), 1);
+    logger.info(
+      `${lost.previousTableName} → ${lost.tableName} is no longer treated as a rename: a table it depends on was not renamed.`,
+    );
+  }
+}
+
+/**
  * Resolve field, table, and nested member renames for a diff: apply
  * `renames`, skip candidates whose removal `drops` confirms, ask `chooseRename`
  * about the rest, and recompute the diff with the confirmed renames. Without
@@ -1236,6 +1272,7 @@ async function resolveRenames(
   const settledTables = { typeRenames, typeDrops };
   const unresolved: UnresolvedRenameCandidate[] = [];
   let tableCandidates = findTypeRenameCandidates(diff, settledTables);
+  const confirmedByAnswer: TypeRenameSpec[] = [];
   if (chooseRename) {
     for (let next = firstToAsk(tableCandidates); next; next = firstToAsk(tableCandidates)) {
       const { removed, added } = next;
@@ -1247,9 +1284,12 @@ async function resolveRenames(
         targets: added.map((change) => change.tableName),
       });
       if (newName) {
-        typeRenames.push({ previousTableName: oldName, tableName: newName });
+        const confirmed = { previousTableName: oldName, tableName: newName };
+        typeRenames.push(confirmed);
+        confirmedByAnswer.push(confirmed);
       } else {
         typeDrops.push({ tableName: oldName });
+        takeBackRenamesThatNoLongerHold(diff, typeRenames, typeDrops, confirmedByAnswer);
       }
       tableCandidates = findTypeRenameCandidates(diff, settledTables);
     }
