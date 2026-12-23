@@ -223,9 +223,18 @@ describe("v3/config-to-app", () => {
     expect(findingsOf(result).map((finding) => finding.message)).toEqual([message]);
   });
 
-  test("converts a config with another file name that a deploy script names", async () => {
+  test.each([
+    "tailor deploy -c apps/shop/app.config.ts",
+    "cd apps/shop && tailor deploy -c app.config.ts",
+    'cd "apps/shop" && tailor deploy -c "app.config.ts"',
+    'cd "apps/shop" && TAILOR_CONFIG_PATH="app.config.ts" tailor deploy',
+    "cd apps\\shop && tailor deploy -c app.config.ts",
+    "cd apps && cd shop; TAILOR_CONFIG_PATH=app.config.ts tailor deploy",
+    "(cd apps/shop && tailor deploy -c app.config.ts)",
+    "(cd web && pnpm build) && tailor deploy -c apps/shop/app.config.ts && cd web && pnpm start",
+  ])("converts a config with another file name that a script names: %s", async (deploy) => {
     const project = createProject({
-      "package.json": `${JSON.stringify({ scripts: { deploy: "tailor deploy -c apps/shop/app.config.ts" } })}\n`,
+      "package.json": `${JSON.stringify({ scripts: { deploy } })}\n`,
       "apps/shop/app.config.ts": lines(
         'import { defineConfig } from "@tailor-platform/sdk";',
         'export default defineConfig({ name: "shop" });',
@@ -235,6 +244,54 @@ describe("v3/config-to-app", () => {
     await runOnProject(CODEMODS, project);
 
     expect(project.read("apps/shop/app.config.ts")).toContain("export default defineApp({");
+  });
+
+  test("reports every other file that calls the SDK's defineConfig(), and leaves it out of the conversion", async () => {
+    const importing = (module: string) => `import { defineConfig } from "${module}";`;
+    const main = lines(
+      importing("@tailor-platform/sdk"),
+      'export default defineConfig({ name: "shop", db: { main: { files: [] } } });',
+    );
+    const unnamed = {
+      "scripts/make-config.mjs": lines(
+        importing("@tailor-platform/sdk"),
+        "export const makeConfig = (name) =>",
+        "  defineConfig(",
+        "    // Named by the caller.",
+        "    { name },",
+        "  );",
+      ),
+      "tests/fixtures/external.ts": lines(
+        importing("@tailor-platform/sdk"),
+        'export default defineConfig({ name: "test", db: { main: { external: true } } });',
+      ),
+    };
+    const vitestConfig = lines(importing("vitest/config"), "export default defineConfig({});");
+    const project = createProject({
+      "tailor.config.ts": main,
+      "vitest.config.ts": vitestConfig,
+      "README.md": main,
+      ...unnamed,
+    });
+
+    const result = await runOnProject([...CODEMODS, "v3/config-to-workspace"], project);
+
+    expect(result.filesModified).toEqual(["tailor.config.ts"]);
+    expect(result.filesDeleted).toEqual([]);
+    expect(project.read("tailor.config.ts")).toContain("defineApp(");
+    const message =
+      "This calls defineConfig(), which v3 removes, but the codemod found no script, workflow, `.env` file, or setup target that names the file as a config, so it was not converted. If you deploy it, undo the changes of this run, add a package.json script that deploys it (`tailor deploy -c <this file>`), and run `tailor upgrade` again with the same `--from`. Otherwise rewrite the call by hand.";
+    expect(findingsOf(result)).toEqual([
+      { file: "scripts/make-config.mjs", line: 3, message },
+      { file: "tests/fixtures/external.ts", line: 2, message },
+    ]);
+    expect(result.warnings.filter((warning) => warning.includes("still defineConfig()"))).toEqual(
+      Object.keys(unnamed).map((file) =>
+        expect.stringMatching(
+          new RegExp(`^${file}: still defineConfig\\(\\), which v3 removes\\. Deploying`, "u"),
+        ),
+      ),
+    );
   });
 
   test("leaves a config that a setup target deploys together with a config outside the upgraded directory", async () => {

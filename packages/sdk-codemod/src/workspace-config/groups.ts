@@ -12,8 +12,10 @@ export type ConfigGroup = {
 
 const DEPLOY_COMMAND =
   /(?:^|[\s;&|("'])(?:(?:npx|bunx|pnpm(?:\s+exec)?|yarn)\s+)?(?:[^\s;&|("'=]*\/)?tailor\s+deploy\b([^;&|]*)/gu;
-const CONFIG_OPTION = /(?:^|\s)(?:-c|--config)(?:=|\s+)(["']?)([^\s"']+)\1/gu;
+const CONFIG_OPTION = /(?:^|\s)(?:-c|--config)(?:=|\s+)(["']?)([^\s"')]+)\1/gu;
 const CONFIG_PATH_ENV = /\bTAILOR_CONFIG_PATH\s*[:=]\s*(["']?)([^\s"'#]+)\1/gu;
+const CHANGE_DIRECTORY = /[\s;&|("']cd\s+(["']?)([^\s"';&|]+)\1\s*(?:&&|;)/gu;
+const SUBSHELL = /\([^()]*\)/gu;
 /** A line, joined with the lines a trailing `\` continues it onto. */
 const SHELL_LINE = /^(?:.*\\\r?\n)*.*$/gmu;
 const RUN_KEY = /^(\s*(?:-\s+)?)run:[ \t]*(.*)/u;
@@ -81,6 +83,21 @@ function splitPaths(value: string, baseDir: string): string[] {
 }
 
 /**
+ * The directory a command line is in at an offset, after the `cd` commands before it.
+ * @param command - The command line
+ * @param index - Offset in it
+ * @param baseDir - Project-relative directory it starts in
+ * @returns The project-relative directory
+ */
+function directoryAt(command: string, index: number, baseDir: string): string {
+  const before = command.slice(0, index).replaceAll(SUBSHELL, "");
+  return [...before.matchAll(CHANGE_DIRECTORY)].reduce(
+    (dir, change) => path.join(dir, change[2]!),
+    baseDir,
+  );
+}
+
+/**
  * The `-c`/`--config` options of the `tailor` commands in a command line.
  * @param file - Project-relative path of the file that holds the command line
  * @param source - The file's contents
@@ -100,7 +117,7 @@ function configOptionUses(
   return [...command.text.matchAll(CONFIG_OPTION)].map((option) => ({
     file,
     ...lineAt(source, command.start + option.index + option[0].search(/\S/u)),
-    paths: splitPaths(option[2]!, baseDir),
+    paths: splitPaths(option[2]!, directoryAt(command.text, option.index, baseDir)),
     deploysTogether: deploys.some((match) => match[1]!.includes(option[0].trim())),
   }));
 }
@@ -118,7 +135,7 @@ export function findConfigPathUses(cache: ModuleCache): ConfigPathUse[] {
     if (name === "package.json") {
       const source = cache.project.read(file) ?? "";
       for (const command of source.matchAll(/"(?:[^"\\]|\\.)*"/gu)) {
-        const text = command[0];
+        const text = command[0].replaceAll(/\\(["\\])/gu, "$1");
         if (!/\btailor\b/u.test(text)) continue;
         uses.push(
           ...configOptionUses(file, source, { text, start: command.index }, path.dirname(file)),
@@ -128,7 +145,7 @@ export function findConfigPathUses(cache: ModuleCache): ConfigPathUse[] {
           uses.push({
             file,
             ...lineAt(source, command.index),
-            paths: splitPaths(match[2]!, path.dirname(file)),
+            paths: splitPaths(match[2]!, directoryAt(text, match.index, path.dirname(file))),
             deploysTogether: deploys,
           });
         }
@@ -148,7 +165,7 @@ export function findConfigPathUses(cache: ModuleCache): ConfigPathUse[] {
         uses.push({
           file,
           ...lineAt(source, line.index + match.index),
-          paths: splitPaths(match[2]!, baseDir),
+          paths: splitPaths(match[2]!, directoryAt(line[0], match.index, baseDir)),
           deploysTogether: true,
         });
       }

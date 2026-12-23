@@ -2689,6 +2689,13 @@ describe("v3/config-to-workspace", () => {
       ],
       "\n",
     ],
+    [
+      "changes the directory before setting TAILOR_CONFIG_PATH",
+      [
+        "      - run: cd b && TAILOR_CONFIG_PATH=../a/tailor.config.ts,tailor.config.ts tailor deploy",
+      ],
+      "\n",
+    ],
   ])(
     "merges the configs a workflow step deploys together, and reports the step, when it %s",
     async (_, step, newline) => {
@@ -2752,6 +2759,36 @@ describe("v3/config-to-workspace", () => {
       expect(result.filesDeleted).toEqual([]);
     },
   );
+
+  test("merges a config with another file name that a script names after changing the directory, and reports the script", async () => {
+    const project = createProject({
+      "package.json": lines(
+        "{",
+        '  "scripts": {',
+        '    "deploy": "cd apps/main && tailor deploy",',
+        '    "deploy:my": "cd apps/my && tailor deploy -c my.config.ts"',
+        "  }",
+        "}",
+      ),
+      "apps/main/tailor.config.ts": dbConfig("main"),
+      "apps/my/my.config.ts": lines(
+        SDK_IMPORT,
+        'export default defineConfig({ name: "my", db: { main: { external: true } } });',
+      ),
+    });
+
+    const result = await runOnProject(CODEMODS, project);
+
+    expect(result.filesDeleted).toEqual(["apps/main/tailor.config.ts", "apps/my/my.config.ts"]);
+    expect(findingsOf(result).map(({ file, line, message }) => ({ file, line, message }))).toEqual([
+      {
+        file: "package.json",
+        line: 4,
+        message:
+          "This script names apps/my/my.config.ts, which the conversion merged into tailor.config.ts.",
+      },
+    ]);
+  });
 
   test("merges configs named other than tailor.config, redirects what imports them, and reports what names them", async () => {
     const importsSharedDb = (specifier: string) =>

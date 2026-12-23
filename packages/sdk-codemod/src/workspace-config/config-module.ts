@@ -11,8 +11,9 @@ import {
   pairValue,
   staticEntries,
 } from "../ast-grep-helpers";
-import { findDefineConfigCalls } from "../define-config";
+import { findDefineConfigCalls, type DefineConfigCalls } from "../define-config";
 import { isTailorConfigPath } from "../plugin-export-bindings";
+import { SOURCE_EXTENSIONS } from "../walk-files";
 import type { ModuleCache, Report, SourceModule } from "./project";
 import type { SgNode } from "@ast-grep/napi";
 
@@ -91,7 +92,7 @@ export type ConfigModule = PossibleOwner & {
 /** The configs of a project. */
 export type ConfigScan = {
   configs: ConfigModule[];
-  /** Configs that call `defineConfig()` in a form the codemods cannot convert. */
+  /** Configs that call `defineConfig()` in a form the codemods cannot convert, and other files that call it. */
   unconvertible: Report[];
   /** Project-relative paths of the configs that use `defineApp()` or `defineWorkspace()`. */
   v3Configs: string[];
@@ -433,6 +434,10 @@ function serviceRefs(
   });
 }
 
+function callNode(call: DefineConfigCalls["calls"][number]): SgNode {
+  return "config" in call ? (call.config.parent()?.parent() ?? call.config) : call.node;
+}
+
 function defaultExportOf(root: SgNode): { statement: SgNode; value: SgNode } | null {
   for (const statement of root.children()) {
     if (statement.kind() !== "export_statement") continue;
@@ -472,7 +477,7 @@ export function parseConfigModule(
     const first = found.calls[0]!;
     return {
       file,
-      node: "config" in first ? (first.config.parent()?.parent() ?? first.config) : first.node,
+      node: callNode(first),
       message:
         "The config is not exported as `export default defineConfig({ ... })`, so it was not converted.",
     };
@@ -508,9 +513,23 @@ function unmergeableConfig(cache: ModuleCache, file: string): PossibleOwner {
   };
 }
 
+function callOutsideConfigs(cache: ModuleCache, file: string): Report | null {
+  if (!SOURCE_EXTENSIONS.has(path.extname(file))) return null;
+  const source = cache.project.read(file);
+  const call = source ? findDefineConfigCalls(source, file)?.calls[0] : undefined;
+  if (!call) return null;
+  return {
+    file,
+    node: callNode(call),
+    message:
+      "This calls defineConfig(), which v3 removes, but the codemod found no script, workflow, `.env` file, or setup target that names the file as a config, so it was not converted. If you deploy it, undo the changes of this run, add a package.json script that deploys it (`tailor deploy -c <this file>`), and run `tailor upgrade` again with the same `--from`. Otherwise rewrite the call by hand.",
+  };
+}
+
 /**
  * Find the configs of a project: its `tailor.config.*` files and the files that scripts,
- * workflows, and the lock name as configs.
+ * workflows, and the lock name as configs. Every other file that calls the SDK's `defineConfig()`
+ * is reported.
  * @param cache - Module cache of the project
  * @param named - Project-relative paths that scripts, workflows, and the lock name as configs
  * @returns The convertible `defineConfig()` configs, the reports for the others, and the configs that already use what replaces `defineConfig()`
@@ -537,6 +556,10 @@ export function scanConfigs(cache: ModuleCache, named: readonly string[] = []): 
       scan.unconvertible.push(config);
       scan.unmergeable.push(unmergeableConfig(cache, file));
     } else scan.configs.push(config);
+  }
+  for (const file of cache.project.paths) {
+    const report = candidates.has(file) ? null : callOutsideConfigs(cache, file);
+    if (report) scan.unconvertible.push(report);
   }
   return scan;
 }
