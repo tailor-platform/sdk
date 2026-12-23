@@ -222,8 +222,8 @@ snapshots:
 			},
 			"devDependencies": {
 				"@bufbuild/protobuf": "2.17.0",
-				"@connectrpc/connect": "2.4.1",
-				"@connectrpc/connect-node": "2.4.1",
+				"@connectrpc/connect": "2.4.2",
+				"@connectrpc/connect-node": "2.4.2",
 				"@electric-sql/pglite": "0.6.3",
 				"@tailor-platform/sdk-plugin-architecture": "workspace:^",
 				"@tailor-platform/sdk-plugin-seed": "workspace:^",
@@ -424,8 +424,8 @@ snapshots:
 				"@badgateway/oauth2-client": "3.4.0",
 				"@bufbuild/protobuf": "2.17.0",
 				"@bufbuild/protovalidate": "1.3.2",
-				"@connectrpc/connect": "2.4.1",
-				"@connectrpc/connect-node": "2.4.1",
+				"@connectrpc/connect": "2.4.2",
+				"@connectrpc/connect-node": "2.4.2",
 				"@enlumine/graphql": "0.2.1",
 				"@enlumine/sql": "0.2.1",
 				"@enlumine/terminal": "0.2.1",
@@ -732,7 +732,7 @@ snapshots:
 			"name": "@tailor-platform/tailor-proto",
 			"dependencies": {
 				"@bufbuild/protobuf": "2.17.0",
-				"@connectrpc/connect": "2.4.1",
+				"@connectrpc/connect": "2.4.2",
 			},
 		},
 	},
@@ -1343,8 +1343,8 @@ snapshots:
 			},
 		},
 
-		"@connectrpc/connect-node@2.4.1": {
-			"integrity": "sha512-5fq5fnDwO/MK5geNMqPm3pGw3Ayumz6mBqkucqAhSV9rxC2ZMvQOXLLl3jRAikGW3juZl3HV2ll1UXCaTRklWA==",
+		"@connectrpc/connect-node@2.4.2": {
+			"integrity": "sha512-8ZTsZQC19CuwoG/lLDtfmTU/xKq1aZ+KCA4zcI022A7id8e2TAaSFFEWUA7Y3UpYN0uDEVcnVf0+UwKtHE5oow==",
 			"engines": {"node": ">=22"},
 			"peerDependencies": {
 				"@bufbuild/protobuf": {
@@ -1352,14 +1352,14 @@ snapshots:
 					"version": "2.17.0",
 				},
 				"@connectrpc/connect": {
-					"specifier": "2.4.1",
-					"version": "2.4.1",
+					"specifier": "2.4.2",
+					"version": "2.4.2",
 				},
 			},
 		},
 
-		"@connectrpc/connect@2.4.1": {
-			"integrity": "sha512-Ks663P4Zr4+VEkiw5MNW0egdpZ7u6XBN2SIeWilzQr83/wgoxc4N2tILJhFdj7HH4i3XfrTZwvkK9OTiiuk7RA==",
+		"@connectrpc/connect@2.4.2": {
+			"integrity": "sha512-ohZcxVOCxUsBfb7j6odZFsJivykWRkqCQLv76tOlBp+3ni35SRiIqLcFZoUjB1NmzHLzuYNE5lzx5Q2Jg0QEqg==",
 			"peerDependencies": {
 				"@bufbuild/protobuf": {
 					"specifier": "^2.7.0",
@@ -6569,7 +6569,7 @@ snapshots:
 				},
 				"typescript": {
 					"specifier": "*",
-					"version": "6.0.3",
+					"version": "7.1.2",
 					"optional": true,
 				},
 				"vitest": {
