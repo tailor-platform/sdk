@@ -31,7 +31,7 @@ export type { BundledScripts, FunctionEntry } from "#/cli/services/function-regi
 
 const CHUNK_SIZE = 64 * 1024; // 64KB
 
-type FunctionUpload = {
+export type FunctionUpload = {
   name: string;
   workspaceId: string;
   entry: FunctionEntry;
@@ -50,7 +50,7 @@ type FunctionRegistryChangeSet = ChangeSet<FunctionUpload, FunctionUpload, Delet
  * @param content - Script content to hash
  * @returns Hex-encoded SHA-256 hash
  */
-function computeContentHash(content: string): string {
+export function computeContentHash(content: string): string {
   return crypto.createHash("sha256").update(content, "utf-8").digest("hex");
 }
 
@@ -444,7 +444,7 @@ export function functionUploadInfoMessage(upload: FunctionUpload) {
  * @param upload - Planned function create or update
  * @param isCreate - Whether this is a create (true) or update (false)
  */
-async function uploadFunctionScript(
+export async function uploadFunctionScript(
   client: OperatorClient,
   upload: FunctionUpload,
   isCreate: boolean,
@@ -492,11 +492,15 @@ async function uploadFunctionScript(
  * @param client - Operator client instance
  * @param result - Planned function registry changes
  * @param phase - Apply phase
+ * @param sentUpdates - Receives the name of each function whose update may have reached the
+ * Platform. When given, a failure is thrown only once every upload settled, so that none of them
+ * lands on code the caller uploads afterwards.
  */
 export async function applyFunctionRegistry(
   client: OperatorClient,
   result: Awaited<ReturnType<typeof planFunctionRegistry>>,
   phase: Extract<ApplyPhase, "create-update" | "delete"> = "create-update",
+  sentUpdates?: Set<string>,
 ) {
   const { changeSet } = result;
   if (phase === "create-update") {
@@ -504,7 +508,7 @@ export async function applyFunctionRegistry(
     // each upload + metadata pair here with the same apply-concurrency budget.
     const limitFunction = createApplyLimiter();
 
-    await Promise.all([
+    const uploads = [
       ...changeSet.creates.map((create) =>
         limitFunction(async () => {
           await uploadFunctionScript(client, create, true);
@@ -513,6 +517,7 @@ export async function applyFunctionRegistry(
       ),
       ...changeSet.updates.map((update) =>
         limitFunction(async () => {
+          sentUpdates?.add(update.name);
           await uploadFunctionScript(client, update, false);
           await writeMetadataLabels(client, update.metaRequest);
         }),
@@ -520,7 +525,9 @@ export async function applyFunctionRegistry(
       ...changeSet.unchanged.flatMap(({ labelRefresh }) =>
         labelRefresh ? [limitFunction(() => writeMetadataLabels(client, labelRefresh))] : [],
       ),
-    ]);
+    ];
+    if (sentUpdates) await Promise.allSettled(uploads);
+    await Promise.all(uploads);
   } else {
     await Promise.all(
       changeSet.deletes.map(async (del) => {

@@ -4269,9 +4269,19 @@ describe("applyTailorDB migration label reconciliation", () => {
         return {};
       });
 
-      await expect(applyTailorDB(client, planResult, "create-update")).rejects.toThrow(
-        "Pre-phase update failed",
-      );
+      const previousFunctions = {
+        restore: vi.fn(async () => {}),
+        keep: vi.fn(),
+        migrated: vi.fn(),
+        tablesChanged: vi.fn(),
+      };
+
+      await expect(
+        applyTailorDB(client, planResult, "create-update", { previousFunctions }),
+      ).rejects.toThrow("Pre-phase update failed");
+
+      expect(previousFunctions.keep).not.toHaveBeenCalled();
+      expect(previousFunctions.restore).toHaveBeenCalledTimes(1);
 
       const deletion = client.deleteTailorDBType.mock.calls.findIndex(
         ([request]) => request.tailordbTypeName === "Post",

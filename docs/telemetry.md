@@ -167,10 +167,11 @@ curl -s "http://localhost:16686/api/traces?service=tailor&limit=2" | jq '
 
 ### Measuring the schema/executor window
 
-A deploy applies TailorDB schema changes before it updates executors, so an
-executor registered by the previous deploy can fire against a table whose shape
-has already changed. The window opens when `apply.tailorDB.createUpdate` starts
-mutating schema and closes when `apply.executor.createUpdate` ends:
+A deploy uploads function code, applies TailorDB schema changes, and then
+updates executors, so an executor defined by the previous deploy can fire, with
+its new code, against a table whose shape is changing. The window opens when
+`apply.tailorDB.createUpdate` starts mutating schema and closes when
+`apply.executor.createUpdate` ends:
 
 ```bash
 curl -s "http://localhost:16686/api/traces?service=tailor&limit=1" | jq '

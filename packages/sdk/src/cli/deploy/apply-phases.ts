@@ -22,6 +22,7 @@ import {
   withMetadataWriteBatch,
 } from "./label";
 import { MANAGED_RESOURCE_LABELS } from "./managed-resource-type";
+import { readPreviousFunctions } from "./previous-functions";
 import { applyPipeline, type planPipeline } from "./resolver";
 import { applySecretManager, type planSecretManager } from "./secret-manager";
 import { applyStaticWebsite, type planStaticWebsite } from "./staticwebsite";
@@ -331,18 +332,31 @@ async function applyRemainingResourcesHoldingMaintenanceMode(
     client,
     async (applyClient) => {
       await withSpan("apply.createUpdateServices", async () => {
-        await step("apply.functionRegistry.createUpdate", (d) =>
-          applyFunctionRegistry(applyClient, d.functionRegistry, "create-update"),
-        );
-        await step("apply.tailorDBReplication.prepare", (d) =>
-          applyTailorDBReplication(applyClient, d.tailorDBReplication, "prepare"),
-        );
-        await step("apply.tailorDB.createUpdate", async (d) => {
-          const report = await applyTailorDB(applyClient, d.tailorDB, "create-update", {
-            holdMaintenanceMode: (release) => held.push({ deployment: d, release }),
+        const previousFunctions = await readPreviousFunctions(applyClient, deployments);
+        try {
+          await step("apply.functionRegistry.createUpdate", (d) =>
+            applyFunctionRegistry(
+              applyClient,
+              d.functionRegistry,
+              "create-update",
+              previousFunctions?.sentUpdatesOf(d),
+            ),
+          );
+          await step("apply.tailorDBReplication.prepare", (d) =>
+            applyTailorDBReplication(applyClient, d.tailorDBReplication, "prepare"),
+          );
+          await step("apply.tailorDB.createUpdate", async (d) => {
+            const report = await applyTailorDB(applyClient, d.tailorDB, "create-update", {
+              holdMaintenanceMode: (release) => held.push({ deployment: d, release }),
+              previousFunctions: previousFunctions?.startTables(d),
+            });
+            previousFunctions?.finishTables(d);
+            if (report) maintenance.push(maintenanceOf(d, report));
           });
-          if (report) maintenance.push(maintenanceOf(d, report));
-        });
+        } catch (error) {
+          await previousFunctions?.settleAfterFailure();
+          throw error;
+        }
         await step("apply.tailorDBReplication.createUpdate", (d) =>
           applyTailorDBReplication(applyClient, d.tailorDBReplication, "create-update"),
         );

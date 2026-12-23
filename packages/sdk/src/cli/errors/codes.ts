@@ -255,6 +255,11 @@ export const cliErrorCodes = {
     description:
       "the configs of one `tailor deploy` define a name more than once where the workspace holds one resource per name, such as an application, executor, workflow, static website, or service namespace, or the BigQuery dataset of a TailorDB replication destination; with `--build-only`, the names of function bundles are checked instead. `error.context.duplicates` lists each name with its `resourceType` and `configPaths`.",
   },
+  DEPLOY_FUNCTION_CODE_UNREADABLE: {
+    description:
+      "`tailor deploy` with pending TailorDB migrations could not read the current code of a function it updates, which it puts back when a migration fails, so it stopped before it changed any function or table. `error.context.function` names the function. Secrets, static websites, AI Gateways, IdPs, and Auth services may already have been applied.",
+    beta: true,
+  },
   DEPLOY_LABEL_LIMIT_EXCEEDED: {
     description:
       "the Platform rejected the labels that `tailor deploy` wrote to an application because the application would hold more labels than the Platform allows, counting its `metadata` entries and the labels kept from earlier deploys. The rest of the deploy was applied. `error.context.applications` lists each rejected application.",

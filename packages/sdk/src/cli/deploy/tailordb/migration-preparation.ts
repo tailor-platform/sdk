@@ -31,6 +31,7 @@ import {
   tablesCreatedFromCheckpoint,
   type PendingMigrationIndex,
   type MigrationFlow,
+  updateTable,
 } from "./migration-flow";
 import { isRecreated, plansTable, type TailorDBPlanResult } from "./plan";
 import type { ValidateAndDetectResult } from "./migration-validation";
@@ -278,7 +279,7 @@ export async function applyChangesBeforeMigrations(flow: MigrationFlow): Promise
     }
     for (const update of changeSet.type.updates) {
       if (!isOutsideMigrations(flow, update.request.namespaceName)) continue;
-      await client.updateTailorDBType(update.request);
+      await updateTable(client, update, flow.previousFunctions);
     }
   } catch (error) {
     handlePreconditionViolation(error, preconditionViolationSuggestions(migrationContext));

@@ -214,9 +214,10 @@ export interface DeployOptions {
   /**
    * Stops the deploy at its next step, rejecting with the signal's reason: before it applies the
    * plan, before it applies the rest of the plan after a rebuild for static website URLs (what it
-   * applied first, such as static websites, stays), each pending migration, the start or resume of
-   * a migration's run, and each `onDeployed` hook. A read in flight before the deploy sends its
-   * first change stops at once, and so does a wait: for another deploy's secrets state file lock,
+   * applied first, such as static websites, stays), before it updates the first function when a
+   * TailorDB migration is pending, each pending migration, the start or resume of a migration's
+   * run, and each `onDeployed` hook. A read in flight before the deploy sends its first change
+   * stops at once, and so does a wait: for another deploy's secrets state file lock,
    * for the CLI's config file, and for a TailorDB migration run. That run goes on, and the next
    * deploy stops until it is settled, or, for a `migrate.ts` that exports two or more `steps`, waits
    * for it and goes on from its outcome. Any other request in flight and a running hook finish

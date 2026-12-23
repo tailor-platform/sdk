@@ -650,6 +650,29 @@ export function retryInterceptor(
 }
 
 /**
+ * Run a read that the client does not retry itself because its response streams, as many times and
+ * after the same failures as the client retries a unary read.
+ * @param read - The read, from its request to the end of its stream
+ * @param signal - Signal that ends the wait before a retry
+ * @returns What the read returns
+ */
+export async function retryStreamingRead<T>(
+  read: () => Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await read();
+    } catch (error) {
+      const retriable = isUnsentRequest(error) || isRetriable(error, STREAMING_READ);
+      if (!retriable || attempt === MAX_RETRY_ATTEMPTS) throw error;
+      logger.debug(`retry: streaming read failed with ${retryErrorCodeName(error)}; retrying`);
+      await waitRetryBackoff(attempt, signal);
+    }
+  }
+}
+
+/**
  * Create an interceptor that caps the number of concurrent unary RPCs.
  *
  * A fresh-workspace apply fires one `create*` per resource at once; left
@@ -804,6 +827,11 @@ const RETRY_BASE_DELAY_MS = 500;
 
 /** Maximum number of attempts, including the initial one, for a retried request. */
 const MAX_RETRY_ATTEMPTS = 3;
+
+const STREAMING_READ = {
+  name: "streaming read",
+  idempotency: MethodOptions_IdempotencyLevel.NO_SIDE_EFFECTS,
+};
 
 /**
  * Methods without an idempotency declaration that are retried even after an attempt
@@ -986,7 +1014,10 @@ function isUnsentRequest(error: unknown): boolean {
  * @param method - Descriptor of the requested method
  * @returns True if the error should be retried
  */
-function isRetriable(error: unknown, method: UnaryResponse["method"]) {
+function isRetriable(
+  error: unknown,
+  method: Pick<UnaryResponse["method"], "idempotency" | "name">,
+) {
   const isIdempotentOrSideEffectFree =
     method.idempotency === MethodOptions_IdempotencyLevel.NO_SIDE_EFFECTS ||
     method.idempotency === MethodOptions_IdempotencyLevel.IDEMPOTENT;

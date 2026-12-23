@@ -1,3 +1,4 @@
+import { Code, ConnectError } from "@connectrpc/connect";
 import {
   migrationCommandContext,
   type MigrationCommandContext,
@@ -9,6 +10,7 @@ import {
   type MigrationPhaseSettings,
   type MigrationRestrictionState,
 } from "./migration-execution";
+import type { FunctionsKeptReason } from "#/cli/errors/warnings";
 import type { OperatorClient } from "#/cli/platform/client";
 import type { ExpectedMigrationCheckpoint } from "#/cli/tailordb/migrate/remote-state";
 import type { SchemaSnapshot } from "#/cli/tailordb/migrate/snapshot";
@@ -28,6 +30,68 @@ export function deployCommandContext(
   });
 }
 
+/** The code that the functions of a config had before the deploy replaced it. */
+export interface PreviousFunctions {
+  /** Bring it back, right before the tables return to the schema it was written for. */
+  restore(failed: Pick<PendingMigration, "namespace">): Promise<void>;
+  /** Leave the deploy's code in place although the tables return to their earlier schema. */
+  keep(failed: Pick<PendingMigration, "namespace">, reason: FunctionsKeptReason): void;
+  /** Note that a pending migration changed the tables for good, or stays in progress. */
+  migrated(migration: Pick<PendingMigration, "namespace" | "number">): void;
+  /** Note that a table of a namespace changed for good outside the pending migrations. */
+  tablesChanged(namespace: string): void;
+}
+
+/**
+ * Update a table outside the pending migrations.
+ * @param client - Operator client instance
+ * @param update - Planned update
+ * @param previousFunctions - Hears of an update that changes the table's schema
+ */
+export async function updateTable(
+  client: OperatorClient,
+  update: TailorDBChangeSet["type"]["updates"][number],
+  previousFunctions: PreviousFunctions | undefined,
+): Promise<void> {
+  await sendTableChange(
+    update.forcedBySdkVersion ? undefined : previousFunctions,
+    update.request.namespaceName,
+    () => client.updateTailorDBType(update.request),
+  );
+}
+
+/**
+ * Send a change of a table outside the pending migrations.
+ * @param previousFunctions - Hears of the change unless the platform refused it
+ * @param namespace - Namespace of the table
+ * @param send - Sends the change
+ */
+export async function sendTableChange(
+  previousFunctions: PreviousFunctions | undefined,
+  namespace: string | undefined,
+  send: () => Promise<unknown>,
+): Promise<void> {
+  try {
+    await send();
+  } catch (error) {
+    if (!isRefused(error)) previousFunctions?.tablesChanged(namespace ?? "");
+    throw error;
+  }
+  previousFunctions?.tablesChanged(namespace ?? "");
+}
+
+/** Codes the platform returns for a table change it refused before applying it. */
+const TABLE_CHANGE_REFUSED_CODES: ReadonlySet<Code> = new Set([
+  Code.InvalidArgument,
+  Code.FailedPrecondition,
+  Code.PermissionDenied,
+  Code.Unauthenticated,
+]);
+
+function isRefused(error: unknown): boolean {
+  return error instanceof ConnectError && TABLE_CHANGE_REFUSED_CODES.has(error.code);
+}
+
 export interface MigrationFlowInput {
   client: OperatorClient;
   changeSet: TailorDBChangeSet;
@@ -37,6 +101,7 @@ export interface MigrationFlowInput {
   migrationsRequiringScripts: PendingMigration[];
   migrationCtx: MigrationContext | undefined;
   tracking: ApplyTracking;
+  previousFunctions: PreviousFunctions | undefined;
 }
 
 export interface PendingMigrationIndex {

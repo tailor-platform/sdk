@@ -16,6 +16,7 @@ import {
 import {
   describeMigrationCheckpoint,
   fetchRemoteMigrationState,
+  isCheckpointStillOwned,
 } from "#/cli/tailordb/migrate/remote-state";
 import { locateRemoteCheckpoint } from "#/cli/tailordb/migrate/schema-checks";
 import { usesStepRunner } from "#/cli/tailordb/migrate/script-form";
@@ -57,7 +58,9 @@ import {
   type MigrationRunLog,
   type MigrationFailure,
   type MigrationAttempt,
+  type PreviousFunctions,
   migrationWithEarlierPrePhase,
+  updateTable,
 } from "./migration-flow";
 import { applyLocalDefinitions, applyDeferredGqlPermissions } from "./migration-local-definitions";
 import { runPreMigrationPhase, runPostMigrationPhase } from "./migration-phases";
@@ -372,6 +375,42 @@ export async function preflightTailorDB(
   await validateTailorDBMigrationState(client, result);
 }
 
+/**
+ * Whether namespaces with pending migrations still record what they did when the deploy planned,
+ * apart from what the deploy itself settles before it runs a migration. If not, another deploy may
+ * be migrating them.
+ * @param client - Operator client instance
+ * @param result - Planned TailorDB changes
+ * @param namespaces - Namespaces to check, none of whose migrations ran
+ * @returns False when a record changed
+ */
+export async function isMigrationStateAsPlanned(
+  client: OperatorClient,
+  result: TailorDBPlanResult,
+  namespaces: ReadonlySet<string>,
+): Promise<boolean> {
+  const { context } = result;
+  for (const namespace of new Set(context.pendingMigrations.map((m) => m.namespace))) {
+    if (!namespaces.has(namespace)) continue;
+    const state = await fetchRemoteMigrationState(
+      client,
+      resourceTrn(context.workspaceId, "tailordb", namespace),
+    );
+    const repair = context.checkpointRepairs.find((entry) => entry.namespace === namespace);
+    const ownsCheckpoint = [
+      context.checkpoints.get(namespace),
+      repair && { number: repair.from, historyId: repair.fromHistoryId },
+    ].some((checkpoint) => checkpoint && isCheckpointStillOwned(state, checkpoint));
+    const running = state.inProgress?.number;
+    const ownsRecord =
+      !state.inProgressInvalid &&
+      (running === context.inProgressMigrations[namespace]?.number ||
+        (running !== undefined && running <= (state.number ?? -1)));
+    if (!ownsCheckpoint || !ownsRecord) return false;
+  }
+  return true;
+}
+
 /** Lifts the maintenance mode an apply held; run it once the deploy settles. */
 export type MaintenanceModeRelease = (
   client: OperatorClient,
@@ -385,6 +424,8 @@ export type ApplyTailorDBOptions = {
    * it even when the apply throws afterwards.
    */
   holdMaintenanceMode?: ((release: MaintenanceModeRelease) => void) | undefined;
+  /** The code the config's functions had before this deploy, to bring back when a migration fails. */
+  previousFunctions?: PreviousFunctions | undefined;
 };
 
 /**
@@ -512,9 +553,16 @@ async function applyCreateUpdate(
       migrationCtx,
       tracking,
       holdMaintenanceMode: maintenanceMode === "deploy" ? options.holdMaintenanceMode : undefined,
+      previousFunctions: options.previousFunctions,
     });
   } else {
-    await applyWithoutMigrations(client, changeSet, migrationContext, tracking.deletedResources);
+    await applyWithoutMigrations(
+      client,
+      changeSet,
+      migrationContext,
+      tracking.deletedResources,
+      options.previousFunctions,
+    );
   }
 
   // Skip when pending migrations ran: each already bumped the label, and
@@ -611,6 +659,7 @@ async function applyWithMigrations(
     recordedNamespaces: new Set(),
   };
   const runFailure = await runPendingMigrations(flow, restoration, runLog);
+  for (const migration of runLog.partial.values()) flow.previousFunctions?.migrated(migration);
 
   flow.timeline?.enter("restore");
   const verified = await verifyRestorationCheckpoints(flow, restoration, runLog, runFailure);
@@ -644,8 +693,12 @@ async function applyWithMigrations(
   const maintenance = held ? undefined : finishMaintenance(flow);
 
   await applyDeferredGqlPermissions(flow, deferredGqlPermissionKeys);
-  await applyRemainingDeletions(client, changeSet, tracking.deletedResources, (del) =>
-    excludeFromRestoration(restoration, del),
+  await applyRemainingDeletions(
+    client,
+    changeSet,
+    tracking.deletedResources,
+    flow.previousFunctions,
+    (del) => excludeFromRestoration(restoration, del),
   );
 
   // Write table metadata, which the migration phases above do not.
@@ -733,6 +786,7 @@ async function runMigration(
   };
   await runPreMigrationPhase(flow, attempt, restoration, runLog);
   await runPostMigrationPhase(flow, attempt, restoration, runLog);
+  flow.previousFunctions?.migrated(migration);
   await commitMigration(flow, attempt, restoration, runLog);
 }
 
@@ -741,6 +795,7 @@ async function applyWithoutMigrations(
   changeSet: TailorDBChangeSet,
   migrationContext: TailorDBPlanResult["context"],
   deletedResources: DeletedResources,
+  previousFunctions: PreviousFunctions | undefined,
 ): Promise<void> {
   await executeServicesCreation(client, changeSet);
 
@@ -752,7 +807,7 @@ async function applyWithoutMigrations(
       await writeMetadataLabels(client, create.metaRequest);
     }
     for (const update of changeSet.type.updates) {
-      await client.updateTailorDBType(update.request);
+      await updateTable(client, update, previousFunctions);
       await writeMetadataLabels(client, update.metaRequest);
     }
     await Promise.all(
@@ -774,7 +829,7 @@ async function applyWithoutMigrations(
     ),
   ]);
 
-  await applyRemainingDeletions(client, changeSet, deletedResources, () => {});
+  await applyRemainingDeletions(client, changeSet, deletedResources, previousFunctions, () => {});
 }
 
 /**

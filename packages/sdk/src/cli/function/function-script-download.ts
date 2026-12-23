@@ -89,6 +89,34 @@ export interface DownloadFunctionScriptOptions {
   contentHash?: string | undefined;
 }
 
+/** A deployed function script */
+export interface FunctionScript {
+  /** Bundled script content, undefined when the stream carries none */
+  content: Buffer | undefined;
+  /** What the registry records about it, undefined when the stream carries none */
+  record: { contentHash: string; description: string } | undefined;
+}
+
+/**
+ * Read a deployed function script and its record.
+ * @param options - Download options
+ * @returns The script and its record
+ */
+export async function readFunctionScript(
+  options: DownloadFunctionScriptOptions,
+): Promise<FunctionScript> {
+  const { client, workspaceId, name, contentHash } = options;
+  const chunks: Uint8Array[] = [];
+  let record: FunctionScript["record"];
+  for await (const { payload } of client.downloadFunctionRegistryScript(
+    omitUndefined({ workspaceId, name, contentHash }),
+  )) {
+    if (payload.case === "metadata") record = payload.value.function;
+    else if (payload.case === "chunk") chunks.push(payload.value);
+  }
+  return { content: chunks.length > 0 ? Buffer.concat(chunks) : undefined, record };
+}
+
 /** Result of a successful function script download */
 export interface DownloadedFunctionScript {
   /** Bundled script content as a UTF-8 string */
@@ -108,22 +136,9 @@ export interface DownloadedFunctionScript {
 export async function downloadFunctionScript(
   options: DownloadFunctionScriptOptions,
 ): Promise<DownloadedFunctionScript | null> {
-  const { client, workspaceId, name, contentHash } = options;
   try {
-    const chunks: Uint8Array[] = [];
-    for await (const response of client.downloadFunctionRegistryScript(
-      omitUndefined({
-        workspaceId,
-        name,
-        contentHash,
-      }),
-    )) {
-      if (response.payload.case === "chunk") {
-        chunks.push(response.payload.value);
-      }
-    }
-    if (chunks.length === 0) return null;
-    return { code: Buffer.concat(chunks).toString("utf-8") };
+    const { content } = await readFunctionScript(options);
+    return content ? { code: content.toString("utf-8") } : null;
   } catch (error) {
     logger.debug(`Failed to download function script "${options.name}": ${error}`);
     return null;
