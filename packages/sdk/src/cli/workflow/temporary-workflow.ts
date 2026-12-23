@@ -25,9 +25,9 @@ import { CLIError, internalError } from "#/cli/errors/errors";
 import { type CLIWarning, reportWarning } from "#/cli/errors/warnings";
 import { withCallSignal } from "#/cli/platform/call-signal";
 import { fetchPaged, getOrNull, isNotFoundError } from "#/cli/platform/client";
+import { pollWithTimeout } from "#/cli/platform/poll-with-timeout";
 import { readWithinDeadline } from "#/cli/platform/read-within-deadline";
 import { statusNotInFilter } from "#/cli/platform/status-filter";
-import { pollOnce, sleep } from "#/cli/platform/wait-error";
 import { isWorkflowExecutionFailureStatus } from "#/cli/workflow/status";
 import type { OperatorClient } from "#/cli/platform/client";
 import type { MessageInitShape } from "@bufbuild/protobuf";
@@ -518,16 +518,12 @@ export async function pollUntilTerminal(
       code: POLL_DEADLINE_EXCEEDED,
       message: `${subject} workflow execution '${executionId}' did not finish in time.`,
     });
-  const sleepUntilNextPoll = async () => {
-    if (deadline !== undefined && Date.now() >= deadline) throw deadlineExceeded();
-    const wait =
-      deadline === undefined ? pollInterval : Math.min(pollInterval, deadline - Date.now());
-    await sleep(wait, signal);
-  };
-  while (true) {
-    signal?.throwIfAborted();
-    const request = { workspaceId, executionId };
-    const polled = await pollOnce(async () => {
+  return await pollWithTimeout({
+    interval: pollInterval,
+    remainingMs: () => (deadline === undefined ? undefined : deadline - Date.now()),
+    signal,
+    send: async () => {
+      const request = { workspaceId, executionId };
       const lookup = await readWithinDeadline(deadline, (deadlineSignal) => {
         const requestSignal = deadlineSignal ?? signal;
         return requestSignal
@@ -536,23 +532,23 @@ export async function pollUntilTerminal(
       });
       if (lookup.timedOut) throw deadlineExceeded();
       return lookup.value;
-    }, signal);
-    if ("failure" in polled) {
-      options.onPollFailed?.();
-      await sleepUntilNextPoll();
-      continue;
-    }
-    const { execution } = polled.response;
-    if (!execution) {
-      throw CLIError({
-        code: "WORKFLOW_EXECUTION_NOT_FOUND",
-        message: `${subject} workflow execution '${executionId}' not found.`,
-      });
-    }
-    if (!isExecutionActive(execution)) return execution;
-    await options.onActive?.(execution);
-    await sleepUntilNextPoll();
-  }
+    },
+    onPollFailed: () => options.onPollFailed?.(),
+    onResponse: async ({ execution }) => {
+      if (!execution) {
+        throw CLIError({
+          code: "WORKFLOW_EXECUTION_NOT_FOUND",
+          message: `${subject} workflow execution '${executionId}' not found.`,
+        });
+      }
+      if (!isExecutionActive(execution)) return execution;
+      await options.onActive?.(execution);
+      return undefined;
+    },
+    onTimeout: () => {
+      throw deadlineExceeded();
+    },
+  });
 }
 
 /**
