@@ -1,3 +1,4 @@
+// oxlint-disable typescript/no-deprecated -- Carries the deprecated attributeList until its removal in v3.
 import type { TailorDBInstance } from "#/configure/services/tailordb/types";
 import type { AuthNamespaceName } from "#/configure/types/auth-namespace-name";
 import type {
@@ -124,6 +125,11 @@ export type UserAttributeKey<User extends TailorDBInstance> = {
       : never;
 }[UserFieldKeys<User>];
 
+/**
+ * Names the UUID array fields of the user table that `userProfile.attributeList` accepts.
+ *
+ * @deprecated since NEXT_RELEASE — `attributeList` is deprecated; list the fields in `userProfile.attributes` instead (see `UserAttributeKey`). codemod: v3/attribute-list-to-attributes
+ */
 export type UserAttributeListKey<User extends TailorDBInstance> = {
   [K in UserFieldKeys<User>]: FieldIsOfType<User, K, "uuid"> extends true
     ? FieldIsArray<User, K> extends true
@@ -284,7 +290,7 @@ type MachineUser<
   /**
    * UUIDs this machine user's `attributeList` holds.
    *
-   * @deprecated since NEXT_RELEASE — use the machine user's `attributes` instead, naming each value. codemod: v3/attribute-list-to-attributes
+   * @deprecated since NEXT_RELEASE — use the machine user's `attributes` instead, naming each value. With `userProfile`, `attributes` accepts only the user table fields enabled in `userProfile.attributes`, so enable a field there for each name. codemod: v3/attribute-list-to-attributes
    */
   attributeList?: string[];
 };

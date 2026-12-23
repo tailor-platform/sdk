@@ -6,4 +6,4 @@
 
 `userProfile.tenantIdField` also fills the runtime principal's `attributes.tenantId`, so the tenant ID no longer has to be read from the end of `attributeList`. `tailor generate` types it in `Attributes`. Setting `tenantId` in `userProfile.attributes` next to `tenantIdField` is an error.
 
-`attributeList` is deprecated, in `userProfile`, in `machineUsers`, and on the runtime principal, and is removed in v3. Use `attributes` instead; `tailor upgrade` flags the places that use `attributeList`.
+`attributeList` is deprecated, in `userProfile`, in `machineUsers`, and on the runtime principal, and so is the `UserAttributeListKey` type; both are removed in v3. Use `attributes` instead; `tailor upgrade` flags the places that use `attributeList`.

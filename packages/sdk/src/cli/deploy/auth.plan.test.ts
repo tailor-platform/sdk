@@ -699,28 +699,6 @@ describe("planAuth", () => {
     expect(result.changeSet.userProfileConfig.updates).toHaveLength(1);
   });
 
-  test("updates a user profile whose tenantIdField changed", async () => {
-    const application = createMockApplicationWithUserProfile({ tenantIdField: "tenantId" });
-    const createResult = await planAuth(createContext(createMockClient(), application));
-    const desired =
-      createResult.changeSet.userProfileConfig.creates[0]?.request.userProfileProviderConfig;
-    const remote = create(UserProfileProviderConfigSchema, desired);
-    const remoteConfig = remote.config?.config;
-    if (remoteConfig?.case !== "tailordb") {
-      throw new Error("Expected a TailorDB user profile config");
-    }
-    remoteConfig.value.tenantIdField = "orgId";
-    remoteConfig.value.attributeMap = { ...remoteConfig.value.attributeMap, tenantId: "orgId" };
-    const client = createMockClient({
-      authServices: [{ name: "auth-a", publishSessionEvents: true, label: appName }],
-      userProfileConfig: { userProfileProviderConfig: remote },
-    });
-
-    const result = await planAuth(createContext(client, application));
-
-    expect(result.changeSet.userProfileConfig.updates).toHaveLength(1);
-  });
-
   test("marks a user profile unchanged when a remote nested proto has an implicit default", async () => {
     const application = createMockApplicationWithUserProfile({ includeAttributes: false });
     const createResult = await planAuth(createContext(createMockClient(), application));

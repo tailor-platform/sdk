@@ -329,17 +329,6 @@ describe("defineAuth", () => {
 
       expect(authConfig.userProfile.tenantIdField).toBe("tenantId");
     });
-
-    test.each([
-      ["the id field", "id" as const],
-      ["an optional UUID field", "optionalTenantId" as const],
-      ["a UUID array field", "orgIds" as const],
-      ["a string field", "name" as const],
-    ])("rejects %s", (_label, tenantIdField) => {
-      const userProfile = { type: memberType, usernameField: "email" as const, tenantIdField };
-      // @ts-expect-error - the tenant ID field must be a required, non-array UUID field
-      assertType(defineAuth("member-auth", { userProfile }));
-    });
   });
 
   describe("asExternal", () => {

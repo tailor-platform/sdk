@@ -1,3 +1,4 @@
+// oxlint-disable typescript/no-deprecated -- Carries the deprecated attributeList until its removal in v3.
 import { type TailorDBInstance } from "../tailordb/schema";
 import type {
   AuthServiceInput,
