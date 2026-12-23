@@ -22,7 +22,11 @@ function findingsOf(result: Awaited<ReturnType<typeof runOnProject>>) {
 }
 
 describe("v3/config-to-app", () => {
-  test("rewrites defineConfig to defineApp, drops the id, and records the config as a workspace config", async () => {
+  test("rewrites defineConfig to defineApp, drops the id, records the config as a workspace config, and warns about ERD previews but not migration tests", async () => {
+    const targets = [
+      { kind: "branch", workspaceName: "shop", inputs: { dir: ".", migrationTest: true } },
+      { kind: "branch", workspaceName: "staging", inputs: { dir: ".", erdPreview: true } },
+    ];
     const project = createProject({
       "tailor.config.ts": lines(
         'import { defineAuth, defineConfig } from "@tailor-platform/sdk";',
@@ -37,7 +41,7 @@ describe("v3/config-to-app", () => {
         '  db: { main: { files: ["./db/*.ts"] } },',
         "});",
       ),
-      ".github/tailor.lock": lock({ appIds: { "tailor.config.ts": APP_ID } }),
+      ".github/tailor.lock": lock({ targets, appIds: { "tailor.config.ts": APP_ID } }),
     });
 
     const result = await runOnProject(CODEMODS, project);
@@ -56,9 +60,12 @@ describe("v3/config-to-app", () => {
       ),
     );
     expect(project.read(".github/tailor.lock")).toBe(
-      `${JSON.stringify({ version: 3, targets: [], appIds: {}, workspaces: ["tailor.config.ts"] }, null, 2)}\n`,
+      `${JSON.stringify({ version: 3, targets, appIds: {}, workspaces: ["tailor.config.ts"] }, null, 2)}\n`,
     );
-    expect(result.warnings).toEqual([TAKEOVER_WARNING]);
+    expect(result.warnings).toEqual([
+      TAKEOVER_WARNING,
+      ".github/tailor.lock: the branch staging workflow previews ERDs or the architecture, which a workspace config does not support yet. Run `tailor setup ci branch` again for the workspace config without --erd-preview and --architecture-preview.",
+    ]);
     expect(findingsOf(result)).toEqual([]);
 
     const rerun = await runOnProject(CODEMODS, project);

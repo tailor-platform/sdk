@@ -947,7 +947,7 @@ describe("v3/config-to-workspace", () => {
     );
   });
 
-  test.each([{ erdPreview: true }, { architecturePreview: true }, { migrationTest: true }])(
+  test.each([{ erdPreview: true }, { architecturePreview: true }])(
     "warns about setup targets the conversion cannot retarget, and retargets the autofix workflow (%j)",
     async (unsupported) => {
       const project = createProject({
@@ -982,7 +982,7 @@ describe("v3/config-to-workspace", () => {
       expect(result.warnings).toEqual(
         expect.arrayContaining([
           ".github/tailor.lock: the preview user workflow deploys only apps/user, whose config was merged into tailor.config.ts. Run `tailor setup ci preview` again for the workspace config, or delete the workflow.",
-          ".github/tailor.lock: the branch shop workflow previews ERDs or the architecture, or runs migration tests, which a workspace config does not support yet. Run `tailor setup ci branch` again without --erd-preview, --architecture-preview, and --migration-test. Until then, it deploys the deleted configs.",
+          ".github/tailor.lock: the branch shop workflow previews ERDs or the architecture, which a workspace config does not support yet. Run `tailor setup ci branch` again for the workspace config without --erd-preview and --architecture-preview. Until then, it deploys the deleted configs.",
           ".github/tailor.lock: the autofix workflow now deploys tailor.config.ts. Run `tailor setup update` to regenerate it.",
         ]),
       );
