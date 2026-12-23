@@ -26,11 +26,11 @@ function userProfile(fields: Record<string, unknown> = {}) {
   return { type: { name: "Customer" }, usernameField: "email", ...fields };
 }
 
-function tenantRelation(table = "Tenant", key?: string) {
+function tenantRelation(table = "Tenant", key?: string, relationType = "n-1") {
   return {
     type: "uuid",
     metadata: {},
-    rawRelation: { type: "n-1", toward: key ? { table, key } : { table } },
+    rawRelation: { type: relationType, toward: key ? { table, key } : { table } },
   };
 }
 
@@ -274,6 +274,54 @@ describe("createAuthService tenantIdField", () => {
             path: ["auth", "corp-auth", "userProfile", "tenantIdField"],
             message:
               'userProfile.tenantIdField "tenantId" must be a relation to the id of "Tenant", the table of tenantProvider',
+          },
+        ],
+      },
+    });
+  });
+
+  test.each(["1-1", "oneToOne"])(
+    "rejects a tenantIdField with a %s relation",
+    async (relationType) => {
+      await expect(
+        resolvedNamespace(
+          authConfig({
+            tenantProvider,
+            userProfile: tenantUserProfile(tenantRelation("Tenant", undefined, relationType)),
+          }),
+          services(),
+        ),
+      ).rejects.toMatchObject({
+        code: "CONFIG_INVALID",
+        context: {
+          issues: [
+            {
+              path: ["auth", "corp-auth", "userProfile", "tenantIdField"],
+              message:
+                'userProfile.tenantIdField "tenantId" must not be a one-to-one relation, since many users belong to one tenant',
+            },
+          ],
+        },
+      });
+    },
+  );
+
+  test("rejects an array tenantIdField even without tenantProvider", async () => {
+    await expect(
+      resolvedNamespace(
+        authConfig({
+          userProfile: tenantUserProfile({ type: "uuid", metadata: { array: true } }),
+        }),
+        services(),
+      ),
+    ).rejects.toMatchObject({
+      code: "CONFIG_INVALID",
+      context: {
+        issues: [
+          {
+            path: ["auth", "corp-auth", "userProfile", "tenantIdField"],
+            message:
+              'userProfile.tenantIdField "tenantId" must be a required, non-array uuid field',
           },
         ],
       },

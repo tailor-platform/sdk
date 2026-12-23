@@ -139,7 +139,7 @@ export function createAuthService(
             message: "tenantProvider is set, but userProfile.tenantIdField is missing",
           });
         }
-        if (config.tenantProvider && config.userProfile.tenantIdField) {
+        if (config.userProfile.tenantIdField) {
           const { tenantIdField, type } = config.userProfile;
           const field = type.fields[tenantIdField];
           if (field?.type !== "uuid" || field.metadata.required === false || field.metadata.array) {
@@ -148,13 +148,22 @@ export function createAuthService(
               message: `userProfile.tenantIdField "${tenantIdField}" must be a required, non-array uuid field`,
             });
           }
-          const toward = field?.rawRelation?.toward;
-          const targetTable = toward?.table === "self" ? type.name : toward?.table;
-          if (targetTable !== config.tenantProvider.type || (toward?.key ?? "id") !== "id") {
+          const relationType = field?.rawRelation?.type;
+          if (relationType === "1-1" || relationType === "oneToOne") {
             tenantIdFieldIssues.push({
               path: [...configKeyPath, "userProfile", "tenantIdField"],
-              message: `userProfile.tenantIdField "${tenantIdField}" must be a relation to the id of "${config.tenantProvider.type}", the table of tenantProvider`,
+              message: `userProfile.tenantIdField "${tenantIdField}" must not be a one-to-one relation, since many users belong to one tenant`,
             });
+          }
+          if (config.tenantProvider) {
+            const toward = field?.rawRelation?.toward;
+            const targetTable = toward?.table === "self" ? type.name : toward?.table;
+            if (targetTable !== config.tenantProvider.type || (toward?.key ?? "id") !== "id") {
+              tenantIdFieldIssues.push({
+                path: [...configKeyPath, "userProfile", "tenantIdField"],
+                message: `userProfile.tenantIdField "${tenantIdField}" must be a relation to the id of "${config.tenantProvider.type}", the table of tenantProvider`,
+              });
+            }
           }
         }
         if (config.userProfile.tenantIdField && config.userProfile.attributes?.tenantId) {
