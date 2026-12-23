@@ -3,9 +3,10 @@ import * as http from "node:http";
 import { arg, configArg, defineAppCommand, loadConfig, logger } from "@tailor-platform/sdk/cli";
 import { openBrowser } from "@tailor-platform/shared/open-browser";
 import { guardRequest } from "@tailor-platform/shared/request-guard";
-import { watch, type FSWatcher } from "chokidar";
+import { reportOncePerLimit, rescanIntervalFromEnv } from "@tailor-platform/shared/watch-polling";
 import * as path from "pathe";
 import { z } from "zod";
+import { watch, type FSWatcher } from "zygiella";
 import { analyzeInChildProcess } from "./fresh-analysis";
 import { createArchitectureUiHandler } from "./ui-handler";
 import type { AppGraph } from "@tailor-platform/sdk/cli";
@@ -143,7 +144,7 @@ export function outsideSourceFiles(graph: AppGraph, projectDir: string): string[
  * the build output, where the analysis itself writes its bundle cache.
  * @param projectDir - Directory being watched
  * @param buildOutputDir - Build output directory to skip in addition to `.tailor`
- * @returns Predicate for chokidar's `ignored`
+ * @returns Predicate for zygiella's `ignored`
  */
 export function watchIgnored(
   projectDir: string,
@@ -230,6 +231,7 @@ export function watchProject(projectDir: string, onChange: () => void): FSWatche
     ignored: watchIgnored(projectDir, process.env.TAILOR_BUILD_OUTPUT_DIR),
     ignoreInitial: true,
     awaitWriteFinish: { stabilityThreshold: 100, pollInterval: 100 },
+    rescanInterval: rescanIntervalFromEnv(process.env),
   });
   let debounceTimer: NodeJS.Timeout | undefined;
   const schedule = (changedPath: string) => {
@@ -240,21 +242,24 @@ export function watchProject(projectDir: string, onChange: () => void): FSWatche
   watcher.on("add", schedule);
   watcher.on("change", schedule);
   watcher.on("unlink", schedule);
-  watcher.on("error", (error) => {
-    logger.error(`Architecture watcher error: ${String(error)}`, { mode: "stream" });
-  });
+  watcher.on(
+    "error",
+    reportOncePerLimit((error) => {
+      logger.error(`Architecture watcher error: ${String(error)}`, { mode: "stream" });
+    }),
+  );
   return watcher;
 }
 
-/**
- * Watch a file again after it is deleted, so recreating it triggers a change.
- * @param watcher - Watcher that reports the deletion
- * @param files - Absolute paths of the files to keep watching
- */
-export function keepWatching(watcher: FSWatcher, files: ReadonlySet<string>): void {
-  watcher.on("unlink", (file) => {
-    if (files.has(path.resolve(file))) watcher.add(file);
-  });
+export function watchNewFiles(
+  watcher: Pick<FSWatcher, "add">,
+  known: Set<string>,
+  files: readonly string[],
+): void {
+  const added = files.filter((file) => !known.has(file));
+  if (added.length === 0) return;
+  for (const file of added) known.add(file);
+  watcher.add(added);
 }
 
 export const architectureServeCommand = defineAppCommand({
@@ -288,8 +293,7 @@ export const architectureServeCommand = defineAppCommand({
       (result) => {
         if ("graph" in result) {
           const files = outsideSourceFiles(result.graph, projectDir);
-          for (const file of files) outsideFiles.add(file);
-          watching.watcher?.add(files);
+          if (watching.watcher) watchNewFiles(watching.watcher, outsideFiles, files);
           logger.success("Analyzed the architecture.", { mode: "stream" });
         } else {
           logger.error("Failed to analyze the architecture.", { mode: "stream" });
@@ -305,8 +309,6 @@ export const architectureServeCommand = defineAppCommand({
     analysis.refresh();
     const watcher = watchProject(projectDir, () => analysis.refresh());
     watching.watcher = watcher;
-    watcher.add([...outsideFiles]);
-    keepWatching(watcher, outsideFiles);
 
     logger.newline();
     if (logger.jsonMode) {

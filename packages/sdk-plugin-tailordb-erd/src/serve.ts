@@ -17,10 +17,11 @@ import { openBrowser } from "@tailor-platform/shared/open-browser";
 import { envelopeText } from "@tailor-platform/shared/plugin-error";
 import { guardRequest } from "@tailor-platform/shared/request-guard";
 import { resolveStaticPath } from "@tailor-platform/shared/static-path";
-import { watch, type FSWatcher } from "chokidar";
+import { reportOncePerLimit, rescanIntervalFromEnv } from "@tailor-platform/shared/watch-polling";
 import { lookup as lookupMime } from "mime-types";
 import * as path from "pathe";
 import { z } from "zod";
+import { watch, type FSWatcher } from "zygiella";
 import { prepareErdBuildsFromContext, type ErdBuildResult } from "./export";
 import { loadLocalErdSchema, type LocalErdSchemaContext } from "./local-schema";
 import { initErdCommand } from "./utils";
@@ -290,6 +291,25 @@ function selectPrimaryResult(results: ErdBuildResult[]): ErdBuildResult {
   return primary;
 }
 
+export function syncWatchPaths(
+  watcher: Pick<FSWatcher, "add" | "unwatch">,
+  previous: readonly string[],
+  next: readonly string[],
+): void {
+  const kept = new Set(previous);
+  const wanted = new Set(next);
+  const removed = previous.filter((entry) => !wanted.has(entry));
+  const isUnder = (entry: string) => (dir: string) => entry.startsWith(`${dir}/`);
+  const stillCovered = (entry: string) =>
+    previous.filter((dir) => wanted.has(dir)).some(isUnder(entry));
+  // add() takes the current content as already seen, so a save not yet reported would be lost.
+  const added = next.filter(
+    (entry) => !stillCovered(entry) && (!kept.has(entry) || removed.some(isUnder(entry))),
+  );
+  if (removed.length > 0) watcher.unwatch(removed);
+  if (added.length > 0) watcher.add(added);
+}
+
 async function createErdWatcher(options: WatchOptions): Promise<FSWatcher> {
   let rebuilding = false;
   let pending = false;
@@ -303,6 +323,7 @@ async function createErdWatcher(options: WatchOptions): Promise<FSWatcher> {
       stabilityThreshold: 100,
       pollInterval: 100,
     },
+    rescanInterval: rescanIntervalFromEnv(process.env),
   });
 
   async function rebuild(): Promise<void> {
@@ -322,8 +343,7 @@ async function createErdWatcher(options: WatchOptions): Promise<FSWatcher> {
         importNonce: String((importNonce += 1)),
       });
       const nextWatchPaths = await resolveWatchPathsFromConfig(config, results);
-      watcher.unwatch(watchPaths);
-      watcher.add(nextWatchPaths);
+      syncWatchPaths(watcher, watchPaths, nextWatchPaths);
       watchPaths = nextWatchPaths;
       logger.success(
         `Rebuilt ERD schema (${results.map((result) => result.namespace).join(", ")})`,
@@ -363,9 +383,12 @@ async function createErdWatcher(options: WatchOptions): Promise<FSWatcher> {
   watcher.on("add", scheduleRebuild);
   watcher.on("change", scheduleRebuild);
   watcher.on("unlink", scheduleRebuild);
-  watcher.on("error", (error) => {
-    logger.error(`ERD watcher error: ${String(error)}`, { mode: "stream" });
-  });
+  watcher.on(
+    "error",
+    reportOncePerLimit((error) => {
+      logger.error(`ERD watcher error: ${String(error)}`, { mode: "stream" });
+    }),
+  );
 
   return watcher;
 }

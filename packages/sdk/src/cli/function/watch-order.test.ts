@@ -1,13 +1,13 @@
 import { EventEmitter } from "node:events";
-import { watch } from "chokidar";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
+import { watch } from "zygiella";
 import { executeScriptReportingStart } from "#/cli/function/script-executor";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { bundleForRun } from "./bundle";
 import { detectFunctionType } from "./detect";
 import { startFunctionRunWatch } from "./watch";
 
-vi.mock("chokidar", () => ({ watch: vi.fn() }));
+vi.mock("zygiella", () => ({ watch: vi.fn() }));
 vi.mock("#/cli/function/script-executor", () => ({ executeScriptReportingStart: vi.fn() }));
 vi.mock("./detect", () => ({ detectFunctionType: vi.fn() }));
 vi.mock("./bundle", () => ({ bundleForRun: vi.fn() }));

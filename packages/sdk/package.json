@@ -217,7 +217,6 @@
     "@standard-schema/spec": "1.1.0",
     "@tailor-platform/function-kysely-tailordb": "0.1.4",
     "@toiroakr/read-multiline": "0.4.4",
-    "chokidar": "5.0.0",
     "confbox": "0.3.2",
     "decimal.js": "10.6.0",
     "es-toolkit": "1.54.0",
@@ -242,7 +241,8 @@
     "temporal-spec": "1.0.1",
     "ts-cron-validator": "1.1.5",
     "type-fest": "6.0.3",
-    "zod": "4.6.7"
+    "zod": "4.6.7",
+    "zygiella": "0.1.5"
   },
   "devDependencies": {
     "@ark/attest": "0.59.12",

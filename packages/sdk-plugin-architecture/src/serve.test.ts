@@ -6,18 +6,23 @@ import { loadConfig, logger, runCommand } from "@tailor-platform/sdk/cli";
 import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import open from "open";
 import { describe, expect, test, vi } from "vitest";
+import { watch } from "zygiella";
 import {
   architectureServeCommand,
   createArchitectureServer,
   createLatestAnalysis,
-  keepWatching,
   outsideSourceFiles,
   watchIgnored,
+  watchNewFiles,
   watchProject,
 } from "./serve";
 import type { AppGraph } from "@tailor-platform/sdk/cli";
 
 vi.mock("open", () => ({ default: vi.fn() }));
+vi.mock("zygiella", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("zygiella")>();
+  return { ...actual, watch: vi.fn(actual.watch) };
+});
 vi.mock("@tailor-platform/sdk/cli", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tailor-platform/sdk/cli")>()),
   loadConfig: vi.fn(),
@@ -375,36 +380,38 @@ describe("outsideSourceFiles", () => {
   });
 });
 
-describe("keepWatching", () => {
-  test("keeps reporting a watched outside file after it is deleted and recreated", async () => {
-    const root = tempDirForTest("outside-watch-");
-    const projectDir = path.join(root, "app");
-    const file = path.join(root, "shared", "q.ts");
-    fs.mkdirSync(projectDir);
-    fs.mkdirSync(path.dirname(file));
-    fs.writeFileSync(file, "export const a = 1;");
-    let changes = 0;
-    // macOS reports directory changes through FSEvents, which lags by seconds under load.
+describe("watchProject", () => {
+  test("rescans the project when CHOKIDAR_USEPOLLING asks for polling", async () => {
     vi.stubEnv("CHOKIDAR_USEPOLLING", "true");
-    const watcher = watchProject(projectDir, () => {
-      changes += 1;
-    });
+    const watcher = watchProject(tempDirForTest("architecture-polling-"), () => {});
     vi.unstubAllEnvs();
-    try {
-      await new Promise<void>((resolve) => watcher.once("ready", () => resolve()));
-      watcher.add(file);
-      keepWatching(watcher, new Set([file]));
-      await new Promise((resolve) => setTimeout(resolve, 300));
+    await watcher.close();
 
-      fs.rmSync(file);
-      await vi.waitFor(() => expect(changes).toBe(1), { timeout: 5000 });
+    expect(watch).toHaveBeenLastCalledWith(
+      expect.any(String),
+      expect.objectContaining({ rescanInterval: 100 }),
+    );
+  });
+});
 
-      fs.writeFileSync(file, "export const a = 2;");
-      await vi.waitFor(() => expect(changes).toBeGreaterThan(1), { timeout: 5000 });
-    } finally {
-      await watcher.close();
-    }
-  }, 15_000);
+describe("watchNewFiles", () => {
+  test("adds only the files that are not watched yet and remembers them", () => {
+    const watcher = { add: vi.fn() };
+    const known = new Set(["/shared/a.ts"]);
+
+    watchNewFiles(watcher, known, ["/shared/a.ts", "/shared/b.ts"]);
+
+    expect(watcher.add).toHaveBeenCalledExactlyOnceWith(["/shared/b.ts"]);
+    expect([...known]).toEqual(["/shared/a.ts", "/shared/b.ts"]);
+  });
+
+  test("does not call add when every file is already watched", () => {
+    const watcher = { add: vi.fn() };
+
+    watchNewFiles(watcher, new Set(["/shared/a.ts"]), ["/shared/a.ts"]);
+
+    expect(watcher.add).not.toHaveBeenCalled();
+  });
 });
 
 describe("architectureServeCommand", () => {
