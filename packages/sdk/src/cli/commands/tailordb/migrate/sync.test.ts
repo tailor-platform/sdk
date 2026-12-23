@@ -707,7 +707,7 @@ describe("tailordb migration sync", () => {
       records: "records without a value",
       rejection: requiredFieldNullValuesError,
       code: "TAILORDB_REQUIRED_FIELD_HAS_NULL_VALUES",
-      remedy: /marks a field as required.*a migration script applied via `tailor deploy`/s,
+      remedy: /marks a field as required.*`tailor query --engine sql`/s,
     },
     {
       records: "records holding a removed enum value",
