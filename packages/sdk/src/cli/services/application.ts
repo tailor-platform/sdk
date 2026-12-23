@@ -5,7 +5,6 @@ import { resolverBundleKey } from "#/cli/bundler/resolver-bundle-key";
 import { createTsconfigLookupCache } from "#/cli/bundler/tsconfig-paths-plugin";
 import {
   isLoadedWorkspaceConfig,
-  tailorDBTypeNameGroupsOf,
   type LoadedConfig,
   type LoadedWorkspaceConfig,
 } from "#/cli/config/config-loader";
@@ -30,8 +29,11 @@ import {
   createHttpAdapterService,
   type HttpAdapterService,
 } from "#/cli/services/http-adapter/service";
-import { generatePluginExecutorFiles } from "#/cli/services/plugin-executor-generator";
-import { generatePluginTableFiles } from "#/cli/services/plugin-table-generator";
+import {
+  definePluginExecutors,
+  loadExecutorDefinitions,
+  loadTailorDBTypes,
+} from "#/cli/services/project-loader";
 import { bundleResolvers } from "#/cli/services/resolver/bundler";
 import {
   createResolverService,
@@ -44,7 +46,6 @@ import {
 } from "#/cli/services/static-website-urls";
 import { effectiveDateDefault } from "#/cli/services/tailordb/date-default";
 import { createTailorDBService, type TailorDBService } from "#/cli/services/tailordb/service";
-import { assertUniqueLocalTailorDBTypeNames } from "#/cli/services/tailordb/type-name-validation";
 import { bundleWorkflowJobs, type BundleWorkflowJobsResult } from "#/cli/services/workflow/bundler";
 import { createWorkflowService, type WorkflowService } from "#/cli/services/workflow/service";
 import { buildStartContext, type StartContext } from "#/cli/services/workflow/start-context";
@@ -487,12 +488,11 @@ function defineAuth(
 function defineExecutor(
   config: ExecutorServiceInput | undefined,
   baseDir: string,
-  hasPluginExecutors: boolean,
 ): ExecutorService | undefined {
-  if (!config && !hasPluginExecutors) {
+  if (!config) {
     return undefined;
   }
-  return createExecutorService({ config: config ?? { files: [] }, baseDir });
+  return createExecutorService({ config, baseDir });
 }
 
 function defineWorkflow(
@@ -1161,7 +1161,7 @@ export function defineApplication(params: DefineApplicationParams): Application 
     precompileTailorDBScripts,
   );
   // Plugin executors are not known at define-time; generate/apply flows handle them after table loading.
-  const executorService = defineExecutor(config.executor, baseDir, false);
+  const executorService = defineExecutor(config.executor, baseDir);
   const workflowService = defineWorkflow(config.workflow, baseDir);
   const httpAdapterService = defineHttpAdapterService(config.httpAdapter, baseDir);
 
@@ -1204,7 +1204,7 @@ export function defineWorkspaceServices(params: DefineWorkspaceServicesParams): 
   return {
     ...buildConfigServices({
       ...services,
-      executorService: defineExecutor(workspace.executor, baseDir, false),
+      executorService: defineExecutor(workspace.executor, baseDir),
       workflowService: defineWorkflow(workspace.workflow, baseDir),
       httpAdapterService: defineHttpAdapterService(workspace.httpAdapter, baseDir),
       env: workspace.env,
@@ -1212,43 +1212,6 @@ export function defineWorkspaceServices(params: DefineWorkspaceServicesParams): 
     settings: workspace,
     envOverrides: workspace.envOverrides,
   };
-}
-
-/**
- * Generate plugin table and executor files if a plugin manager is provided.
- * Collects source table info from TailorDB services and delegates to PluginManager.
- * @param pluginManager - Plugin manager instance (skips if undefined)
- * @param tailorDBServices - TailorDB services to collect table source info from
- * @param configPath - Path to tailor.config.ts for resolving plugin imports
- * @returns Generated executor file paths
- */
-export function generatePluginFilesIfNeeded(
-  pluginManager: PluginManager | undefined,
-  tailorDBServices: ReadonlyArray<TailorDBService>,
-  configPath: string,
-): string[] {
-  if (!pluginManager) return [];
-
-  const sourceTableInfoMap = new Map(
-    tailorDBServices.map((db) => [
-      db.namespace,
-      new Map(
-        Object.entries(db.typeSourceInfo).flatMap(([tableName, sourceInfo]) =>
-          sourceInfo.filePath
-            ? [[tableName, { filePath: sourceInfo.filePath, exportName: sourceInfo.exportName }]]
-            : [],
-        ),
-      ),
-    ]),
-  );
-
-  return pluginManager.generatePluginFiles({
-    outputDir: path.join(getDistDir(), "plugin"),
-    sourceTableInfoMap,
-    configPath,
-    tableGenerator: generatePluginTableFiles,
-    executorGenerator: generatePluginExecutorFiles,
-  });
 }
 
 function assertWaitPointKeys(): void {
@@ -1495,14 +1458,7 @@ async function loadServices(params: LoadServicesParams): Promise<LoadedServices>
   });
 
   // 3. Load TailorDB tables, process namespace plugins, and define plugin resolver namespaces
-  for (const tailordb of tailordbResult.tailorDBServices) {
-    await tailordb.loadTypes();
-    await tailordb.processNamespacePlugins();
-  }
-  assertUniqueLocalTailorDBTypeNames({
-    tailorDBServices: tailordbResult.tailorDBServices,
-    groups: tailorDBTypeNameGroupsOf(config),
-  });
+  await loadTailorDBTypes(tailordbResult.tailorDBServices, { checkTypeNamesOf: config });
   const resolvedReplications = resolveTailorDBReplicationTypes({
     configPath: settings.path,
     replications: replicationResult,
@@ -1520,23 +1476,21 @@ async function loadServices(params: LoadServicesParams): Promise<LoadedServices>
     ],
   };
 
-  // 4. Generate plugin files and determine executor file paths
-  const pluginExecutorFiles = generatePluginFilesIfNeeded(
+  // 4. Generate plugin files and define the service that loads their executors
+  const { executorService, pluginExecutorFiles } = definePluginExecutors({
+    executorService: defineExecutor(source.executor, baseDir),
     pluginManager,
-    tailordbResult.tailorDBServices,
-    settings.path,
-  );
+    tailorDBServices: tailordbResult.tailorDBServices,
+    configPath: settings.path,
+  });
 
-  // 5. Determine final executorService (const, no reassignment)
-  const executorService = defineExecutor(source.executor, baseDir, pluginExecutorFiles.length > 0);
-
-  // 6. Load and collect workflows
+  // 5. Load and collect workflows
   const workflowService = defineWorkflow(settings.workflow, baseDir);
   if (workflowService) {
     await workflowService.loadWorkflows();
   }
 
-  // 7. Load and collect HTTP adapters
+  // 6. Load and collect HTTP adapters
   const httpAdapterService = defineHttpAdapterService(settings.httpAdapter, baseDir);
   if (httpAdapterService) {
     await httpAdapterService.loadAdapters();
@@ -1547,7 +1501,7 @@ async function loadServices(params: LoadServicesParams): Promise<LoadedServices>
   const tsconfigCache = createTsconfigLookupCache();
   const sdkBuilderAnnotationCache: SdkBuilderAnnotationCache = new Map();
 
-  // 8. Build start context for workflow/job start transformation
+  // 7. Build start context for workflow/job start transformation
   const startContext: StartContext = {
     ...(await buildStartContext(
       settings.workflow,
@@ -1559,7 +1513,7 @@ async function loadServices(params: LoadServicesParams): Promise<LoadedServices>
     ...startContextMachineUsers(source),
   };
 
-  // 9. Resolve bundle settings
+  // 8. Resolve bundle settings
   const reusableBuildState = {
     ...bundleSettingsOf(settings),
     startContext,
@@ -1578,7 +1532,7 @@ async function loadServices(params: LoadServicesParams): Promise<LoadedServices>
     authHooks: new Map(),
   };
 
-  // 10. Bundle resolvers
+  // 9. Bundle resolvers
   for (const pipeline of resolverResult.resolverServices) {
     await pipeline.loadResolvers();
     const resolverBundles = await bundleResolvers({
@@ -1592,7 +1546,7 @@ async function loadServices(params: LoadServicesParams): Promise<LoadedServices>
     }
   }
 
-  // 11. Bundle executors
+  // 10. Bundle executors
   if (executorService) {
     bundledScripts.executors = await bundleExecutors({
       ...bundleSettings,
@@ -1601,7 +1555,7 @@ async function loadServices(params: LoadServicesParams): Promise<LoadedServices>
     });
   }
 
-  // 12. Bundle workflow jobs and auth hooks, the functions that embed env
+  // 11. Bundle workflow jobs and auth hooks, the functions that embed env
   const { workflowBuildResult, authHooks } = await bundleEnvDependentScripts({
     source,
     services: { workflowService, authServices: authResult.authServices },
@@ -1613,7 +1567,7 @@ async function loadServices(params: LoadServicesParams): Promise<LoadedServices>
   }
   bundledScripts.authHooks = authHooks;
 
-  // 13. Bundle HTTP adapters
+  // 12. Bundle HTTP adapters
   let httpAdapterBuildResult: HttpAdapterBundleResult | undefined;
   if (httpAdapterService && httpAdapterService.adapters.length > 0) {
     httpAdapterBuildResult = await bundleHttpAdapters(
@@ -1631,17 +1585,12 @@ async function loadServices(params: LoadServicesParams): Promise<LoadedServices>
     );
   }
 
-  // 14. Load resolver and executor definitions (for validation/logging)
+  // 13. Load resolver and executor definitions (for validation/logging)
   for (const pipeline of resolverResult.resolverServices) {
     await pipeline.loadResolvers();
   }
-  if (executorService) {
-    await executorService.loadExecutors();
-    if (pluginExecutorFiles.length > 0) {
-      await executorService.loadPluginExecutorFiles([...pluginExecutorFiles]);
-    }
-  }
-  // 15. Check the wait point keys every loaded module declared
+  await loadExecutorDefinitions(executorService, pluginExecutorFiles);
+  // 14. Check the wait point keys every loaded module declared
   assertWaitPointKeys();
 
   if (workflowService) {

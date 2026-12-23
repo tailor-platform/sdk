@@ -28,8 +28,6 @@ const state = vi.hoisted(() => ({
   localTypes: {} as Record<string, unknown>,
   crmTypes: undefined as Record<string, unknown> | undefined,
   executors: {} as Record<string, unknown>,
-  pluginExecutors: {} as Record<string, unknown>,
-  pluginExecutorFiles: [] as string[],
 }));
 
 const client = mockOperatorClient({
@@ -79,16 +77,11 @@ vi.mock("#/cli/services/application", () => ({
     ],
     executorService: {
       loadExecutors: vi.fn(() => Promise.resolve(state.executors)),
-      loadPluginExecutorFiles: vi.fn(() => {
-        Object.assign(state.executors, state.pluginExecutors);
-        return Promise.resolve(undefined);
-      }),
       get executors() {
         return state.executors;
       },
     },
   })),
-  generatePluginFilesIfNeeded: vi.fn(() => state.pluginExecutorFiles),
 }));
 
 const workspaceId = "12345678-1234-4abc-8def-123456789012";
@@ -124,8 +117,6 @@ describe("tailordb migration sync", () => {
     state.localTypes = { User: parsedType("User"), Post: parsedType("Post") };
     state.crmTypes = undefined;
     state.executors = {};
-    state.pluginExecutors = {};
-    state.pluginExecutorFiles = [];
 
     client.listTailorDBTypes.mockResolvedValue({
       tailordbTypes: [{ name: "User" }, { name: "Stale" }],
@@ -463,18 +454,6 @@ describe("tailordb migration sync", () => {
     expect(client.updateTailorDBType).not.toHaveBeenCalled();
     expect(client.deleteTailorDBType).not.toHaveBeenCalled();
     expect(client.setMetadata).not.toHaveBeenCalled();
-  });
-
-  test("includes plugin-generated executors in publishRecordEvents detection", async () => {
-    state.pluginExecutorFiles = ["/tmp/plugin-executor.ts"];
-    state.pluginExecutors = { onUser: { trigger: { kind: "tailordb", tableName: "User" } } };
-
-    const result = await runCommand(syncCommand, ["1", "--yes"], { deps });
-
-    expect(result.success).toBe(true);
-    expect(client.updateTailorDBType.mock.calls[0]![0]).toMatchObject({
-      tailordbType: { name: "User", schema: { settings: { publishRecordEvents: true } } },
-    });
   });
 
   test("enables publishRecordEvents for tables used by executor record triggers", async () => {

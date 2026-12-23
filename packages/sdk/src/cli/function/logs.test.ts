@@ -715,7 +715,7 @@ describe("logs command detail output", () => {
     );
     expect(plain.match(/at main/g)).toHaveLength(1);
     expect(plain.match(/move long work elsewhere/g)).toHaveLength(1);
-    expect(plain).toContain("Status: FAILED");
+    expect(plain.indexOf("[ERROR] three")).toBeLessThan(plain.indexOf("Status: FAILED"));
     expect(plain).toContain("Error: boom");
   });
 

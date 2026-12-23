@@ -3,7 +3,7 @@ import { CLIError } from "#/cli/errors/errors";
 import { type initOperatorClient } from "#/cli/platform/client";
 import { type CliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
-import { pollOnce, sleep } from "#/cli/platform/wait-error";
+import { pollWithTimeout } from "#/cli/platform/poll-with-timeout";
 import { guardProgressListener } from "#/cli/ui/progress-listener";
 import {
   classifyWorkflowExecutionStatus,
@@ -144,35 +144,33 @@ export async function waitForWorkflowExecution(
   let lastStatus: WorkflowExecution_Status | undefined;
   let lastActiveJobIds: string | undefined;
 
-  while (true) {
-    signal?.throwIfAborted();
-    const elapsedMs = Date.now() - startedAt;
-    const remainingMs = options.timeout === undefined ? undefined : options.timeout - elapsedMs;
-    if (remainingMs !== undefined && remainingMs <= 0) {
-      return createWorkflowWaitResult({
-        executionId: options.executionId,
-        execution: lastExecution,
-        startedAt,
-        attempts,
-        timedOut: true,
-        lastError,
-      });
-    }
+  const waitResult = (timedOut: boolean): WorkflowWaitResult =>
+    createWorkflowWaitResult({
+      executionId: options.executionId,
+      execution: lastExecution,
+      startedAt,
+      attempts,
+      timedOut,
+      lastError,
+    });
 
-    attempts += 1;
-    const request = { workspaceId: options.workspaceId, executionId: options.executionId };
-    const polled = await pollOnce(
-      () =>
-        signal
-          ? options.client.getWorkflowExecution(request, { signal })
-          : options.client.getWorkflowExecution(request),
-      signal,
-    );
-    if ("failure" in polled) {
-      lastError = polled.failure;
-      onProgress({ type: "pollFailed", error: lastError });
-    } else {
-      const { execution } = polled.response;
+  return await pollWithTimeout({
+    interval,
+    remainingMs: () =>
+      options.timeout === undefined ? undefined : options.timeout - (Date.now() - startedAt),
+    signal,
+    send: () => {
+      attempts += 1;
+      const request = { workspaceId: options.workspaceId, executionId: options.executionId };
+      return signal
+        ? options.client.getWorkflowExecution(request, { signal })
+        : options.client.getWorkflowExecution(request);
+    },
+    onPollFailed: (error) => {
+      lastError = error;
+      onProgress({ type: "pollFailed", error });
+    },
+    onResponse: ({ execution }) => {
       if (!execution) {
         throw CLIError({
           code: "WORKFLOW_EXECUTION_NOT_FOUND",
@@ -212,37 +210,12 @@ export async function waitForWorkflowExecution(
         (until === "suspended" && classification.statusClass === "success")
       ) {
         signal?.throwIfAborted();
-        return createWorkflowWaitResult({
-          executionId: options.executionId,
-          execution,
-          startedAt,
-          attempts,
-          timedOut: false,
-          lastError,
-        });
+        return waitResult(false);
       }
-    }
-
-    const nextElapsedMs = Date.now() - startedAt;
-    const nextRemainingMs =
-      options.timeout === undefined ? undefined : options.timeout - nextElapsedMs;
-    if (nextRemainingMs !== undefined && nextRemainingMs <= 0) {
-      signal?.throwIfAborted();
-      return createWorkflowWaitResult({
-        executionId: options.executionId,
-        execution: lastExecution,
-        startedAt,
-        attempts,
-        timedOut: true,
-        lastError,
-      });
-    }
-
-    await sleep(
-      nextRemainingMs === undefined ? interval : Math.min(interval, nextRemainingMs),
-      signal,
-    );
-  }
+      return undefined;
+    },
+    onTimeout: () => waitResult(true),
+  });
 }
 
 /**

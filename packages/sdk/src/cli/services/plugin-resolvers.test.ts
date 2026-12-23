@@ -22,6 +22,27 @@ import {
   defineWorkspaceServices,
   loadApplication,
 } from "./application";
+import { loadTailorDBTypes } from "./project-loader";
+
+function greetAndNotifyPluginManager(): PluginManager {
+  return new PluginManager([
+    {
+      id: "greeting",
+      description: "Query",
+      importPath: "@example/greeting",
+      onTailorDBNamespaceLoaded: () => ({
+        resolvers: [{ name: "greet", operation: "query", outputFields: {}, body: "return {};" }],
+        executors: [
+          {
+            name: "notify",
+            trigger: { kind: "incomingWebhook" },
+            operation: { kind: "function", body: "() => {}" },
+          },
+        ],
+      }),
+    },
+  ]);
+}
 
 describe("plugin-generated resolvers", () => {
   let baseDir: string;
@@ -165,20 +186,20 @@ describe("plugin-generated resolvers", () => {
     expect(application.resolverServices[0]!.defaultPermission).toBe("allowAnonymous");
   });
 
-  test("includes resolver namespaces that only plugins generate into in generation", async () => {
-    const pluginManager = new PluginManager([
-      {
-        id: "greeting",
-        description: "Query",
-        onTailorDBNamespaceLoaded: () => ({
-          resolvers: [{ name: "greet", operation: "query", outputFields: {}, body: "return {};" }],
-        }),
-      },
-    ]);
+  test("includes plugin-generated resolver namespaces, and plugin executors beside configured ones, in generation", async () => {
+    const pluginManager = greetAndNotifyPluginManager();
     const config = {
-      ...defineConfig({ name: "test-app", db: { main: { files: [] } } }),
+      ...defineConfig({
+        name: "test-app",
+        db: { main: { files: [] } },
+        executor: { files: ["own.ts"] },
+      }),
       path: path.join(baseDir, "tailor.config.ts"),
     };
+    fs.writeFileSync(
+      path.join(baseDir, "own.ts"),
+      `export default { name: "own", trigger: { kind: "incomingWebhook" }, operation: { kind: "function", body: () => {} } };`,
+    );
     const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
     const application = defineApplication({ config, pluginManager });
     const generation = createGenerationManager({
@@ -190,26 +211,42 @@ describe("plugin-generated resolvers", () => {
     const warnings = warn.mock.calls.map(([message]) => String(message));
     warn.mockRestore();
     expect(Object.keys(generation.services.resolver.main!)).toEqual(["greet"]);
+    expect(Object.values(generation.services.executor)).toMatchObject([
+      { name: "own" },
+      { name: "notify" },
+    ]);
     expect(warnings.filter((message) => message.startsWith("No resolver files found"))).toEqual([]);
   });
 
-  test("bundles generated resolvers when the build directory contains glob characters", async () => {
-    vi.stubEnv("TAILOR_BUILD_OUTPUT_DIR", path.join(baseDir, "out [v2] {a}"));
-    const pluginManager = new PluginManager([
-      {
-        id: "greeting",
-        description: "Query",
-        onTailorDBNamespaceLoaded: () => ({
-          resolvers: [{ name: "greet", operation: "query", outputFields: {}, body: "return {};" }],
-        }),
-      },
-    ]);
+  test("loads a plugin executor in generation when the config configures none", async () => {
+    const pluginManager = greetAndNotifyPluginManager();
     const config = {
       ...defineConfig({ name: "test-app", db: { main: { files: [] } } }),
       path: path.join(baseDir, "tailor.config.ts"),
     };
-    const { bundledScripts } = await loadApplication({ config, pluginManager });
+    const application = defineApplication({ config, pluginManager });
+    const generation = createGenerationManager({
+      configServices: application,
+      config,
+      pluginManager,
+    });
+    await generation.generate();
+    expect(Object.values(generation.services.executor)).toMatchObject([{ name: "notify" }]);
+  });
+
+  test("bundles generated resolvers and executors when the build directory contains glob characters", async () => {
+    vi.stubEnv("TAILOR_BUILD_OUTPUT_DIR", path.join(baseDir, "out [v2] {a}"));
+    const pluginManager = greetAndNotifyPluginManager();
+    const config = {
+      ...defineConfig({ name: "test-app", db: { main: { files: [] } } }),
+      path: path.join(baseDir, "tailor.config.ts"),
+    };
+    const { application, bundledScripts } = await loadApplication({ config, pluginManager });
     expect(bundledScripts.resolvers.has("main:greet")).toBe(true);
+    expect([...bundledScripts.executors.keys()]).toEqual(["notify"]);
+    expect(Object.values(application.executorService!.executors)).toMatchObject([
+      { name: "notify" },
+    ]);
   });
 
   test("generates resolver files at the same project-relative path in every checkout", async () => {
@@ -269,10 +306,7 @@ describe("plugin-generated resolvers", () => {
       workspace,
       pluginManager,
     });
-    for (const tailordb of tailorDBServices) {
-      await tailordb.loadTypes();
-      await tailordb.processNamespacePlugins();
-    }
+    await loadTailorDBTypes(tailorDBServices, { checkTypeNamesOf: undefined });
     expect(definePluginResolverServices(workspace, pluginManager)).toEqual([]);
     const [resolverService] = resolverServices;
     await resolverService!.loadResolvers();
@@ -290,10 +324,8 @@ describe("plugin-generated resolvers", () => {
       },
     ]);
     const workspace = loadedWorkspace(config, path.join(baseDir, "tailor.config.ts"));
-    for (const tailordb of defineWorkspaceServices({ workspace, pluginManager }).tailorDBServices) {
-      await tailordb.loadTypes();
-      await tailordb.processNamespacePlugins();
-    }
+    const { tailorDBServices } = defineWorkspaceServices({ workspace, pluginManager });
+    await loadTailorDBTypes(tailorDBServices, { checkTypeNamesOf: undefined });
     return { workspace, pluginManager };
   }
 

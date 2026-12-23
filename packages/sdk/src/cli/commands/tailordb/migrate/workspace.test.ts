@@ -151,6 +151,18 @@ describe("tailordb migration commands with a workspace config", () => {
     "order-db": { files: ["./db/order/*.ts"] },
     "ledger-db": { files: ["./db/ledger/*.ts"], migration: { directory: "./migrations/ledger" } },
   }`,
+      plugins: `{
+  id: "notify",
+  description: "Notifies about new entries",
+  importPath: "./notify",
+  onTailorDBNamespaceLoaded: ({ namespace }) => ({
+    executors: namespace === "ledger-db" ? [{
+      name: "notify-entry",
+      trigger: { kind: "tailordb", events: ["tailordb.type_record.created"], tableName: "Entry" },
+      operation: { kind: "function", body: "() => {}" },
+    }] : [],
+  }),
+}`,
     });
     stubProjectEnv(template);
     using _logs = silenceCommandLogs();
@@ -238,10 +250,13 @@ describe("tailordb migration commands with a workspace config", () => {
     });
   });
 
-  test("sync applies a migration of a namespace no application lists", async () => {
+  test("sync applies a migration of a namespace no application lists, publishing record events for a plugin executor", async () => {
     await run(syncCommand, ["1", "--yes"]);
 
     expect(entryFields()).toEqual(["note", "title"]);
+    expect(remote.tables.get(LEDGER)?.get("Entry")?.schema?.settings?.publishRecordEvents).toBe(
+      true,
+    );
     expect(remote.labels.get(LEDGER_TRN)).toMatchObject({ "sdk-migration": "m0001" });
   });
 

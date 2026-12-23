@@ -63,6 +63,7 @@ if (unmatchedIntegrationIncludes.length > 0) {
 // Excluded from the general unit split below so they do not run twice.
 const windowsTestIncludes = [
   "src/cli/function/watch.test.ts",
+  "src/cli/function/watch.files.test.ts",
   "src/cli/plugin/plugin.test.ts",
   "src/cli/ui/shell-quote.test.ts",
   "src/cli/test-helpers/temp-cwd.test.ts",

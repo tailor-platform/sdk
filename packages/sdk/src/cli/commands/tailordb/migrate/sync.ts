@@ -4,7 +4,7 @@ import { z } from "zod";
 import { confirmationArgs, deploymentArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { assertWritable } from "#/cli/args/readonly-guard";
-import { configOf } from "#/cli/config/config-file";
+import { configOf, defineConfigFileServices } from "#/cli/config/config-file";
 import { loadConfigFile, type LoadedConfigFile } from "#/cli/config/config-loader";
 import { localTailorDBTriggerNamespace } from "#/cli/deploy/executor";
 import { resourceTrn } from "#/cli/deploy/label";
@@ -12,6 +12,11 @@ import { clearMaintenanceModeRecord, updateMigrationLabel } from "#/cli/deploy/t
 import { CLIError, formatCommandHint } from "#/cli/errors/errors";
 import { cliDeps, type CliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
+import {
+  definePluginExecutors,
+  loadExecutorDefinitions,
+  loadTailorDBTypes,
+} from "#/cli/services/project-loader";
 import {
   getNamespacesWithMigrations,
   selectTargetNamespace,
@@ -43,7 +48,6 @@ import { logBetaWarning } from "#/cli/ui/beta";
 import { logger, styles } from "#/cli/ui/logger";
 import { printMutationResult } from "#/cli/ui/mutation-result";
 import { prompt } from "#/cli/ui/prompt";
-import { PluginManager } from "#/plugin/manager";
 import { applySnapshotPlan, planSnapshotApply } from "./snapshot-apply";
 import type { GenerateAllManifestsOptions } from "#/cli/tailordb/migrate/snapshot-manifest";
 
@@ -80,12 +84,7 @@ export async function assertMigrationsReproduceLocalTypes(
   target: NamespaceWithMigrations,
 ): Promise<GenerateAllManifestsOptions> {
   const config = configOf(loaded);
-  const pluginManager = loaded.plugins.length > 0 ? new PluginManager(loaded.plugins) : undefined;
-  const services = await import("#/cli/services/application");
-  const application =
-    loaded.kind === "workspace"
-      ? services.defineWorkspaceServices({ workspace: loaded.workspace, pluginManager })
-      : services.defineApplication({ config: loaded.config, pluginManager });
+  const { services: application, pluginManager } = await defineConfigFileServices(loaded);
 
   const tailordbService = application.tailorDBServices.find(
     (s) => s.namespace === target.namespace,
@@ -98,31 +97,17 @@ export async function assertMigrationsReproduceLocalTypes(
   }
   // Load every namespace (not just the target): plugin executors are
   // registered while tables load, and may trigger on the target's tables.
-  for (const service of application.tailorDBServices) {
-    await service.loadTypes();
-    await service.processNamespacePlugins();
-  }
+  await loadTailorDBTypes(application.tailorDBServices, { checkTypeNamesOf: undefined });
 
-  // Mirror loadApplication: plugin-generated executor files must be loaded
-  // too, or publishRecordEvents would be applied as false for the tables
-  // their record triggers depend on.
-  const pluginExecutorFiles = services.generatePluginFilesIfNeeded(
+  // Plugin-generated executor files must be loaded too, or publishRecordEvents
+  // would be applied as false for the tables their record triggers depend on.
+  const { executorService, pluginExecutorFiles } = definePluginExecutors({
+    executorService: application.executorService,
     pluginManager,
-    application.tailorDBServices,
-    config.path,
-  );
-  const executorService =
-    application.executorService ??
-    (pluginExecutorFiles.length > 0
-      ? (await import("#/cli/services/executor/service")).createExecutorService({
-          config: { files: [] },
-          baseDir: path.dirname(config.path),
-        })
-      : undefined);
-  await executorService?.loadExecutors();
-  if (pluginExecutorFiles.length > 0) {
-    await executorService?.loadPluginExecutorFiles([...pluginExecutorFiles]);
-  }
+    tailorDBServices: application.tailorDBServices,
+    configPath: config.path,
+  });
+  await loadExecutorDefinitions(executorService, pluginExecutorFiles);
   const executorUsedTables = new Set<string>();
   for (const executor of Object.values(executorService?.executors ?? {})) {
     if (!subscribesToEvents(executor) || executor.trigger.kind !== "tailordb") continue;

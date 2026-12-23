@@ -18,6 +18,7 @@ import { configOf, defineConfigFileServices } from "#/cli/config/config-file";
 import { loadConfigFile } from "#/cli/config/config-loader";
 import { CLIError } from "#/cli/errors/errors";
 import { type CLIWarning, withCollectedWarnings } from "#/cli/errors/warnings";
+import { loadTailorDBTypes } from "#/cli/services/project-loader";
 import {
   getNamespacesWithMigrations,
   type NamespaceWithMigrations,
@@ -685,7 +686,7 @@ async function generateMigrations(
   }
 
   // Load application and all tables
-  const application = await defineConfigFileServices(loaded);
+  const { services: application } = await defineConfigFileServices(loaded);
 
   // Schema generation loads every namespace before writing so --rename flags
   // can be validated globally; --data-only and --init --namespace load only their target.
@@ -712,8 +713,7 @@ async function generateMigrations(
     }
 
     // Load tables for this service
-    await tailordbService.loadTypes();
-    await tailordbService.processNamespacePlugins();
+    await loadTailorDBTypes([tailordbService], { checkTypeNamesOf: undefined });
 
     const localTypesObj = tailordbService.types;
 
