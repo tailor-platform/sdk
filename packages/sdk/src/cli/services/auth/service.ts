@@ -141,7 +141,14 @@ export function createAuthService(
         }
         if (config.tenantProvider && config.userProfile.tenantIdField) {
           const { tenantIdField, type } = config.userProfile;
-          const toward = type.fields[tenantIdField]?.rawRelation?.toward;
+          const field = type.fields[tenantIdField];
+          if (field?.type !== "uuid" || field.metadata.required === false || field.metadata.array) {
+            tenantIdFieldIssues.push({
+              path: [...configKeyPath, "userProfile", "tenantIdField"],
+              message: `userProfile.tenantIdField "${tenantIdField}" must be a required, non-array uuid field`,
+            });
+          }
+          const toward = field?.rawRelation?.toward;
           const targetTable = toward?.table === "self" ? type.name : toward?.table;
           if (targetTable !== config.tenantProvider.type || (toward?.key ?? "id") !== "id") {
             tenantIdFieldIssues.push({

@@ -27,7 +27,11 @@ function userProfile(fields: Record<string, unknown> = {}) {
 }
 
 function tenantRelation(table = "Tenant", key?: string) {
-  return { rawRelation: { type: "n-1", toward: key ? { table, key } : { table } } };
+  return {
+    type: "uuid",
+    metadata: {},
+    rawRelation: { type: "n-1", toward: key ? { table, key } : { table } },
+  };
 }
 
 function tenantUserProfile(
@@ -246,7 +250,7 @@ describe("createAuthService tenantIdField", () => {
   test.each([
     {
       name: "not a relation",
-      field: { type: "uuid" },
+      field: { type: "uuid", metadata: {} },
     },
     {
       name: "a relation to another table",
@@ -270,6 +274,30 @@ describe("createAuthService tenantIdField", () => {
             path: ["auth", "corp-auth", "userProfile", "tenantIdField"],
             message:
               'userProfile.tenantIdField "tenantId" must be a relation to the id of "Tenant", the table of tenantProvider',
+          },
+        ],
+      },
+    });
+  });
+
+  test.each([
+    { name: "optional", field: { ...tenantRelation(), metadata: { required: false } } },
+    { name: "an array", field: { ...tenantRelation(), metadata: { array: true } } },
+    { name: "not a uuid", field: { ...tenantRelation(), type: "string" } },
+  ])("rejects a tenantIdField that is $name", async ({ field }) => {
+    await expect(
+      resolvedNamespace(
+        authConfig({ tenantProvider, userProfile: tenantUserProfile(field) }),
+        services(),
+      ),
+    ).rejects.toMatchObject({
+      code: "CONFIG_INVALID",
+      context: {
+        issues: [
+          {
+            path: ["auth", "corp-auth", "userProfile", "tenantIdField"],
+            message:
+              'userProfile.tenantIdField "tenantId" must be a required, non-array uuid field',
           },
         ],
       },
