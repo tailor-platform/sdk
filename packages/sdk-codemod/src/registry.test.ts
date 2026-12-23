@@ -131,21 +131,44 @@ describe("getApplicableCodemods", () => {
     expect(migrated.filter(warns)).toEqual([]);
   });
 
-  test("flags aliased and reassigned secrets accessors for review, not just the direct call", () => {
-    const codemod = getApplicableCodemods("1.25.0", "3.0.0").find(
-      (entry) => entry.id === "v3/secrets-get-to-secretmanager",
-    );
-    const patterns = codemod?.suspiciousPatterns as RegExp[];
+  test("flags the secrets accessors of an object with any name that says secret, and no other use of it", () => {
+    const patterns = allCodemods.find((entry) => entry.id === "v3/secrets-get-to-secretmanager")
+      ?.suspiciousPatterns as RegExp[];
+    const flags = (source: string) => patterns.some((pattern) => pattern.test(source));
+    const accessors = [
+      'await secrets.get("v", "k");',
+      'import { secrets as config } from "../tailor.config";',
+      "const config = secrets;",
+      "const config = secrets\n",
+      "const config = mailSecrets;",
+      'import { mailSecrets as config } from "../tailor.config";',
+      "const read = secrets.get;",
+      "const { get } = secrets;",
+      'configSecrets.get("v", "k");',
+      'await mailSecrets.getAll("v", ["k"]);',
+      'await mailSecrets?.get("v", "k");',
+      'await mailSecrets\n  .get("v", "k");',
+      'await mailSecrets.\n  get("v", "k");',
+      'SECRETS.get("v", "k");',
+      "const { get: read } = mailSecrets;",
+      "const {\n  getAll,\n} = mailSecrets;",
+    ];
+    const others = [
+      'const token = secrets["a"];',
+      "const token = secrets.token;",
+      'await secretmanager.getSecret("v", "k");',
+      'const secrets = await secretmanager.getSecrets("v", ["a"]);',
+      'const reading = getSecrets("v", ["a"]);',
+      "const names = secretsByVault;",
+      "const token = secrets?.token;",
+      "const { apiKey } = secrets;",
+      "const { apiKey } = mailSecrets;",
+      'import { mailSecrets } from "./secrets";',
+      'params.get("secret");',
+    ];
 
-    expect(patterns.some((pattern) => pattern.test('await secrets.get("v", "k");'))).toBe(true);
-    expect(
-      patterns.some((pattern) =>
-        pattern.test('import { secrets as configSecrets } from "../tailor.config";'),
-      ),
-    ).toBe(true);
-    expect(patterns.some((pattern) => pattern.test("const configSecrets = secrets;"))).toBe(true);
-    expect(patterns.some((pattern) => pattern.test("const configSecrets = secrets\n"))).toBe(true);
-    expect(patterns.some((pattern) => pattern.test('configSecrets.get("v", "k");'))).toBe(false);
+    expect(accessors.filter((source) => !flags(source))).toEqual([]);
+    expect(others.filter(flags)).toEqual([]);
   });
 
   test("returns empty when both versions are before the codemod boundary", () => {

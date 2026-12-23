@@ -2075,7 +2075,12 @@ export const allCodemods: CodemodPackage[] = [
     // binding back to defineSecretManager() to avoid rewriting an unrelated
     // same-named variable.
     filePatterns: ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"],
-    suspiciousPatterns: [/\bsecrets\.get(?:All)?\(/, /\bsecrets\s+as\s+\w+/, /=\s*secrets\b/],
+    suspiciousPatterns: [
+      /\b\w*secret\w*\s*\??\.\s*get(?:All)?\b/i,
+      /\{[^{}]*\bget(?:All)?\b[^{}]*\}\s*=\s*\w*secret\w*\b/i,
+      /\b\w*secrets\s+as\s+\w+/i,
+      /(?<!\}\s*)=\s*\w*secrets\b(?!\s*(?:\[|\(|\??\.))/i,
+    ],
     examples: [
       {
         before:
@@ -2102,9 +2107,12 @@ export const allCodemods: CodemodPackage[] = [
       'secrets.getAll(v, ["A", "B"])`) into keyed destructuring (`const { A: a, B: b } = await',
       'secretmanager.getSecrets(v, ["A", "B"])`).',
       "",
-      "Also review: a `secrets` object re-exported or re-assigned to another name before use, and a",
-      "file that already imports something else named `secretmanager` (rename one of the two on",
-      "conflict).",
+      "The object may have any name, such as `mailSecrets`, but only names that contain `secret` are",
+      "flagged: search for the other names given to a `defineSecretManager()` object. Leave `.get()`",
+      "on an object that does not come from it, such as a `Map`. In a test that mocks the object,",
+      "mock `secretmanager` instead. Also review: the object re-exported or re-assigned to another",
+      "name before use, and a file that already imports something else named `secretmanager`",
+      "(rename one of the two on conflict).",
     ].join("\n"),
   },
   {
