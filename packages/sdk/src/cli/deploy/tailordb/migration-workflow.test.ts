@@ -1109,7 +1109,7 @@ describe("observing when the migration script runs", () => {
     expect(client.getFunctionExecution).toHaveBeenCalledTimes(1);
   });
 
-  test("stops a log read that does not answer when the signal aborts while the run is polled", async () => {
+  test("waits for a log read before the next poll, and stops one that does not answer when the signal aborts", async () => {
     const { client } = observedClient(
       [
         {
@@ -1126,7 +1126,7 @@ describe("observing when the migration script runs", () => {
         const signal = options?.signal;
         signal?.addEventListener("abort", () => reject(ConnectError.from(signal.reason)));
       });
-      controller.abort(reason);
+      setTimeout(() => controller.abort(reason), 5);
       return read;
     });
 
@@ -1137,6 +1137,7 @@ describe("observing when the migration script runs", () => {
       cause: reason,
     });
     expect(events).toEqual(["waiting"]);
+    expect(client.getWorkflowExecution).toHaveBeenCalledTimes(1);
     expect(client.getFunctionExecution).toHaveBeenCalledWith(
       { workspaceId: "ws-1", executionId: "fn-1" },
       { signal: controller.signal },
