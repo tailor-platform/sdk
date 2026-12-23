@@ -4,7 +4,7 @@ import {
   CustomDomainTransferStatus,
 } from "@tailor-platform/tailor-proto/staticwebsite_resource_pb";
 import { describe, expect, test, vi } from "vitest";
-import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { mockOperatorClient, withOperatorClientMocks } from "#/cli/test-helpers/operator-client";
 import { createChangeSet } from "./change-set";
 import { applicationOwner } from "./label";
 import { withDeployProgress } from "./progress";
@@ -542,6 +542,41 @@ describe("planStaticWebsite", () => {
     expect(result.customDomainChangeSet.deletes).toHaveLength(0);
     expect(result.customDomainChangeSet.unchanged).toHaveLength(0);
   });
+
+  test("fails when a custom domain has no metadata record", async () => {
+    const base = createMockClient([
+      { name: "site-a", label: appName, customDomains: [{ domain: "a.example.com" }] },
+    ]);
+    const client = withOperatorClientMocks(base, {
+      getMetadata: (request) => {
+        if (request.trn?.includes(":custom_domain:")) {
+          throw new ConnectError("no metadata", Code.NotFound);
+        }
+        return base.getMetadata(request);
+      },
+    });
+    const application = createMockApplication({ customDomains: ["a.example.com"] });
+
+    await expect(planStaticWebsite(createContext(client, application))).rejects.toMatchObject({
+      code: Code.NotFound,
+    });
+  });
+
+  test("adds the custom domains when neither the domains nor the open offers are found", async () => {
+    const client = withOperatorClientMocks(createMockClient([{ name: "site-a", label: appName }]), {
+      listCustomDomains: () => {
+        throw new ConnectError("not found", Code.NotFound);
+      },
+      listCustomDomainTransfers: () => {
+        throw new ConnectError("not found", Code.NotFound);
+      },
+    });
+    const application = createMockApplication({ customDomains: ["a.example.com"] });
+
+    const result = await planStaticWebsite(createContext(client, application));
+
+    expect(result.customDomainChangeSet.creates.map(({ name }) => name)).toEqual(["a.example.com"]);
+  });
 });
 
 describe("planStaticWebsite custom domain transfers", () => {
@@ -846,6 +881,55 @@ describe("planStaticWebsite custom domain transfers", () => {
 
     expect(result.changeSet.deletes).toHaveLength(1);
     expect(() => assertStaticWebsiteDeletesNotOffered(result)).not.toThrow();
+  });
+
+  test("reads the custom domains and the open offers at the same time", async () => {
+    const domainsRead = Promise.withResolvers<void>();
+    const offersRead = Promise.withResolvers<void>();
+    const client = withOperatorClientMocks(createMockClient([{ name: "site-a", label: appName }]), {
+      listCustomDomains: async () => {
+        domainsRead.resolve();
+        await offersRead.promise;
+        return { customDomains: [] };
+      },
+      listCustomDomainTransfers: async () => {
+        offersRead.resolve();
+        await domainsRead.promise;
+        return { transfers: [], nextPageToken: "", totalCount: 0n };
+      },
+    });
+    const application = createMockApplication({ customDomains: ["a.example.com"] });
+
+    const result = await planStaticWebsite(createContext(client, application));
+
+    expect(result.customDomainChangeSet.creates).toHaveLength(1);
+  });
+
+  test("reports a website's failed transfer before the next website's removing domain", async () => {
+    const client = createMockClient([
+      { name: "site-a", label: appName },
+      {
+        name: "site-b",
+        label: appName,
+        customDomains: [
+          { domain: "b.example.com", sdkManaged: true, status: CustomDomainStatus.REMOVING },
+        ],
+      },
+    ]);
+    const application = {
+      ...createMockApplication(),
+      staticWebsiteServices: [
+        {
+          name: "site-a",
+          customDomains: [{ domain: "a.example.com", transferTo: { workspaceId: "ws-target" } }],
+        },
+        { name: "site-b", customDomains: ["b.example.com"] },
+      ],
+    } as unknown as Application;
+
+    await expect(planStaticWebsite(createContext(client, application))).rejects.toMatchObject({
+      code: "CUSTOM_DOMAIN_TRANSFER_INCOMPLETE",
+    });
   });
 });
 

@@ -73,6 +73,7 @@ import {
   type PackageManager,
   type PreviewRequirement,
   type RenderApp,
+  type RenderBranchParams,
   type RenderMigrationTestParams,
   type RenderResult,
   type RenderSeed,
@@ -413,10 +414,6 @@ export function resolveConfigPath(outputDir: string, dir: string): string {
 type Resolved = {
   kind: TargetKind;
   workspaceName: string;
-  branch: string | null;
-  environment: string;
-  packageManager: PackageManager;
-  erdNamespaces: string[];
   render: RenderResult;
   inputs: LockInputs;
   file: string;
@@ -675,6 +672,258 @@ async function assertWorkspaceConfigOptions(
   }
 }
 
+function assertBranchPreviewFlags(options: SetupTargetOptions): void {
+  if (options.kind !== "branch") return;
+  const { erdPreview, ghes, prArtifacts, architecturePreview } = options;
+  // Reject the --ghes conflicts first: adding --erd-preview cannot resolve them.
+  if (prArtifacts && ghes) {
+    throw new Error(
+      "--pr-artifacts cannot be used with --ghes: pull request artifacts are available on GitHub.com only.",
+    );
+  }
+  if (architecturePreview && ghes) {
+    throw new Error(
+      "--architecture-preview cannot be used with --ghes: pull request artifacts are available on GitHub.com only.",
+    );
+  }
+  if (ghes && !erdPreview) {
+    throw new Error(
+      "--ghes has no effect without --erd-preview: it only changes how the ERD preview uploads its viewers.",
+    );
+  }
+  if (prArtifacts && !erdPreview) {
+    throw new Error(
+      "--pr-artifacts has no effect without --erd-preview: it publishes the ERD preview to the pull request.",
+    );
+  }
+}
+
+/** What a target of any kind derives from its options before its workflow is rendered. */
+type TargetBase = {
+  dirs: readonly string[];
+  /** Whether several apps are deployed together. */
+  multi: boolean;
+  configPath: string;
+  configPaths: readonly string[];
+  extraPaths: string[];
+  /** Render parameters every kind takes. */
+  common: Pick<
+    RenderBranchParams,
+    "workspaceName" | "workingDirectory" | "environment" | "packageManager" | "seed"
+  >;
+};
+
+/** The part of a target that depends on its kind. */
+type KindTarget = {
+  render: RenderResult;
+  cleanup?: Resolved["cleanup"];
+  inputs: Partial<LockInputs>;
+};
+
+type DetectedChecks = {
+  /** Each app with its own checks, when several are deployed together. */
+  apps?: RenderApp[];
+  migrationDriftCheck: boolean;
+  seedValidate: boolean;
+};
+
+async function detectChecks(options: SetupRun, base: TargetBase): Promise<DetectedChecks> {
+  const loadHasMigrations = options.loadHasMigrations ?? defaultLoadHasMigrations;
+  const loadHasSeeds = options.loadHasSeeds ?? defaultLoadHasSeeds;
+  const detect = async (configPath: string) => ({
+    migrationDriftCheck: await loadHasMigrations(configPath),
+    seedValidate: await loadHasSeeds(configPath),
+  });
+  if (!base.multi) return await detect(base.configPath);
+  const apps = await Promise.all(
+    base.dirs.map(async (dir, index) => ({
+      dir,
+      ...(await detect(base.configPaths[index] ?? dir)),
+    })),
+  );
+  return { apps, migrationDriftCheck: false, seedValidate: false };
+}
+
+function lockChecks(
+  checks: DetectedChecks,
+): Pick<LockInputs, "apps" | "migrationDriftCheck" | "seedValidate"> {
+  return checks.apps ? { apps: checks.apps } : checks;
+}
+
+type OwnedErdNamespaces = {
+  namespaces: string[];
+  /** Namespaces by app directory, when several apps are deployed together. */
+  byApp: ReadonlyMap<string, string[]>;
+};
+
+async function loadOwnedErdNamespaces(
+  options: BranchSetupOptions,
+  base: TargetBase,
+): Promise<OwnedErdNamespaces> {
+  const loadErdNamespaces = options.loadErdNamespaces ?? defaultLoadErdNamespaces;
+  const byApp = new Map<string, string[]>();
+  let namespaces: string[];
+  if (base.multi) {
+    const owners = new Map<string, string>();
+    for (const [index, appDir] of base.dirs.entries()) {
+      const owned = await loadErdNamespaces(base.configPaths[index] ?? appDir);
+      for (const namespace of owned) {
+        const owner = owners.get(namespace);
+        if (owner !== undefined) {
+          throw new Error(
+            `TailorDB namespace "${namespace}" is owned by both "${owner}" and "${appDir}". ` +
+              "A namespace is unique within a workspace: keep it in one app and reference it " +
+              "from the other with external: true.",
+          );
+        }
+        owners.set(namespace, appDir);
+      }
+      byApp.set(appDir, owned);
+    }
+    namespaces = [...owners.keys()];
+  } else {
+    namespaces = await loadErdNamespaces(base.configPath);
+  }
+  if (namespaces.length === 0) {
+    throw new Error(
+      "No TailorDB namespaces found for --erd-preview. Define owned db namespaces in tailor.config.ts.",
+    );
+  }
+  validateErdNamespaces(namespaces);
+  return { namespaces, byApp };
+}
+
+async function resolveBranchTarget(
+  options: BranchSetupOptions,
+  base: TargetBase,
+): Promise<KindTarget> {
+  const { environment, workspaceName } = base.common;
+  const erd = options.erdPreview ? await loadOwnedErdNamespaces(options, base) : undefined;
+  const branch =
+    options.branch ?? detectDefaultBranch(options.outputDir, options.gitRunner, "--target");
+  validateBranch(branch);
+  const checks = await detectChecks(options, base);
+  const migrationTest = resolveMigrationTest(options, {
+    multi: base.multi,
+    hasMigrations: checks.migrationDriftCheck,
+  });
+  if (
+    options.splitPlanEnvironment &&
+    migrationTest &&
+    (migrationTest.environment ?? environment).toLowerCase() === environment.toLowerCase()
+  ) {
+    logger.warn(
+      `${workflowFilePath("branch", workspaceName)}: the migration test job, which runs pull ` +
+        `request code, stays in the deploy environment "${environment}" under ` +
+        "--split-plan-environment. Re-run `tailor setup ci branch` with " +
+        "--migration-test-environment set to an environment of its own.",
+    );
+  }
+  return {
+    render: renderBranchWorkflow({
+      ...base.common,
+      ...checks,
+      branch,
+      extraPaths: base.extraPaths,
+      erdPreview: erd ? { namespaces: erd.namespaces } : null,
+      ghes: options.ghes ?? false,
+      prArtifacts: options.prArtifacts,
+      architecturePreview: options.architecturePreview,
+      migrationTest,
+      restrictDispatch: options.restrictDispatch ?? false,
+      splitPlanEnvironment: options.splitPlanEnvironment ?? false,
+    }),
+    inputs: {
+      ...lockChecks(checks),
+      ...(erd &&
+        checks.apps && {
+          apps: checks.apps.map((app) => ({
+            ...app,
+            erdNamespaces: erd.byApp.get(app.dir) ?? [],
+          })),
+        }),
+      branch,
+      branchAutoDetected: options.branch === undefined,
+      erdPreview: options.erdPreview,
+      erdNamespaces: erd?.namespaces,
+      ghes: options.ghes || undefined,
+      prArtifacts: options.prArtifacts || undefined,
+      architecturePreview: options.architecturePreview || undefined,
+      migrationTest: migrationTest ? true : undefined,
+      migrationTestLabel: migrationTest?.label,
+      migrationTestEnvironment: migrationTest?.environment,
+      splitPlanEnvironment: options.splitPlanEnvironment || undefined,
+      restrictDispatch: options.restrictDispatch ?? false,
+    },
+  };
+}
+
+async function resolveTagTarget(
+  options: TagSetupInputs & SetupRun,
+  base: TargetBase,
+): Promise<KindTarget> {
+  const { branch, tagPattern, restrictDispatch = false } = options;
+  validateTagPattern(tagPattern);
+  if (branch !== undefined) validateBranch(branch);
+  const checks = await detectChecks(options, base);
+  return {
+    render: renderTagWorkflow({
+      ...base.common,
+      ...checks,
+      tagPattern,
+      branch,
+      restrictDispatch,
+    }),
+    inputs: { ...lockChecks(checks), branch: branch ?? null, tagPattern, restrictDispatch },
+  };
+}
+
+function resolvePreviewTarget(
+  options: PreviewSetupInputs & SetupRun,
+  base: TargetBase,
+): KindTarget {
+  const { region, require } = options;
+  const branch = options.branch ?? detectDefaultBranch(options.outputDir, options.gitRunner);
+  validateBranch(branch);
+  validateRegion(region);
+  const apps = base.multi ? base.dirs.map((dir) => ({ dir })) : undefined;
+  return {
+    render: renderPreviewWorkflow({
+      ...base.common,
+      branch,
+      apps,
+      extraPaths: base.extraPaths,
+      region,
+      require,
+    }),
+    cleanup: {
+      file: workflowFilePath("preview-cleanup", base.common.workspaceName),
+      render: renderPreviewCleanupWorkflow({ ...base.common, branch, apps }),
+    },
+    inputs: {
+      branch,
+      branchAutoDetected: options.branch === undefined,
+      region,
+      require: require ?? null,
+      apps,
+    },
+  };
+}
+
+async function resolveKindTarget(
+  options: SetupTargetOptions,
+  base: TargetBase,
+): Promise<KindTarget> {
+  switch (options.kind) {
+    case "branch":
+      return await resolveBranchTarget(options, base);
+    case "tag":
+      return await resolveTagTarget(options, base);
+    case "preview":
+      return resolvePreviewTarget(options, base);
+  }
+}
+
 /**
  * Resolve all derived values and render the workflow content.
  * @param options - Setup options
@@ -686,28 +935,7 @@ async function resolve(options: SetupTargetOptions): Promise<Resolved> {
   if (multi) assertMultiDirTarget(options, dirs);
   const dir = multi ? "." : (dirs[0] ?? ".");
   const extraPaths = resolveExtraPaths(options, dirs);
-  // Reject the --ghes conflicts first: adding --erd-preview cannot resolve them.
-  if (options.kind === "branch" && options.prArtifacts && options.ghes) {
-    throw new Error(
-      "--pr-artifacts cannot be used with --ghes: pull request artifacts are available on GitHub.com only.",
-    );
-  }
-  if (options.kind === "branch" && options.architecturePreview && options.ghes) {
-    throw new Error(
-      "--architecture-preview cannot be used with --ghes: pull request artifacts are available on GitHub.com only.",
-    );
-  }
-  if (options.kind === "branch" && options.ghes && !options.erdPreview) {
-    throw new Error(
-      "--ghes has no effect without --erd-preview: it only changes how the ERD preview uploads its viewers.",
-    );
-  }
-  if (options.kind === "branch" && options.prArtifacts && !options.erdPreview) {
-    throw new Error(
-      "--pr-artifacts has no effect without --erd-preview: it publishes the ERD preview to the pull request.",
-    );
-  }
-  const workingDirectory = dir !== "." ? dir : undefined;
+  assertBranchPreviewFlags(options);
 
   const configPaths = dirs.map((d) => resolveConfigPath(options.outputDir, d));
   if (multi) assertDistinctConfigs(dirs, configPaths);
@@ -731,213 +959,60 @@ async function resolve(options: SetupTargetOptions): Promise<Resolved> {
   }
   validateWorkspaceName(workspaceName);
 
-  const { kind } = options;
   // The env-scoped TAILOR_PLATFORM_WORKSPACE_ID variable is only readable by a
   // job that declares `environment:`, so every plan/deploy job sets one. When
   // --environment is omitted it defaults to the workspace name.
   const environment = options.environment ?? workspaceName;
   validateEnvironment(environment);
-  const file = workflowFilePath(kind, workspaceName);
 
-  if (kind === "tag") {
-    validateTagPattern(options.tagPattern);
-  }
-
-  let branch: string | null = null;
-  let branchAutoDetected = false;
-  let render: RenderResult;
-  let cleanup: Resolved["cleanup"];
-  let erdNamespaces: string[] = [];
-  let hasMigrations = false;
-  let hasSeeds = false;
-  let migrationTest: RenderMigrationTestParams | undefined;
-  const loadHasMigrations = options.loadHasMigrations ?? defaultLoadHasMigrations;
-  const loadHasSeeds = options.loadHasSeeds ?? defaultLoadHasSeeds;
-  const loadApps = async (checks: boolean): Promise<RenderApp[] | undefined> => {
-    if (!multi) return undefined;
-    return Promise.all(
-      dirs.map(async (appDir, index) => {
-        const appConfigPath = configPaths[index] ?? appDir;
-        return checks
-          ? {
-              dir: appDir,
-              migrationDriftCheck: await loadHasMigrations(appConfigPath),
-              seedValidate: await loadHasSeeds(appConfigPath),
-            }
-          : { dir: appDir };
-      }),
-    );
-  };
-  let apps: RenderApp[] | undefined;
-
-  const appErdNamespaces = new Map<string, string[]>();
-  if (kind === "branch") {
-    if (options.erdPreview) {
-      const loadErdNamespaces = options.loadErdNamespaces ?? defaultLoadErdNamespaces;
-      if (multi) {
-        const owners = new Map<string, string>();
-        for (const [index, appDir] of dirs.entries()) {
-          const owned = await loadErdNamespaces(configPaths[index] ?? appDir);
-          for (const namespace of owned) {
-            const owner = owners.get(namespace);
-            if (owner !== undefined) {
-              throw new Error(
-                `TailorDB namespace "${namespace}" is owned by both "${owner}" and "${appDir}". ` +
-                  "A namespace is unique within a workspace: keep it in one app and reference it " +
-                  "from the other with external: true.",
-              );
-            }
-            owners.set(namespace, appDir);
-          }
-          appErdNamespaces.set(appDir, owned);
-        }
-        erdNamespaces = [...owners.keys()];
-      } else {
-        erdNamespaces = await loadErdNamespaces(configPath);
-      }
-      if (erdNamespaces.length === 0) {
-        throw new Error(
-          "No TailorDB namespaces found for --erd-preview. Define owned db namespaces in tailor.config.ts.",
-        );
-      }
-      validateErdNamespaces(erdNamespaces);
-    }
-    branchAutoDetected = options.branch === undefined;
-    branch =
-      options.branch ?? detectDefaultBranch(options.outputDir, options.gitRunner, "--target");
-    validateBranch(branch);
-    apps = await loadApps(true);
-    if (!apps) {
-      hasMigrations = await loadHasMigrations(configPath);
-      hasSeeds = await loadHasSeeds(configPath);
-    }
-    migrationTest = resolveMigrationTest(options, { multi, hasMigrations });
-    if (
-      options.splitPlanEnvironment &&
-      migrationTest &&
-      (migrationTest.environment ?? environment).toLowerCase() === environment.toLowerCase()
-    ) {
-      logger.warn(
-        `${file}: the migration test job, which runs pull request code, stays in the deploy ` +
-          `environment "${environment}" under --split-plan-environment. Re-run ` +
-          "`tailor setup ci branch` with --migration-test-environment set to an environment " +
-          "of its own.",
-      );
-    }
-    render = renderBranchWorkflow({
+  const { render, cleanup, inputs } = await resolveKindTarget(options, {
+    dirs,
+    multi,
+    configPath,
+    configPaths,
+    extraPaths,
+    common: {
       workspaceName,
-      branch,
-      workingDirectory,
-      apps,
-      extraPaths,
+      workingDirectory: dir !== "." ? dir : undefined,
       environment,
       packageManager,
-      erdPreview: options.erdPreview ? { namespaces: erdNamespaces } : null,
-      ghes: options.ghes ?? false,
-      prArtifacts: options.prArtifacts,
-      architecturePreview: options.architecturePreview,
-      migrationDriftCheck: hasMigrations,
-      seedValidate: hasSeeds,
-      migrationTest,
-      restrictDispatch: options.restrictDispatch ?? false,
       seed: options.seed,
-      splitPlanEnvironment: options.splitPlanEnvironment ?? false,
-    });
-  } else if (kind === "tag") {
-    branch = options.branch ?? null;
-    if (branch !== null) {
-      validateBranch(branch);
-    }
-    apps = await loadApps(true);
-    if (!apps) {
-      hasMigrations = await loadHasMigrations(configPath);
-      hasSeeds = await loadHasSeeds(configPath);
-    }
-    render = renderTagWorkflow({
-      workspaceName,
-      tagPattern: options.tagPattern,
-      branch: options.branch,
-      workingDirectory,
-      apps,
-      environment,
-      packageManager,
-      migrationDriftCheck: hasMigrations,
-      seedValidate: hasSeeds,
-      restrictDispatch: options.restrictDispatch ?? false,
-      seed: options.seed,
-    });
-  } else {
-    branchAutoDetected = options.branch === undefined;
-    branch = options.branch ?? detectDefaultBranch(options.outputDir, options.gitRunner);
-    validateBranch(branch);
-    validateRegion(options.region);
-    apps = await loadApps(false);
-    render = renderPreviewWorkflow({
-      workspaceName,
-      branch,
-      workingDirectory,
-      apps,
-      extraPaths,
-      environment,
-      packageManager,
-      region: options.region,
-      require: options.require,
-      seed: options.seed,
-    });
-    cleanup = {
-      file: workflowFilePath("preview-cleanup", workspaceName),
-      render: renderPreviewCleanupWorkflow({
-        workspaceName,
-        branch,
-        workingDirectory,
-        apps,
-        environment,
-        packageManager,
-      }),
-    };
-  }
-
-  const inputs: LockInputs = {
-    branch,
-    branchAutoDetected: kind === "branch" || kind === "preview" ? branchAutoDetected : undefined,
-    tagPattern: kind === "tag" ? options.tagPattern : null,
+    },
+  });
+  // Every key in the order the lock file writes them, which the kind's own inputs keep.
+  const lockInputs = {
+    branch: null,
+    branchAutoDetected: undefined,
+    tagPattern: null,
     environment,
     dir,
     packageManager,
     packageManagerAutoDetected: options.packageManager === undefined,
-    region: kind === "preview" ? options.region : undefined,
-    require: kind === "preview" ? (options.require ?? null) : undefined,
-    erdPreview: kind === "branch" ? options.erdPreview : false,
-    erdNamespaces: kind === "branch" && options.erdPreview ? erdNamespaces : undefined,
-    ghes: kind === "branch" && options.ghes ? true : undefined,
-    prArtifacts: kind === "branch" && options.prArtifacts ? true : undefined,
-    architecturePreview: kind === "branch" && options.architecturePreview ? true : undefined,
-    migrationTest: migrationTest ? true : undefined,
-    migrationTestLabel: migrationTest?.label,
-    migrationTestEnvironment: migrationTest?.environment,
-    splitPlanEnvironment: kind === "branch" && options.splitPlanEnvironment ? true : undefined,
-    apps:
-      apps && appErdNamespaces.size > 0
-        ? apps.map((app) => ({ ...app, erdNamespaces: appErdNamespaces.get(app.dir) ?? [] }))
-        : apps,
+    region: undefined,
+    require: undefined,
+    erdPreview: false,
+    erdNamespaces: undefined,
+    ghes: undefined,
+    prArtifacts: undefined,
+    architecturePreview: undefined,
+    migrationTest: undefined,
+    migrationTestLabel: undefined,
+    migrationTestEnvironment: undefined,
+    splitPlanEnvironment: undefined,
+    apps: undefined,
     paths: extraPaths.length > 0 ? extraPaths : undefined,
-    migrationDriftCheck: (kind === "branch" || kind === "tag") && !apps ? hasMigrations : undefined,
-    seedValidate: (kind === "branch" || kind === "tag") && !apps ? hasSeeds : undefined,
-    restrictDispatch:
-      kind === "branch" || kind === "tag" ? (options.restrictDispatch ?? false) : undefined,
+    migrationDriftCheck: undefined,
+    seedValidate: undefined,
+    restrictDispatch: undefined,
     seed: options.seed ? { datasets: [...options.seed.datasets] } : undefined,
   } satisfies Record<Exclude<keyof LockInputs, "requirePreviewLabel">, unknown>;
 
   return {
-    kind,
+    kind: options.kind,
     workspaceName,
-    branch,
-    environment,
-    packageManager,
-    erdNamespaces,
     render,
-    inputs,
-    file,
+    inputs: { ...lockInputs, ...inputs },
+    file: workflowFilePath(options.kind, workspaceName),
     cleanup,
     configPaths,
     workspaceConfigPath,

@@ -646,29 +646,12 @@ class ProjectOverlay {
   }
 }
 
-/**
- * Run multiple codemods on a project directory using in-memory chaining.
- * Each file is processed through all transforms whose filePatterns match it.
- * Later transforms see earlier transforms' output — even in dry-run mode.
- * Review detection (reviewFindings and suspicious patterns) runs against each
- * codemod's own position in the transform chain, so a later codemod's rewrite
- * cannot hide an earlier codemod's findings.
- *
- * Transforms exported as `transformProject` then run in order on the results, and may
- * create and delete files. Nothing is written until every transform has run.
- *
- * In dry-run mode, colorized diffs are printed to stderr.
- * @param codemods - Codemod packages to run (with resolved script paths)
- * @param targetPath - Project directory to transform
- * @param dryRun - Whether to preview changes without writing
- * @returns Combined result of all codemod executions
- */
-export async function runCodemods(
-  codemods: Array<{ codemod: CodemodPackage; scriptPath?: string }>,
-  targetPath: string,
-  dryRun: boolean,
-): Promise<CodemodRunResult> {
-  // Load all transform functions with their file matchers
+interface RunnableCodemod {
+  codemod: CodemodPackage;
+  scriptPath?: string;
+}
+
+async function loadTransforms(codemods: RunnableCodemod[]): Promise<LoadedTransform[]> {
   const loaded: LoadedTransform[] = [];
   for (const { codemod, scriptPath } of codemods) {
     const loadedModule = scriptPath ? await loadTransformModule(scriptPath) : undefined;
@@ -689,225 +672,281 @@ export async function runCodemods(
       reviewSupersededBy: codemod.reviewSupersededBy ?? [],
     });
   }
+  return loaded;
+}
 
-  const needsJsonStrings = loaded.some((lt) => lt.jsonStringSuspiciousPatterns.length > 0);
-  const needsSourceText = loaded.some((lt) => lt.sourceTextLegacyPatterns.length > 0);
+/** What a run collects across its phases. */
+interface CodemodRunState {
+  /** Absolute project directory. */
+  targetPath: string;
+  overlay: ProjectOverlay;
+  /** Project-relative paths of the files found, in walk order. */
+  walked: string[];
+  warningsByFile: Map<string, string[]>;
+  projectWarnings: string[];
+  appliedCodemodIds: Set<string>;
+  suspiciousByCodemod: Map<string, Set<string>>;
+  findingsByCodemod: Map<string, LlmReviewFinding[]>;
+}
 
-  const absoluteTargetPath = path.resolve(targetPath);
-  const overlay = new ProjectOverlay(absoluteTargetPath);
-  const warningsByFile = new Map<string, string[]>();
-  const appliedCodemodIds = new Set<string>();
-  const seen = new Set<string>();
-  const walked: string[] = [];
-  const suspiciousByCodemod = new Map<string, Set<string>>();
-  const findingsByCodemod = new Map<string, LlmReviewFinding[]>();
+/** A file after every per-file transform that matches it. */
+interface TransformedFile {
+  relative: string;
+  absolute: string;
+  content: string;
+}
 
-  for await (const relative of walkFiles(targetPath)) {
-    const absolute = path.resolve(targetPath, relative);
-    if (seen.has(absolute)) continue;
-    seen.add(absolute);
-    walked.push(relative);
+/** The text of a file right before and right after one codemod. */
+interface ReviewTarget {
+  lt: LoadedTransform;
+  input: string;
+  snapshot: string;
+}
 
-    const matchedTransforms = loaded.filter((lt) => lt.matches(relative));
-    if (matchedTransforms.length === 0) continue;
+function residualReader(
+  relative: string,
+  transforms: LoadedTransform[],
+): (content: string) => ResidualEntry {
+  const needsJsonStrings = transforms.some((lt) => lt.jsonStringSuspiciousPatterns.length > 0);
+  const needsSourceText = transforms.some((lt) => lt.sourceTextLegacyPatterns.length > 0);
+  const entries = new Map<string, ResidualEntry>();
+  return (content) => {
+    let entry = entries.get(content);
+    if (!entry) {
+      const root = parseSourceForResidualMatching(relative, content);
+      entry = {
+        residual: root ? maskSourceNonCode(root, content) : content,
+        sourceString: root ? sourceStringContentForResidualMatching(root, content) : null,
+        sourceText: root && needsSourceText ? sourceTextContentForResidualMatching(root) : null,
+        jsonStrings: needsJsonStrings
+          ? jsonStringValuesForResidualMatching(relative, content)
+          : null,
+      };
+      entries.set(content, entry);
+    }
+    return entry;
+  };
+}
 
-    let original: string;
-    try {
-      original = await fs.promises.readFile(absolute, "utf-8");
-    } catch {
+function hasSuspiciousPatterns(lt: LoadedTransform): boolean {
+  return (
+    lt.suspiciousPatterns.length > 0 ||
+    lt.sourceStringSuspiciousPatterns.length > 0 ||
+    lt.jsonStringSuspiciousPatterns.length > 0
+  );
+}
+
+function matchesSuspiciousPattern(lt: LoadedTransform, entry: ResidualEntry): boolean {
+  const { residual, sourceString, jsonStrings } = entry;
+  const matchesAny = (content: string, patterns: CodemodPatternGroup[]) =>
+    patterns.some((pattern) => matchResidualPattern(content, pattern) !== null);
+  const readsJsonStrings = jsonStrings != null && lt.jsonStringSuspiciousPatterns.length > 0;
+  return (
+    (!readsJsonStrings && matchesAny(residual, lt.suspiciousPatterns)) ||
+    (sourceString != null && matchesAny(sourceString, lt.sourceStringSuspiciousPatterns)) ||
+    (jsonStrings != null &&
+      jsonStrings.some((value) => matchesAny(value, lt.jsonStringSuspiciousPatterns)))
+  );
+}
+
+async function detectFindings(
+  targetPath: string,
+  file: TransformedFile,
+  target: ReviewTarget,
+): Promise<LlmReviewFinding[]> {
+  const { lt, input, snapshot } = target;
+  const detectors = [
+    { detect: lt.reviewFindingsBeforeTransform, reviewed: input },
+    { detect: lt.reviewFindings, reviewed: snapshot },
+  ];
+  const detected: LlmReviewFinding[] = [];
+  for (const { detect, reviewed } of detectors) {
+    if (!detect) continue;
+    const findings = await detect(reviewed, file.absolute, file.relative, targetPath);
+    if (reviewed === file.content || findings.length === 0) {
+      detected.push(...findings);
       continue;
     }
+    const remap = lineRemapper(reviewed, file.content);
+    detected.push(...findings.map((finding) => ({ ...finding, line: remap(finding.line) })));
+  }
+  return detected;
+}
 
-    let current = original;
-    const reviewTargets: Array<{ lt: LoadedTransform; input: string; snapshot: string }> = [];
-    for (const lt of matchedTransforms) {
-      const input = current;
-      if (lt.transform) {
-        const result = await lt.transform(current, absolute, absoluteTargetPath);
-        if (result != null) {
-          current = result;
-          appliedCodemodIds.add(lt.id);
-        }
-      }
-      if (lt.prompt) reviewTargets.push({ lt, input, snapshot: current });
+function addReview(
+  state: CodemodRunState,
+  codemodId: string,
+  review: { files: string[]; findings: LlmReviewFinding[] },
+): void {
+  if (review.files.length > 0) {
+    const files = state.suspiciousByCodemod.get(codemodId) ?? new Set();
+    for (const file of review.files) files.add(file);
+    state.suspiciousByCodemod.set(codemodId, files);
+  }
+  if (review.findings.length > 0) {
+    const findings = state.findingsByCodemod.get(codemodId) ?? [];
+    findings.push(...review.findings);
+    state.findingsByCodemod.set(codemodId, findings);
+  }
+}
+
+async function transformFile(
+  state: CodemodRunState,
+  relative: string,
+  transforms: LoadedTransform[],
+): Promise<void> {
+  const absolute = path.resolve(state.targetPath, relative);
+  let original: string;
+  try {
+    original = await fs.promises.readFile(absolute, "utf-8");
+  } catch {
+    return;
+  }
+
+  let content = original;
+  const reviewTargets: ReviewTarget[] = [];
+  for (const lt of transforms) {
+    const input = content;
+    const result = await lt.transform?.(content, absolute, state.targetPath);
+    if (result != null) {
+      content = result;
+      state.appliedCodemodIds.add(lt.id);
     }
+    if (lt.prompt) reviewTargets.push({ lt, input, snapshot: content });
+  }
+  if (content !== original) state.overlay.set(absolute, original, content);
 
-    if (current !== original) overlay.set(absolute, original, current);
+  const residualFor = residualReader(relative, transforms);
+  const { residual, sourceString, sourceText } = residualFor(content);
+  state.warningsByFile.set(
+    relative,
+    legacyPatternWarnings(relative, residual, sourceString, sourceText, transforms),
+  );
 
-    const residualBySnapshot = new Map<string, ResidualEntry>();
-    const residualFor = (content: string): ResidualEntry => {
-      let entry = residualBySnapshot.get(content);
-      if (!entry) {
-        const root = parseSourceForResidualMatching(relative, content);
-        entry = {
-          residual: root ? maskSourceNonCode(root, content) : content,
-          sourceString: root ? sourceStringContentForResidualMatching(root, content) : null,
-          sourceText: root && needsSourceText ? sourceTextContentForResidualMatching(root) : null,
-          jsonStrings: needsJsonStrings
-            ? jsonStringValuesForResidualMatching(relative, content)
-            : null,
-        };
-        residualBySnapshot.set(content, entry);
-      }
-      return entry;
-    };
-
-    const {
-      residual: residualContent,
-      sourceString: sourceStringContent,
-      sourceText: sourceTextContent,
-    } = residualFor(current);
-    warningsByFile.set(
-      relative,
-      legacyPatternWarnings(
-        relative,
-        residualContent,
-        sourceStringContent,
-        sourceTextContent,
-        matchedTransforms,
-      ),
+  for (const target of reviewTargets) {
+    const { lt, snapshot } = target;
+    const findings = await detectFindings(
+      state.targetPath,
+      { relative, absolute, content },
+      target,
     );
-
-    for (const { lt, input, snapshot } of reviewTargets) {
-      const filesForReview = (): Set<string> => {
-        let files = suspiciousByCodemod.get(lt.id);
-        if (!files) {
-          files = new Set<string>();
-          suspiciousByCodemod.set(lt.id, files);
-        }
-        return files;
-      };
-      const detectors = [
-        { detect: lt.reviewFindingsBeforeTransform, reviewed: input },
-        { detect: lt.reviewFindings, reviewed: snapshot },
-      ];
-      for (const { detect, reviewed } of detectors) {
-        if (!detect) continue;
-        let findings = await detect(reviewed, absolute, relative, absoluteTargetPath);
-        if (reviewed !== current && findings.length > 0) {
-          const remap = lineRemapper(reviewed, current);
-          findings = findings.map((finding) => ({ ...finding, line: remap(finding.line) }));
-        }
-        if (findings.length > 0) {
-          const files = filesForReview();
-          for (const finding of findings) {
-            files.add(finding.file);
-          }
-          let existing = findingsByCodemod.get(lt.id);
-          if (!existing) {
-            existing = [];
-            findingsByCodemod.set(lt.id, existing);
-          }
-          existing.push(...findings);
-        }
-      }
-      if (
-        lt.suspiciousPatterns.length === 0 &&
-        lt.sourceStringSuspiciousPatterns.length === 0 &&
-        lt.jsonStringSuspiciousPatterns.length === 0
-      ) {
-        continue;
-      }
-      const { residual, sourceString, jsonStrings } = residualFor(snapshot);
-      const readsJsonStrings = jsonStrings != null && lt.jsonStringSuspiciousPatterns.length > 0;
-      const matchesSource =
-        (!readsJsonStrings &&
-          lt.suspiciousPatterns.some((p) => matchResidualPattern(residual, p) !== null)) ||
-        (sourceString != null &&
-          lt.sourceStringSuspiciousPatterns.some(
-            (p) => matchResidualPattern(sourceString, p) !== null,
-          )) ||
-        (jsonStrings != null &&
-          jsonStrings.some((value) =>
-            lt.jsonStringSuspiciousPatterns.some((p) => matchResidualPattern(value, p) !== null),
-          ));
-      if (matchesSource) {
-        filesForReview().add(relative);
-      }
+    const files = findings.map((finding) => finding.file);
+    if (hasSuspiciousPatterns(lt) && matchesSuspiciousPattern(lt, residualFor(snapshot))) {
+      files.push(relative);
     }
+    addReview(state, lt.id, { files, findings });
   }
+}
 
-  const projectWarnings: string[] = [];
+/** What the project transforms did to the results of the per-file transforms. */
+interface ProjectPhase {
+  /** Overlay contents before the first project transform. */
+  afterPerFile: Map<string, string | null>;
+  /** Deleted files and the file each one's content moved into. */
+  mergedInto: Map<string, string>;
+  findingsByCodemod: Map<string, LlmReviewFinding[]>;
+}
+
+async function applyProjectTransforms(
+  state: CodemodRunState,
+  loaded: LoadedTransform[],
+): Promise<void> {
+  const { overlay } = state;
   const projectTransforms = loaded.filter((lt) => lt.transformProject);
-  if (projectTransforms.length > 0) {
-    const afterPerFile = overlay.snapshot();
-    const paths = new Set(walked);
-    const mergedInto = new Map<string, string>();
-    const projectFindings = new Map<string, LlmReviewFinding[]>();
-    for (const lt of projectTransforms) {
-      const changes = await lt.transformProject!(overlay.view(paths));
-      if (overlay.apply(changes, paths)) appliedCodemodIds.add(lt.id);
-      projectWarnings.push(...(changes.warnings ?? []));
-      for (const [from, to] of Object.entries(changes.mergedInto ?? {})) mergedInto.set(from, to);
-      if (changes.findings && changes.findings.length > 0) {
-        projectFindings.set(lt.id, [...(projectFindings.get(lt.id) ?? []), ...changes.findings]);
-      }
+  if (projectTransforms.length === 0) return;
+
+  const phase: ProjectPhase = {
+    afterPerFile: overlay.snapshot(),
+    mergedInto: new Map(),
+    findingsByCodemod: new Map(),
+  };
+  const paths = new Set(state.walked);
+  for (const lt of projectTransforms) {
+    const changes = await lt.transformProject!(overlay.view(paths));
+    if (overlay.apply(changes, paths)) state.appliedCodemodIds.add(lt.id);
+    state.projectWarnings.push(...(changes.warnings ?? []));
+    for (const [from, to] of Object.entries(changes.mergedInto ?? {})) {
+      phase.mergedInto.set(from, to);
     }
-    const isDeleted = (relative: string) =>
-      overlay.current(path.resolve(absoluteTargetPath, relative)) === null;
-    const relocate = (finding: LlmReviewFinding, fromPerFile: boolean): LlmReviewFinding[] => {
-      const absolute = path.resolve(absoluteTargetPath, finding.file);
-      const final = overlay.current(absolute);
-      const prior = afterPerFile.get(absolute) ?? overlay.original(absolute);
-      if (final === null) {
-        const target = mergedInto.get(finding.file);
-        const content = target && overlay.current(path.resolve(absoluteTargetPath, target));
-        if (!target || !content) return [];
-        return [{ ...finding, file: target, line: movedLine(prior, finding, content) }];
-      }
-      if (!fromPerFile || prior === null || prior === final) return [finding];
-      return [{ ...finding, line: lineRemapper(prior, final)(finding.line) }];
-    };
-    for (const [codemodId, findings] of findingsByCodemod) {
-      findingsByCodemod.set(
-        codemodId,
-        findings.flatMap((finding) => relocate(finding, true)),
-      );
-    }
-    for (const [codemodId, findings] of projectFindings) {
-      findingsByCodemod.set(codemodId, [
-        ...(findingsByCodemod.get(codemodId) ?? []),
-        ...findings.flatMap((finding) => relocate(finding, false)),
+    if (changes.findings && changes.findings.length > 0) {
+      phase.findingsByCodemod.set(lt.id, [
+        ...(phase.findingsByCodemod.get(lt.id) ?? []),
+        ...changes.findings,
       ]);
-      if (!suspiciousByCodemod.has(codemodId)) suspiciousByCodemod.set(codemodId, new Set());
-    }
-    for (const relative of walked) {
-      if (isDeleted(relative) && !mergedInto.has(relative)) warningsByFile.delete(relative);
-    }
-    for (const [codemodId, files] of suspiciousByCodemod) {
-      const relocated = new Set(
-        [...files].flatMap((file) => (!isDeleted(file) ? [file] : (mergedInto.get(file) ?? []))),
-      );
-      for (const finding of findingsByCodemod.get(codemodId) ?? []) relocated.add(finding.file);
-      if (relocated.size === 0) suspiciousByCodemod.delete(codemodId);
-      else suspiciousByCodemod.set(codemodId, relocated);
     }
   }
+  relocateReviews(state, phase);
+}
 
-  const { filesModified, filesDeleted } = await overlay.commit(dryRun);
-  const warnings = [
-    ...walked.flatMap((relative) => warningsByFile.get(relative) ?? []),
-    ...projectWarnings,
-  ];
+function relocateFinding(
+  state: CodemodRunState,
+  phase: ProjectPhase,
+  finding: LlmReviewFinding,
+  origin: "per-file" | "project",
+): LlmReviewFinding[] {
+  const { overlay, targetPath } = state;
+  const absolute = path.resolve(targetPath, finding.file);
+  const final = overlay.current(absolute);
+  const prior = phase.afterPerFile.get(absolute) ?? overlay.original(absolute);
+  if (final === null) {
+    const target = phase.mergedInto.get(finding.file);
+    const content = target && overlay.current(path.resolve(targetPath, target));
+    if (!target || !content) return [];
+    return [{ ...finding, file: target, line: movedLine(prior, finding, content) }];
+  }
+  if (origin === "project" || prior === null || prior === final) return [finding];
+  return [{ ...finding, line: lineRemapper(prior, final)(finding.line) }];
+}
 
+function relocateReviews(state: CodemodRunState, phase: ProjectPhase): void {
+  const { findingsByCodemod, suspiciousByCodemod } = state;
+  const { mergedInto } = phase;
+  const isDeleted = (relative: string) =>
+    state.overlay.current(path.resolve(state.targetPath, relative)) === null;
+
+  for (const [codemodId, findings] of findingsByCodemod) {
+    findingsByCodemod.set(
+      codemodId,
+      findings.flatMap((finding) => relocateFinding(state, phase, finding, "per-file")),
+    );
+  }
+  for (const [codemodId, findings] of phase.findingsByCodemod) {
+    findingsByCodemod.set(codemodId, [
+      ...(findingsByCodemod.get(codemodId) ?? []),
+      ...findings.flatMap((finding) => relocateFinding(state, phase, finding, "project")),
+    ]);
+    if (!suspiciousByCodemod.has(codemodId)) suspiciousByCodemod.set(codemodId, new Set());
+  }
+  for (const relative of state.walked) {
+    if (isDeleted(relative) && !mergedInto.has(relative)) state.warningsByFile.delete(relative);
+  }
+  for (const [codemodId, files] of suspiciousByCodemod) {
+    const relocated = new Set(
+      [...files].flatMap((file) => (!isDeleted(file) ? [file] : (mergedInto.get(file) ?? []))),
+    );
+    for (const finding of findingsByCodemod.get(codemodId) ?? []) relocated.add(finding.file);
+    if (relocated.size === 0) suspiciousByCodemod.delete(codemodId);
+    else suspiciousByCodemod.set(codemodId, relocated);
+  }
+}
+
+function buildLlmReviews(state: CodemodRunState, loaded: LoadedTransform[]): LlmReview[] {
   const llmReviews: LlmReview[] = [];
   const loadedIds = new Set(loaded.map((lt) => lt.id));
   for (const lt of loaded) {
     if (!lt.prompt) continue;
     if (lt.reviewSupersededBy.some((id) => loadedIds.has(id))) continue;
     if (
-      lt.suspiciousPatterns.length > 0 ||
-      lt.sourceStringSuspiciousPatterns.length > 0 ||
-      lt.jsonStringSuspiciousPatterns.length > 0 ||
+      hasSuspiciousPatterns(lt) ||
       lt.reviewFindings ||
       lt.reviewFindingsBeforeTransform ||
       lt.transformProject
     ) {
       // File-scoped: only surface when a suspicious pattern actually matched.
-      const files = suspiciousByCodemod.get(lt.id);
+      const files = state.suspiciousByCodemod.get(lt.id);
       // Sort for deterministic output regardless of filesystem traversal order.
       if (files) {
-        const findings = findingsByCodemod.get(lt.id)?.toSorted(compareReviewFindings);
+        const findings = state.findingsByCodemod.get(lt.id)?.toSorted(compareReviewFindings);
         llmReviews.push({
           codemodId: lt.id,
           prompt: lt.prompt,
@@ -921,13 +960,66 @@ export async function runCodemods(
       llmReviews.push({ codemodId: lt.id, prompt: lt.prompt, files: [] });
     }
   }
+  return llmReviews;
+}
 
+/**
+ * Run multiple codemods on a project directory using in-memory chaining.
+ * Each file is processed through all transforms whose filePatterns match it.
+ * Later transforms see earlier transforms' output — even in dry-run mode.
+ * Review detection (reviewFindings and suspicious patterns) runs against each
+ * codemod's own position in the transform chain, so a later codemod's rewrite
+ * cannot hide an earlier codemod's findings.
+ *
+ * Transforms exported as `transformProject` then run in order on the results, and may
+ * create and delete files. Nothing is written until every transform has run.
+ *
+ * In dry-run mode, colorized diffs are printed to stderr.
+ * @param codemods - Codemod packages to run (with resolved script paths)
+ * @param targetPath - Project directory to transform
+ * @param dryRun - Whether to preview changes without writing
+ * @returns Combined result of all codemod executions
+ */
+export async function runCodemods(
+  codemods: RunnableCodemod[],
+  targetPath: string,
+  dryRun: boolean,
+): Promise<CodemodRunResult> {
+  const loaded = await loadTransforms(codemods);
+  const absoluteTargetPath = path.resolve(targetPath);
+  const state: CodemodRunState = {
+    targetPath: absoluteTargetPath,
+    overlay: new ProjectOverlay(absoluteTargetPath),
+    walked: [],
+    warningsByFile: new Map(),
+    projectWarnings: [],
+    appliedCodemodIds: new Set(),
+    suspiciousByCodemod: new Map(),
+    findingsByCodemod: new Map(),
+  };
+
+  const seen = new Set<string>();
+  for await (const relative of walkFiles(targetPath)) {
+    const absolute = path.resolve(targetPath, relative);
+    if (seen.has(absolute)) continue;
+    seen.add(absolute);
+    state.walked.push(relative);
+
+    const matchedTransforms = loaded.filter((lt) => lt.matches(relative));
+    if (matchedTransforms.length > 0) await transformFile(state, relative, matchedTransforms);
+  }
+  await applyProjectTransforms(state, loaded);
+
+  const { filesModified, filesDeleted } = await state.overlay.commit(dryRun);
   return {
     changed: filesModified.length > 0 || filesDeleted.length > 0,
     filesModified,
     filesDeleted,
-    warnings,
-    appliedCodemodIds,
-    llmReviews,
+    warnings: [
+      ...state.walked.flatMap((relative) => state.warningsByFile.get(relative) ?? []),
+      ...state.projectWarnings,
+    ],
+    appliedCodemodIds: state.appliedCodemodIds,
+    llmReviews: buildLlmReviews(state, loaded),
   };
 }

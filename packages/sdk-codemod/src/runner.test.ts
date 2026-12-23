@@ -2406,6 +2406,23 @@ describe("runCodemods", () => {
       expect([...result.appliedCodemodIds].toSorted()).toEqual(["test/merge", "test/rename"]);
     });
 
+    test("lists the files' warnings in path order, then the project transform's", async () => {
+      const dir = await project({
+        "a.ts": "oldFunc();\n",
+        "b.ts": "oldFunc();\n",
+        "c.ts": "const c = 1;\n",
+      });
+      const codemod = makeCodemod("test/merge", projectPath, undefined, ["oldFunc"]);
+
+      const result = await runCodemods([{ codemod, scriptPath: projectPath }], dir, true);
+
+      expect(result.warnings).toEqual([
+        expect.stringContaining("a.ts: contains"),
+        expect.stringContaining("b.ts: contains"),
+        "merged a.ts and c.ts",
+      ]);
+    });
+
     test("leaves the project unchanged in a dry run and diffs created and deleted files", async () => {
       const dir = await project({ "a.ts": "oldFunc();\n", "c.ts": "oldFunc(2);\n" });
       const stderr: string[] = [];
@@ -2467,7 +2484,7 @@ describe("runCodemods", () => {
       expect(result.warnings).toEqual(["merged a.ts and c.ts"]);
     });
 
-    test("reports the findings on a merged file at the line its code moved to", async () => {
+    test("reports the findings on a merged or rewritten file at the line its code moved to", async () => {
       const detectorPath = path.join(scriptsDir, "transform-project-detector.ts");
       const movePath = path.join(scriptsDir, "transform-project-move.ts");
       await fs.promises.writeFile(
@@ -2485,7 +2502,10 @@ describe("runCodemods", () => {
           const c = project.read("c.ts");
           if (c === undefined) return {};
           return {
-            writes: { "merged.ts": '// second(); flagMe(); rebased("x");\\n' + c.replace("./x", "./c/x") },
+            writes: {
+              "merged.ts": '// second(); flagMe(); rebased("x");\\n' + c.replace("./x", "./c/x"),
+              "kept.ts": "// rewritten\\n" + project.read("kept.ts"),
+            },
             deletes: ["c.ts"],
             mergedInto: { "c.ts": "merged.ts" },
             findings: [
@@ -2498,7 +2518,10 @@ describe("runCodemods", () => {
         }`,
         "utf-8",
       );
-      const dir = await project({ "c.ts": 'first();\nsecond();\nflagMe();\nrebased("./x");\n' });
+      const dir = await project({
+        "c.ts": 'first();\nsecond();\nflagMe();\nrebased("./x");\n',
+        "kept.ts": "flagMe();\n",
+      });
 
       const result = await runCodemods(
         [
@@ -2521,8 +2544,11 @@ describe("runCodemods", () => {
         {
           codemodId: "test/detect",
           prompt: "Fix.",
-          files: ["merged.ts"],
-          findings: [{ file: "merged.ts", line: 4, message: "flagged", excerpt: "flagMe();" }],
+          files: ["kept.ts", "merged.ts"],
+          findings: [
+            { file: "kept.ts", line: 2, message: "flagged", excerpt: "flagMe();" },
+            { file: "merged.ts", line: 4, message: "flagged", excerpt: "flagMe();" },
+          ],
         },
         {
           codemodId: "test/move",

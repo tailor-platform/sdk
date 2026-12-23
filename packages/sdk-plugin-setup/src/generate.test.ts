@@ -3119,16 +3119,129 @@ describe("setupTarget (integration)", () => {
     expect(lock?.targets[0]?.inputs.erdNamespaces).toEqual(["tailordb", "analyticsdb"]);
   });
 
-  test("rejects ERD preview when no owned TailorDB namespaces exist", async () => {
+  test("rejects ERD preview when no owned TailorDB namespaces exist, before detecting the branch", async () => {
     await expect(
       setupTarget(
         baseOptions({
           workspaceName: "my-app",
           erdPreview: true,
           loadErdNamespaces: async () => [],
+          branch: undefined,
+          gitRunner: () => {
+            throw new Error("no origin/HEAD");
+          },
         }),
       ),
     ).rejects.toThrow(/No TailorDB namespaces/);
+  });
+
+  test.each<[string, () => SetupTargetOptions, string[]]>([
+    [
+      "branch",
+      () => baseOptions({ splitPlanEnvironment: false }),
+      [
+        "branch",
+        "branchAutoDetected",
+        "tagPattern",
+        "environment",
+        "dir",
+        "packageManager",
+        "packageManagerAutoDetected",
+        "erdPreview",
+        "migrationDriftCheck",
+        "seedValidate",
+        "restrictDispatch",
+      ],
+    ],
+    [
+      "branch with its optional jobs",
+      () => {
+        fs.mkdirSync(path.join(testDir, "apps/api"), { recursive: true });
+        fs.copyFileSync(
+          path.join(testDir, "tailor.config.ts"),
+          path.join(testDir, "apps/api/tailor.config.ts"),
+        );
+        return baseOptions({
+          dir: "apps/api",
+          erdPreview: true,
+          loadErdNamespaces: async () => ["tailordb"],
+          prArtifacts: true,
+          architecturePreview: true,
+          migrationTest: true,
+          migrationTestEnvironment: "migration-test",
+          loadHasMigrations: async () => true,
+          splitPlanEnvironment: true,
+          extraPaths: ["packages/shared/**"],
+          seed: { datasets: [] },
+          loadSeedSettings: async () => ({
+            machineUserName: "seeder",
+            datasets: {},
+            dataDir: path.join(testDir, "apps/api"),
+          }),
+        });
+      },
+      [
+        "branch",
+        "branchAutoDetected",
+        "tagPattern",
+        "environment",
+        "dir",
+        "packageManager",
+        "packageManagerAutoDetected",
+        "erdPreview",
+        "erdNamespaces",
+        "prArtifacts",
+        "architecturePreview",
+        "migrationTest",
+        "migrationTestLabel",
+        "migrationTestEnvironment",
+        "splitPlanEnvironment",
+        "paths",
+        "migrationDriftCheck",
+        "seedValidate",
+        "restrictDispatch",
+        "seed",
+      ],
+    ],
+    [
+      "tag",
+      () => ({ ...baseOptions(), kind: "tag", tagPattern: "v*" }),
+      [
+        "branch",
+        "tagPattern",
+        "environment",
+        "dir",
+        "packageManager",
+        "packageManagerAutoDetected",
+        "erdPreview",
+        "migrationDriftCheck",
+        "seedValidate",
+        "restrictDispatch",
+      ],
+    ],
+    [
+      "preview",
+      () => previewOptions(),
+      [
+        "branch",
+        "branchAutoDetected",
+        "tagPattern",
+        "environment",
+        "dir",
+        "packageManager",
+        "packageManagerAutoDetected",
+        "region",
+        "require",
+        "erdPreview",
+      ],
+    ],
+  ])("records only the inputs of a %s target, in a fixed order", async (_name, options, keys) => {
+    await setupTarget(options());
+
+    const lock = JSON.parse(
+      fs.readFileSync(path.join(testDir, ".github/tailor.lock"), "utf-8"),
+    ) as { targets: [{ inputs: object }] };
+    expect(Object.keys(lock.targets[0].inputs)).toEqual(keys);
   });
 
   const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -4894,13 +5007,15 @@ export default defineConfig({
       expect(wf).toContain(
         "TAILOR_CONFIG_PATH: apps/erp/backend/tailor.config.ts,apps/users/backend/tailor.config.ts",
       );
-      expect(readLock(testDir)?.targets[0]?.inputs).toMatchObject({
+      const inputs = readLock(testDir)?.targets[0]?.inputs ?? {};
+      expect(inputs).toMatchObject({
         dir: ".",
         apps: [
           { dir: "apps/erp/backend", migrationDriftCheck: false, seedValidate: false },
           { dir: "apps/users/backend", migrationDriftCheck: true, seedValidate: false },
         ],
       });
+      expect(Object.keys(inputs).slice(-3)).toEqual(["erdPreview", "apps", "restrictDispatch"]);
     });
 
     test("requires @tailor-platform/sdk in the root package.json, because the multi-config run starts from the repository root", async () => {

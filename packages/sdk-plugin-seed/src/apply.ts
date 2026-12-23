@@ -50,6 +50,7 @@ import {
 import { topologicalSort } from "./topo-sort";
 import { IDP_SEED_WORKFLOW_KINDS, seedWorkflowName } from "./workflow-name";
 import type { UpsertRun } from "./datasets";
+import type { EntitySelection } from "./entities";
 import type { LocatedSeedRow } from "./jsonl";
 import type { SeedWorkflowKind } from "./workflow-name";
 import type {
@@ -712,6 +713,187 @@ async function truncateIdpUser(
   return success;
 }
 
+interface EntityFilterArgs {
+  namespace?: string;
+  entities: string[];
+}
+
+function logSelection(args: EntityFilterArgs, selection: EntitySelection): void {
+  for (const warning of selection.warnings) {
+    logger.warn(warning);
+  }
+  const selected = (selection.entitiesToProcess ?? []).join(", ");
+  if (args.namespace) {
+    logger.info(`Filtering by namespace: ${args.namespace}`);
+    logger.log(styles.dim(`Entities: ${selected}`));
+  } else if (args.entities.length > 0) {
+    logger.info(`Filtering by entities: ${selected}`);
+  }
+}
+
+interface TruncateArgs extends EntityFilterArgs {
+  config?: string;
+  profile?: string;
+  "workspace-id"?: string;
+  yes: boolean;
+}
+
+interface TruncateParams {
+  args: TruncateArgs;
+  context: SeedContext;
+  selection: EntitySelection;
+}
+
+async function truncateTables(params: TruncateParams): Promise<void> {
+  const { args, context, selection } = params;
+  const options = {
+    configPath: args.config,
+    profile: args.profile,
+    workspaceId: args["workspace-id"],
+    onProgress: printTruncateProgress,
+  };
+  if (args.namespace) {
+    await truncate({ ...options, namespace: args.namespace });
+    return;
+  }
+  if (args.entities.length === 0) {
+    await truncate({ ...options, all: true });
+    return;
+  }
+
+  const tablesToTruncate = context.namespaces
+    .map((ns) => ({
+      namespace: ns.namespace,
+      tables: selectedTables(ns, selection.entitiesToProcess),
+    }))
+    .filter(({ tables }) => tables.length > 0);
+  const sharesTableName = context.namespaces.some((ns) =>
+    selectedTables(ns, selection.entitiesToProcess).some(
+      (table) => ns.entityNames?.[table] !== undefined,
+    ),
+  );
+  if (tablesToTruncate.length === 0) {
+    logger.log(styles.dim("No TailorDB tables to truncate (only _User was specified)."));
+  } else if (!sharesTableName) {
+    // One call checks every table before truncating any.
+    await truncate({ ...options, tables: tablesToTruncate.flatMap(({ tables }) => tables) });
+  } else {
+    for (const { namespace, tables } of tablesToTruncate) {
+      await truncate({ ...options, namespace, tables });
+    }
+  }
+}
+
+interface TruncateBeforeSeedingParams extends TruncateParams {
+  execution: SeedExecutionContext;
+  /** TailorDB namespaces whose tables are truncated. */
+  namespaces: string[];
+  skipIdp: boolean;
+}
+
+async function truncateBeforeSeeding(params: TruncateBeforeSeedingParams): Promise<void> {
+  const { args, context, selection, execution, namespaces, skipIdp } = params;
+  const truncatesUser =
+    !skipIdp &&
+    !args.namespace &&
+    (args.entities.length === 0 || (selection.entitiesToProcess ?? []).includes("_User"));
+  const idpUser = truncatesUser ? context.idpUser : null;
+  const idpNamespace = idpUser?.idpNamespace;
+  await assertNoActiveScriptWorkflow({
+    client: execution.operatorClient,
+    workspaceId: execution.workspaceId,
+    profile: args.profile,
+    names: [
+      ...namespaces.map((namespace) => seedWorkflowName("tailordb", namespace)),
+      ...(idpNamespace
+        ? IDP_SEED_WORKFLOW_KINDS.map((kind) => seedWorkflowName(kind, idpNamespace))
+        : []),
+    ],
+  });
+
+  const confirmed =
+    args.yes ||
+    (await prompt.confirm({ message: "Are you sure you want to truncate?", default: false }));
+  if (!confirmed) {
+    throw new Error("Truncate cancelled.");
+  }
+
+  logger.info("Truncating tables...");
+  await truncateTables(params);
+  if (idpUser && !(await truncateIdpUser(execution, idpUser))) {
+    throw new Error("IdP user truncation failed.");
+  }
+  logger.success("Truncate completed.");
+}
+
+interface SeedEntitiesParams {
+  execution: SeedExecutionContext;
+  context: SeedContext;
+  plans: NamespaceSeedPlan[];
+  /** Null when the _User rows are not seeded. */
+  idpUser: SeedIdpUserContext | null;
+  idpUserRows: LocatedSeedRow[];
+  upsertRuns: UpsertRun[];
+}
+
+interface SeedEntitiesResult extends SeedResult {
+  /** Set when the request that ran the _User script failed, rather than the script. */
+  transportFailure?: { error: unknown };
+}
+
+async function seedEntities(params: SeedEntitiesParams): Promise<SeedEntitiesResult> {
+  const { execution, context, plans, idpUser, idpUserRows, upsertRuns } = params;
+  const result: SeedEntitiesResult = { success: true, processed: {} };
+  for (const plan of plans) {
+    const seeded = await seedNamespace({
+      execution,
+      plan,
+      configDir: path.dirname(context.config.path),
+      buildOptions: buildOptionsOf(context.config),
+    });
+    for (const [type, count] of Object.entries(seeded.processed)) {
+      result.processed[type] = (result.processed[type] ?? 0) + count;
+    }
+    result.success &&= seeded.success;
+  }
+
+  if (idpUser) {
+    const seededUsers = await seedIdpUserRuns({
+      execution,
+      idpNamespace: idpUser.idpNamespace,
+      scriptCode: idpUser.seedScriptCode,
+      rows: idpUserRows,
+      upsertRuns,
+    });
+    result.success &&= seededUsers.success;
+    if ("transportError" in seededUsers) {
+      result.transportFailure = { error: seededUsers.transportError };
+    }
+    if (seededUsers.processed > 0) {
+      result.processed._User = seededUsers.processed;
+    }
+  }
+  return result;
+}
+
+function reportSeedResult(result: SeedEntitiesResult, datasetNames: string[]): void {
+  logger.newline();
+  if (logger.jsonMode) {
+    logger.out({
+      success: result.success,
+      processed: result.processed,
+      ...(datasetNames.length > 0 ? { datasets: datasetNames } : {}),
+    });
+  }
+  if (result.transportFailure) {
+    throw result.transportFailure.error;
+  }
+  if (!result.success) {
+    throw new Error("Seed data generation completed with errors");
+  }
+  logger.success("Seed data generation completed successfully");
+}
+
 export const seedApplyCommand = defineAppCommand({
   name: "apply",
   description: "Seed TailorDB (and IdP `_User`) data from generated JSONL files.",
@@ -773,15 +955,7 @@ export const seedApplyCommand = defineAppCommand({
       skipIdp,
       skipIdpWasExplicit: args["skip-idp"] === true,
     });
-    for (const warning of selection.warnings) {
-      logger.warn(warning);
-    }
-    if (args.namespace) {
-      logger.info(`Filtering by namespace: ${args.namespace}`);
-      logger.log(styles.dim(`Entities: ${(selection.entitiesToProcess ?? []).join(", ")}`));
-    } else if (args.entities.length > 0) {
-      logger.info(`Filtering by entities: ${(selection.entitiesToProcess ?? []).join(", ")}`);
-    }
+    logSelection(args, selection);
 
     if (!selection.hasEntitiesToProcess) {
       if (logger.jsonMode) {
@@ -850,92 +1024,17 @@ export const seedApplyCommand = defineAppCommand({
     };
 
     if (shouldTruncate) {
-      const shouldTruncateUser =
-        hasIdpUser &&
-        !skipIdp &&
-        !args.namespace &&
-        (args.entities.length === 0 || (selection.entitiesToProcess ?? []).includes("_User"));
-      const touchedNamespaces =
-        args.entities.length > 0 && !args.namespace
-          ? plans.map((plan) => plan.namespace)
-          : namespacesToProcess;
-      const idpNamespace = shouldTruncateUser ? context.idpUser?.idpNamespace : undefined;
-      await assertNoActiveScriptWorkflow({
-        client: execution.operatorClient,
-        workspaceId: execution.workspaceId,
-        profile: args.profile,
-        names: [
-          ...touchedNamespaces.map((namespace) => seedWorkflowName("tailordb", namespace)),
-          ...(idpNamespace
-            ? IDP_SEED_WORKFLOW_KINDS.map((kind) => seedWorkflowName(kind, idpNamespace))
-            : []),
-        ],
+      await truncateBeforeSeeding({
+        args,
+        context,
+        selection,
+        execution,
+        namespaces:
+          args.entities.length > 0 && !args.namespace
+            ? plans.map((plan) => plan.namespace)
+            : namespacesToProcess,
+        skipIdp,
       });
-
-      const confirmed =
-        args.yes ||
-        (await prompt.confirm({ message: "Are you sure you want to truncate?", default: false }));
-      if (!confirmed) {
-        throw new Error("Truncate cancelled.");
-      }
-
-      logger.info("Truncating tables...");
-      if (args.namespace) {
-        await truncate({
-          configPath: args.config,
-          profile: args.profile,
-          workspaceId: args["workspace-id"],
-          namespace: args.namespace,
-          onProgress: printTruncateProgress,
-        });
-      } else if (args.entities.length > 0) {
-        const tablesToTruncate = context.namespaces
-          .map((ns) => ({
-            namespace: ns.namespace,
-            tables: selectedTables(ns, selection.entitiesToProcess),
-          }))
-          .filter(({ tables }) => tables.length > 0);
-        const truncateOptions = {
-          configPath: args.config,
-          profile: args.profile,
-          workspaceId: args["workspace-id"],
-          onProgress: printTruncateProgress,
-        };
-        const sharesTableName = context.namespaces.some((ns) =>
-          selectedTables(ns, selection.entitiesToProcess).some(
-            (table) => ns.entityNames?.[table] !== undefined,
-          ),
-        );
-        if (tablesToTruncate.length === 0) {
-          logger.log(styles.dim("No TailorDB tables to truncate (only _User was specified)."));
-        } else if (!sharesTableName) {
-          // One call checks every table before truncating any.
-          await truncate({
-            ...truncateOptions,
-            tables: tablesToTruncate.flatMap(({ tables }) => tables),
-          });
-        } else {
-          for (const { namespace, tables } of tablesToTruncate) {
-            await truncate({ ...truncateOptions, namespace, tables });
-          }
-        }
-      } else {
-        await truncate({
-          configPath: args.config,
-          profile: args.profile,
-          workspaceId: args["workspace-id"],
-          all: true,
-          onProgress: printTruncateProgress,
-        });
-      }
-
-      if (shouldTruncateUser && context.idpUser) {
-        const truncated = await truncateIdpUser(execution, context.idpUser);
-        if (!truncated) {
-          throw new Error("IdP user truncation failed.");
-        }
-      }
-      logger.success("Truncate completed.");
     }
 
     logger.newline();
@@ -944,59 +1043,14 @@ export const seedApplyCommand = defineAppCommand({
       logger.log(styles.dim("  Skipping IdP user (_User)"));
     }
 
-    let allSuccess = true;
-    const allProcessed: Record<string, number> = {};
-    let transportFailure: { error: unknown } | undefined;
-
-    for (const plan of plans) {
-      const seeded = await seedNamespace({
-        execution,
-        plan,
-        configDir: path.dirname(context.config.path),
-        buildOptions: buildOptionsOf(context.config),
-      });
-      for (const [type, count] of Object.entries(seeded.processed)) {
-        allProcessed[type] = (allProcessed[type] ?? 0) + count;
-      }
-      if (!seeded.success) {
-        allSuccess = false;
-      }
-    }
-
-    if (shouldSeedUser && context.idpUser) {
-      const seededUsers = await seedIdpUserRuns({
-        execution,
-        idpNamespace: context.idpUser.idpNamespace,
-        scriptCode: context.idpUser.seedScriptCode,
-        rows: idpUserRows,
-        upsertRuns,
-      });
-      const processedUsers = seededUsers.processed;
-      if (!seededUsers.success) {
-        allSuccess = false;
-      }
-      if ("transportError" in seededUsers) {
-        transportFailure = { error: seededUsers.transportError };
-      }
-      if (processedUsers > 0) {
-        allProcessed._User = processedUsers;
-      }
-    }
-
-    logger.newline();
-    if (logger.jsonMode) {
-      logger.out({
-        success: allSuccess,
-        processed: allProcessed,
-        ...(datasets.names.length > 0 ? { datasets: datasets.names } : {}),
-      });
-    }
-    if (transportFailure) {
-      throw transportFailure.error;
-    }
-    if (!allSuccess) {
-      throw new Error("Seed data generation completed with errors");
-    }
-    logger.success("Seed data generation completed successfully");
+    const result = await seedEntities({
+      execution,
+      context,
+      plans,
+      idpUser: shouldSeedUser ? context.idpUser : null,
+      idpUserRows,
+      upsertRuns,
+    });
+    reportSeedResult(result, datasets.names);
   },
 });
