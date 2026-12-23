@@ -737,28 +737,93 @@ describe("watchExecutorJob", () => {
     ).rejects.toBe("stopped");
   });
 
-  test("reports a downstream function execution the Platform does not return as a tracking warning", async () => {
-    const { deps: functionDeps } = mockClient(ExecutorTargetType.FUNCTION, {
-      listExecutorJobAttempts: attemptsReferencing("function-execution-1"),
-      getFunctionExecution: {},
-    });
+  const notFound = () => Promise.reject(new ConnectError("execution not found", Code.NotFound));
 
-    const result = await watchExecutorJobWith(functionDeps, {
-      executor: { name: "my-executor" },
-      jobId: "job-1",
-      interval: 1,
-      timeout: 100,
-    });
+  test.each([
+    {
+      name: "function execution the Platform does not find",
+      target: ExecutorTargetType.FUNCTION,
+      respond: notFound,
+      message:
+        "Could not track function execution: Function execution 'execution-1' not found. [not_found] execution not found",
+      code: "FUNCTION_EXECUTION_NOT_FOUND",
+    },
+    {
+      name: "function execution missing from the response",
+      target: ExecutorTargetType.FUNCTION,
+      respond: () => Promise.resolve({}),
+      message: "Could not track function execution: Function execution 'execution-1' not found.",
+      code: "FUNCTION_EXECUTION_NOT_FOUND",
+    },
+    {
+      name: "workflow execution the Platform does not find",
+      target: ExecutorTargetType.WORKFLOW,
+      respond: notFound,
+      message:
+        "Could not track workflow execution: Execution 'execution-1' not found. [not_found] execution not found",
+      code: "WORKFLOW_EXECUTION_NOT_FOUND",
+    },
+  ])(
+    "reports a downstream $name as a tracking warning",
+    async ({ target, respond, message, code }) => {
+      const { deps: downstreamDeps } = mockClient(target, {
+        listExecutorJobAttempts: attemptsReferencing("execution-1"),
+        getFunctionExecution: respond,
+        getWorkflowExecution: respond,
+      });
 
-    expect(result.warnings).toMatchObject([
-      {
-        type: "downstreamExecutionNotTracked",
-        message:
-          "Could not track function execution: Function execution 'function-execution-1' not found.",
-        context: { error: { code: "FUNCTION_EXECUTION_NOT_FOUND" } },
+      const result = await watchExecutorJobWith(downstreamDeps, {
+        executor: { name: "my-executor" },
+        jobId: "job-1",
+        interval: 1,
+        timeout: 100,
+      });
+
+      expect(result.warnings).toMatchObject([
+        {
+          type: "downstreamExecutionNotTracked",
+          message,
+          context: { error: { code, context: { executionId: "execution-1" } } },
+        },
+      ]);
+    },
+  );
+
+  test.each([
+    {
+      name: "executor with --wait",
+      rpc: "getExecutorExecutor",
+      flags: ["--wait"],
+      expected: {
+        code: "EXECUTOR_NOT_FOUND",
+        message: "Executor 'my-executor' not found.",
+        context: { executor: "my-executor" },
       },
-    ]);
-  });
+    },
+    ...[["--wait"], []].map((flags) => ({
+      name: ["job", ...flags].join(" with "),
+      rpc: "getExecutorJob" as const,
+      flags,
+      expected: {
+        code: "EXECUTOR_JOB_NOT_FOUND",
+        message: "Job 'job-1' not found for executor 'my-executor'.",
+        context: { executor: "my-executor", jobId: "job-1" },
+      },
+    })),
+  ] as const)(
+    "fails with the documented code when the Platform does not find the $name",
+    async ({ rpc, flags, expected }) => {
+      using _stderr = captureStderr();
+      const { client: missingClient, deps: missingDeps } = mockClient();
+      missingClient[rpc].mockRejectedValue(new ConnectError("not found", Code.NotFound));
+
+      const result = await runCommand(jobsCommand, ["my-executor", "job-1", ...flags], {
+        deps: missingDeps,
+      });
+
+      expect(result.error).toMatchObject(expected);
+    },
+  );
 
   test.each([
     { name: "downstream workflow's wait", target: ExecutorTargetType.WORKFLOW, failingCall: 1 },

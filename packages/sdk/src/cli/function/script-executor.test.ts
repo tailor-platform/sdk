@@ -87,7 +87,8 @@ describe("waitForExecution", () => {
 
   test("throws error when execution is not found", async () => {
     const client = createMockClient({
-      getFunctionExecution: {},
+      getFunctionExecution: () =>
+        Promise.reject(new ConnectError("execution not found", Code.NotFound)),
     });
 
     await expect(waitForExecution(client, "workspace-1", "exec-1")).rejects.toMatchObject({

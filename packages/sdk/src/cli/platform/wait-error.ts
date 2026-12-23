@@ -1,12 +1,14 @@
 import { Code, ConnectError } from "@connectrpc/connect";
+import { isCLIError } from "#/cli/errors/errors";
 
 /**
  * Format a caught error into a string for diagnostics.
  * @param error - Error to format
- * @returns Error message string
+ * @returns Error message, followed by the details of a CLI error
  */
 export function formatWaitError(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  if (!(error instanceof Error)) return String(error);
+  return isCLIError(error) && error.details ? `${error.message} ${error.details}` : error.message;
 }
 
 /**

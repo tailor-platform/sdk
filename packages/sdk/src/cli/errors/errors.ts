@@ -12,7 +12,7 @@ import type { Jsonifiable } from "type-fest";
 /**
  * Options for creating a CLI error
  */
-interface CLIErrorOptions {
+export interface CLIErrorOptions {
   /** Stable machine-readable failure code, such as `WORKSPACE_NOT_FOUND`. */
   code: CLIErrorCode;
   message: string;

@@ -34,7 +34,7 @@ import {
   downloadScriptForMapping,
   type FunctionExecutionErrorDisplay,
 } from "#/cli/function/logs";
-import { fetchPaged, type OperatorClient } from "#/cli/platform/client";
+import { fetchPaged, getOrThrow, type OperatorClient } from "#/cli/platform/client";
 import { cliDeps } from "#/cli/platform/deps";
 import { fetchWithinLimit, reportTruncation } from "#/cli/platform/limit";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
@@ -227,17 +227,20 @@ interface FetchFunctionExecutionOptions {
 async function fetchFunctionExecution(
   options: FetchFunctionExecutionOptions,
 ): Promise<FunctionExecution> {
-  const { execution } = await options.client.getFunctionExecution(
-    { workspaceId: options.workspaceId, executionId: options.executionId },
-    omitUndefined({ signal: options.signal }),
-  );
-  if (!execution) {
-    throw CLIError({
+  return await getOrThrow(
+    async () =>
+      (
+        await options.client.getFunctionExecution(
+          { workspaceId: options.workspaceId, executionId: options.executionId },
+          omitUndefined({ signal: options.signal }),
+        )
+      ).execution,
+    {
       code: "FUNCTION_EXECUTION_NOT_FOUND",
       message: `Function execution '${options.executionId}' not found.`,
-    });
-  }
-  return execution;
+      context: { executionId: options.executionId },
+    },
+  );
 }
 
 interface FollowFunctionExecutionOptions extends FetchFunctionExecutionOptions {

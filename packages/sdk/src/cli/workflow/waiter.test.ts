@@ -407,6 +407,19 @@ describe("waitForWorkflowExecution", () => {
     } satisfies Partial<WorkflowWaitResult>);
   });
 
+  test("rejects with the documented code when the Platform does not find the execution", async () => {
+    const client = mockOperatorClient({
+      getWorkflowExecution: () =>
+        Promise.reject(new ConnectError("execution not found", Code.NotFound)),
+    });
+
+    await expect(wait(client)).rejects.toMatchObject({
+      code: "WORKFLOW_EXECUTION_NOT_FOUND",
+      message: "Execution 'execution-1' not found.",
+      context: { executionId: "execution-1" },
+    });
+  });
+
   test("rejects with the reason of a signal that aborted before the call, without a poll", async () => {
     const client = mockOperatorClient({ getWorkflowExecution: {} });
 

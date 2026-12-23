@@ -2,8 +2,8 @@ import { z } from "zod";
 import { organizationArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { parseOptions, signalOption, uuidOption } from "#/cli/args/parse-options";
-import { CLIError } from "#/cli/errors/errors";
 import { withCallSignal } from "#/cli/platform/call-signal";
+import { getOrThrow } from "#/cli/platform/client";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { loadOperatorClient } from "#/cli/platform/operator-context";
 import { logger } from "#/cli/ui/logger";
@@ -36,18 +36,17 @@ async function getOrganizationWith(
   return await withCallSignal(validated.signal, async (call) => {
     const client = await loadOperatorClient(deps, { call });
 
-    const response = await client.getOrganization({
-      organizationId: validated.organizationId,
-    });
-
-    if (!response.organization) {
-      throw CLIError({
+    const { organizationId } = validated;
+    const organization = await getOrThrow(
+      async () => (await client.getOrganization({ organizationId })).organization,
+      {
         code: "ORGANIZATION_NOT_FOUND",
-        message: `Organization "${validated.organizationId}" not found.`,
-      });
-    }
+        message: `Organization "${organizationId}" not found.`,
+        context: { organizationId },
+      },
+    );
 
-    return organizationInfo(response.organization);
+    return organizationInfo(organization);
   });
 }
 

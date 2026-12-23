@@ -34,6 +34,7 @@ import {
   getEffectivePlatformConfig,
   getOAuth2ClientId,
   getOrNull,
+  getOrThrow,
   getPlatformBaseUrl,
   platformConfigFromEnv,
   initOAuth2Client,
@@ -1063,6 +1064,40 @@ describe("getOrNull", () => {
         throw error;
       }),
     ).rejects.toBe(error);
+  });
+});
+
+describe("getOrThrow", () => {
+  const notFound = {
+    code: "WORKSPACE_NOT_FOUND",
+    message: "Workspace 'ws-1' not found.",
+    context: { workspaceId: "ws-1" },
+  } as const;
+
+  test("returns the fetched value when the getter succeeds", async () => {
+    await expect(getOrThrow(async () => ({ id: "item-1" }), notFound)).resolves.toEqual({
+      id: "item-1",
+    });
+  });
+
+  test("throws the given error, keeping what the Platform said, when the getter raises NotFound", async () => {
+    const cause = new ConnectError("workspace not found or can not be accessed", Code.NotFound);
+
+    await expect(getOrThrow(() => Promise.reject(cause), notFound)).rejects.toMatchObject({
+      ...notFound,
+      details: "[not_found] workspace not found or can not be accessed",
+      cause,
+    });
+  });
+
+  test("throws the given error when the response lacks the resource", async () => {
+    await expect(getOrThrow(async () => undefined, notFound)).rejects.toMatchObject(notFound);
+  });
+
+  test("rethrows non-NotFound errors", async () => {
+    const error = new ConnectError("unavailable", Code.Unavailable);
+
+    await expect(getOrThrow(() => Promise.reject(error), notFound)).rejects.toBe(error);
   });
 });
 

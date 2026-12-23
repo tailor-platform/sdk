@@ -1236,9 +1236,7 @@ async function waitForSteps(
     return {
       success: false,
       logs: "",
-      error: `Lost track of migration workflow execution '${executionId}': ${
-        error instanceof Error ? error.message : String(error)
-      }`,
+      error: `Lost track of migration workflow execution '${executionId}': ${formatWaitError(error)}`,
       executionId,
       completedSteps: [],
       failedSteps: [],

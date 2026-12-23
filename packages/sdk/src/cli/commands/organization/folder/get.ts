@@ -2,8 +2,8 @@ import { z } from "zod";
 import { folderArgs, organizationArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { parseOptions, signalOption, uuidOption } from "#/cli/args/parse-options";
-import { CLIError } from "#/cli/errors/errors";
 import { withCallSignal } from "#/cli/platform/call-signal";
+import { getOrThrow } from "#/cli/platform/client";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { loadOperatorClient } from "#/cli/platform/operator-context";
 import { logger } from "#/cli/ui/logger";
@@ -34,19 +34,17 @@ async function getFolderWith(deps: CliDeps, options: GetFolderOptions): Promise<
   return await withCallSignal(validated.signal, async (call) => {
     const client = await loadOperatorClient(deps, { call });
 
-    const response = await client.getOrganizationFolder({
-      organizationId: validated.organizationId,
-      folderId: validated.folderId,
-    });
-
-    if (!response.folder) {
-      throw CLIError({
+    const { organizationId, folderId } = validated;
+    const folder = await getOrThrow(
+      async () => (await client.getOrganizationFolder({ organizationId, folderId })).folder,
+      {
         code: "FOLDER_NOT_FOUND",
-        message: `Folder "${validated.folderId}" not found.`,
-      });
-    }
+        message: `Folder "${folderId}" not found.`,
+        context: { organizationId, folderId },
+      },
+    );
 
-    return folderInfo(response.folder);
+    return folderInfo(folder);
   });
 }
 

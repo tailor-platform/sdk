@@ -2,8 +2,8 @@ import { z } from "zod";
 import { workspaceArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { parseOptions, signalOption, uuidOption } from "#/cli/args/parse-options";
-import { CLIError } from "#/cli/errors/errors";
 import { type CallScope, withCallSignal } from "#/cli/platform/call-signal";
+import { getOrThrow } from "#/cli/platform/client";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { logger } from "#/cli/ui/logger";
@@ -66,19 +66,17 @@ export async function getWorkspaceWith(
   return await withCallSignal(options.signal, async (call) => {
     const { client, workspaceId } = await loadOptions(deps, options, call);
 
-    const response = await client.getWorkspace({
-      workspaceId,
-    });
-
-    if (!response.workspace) {
-      throw CLIError({
+    const workspace = await getOrThrow(
+      async () => (await client.getWorkspace({ workspaceId })).workspace,
+      {
         code: "WORKSPACE_NOT_FOUND",
         message: `Workspace "${workspaceId}" not found.`,
-      });
-    }
+        context: { workspaceId },
+      },
+    );
 
     const [details, expiry] = await Promise.all([
-      workspaceDetailsWithFolderName(client, response.workspace),
+      workspaceDetailsWithFolderName(client, workspace),
       fetchWorkspaceExpiry(client, workspaceId),
     ]);
 

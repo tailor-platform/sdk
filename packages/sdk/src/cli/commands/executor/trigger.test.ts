@@ -1,3 +1,4 @@
+import { Code, ConnectError } from "@connectrpc/connect";
 import { runCommand } from "@politty/zod";
 import {
   ExecutorJobStatus,
@@ -188,6 +189,27 @@ describe("triggerExecutor", () => {
         headers: { "x-request-id": "req-1" },
       }),
     ).rejects.toThrow(/The 'headers' option is only available for 'incomingWebhook' trigger type/);
+    expect(client.triggerExecutor).not.toHaveBeenCalled();
+  });
+
+  test("trigger command fails with the documented code when the Platform does not find the executor", async () => {
+    using _stderr = captureStderr();
+    mockIncomingWebhookClient({
+      getExecutorExecutor: () =>
+        Promise.reject(new ConnectError("executor not found", Code.NotFound)),
+    });
+
+    const result = await runCommand(triggerCommand, ["my-executor"], { deps });
+
+    expect(result.error).toMatchObject({
+      code: "EXECUTOR_NOT_FOUND",
+      message: "Executor 'my-executor' not found.",
+      context: { executor: "my-executor" },
+    });
+    expect(client.getExecutorExecutor).toHaveBeenCalledWith({
+      workspaceId: testWorkspaceId,
+      name: "my-executor",
+    });
     expect(client.triggerExecutor).not.toHaveBeenCalled();
   });
 

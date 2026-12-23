@@ -25,7 +25,7 @@ import {
   isFunctionExecutionTerminalStatus,
   joinFunctionLogMessages,
 } from "#/cli/function/function-execution";
-import { fetchPaged, getOrNull, isNotFoundError } from "#/cli/platform/client";
+import { fetchPaged, getOrNull } from "#/cli/platform/client";
 import { pollUntil } from "#/cli/platform/poll-until";
 import { MAX_DEADLINE_DELAY_MS } from "#/cli/platform/read-within-deadline";
 import { logger } from "#/cli/ui/logger";
@@ -305,7 +305,7 @@ export async function awaitWorkflowRun(
     if (isCLIError(error) && error.code === POLL_DEADLINE_EXCEEDED) return { state: "timedOut" };
     // A sweep may remove the workflow of a finished run before this waiter looks again. The job's
     // own execution outlives it, so the result is still there if its id was seen while waiting.
-    if (isNotFoundError(error)) {
+    if (isCLIError(error) && error.code === "WORKFLOW_EXECUTION_NOT_FOUND") {
       return await outcomeAfterWorkflowRemoved({
         client,
         workspaceId,

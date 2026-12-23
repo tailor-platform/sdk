@@ -7,6 +7,7 @@ import { defineAppCommand } from "#/cli/args/command";
 import { assertWritable } from "#/cli/args/readonly-guard";
 import { CLIError } from "#/cli/errors/errors";
 import { withCallSignal } from "#/cli/platform/call-signal";
+import { getOrThrow } from "#/cli/platform/client";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { logger, styles } from "#/cli/ui/logger";
@@ -283,17 +284,15 @@ The \`--logs\` option displays logs from the downstream execution when available
       workspaceId: args["workspace-id"],
     });
 
-    const { executor } = await client.getExecutorExecutor({
-      workspaceId,
-      name: args.executorName,
-    });
-
-    if (!executor) {
-      throw CLIError({
+    const executor = await getOrThrow(
+      async () =>
+        (await client.getExecutorExecutor({ workspaceId, name: args.executorName })).executor,
+      {
         code: "EXECUTOR_NOT_FOUND",
         message: `Executor '${args.executorName}' not found.`,
-      });
-    }
+        context: { executor: args.executorName },
+      },
+    );
 
     // EVENT trigger type cannot be triggered manually
     if (executor.triggerType === ExecutorTriggerType.EVENT) {

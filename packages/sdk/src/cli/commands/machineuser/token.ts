@@ -12,7 +12,7 @@ import { machineUserAuths } from "#/cli/config/config-file";
 import { loadConfigFile, type LoadedConfigFile } from "#/cli/config/config-loader";
 import { CLIError } from "#/cli/errors/errors";
 import { withCallSignal } from "#/cli/platform/call-signal";
-import { fetchMachineUserToken, type OperatorClient } from "#/cli/platform/client";
+import { fetchMachineUserToken, getOrThrow, type OperatorClient } from "#/cli/platform/client";
 import { loadMachineUserName } from "#/cli/platform/context";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { resolveMachineUser } from "#/cli/platform/machine-user";
@@ -147,17 +147,21 @@ async function requestMachineUserToken(
   });
 
   // Get machine user
-  const { machineUser } = await client.getAuthMachineUser({
-    workspaceId,
-    authNamespace: invoker.namespace,
-    name: invoker.machineUserName,
-  });
-  if (!machineUser) {
-    throw CLIError({
+  const machineUser = await getOrThrow(
+    async () =>
+      (
+        await client.getAuthMachineUser({
+          workspaceId,
+          authNamespace: invoker.namespace,
+          name: invoker.machineUserName,
+        })
+      ).machineUser,
+    {
       code: "MACHINE_USER_NOT_FOUND",
       message: `Machine user ${invoker.machineUserName} not found.`,
-    });
-  }
+      context: { authNamespace: invoker.namespace, machineUser: invoker.machineUserName },
+    },
+  );
 
   // Fetch machine user token
   const resp = await fetchMachineUserToken(
