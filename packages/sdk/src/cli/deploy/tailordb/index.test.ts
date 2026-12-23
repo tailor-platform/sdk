@@ -4835,40 +4835,61 @@ describe("applyTailorDB migration label reconciliation", () => {
     );
   });
 
-  test("plans a checkpoint reset when the remote schema matches the local baseline", async () => {
-    using stderr = captureStderr();
-    const userType = userSnapshotType();
-    writeUserSchemaSnapshot(userType, {
-      historyId: "hcurrent",
-      replacedHistoryId: null,
-      replacedLatestMigration: 5,
-    });
-    writeEmptyMigrationsThrough(5);
-    const planResult = planWithDeployDerivedSettings(userType);
-    const client = schemaVerificationClient(unchangedRemoteSettings());
-    client.getMetadata.mockResolvedValue({
-      metadata: { labels: { "sdk-migration": "m0005" } },
-    });
+  test.each([
+    {
+      noSchemaCheck: false,
+      notice: "the remote schema already matches the local baseline",
+      remoteSchemaReads: 1,
+    },
+    {
+      noSchemaCheck: true,
+      notice: "the remote schema was not compared with the local baseline",
+      remoteSchemaReads: 0,
+    },
+  ])(
+    "plans a checkpoint reset for the checkpoint a rebaseline replaced (noSchemaCheck: $noSchemaCheck)",
+    async ({ noSchemaCheck, notice, remoteSchemaReads }) => {
+      using stderr = captureStderr();
+      const userType = userSnapshotType();
+      writeUserSchemaSnapshot(userType, {
+        historyId: "hcurrent",
+        replacedHistoryId: null,
+        replacedLatestMigration: 5,
+      });
+      writeEmptyMigrationsThrough(5);
+      const planResult = planWithDeployDerivedSettings(userType);
+      planResult.context.noSchemaCheck = noSchemaCheck;
+      const client = schemaVerificationClient(unchangedRemoteSettings());
+      client.getMetadata.mockResolvedValue({
+        metadata: { labels: { "sdk-migration": "m0005", "sdk-maintenance-mode": "m0005" } },
+      });
 
-    const result = await runValidation(client, planResult);
-    logMigrationPlanNotices(result);
+      const result = await runValidation(client, planResult);
+      logMigrationPlanNotices(result);
 
-    expect(result.checkpointRepairs).toEqual([
-      {
-        namespace: "test-tailordb",
-        from: 5,
-        to: 0,
-        fromHistoryId: null,
-        toHistoryId: "hcurrent",
-      },
-    ]);
-    expect(result.checkpoints).toEqual(
-      new Map([["test-tailordb", { number: 0, historyId: "hcurrent" }]]),
-    );
-    expect(stderr.output).toContain("will be reset to 0000");
-    expect(client.listTailorDBTypes).toHaveBeenCalledOnce();
-    expect(client.setMetadata).not.toHaveBeenCalled();
-  });
+      expect(result.checkpointRepairs).toEqual([
+        {
+          namespace: "test-tailordb",
+          from: 5,
+          to: 0,
+          fromHistoryId: null,
+          toHistoryId: "hcurrent",
+        },
+      ]);
+      expect(result.checkpoints).toEqual(
+        new Map([["test-tailordb", { number: 0, historyId: "hcurrent" }]]),
+      );
+      expect(result.pendingMigrations.map((migration) => migration.number)).toEqual([
+        1, 2, 3, 4, 5,
+      ]);
+      expect(result.maintenanceModeCheckpoints).toEqual({ "test-tailordb": 0 });
+      expect(stderr.output).toContain(
+        `will be reset to 0000 after confirmation (0005 → 0000); ${notice}.`,
+      );
+      expect(client.listTailorDBTypes).toHaveBeenCalledTimes(remoteSchemaReads);
+      expect(client.setMetadata).not.toHaveBeenCalled();
+    },
+  );
 
   test("does not announce a confirmed checkpoint reset again before applying it", async () => {
     using stderr = captureStderr();
@@ -4897,40 +4918,43 @@ describe("applyTailorDB migration label reconciliation", () => {
     expect(stderr.output).not.toContain("will be reset to 0000");
   });
 
-  test.each<{ record: string; labels: Record<string, string>; error: Record<string, unknown> }>([
-    {
-      record: "a main run",
-      labels: { "sdk-migration-in-progress": "m0006-main" },
-      error: { code: "MIGRATION_IN_PROGRESS_CONFLICT" },
-    },
-    {
-      record: "a record it cannot read",
-      labels: { "sdk-migration-execution": "e0190f3a27c1e7d4b9a6f1b2c3d4e5f60" },
-      error: {
-        code: "MIGRATION_IN_PROGRESS_INVALID",
-        message: expect.stringContaining("cannot be read"),
+  describe.each([false, true])("noSchemaCheck: %s", (noSchemaCheck) => {
+    test.each<{ record: string; labels: Record<string, string>; error: Record<string, unknown> }>([
+      {
+        record: "a main run",
+        labels: { "sdk-migration-in-progress": "m0006-main" },
+        error: { code: "MIGRATION_IN_PROGRESS_CONFLICT" },
       },
-    },
-  ])(
-    "refuses a checkpoint reset while the namespace records $record",
-    async ({ labels, error }) => {
-      using _stderr = captureStderr();
-      const userType = userSnapshotType();
-      writeUserSchemaSnapshot(userType, {
-        historyId: "hcurrent",
-        replacedHistoryId: null,
-        replacedLatestMigration: 5,
-      });
-      writeEmptyMigrationsThrough(5);
-      const planResult = planWithDeployDerivedSettings(userType);
-      const client = schemaVerificationClient(unchangedRemoteSettings());
-      client.getMetadata.mockResolvedValue({
-        metadata: { labels: { "sdk-migration": "m0005", ...labels } },
-      });
+      {
+        record: "a record it cannot read",
+        labels: { "sdk-migration-execution": "e0190f3a27c1e7d4b9a6f1b2c3d4e5f60" },
+        error: {
+          code: "MIGRATION_IN_PROGRESS_INVALID",
+          message: expect.stringContaining("cannot be read"),
+        },
+      },
+    ])(
+      "refuses a checkpoint reset while the namespace records $record",
+      async ({ labels, error }) => {
+        using _stderr = captureStderr();
+        const userType = userSnapshotType();
+        writeUserSchemaSnapshot(userType, {
+          historyId: "hcurrent",
+          replacedHistoryId: null,
+          replacedLatestMigration: 5,
+        });
+        writeEmptyMigrationsThrough(5);
+        const planResult = planWithDeployDerivedSettings(userType);
+        planResult.context.noSchemaCheck = noSchemaCheck;
+        const client = schemaVerificationClient(unchangedRemoteSettings());
+        client.getMetadata.mockResolvedValue({
+          metadata: { labels: { "sdk-migration": "m0005", ...labels } },
+        });
 
-      await expect(runValidation(client, planResult)).rejects.toMatchObject(error);
-    },
-  );
+        await expect(runValidation(client, planResult)).rejects.toMatchObject(error);
+      },
+    );
+  });
 
   test("rejects a missing remote checkpoint when the remote schema differs from baseline", async () => {
     using stderr = captureStderr();
@@ -5109,83 +5133,88 @@ describe("applyTailorDB migration label reconciliation", () => {
     expect(client.setMetadata).not.toHaveBeenCalled();
   });
 
-  test("resets a confirmed checkpoint to baseline before applying post-rebaseline migrations", async () => {
-    const userType = userSnapshotType();
-    const userWithEmail: TailorDBSnapshotType = {
-      ...userType,
-      fields: {
-        ...userType.fields,
-        email: { type: "string", required: false },
-      },
-    };
-    writeUserSchemaSnapshot(userType, {
-      historyId: "hcurrent",
-      replacedHistoryId: null,
-      replacedLatestMigration: 5,
-    });
-    const migrationDir = path.join(tmpDir, "0001");
-    fs.mkdirSync(migrationDir, { recursive: true });
-    fs.writeFileSync(
-      path.join(migrationDir, "diff.json"),
-      JSON.stringify(
-        createMockMigrationDiff({
+  test.each([false, true])(
+    "resets a confirmed checkpoint to baseline before applying post-rebaseline migrations (noSchemaCheck: %s)",
+    async (noSchemaCheck) => {
+      const userType = userSnapshotType();
+      const userWithEmail: TailorDBSnapshotType = {
+        ...userType,
+        fields: {
+          ...userType.fields,
+          email: { type: "string", required: false },
+        },
+      };
+      writeUserSchemaSnapshot(userType, {
+        historyId: "hcurrent",
+        replacedHistoryId: null,
+        replacedLatestMigration: 5,
+      });
+      const migrationDir = path.join(tmpDir, "0001");
+      fs.mkdirSync(migrationDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(migrationDir, "diff.json"),
+        JSON.stringify(
+          createMockMigrationDiff({
+            namespace: "test-tailordb",
+            changes: [
+              {
+                kind: "field_added",
+                tableName: "User",
+                fieldName: "email",
+                after: { type: "string", required: false },
+              },
+            ],
+          }),
+        ),
+      );
+      const planResult = makePlanResult(noSchemaCheck);
+      planResult.context.tailorDBInputs = [
+        {
           namespace: "test-tailordb",
-          changes: [
-            {
-              kind: "field_added",
-              tableName: "User",
-              fieldName: "email",
-              after: { type: "string", required: false },
-            },
-          ],
-        }),
-      ),
-    );
-    const planResult = makePlanResult();
-    planResult.context.tailorDBInputs = [
-      {
-        namespace: "test-tailordb",
-        config: { files: [] },
-        types: { User: userWithEmail },
-      },
-    ];
-    planResult.context.checkpointRepairs = [
-      {
-        namespace: "test-tailordb",
-        from: 5,
-        to: 0,
-        fromHistoryId: null,
-        toHistoryId: "hcurrent",
-      },
-    ];
-    planResult.context.pendingMigrations = [{ namespace: "test-tailordb", number: 1 }];
-    planResult.context.migrationFileState = captureMigrationFileState(
-      planResult.context.namespacesWithMigrations,
-    );
-    const client = schemaVerificationClient(unchangedRemoteSettings());
-    let remoteLabels: Record<string, string> = { "sdk-migration": "m0005" };
-    client.getMetadata.mockImplementation(async () => ({
-      metadata: { labels: remoteLabels },
-    }));
-    client.setMetadata.mockImplementation(async (request) => {
-      remoteLabels = { ...remoteLabels, ...request.labels };
-      return {};
-    });
+          config: { files: [] },
+          types: { User: userWithEmail },
+        },
+      ];
+      planResult.context.checkpointRepairs = [
+        {
+          namespace: "test-tailordb",
+          from: 5,
+          to: 0,
+          fromHistoryId: null,
+          toHistoryId: "hcurrent",
+        },
+      ];
+      planResult.context.pendingMigrations = [{ namespace: "test-tailordb", number: 1 }];
+      planResult.context.migrationFileState = captureMigrationFileState(
+        planResult.context.namespacesWithMigrations,
+      );
+      const client = schemaVerificationClient(unchangedRemoteSettings());
+      let remoteLabels: Record<string, string> = { "sdk-migration": "m0005" };
+      client.getMetadata.mockImplementation(async () => ({
+        metadata: { labels: remoteLabels },
+      }));
+      client.setMetadata.mockImplementation(async (request) => {
+        remoteLabels = { ...remoteLabels, ...request.labels };
+        return {};
+      });
 
-    await applyTailorDB(client, planResult, "create-update");
+      await applyTailorDB(client, planResult, "create-update");
 
-    const writtenCheckpoints = client.setMetadata.mock.calls.map(
-      (call) => call[0].labels?.["sdk-migration"],
-    );
-    expect(writtenCheckpoints).toEqual(["m0000", "m0001", "m0001"]);
-    expect(client.setMetadata.mock.calls[1]?.[0].labels).toMatchObject({
-      "sdk-maintenance-mode": "m0001",
-    });
-    expect(client.setMetadata.mock.calls[2]?.[0].labels).not.toHaveProperty("sdk-maintenance-mode");
-    expect(client.setMetadata.mock.calls[0]?.[0].labels).toMatchObject({
-      "sdk-migration-history": "hcurrent",
-    });
-  });
+      const writtenCheckpoints = client.setMetadata.mock.calls.map(
+        (call) => call[0].labels?.["sdk-migration"],
+      );
+      expect(writtenCheckpoints).toEqual(["m0000", "m0001", "m0001"]);
+      expect(client.setMetadata.mock.calls[1]?.[0].labels).toMatchObject({
+        "sdk-maintenance-mode": "m0001",
+      });
+      expect(client.setMetadata.mock.calls[2]?.[0].labels).not.toHaveProperty(
+        "sdk-maintenance-mode",
+      );
+      expect(client.setMetadata.mock.calls[0]?.[0].labels).toMatchObject({
+        "sdk-migration-history": "hcurrent",
+      });
+    },
+  );
 
   test("rejects an unconfirmed checkpoint number that appears after planning", async () => {
     const userType = userSnapshotType();
