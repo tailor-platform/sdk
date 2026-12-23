@@ -75,6 +75,12 @@ const lines = (diagram: Diagram) => {
   const names = new Map(diagram.cards.map((c) => [c.id, c.name]));
   return diagram.lines.map((line) => `${names.get(line.from)} > ${names.get(line.to)}`).toSorted();
 };
+const maybes = (diagram: Diagram) => {
+  const names = new Map(diagram.cards.map((c) => [c.id, c.name]));
+  return diagram.lines
+    .filter((l) => l.maybe)
+    .map((l) => `${names.get(l.from)} > ${names.get(l.to)}`);
+};
 
 describe("buildDiagram downstream", () => {
   test("follows a read to the function and on to the table it writes", () => {
@@ -700,11 +706,14 @@ describe("buildDiagram functions that call others' code", () => {
     edge("executor:from-screen", "resolver:request", "trigger"),
   ];
 
-  test("leaves out one that runs the code of two other files, and says so on those", () => {
+  test("draws what one that runs the code of two other files does there as a maybe", () => {
     const diagram = draw(graph(nodes, [...own, ...borrowed]), "Order");
-    expect(card(diagram, "from-screen")).toBeUndefined();
-    expect(card(diagram, "bill")?.notes).toEqual(["also run by from-screen"]);
-    expect(card(diagram, "pay")?.notes).toEqual(["also run by from-screen"]);
+
+    expect(maybes(diagram)).toEqual(
+      expect.arrayContaining(["Order > from-screen", "from-screen > Invoice"]),
+    );
+    expect(maybes(diagram)).not.toContain("Order > bill");
+    expect(card(diagram, "bill")?.notes).toContain("also run by from-screen");
   });
 
   test("says so on what such a function starts", () => {
@@ -743,19 +752,24 @@ describe("buildDiagram functions that call others' code", () => {
       ),
       "RunLog",
     );
-    expect(lines(diagram)).toEqual(["from-screen > RunLog", "request > from-screen"]);
+    expect(lines(diagram)).toEqual(
+      expect.arrayContaining(["from-screen > RunLog", "request > from-screen"]),
+    );
+    expect(maybes(diagram)).not.toContain("from-screen > RunLog");
   });
 
-  test("does not draw what it reaches through shared code", () => {
+  test("draws a step it also takes in its own file as certain", () => {
     const diagram = draw(
       graph(nodes, [
         ...own,
         ...borrowed,
-        reads("executor:from-screen", "Order", "lib/numbering.ts"),
+        reads("executor:from-screen", "Order", "executors/from-screen.ts"),
       ]),
       "Order",
     );
-    expect(card(diagram, "from-screen")).toBeUndefined();
+
+    expect(maybes(diagram)).not.toContain("Order > from-screen");
+    expect(maybes(diagram)).toContain("from-screen > Invoice");
   });
 
   test("does not count the file of the function that starts it", () => {
@@ -769,6 +783,74 @@ describe("buildDiagram functions that call others' code", () => {
       "Order",
     );
     expect(card(diagram, "from-screen")).toBeDefined();
+  });
+});
+
+describe("buildDiagram what only the selection is joined to", () => {
+  const nodes = [
+    table("User"),
+    { id: "auth:main-auth", kind: "auth", name: "main-auth" } as GraphNode,
+    { id: "secret:payments/api-key", kind: "secret", name: "api-key" } as GraphNode,
+    fn("resolver", "charge"),
+  ];
+  const joined = graph(nodes, [
+    edge("auth:main-auth", id("User"), "userProfile"),
+    reads("resolver:charge", "User"),
+    edge("resolver:charge", "secret:payments/api-key", "readSecret"),
+  ]);
+
+  test("draws the Auth that keeps its user profiles in the selected table", () => {
+    const diagram = draw(joined, "User");
+
+    expect(lines(diagram)).toContain("User > main-auth");
+    expect(diagram.lines.map((l) => l.label)).toContain("user profile");
+  });
+
+  test("draws the Auth even where there are more next steps than one box shows", () => {
+    const diagram = drawShort(joined, "User", [], 0);
+
+    expect(lines(diagram)).toEqual(["User > main-auth"]);
+  });
+
+  test("draws the secrets the selected function reads before it", () => {
+    const diagram = buildDiagram(joined, "resolver:charge", new Set(), UNLIMITED);
+
+    expect(lines(diagram)).toContain("api-key > charge");
+  });
+
+  test("leaves out the secrets of the functions around a table", () => {
+    expect(card(draw(joined, "User"), "api-key")).toBeUndefined();
+  });
+});
+
+describe("buildDiagram executors on workflow events", () => {
+  const on = (events: string) =>
+    graph(
+      [
+        {
+          id: "workflow:ship",
+          kind: "workflow",
+          name: "ship",
+          attrs: { mainJob: "workflowJob:main" },
+        },
+        fn("workflowJob", "main"),
+        fn("executor", "watch", { attrs: { triggerDetail: events } }),
+      ],
+      [edge("executor:watch", "workflow:ship", "trigger")],
+    );
+
+  test.each([
+    { events: "workflow.workflow_execution.started", label: "on start" },
+    { events: "workflow.workflow_execution.completed", label: "on completion" },
+    { events: "workflow.workflow_execution.job_execution.started", label: "on job start" },
+    {
+      events: "workflow.workflow_execution.started,workflow.workflow_execution.completed",
+      label: "on start, completion",
+    },
+  ])("says $label for $events", ({ events, label }) => {
+    const diagram = buildDiagram(on(events), "workflowJob:main", new Set(), UNLIMITED);
+
+    expect(diagram.lines.map((l) => l.label)).toEqual([label]);
   });
 });
 

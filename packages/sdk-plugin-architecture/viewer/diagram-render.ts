@@ -158,7 +158,8 @@ function cardHref(card: DiagramCard, state: FlowHash): string | undefined {
   if (card.kind === "tailordbType") {
     return flowHash({ showAll: state.showAll, table: tableKey(card.node) });
   }
-  if (card.kind === "authHook") return undefined;
+  // Only functions have a flow of their own besides tables.
+  if (!["resolver", "executor", "workflowJob"].includes(card.kind)) return undefined;
   return flowHash({ byFunction: true, fn: card.node, showAll: false });
 }
 

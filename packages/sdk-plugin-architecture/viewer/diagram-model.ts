@@ -79,9 +79,11 @@ export interface DiagramSize {
 interface Step {
   from: string;
   to: string;
-  verb: "read" | "writes" | "starts" | "on change" | "after" | "runs";
+  verb: "read" | "writes" | "starts" | "on change" | "after" | "runs" | "user profile";
   /** The file whose code reads or writes. */
   file?: string;
+  /** The analysis cannot tell whether a run takes this step. */
+  maybe?: boolean;
 }
 
 const FUNCTION_KINDS = new Set<NodeKind>(["resolver", "executor", "workflowJob", "authHook"]);
@@ -97,6 +99,14 @@ const SWEEPS = 5;
 const AFTER = "\tafter";
 /** Marks the card before a function of a table it reads and writes. */
 const BEFORE = "\tbefore";
+const WORKFLOW_EVENT_NAMES: Record<string, string> = {
+  started: "start",
+  completed: "completion",
+  retried: "retry",
+  resumed: "resume",
+  wait_started: "wait start",
+  wait_resolved: "wait resolved",
+};
 const TRIGGER_NAMES: Record<string, string> = {
   schedule: "schedule",
   incomingWebhook: "webhook",
@@ -119,7 +129,10 @@ function stepOf(g: GraphIndex, edge: GraphEdge): Step | undefined {
   const to = runnerOf(g, edge.to);
   if (from === undefined || to === undefined) return undefined;
   const file = edge.source?.file;
-  if (edge.relation === "read") return { from: to, to: from, verb: "read", file };
+  if (edge.relation === "read" || edge.relation === "readSecret") {
+    return { from: to, to: from, verb: "read", file };
+  }
+  if (edge.relation === "userProfile") return { from: to, to: from, verb: "user profile" };
   if (edge.relation === "write") return { from, to, verb: "writes", file };
   if (edge.relation === "start" || edge.relation === "invoke") return { from, to, verb: "starts" };
   if (edge.relation !== "trigger") return undefined;
@@ -258,6 +271,7 @@ function within(
   skip: (id: string) => boolean,
   limit: DiagramLimit,
   nameOf: (id: string) => string,
+  always: (id: string) => boolean,
 ) {
   const neighbors = (id: string) =>
     [...new Set((next.get(id) ?? []).map((step) => step[side]))]
@@ -268,8 +282,10 @@ function within(
   const byDefault = (id: string) => (distance.get(id)! < limit.steps ? limit.fan : 0);
   for (const id of queue) {
     const all = neighbors(id);
+    const kept = all.filter(always);
     const added = (limit.expanded.get(`${side}:${id}`) ?? 0) * limit.page;
-    for (const to of all.slice(0, byDefault(id) + added)) {
+    const others = all.filter((to) => !always(to)).slice(0, byDefault(id) + added);
+    for (const to of [...kept, ...others]) {
       if (distance.has(to)) continue;
       distance.set(to, distance.get(id)! + 1);
       queue.push(to);
@@ -397,11 +413,26 @@ function metaOf(node: GraphNode, started: boolean): string {
     : kind;
 }
 
+/** Which events of a workflow or its jobs an executor runs on, when it runs on those only. */
+function workflowEventLabel(executor: GraphNode | undefined): string | undefined {
+  const detail = executor?.attrs?.triggerDetail;
+  if (typeof detail !== "string") return undefined;
+  const events = detail.split(",");
+  if (!events.every((event) => event.includes(".workflow_execution."))) return undefined;
+  const names = events.map((event) => {
+    const name = event.slice(event.lastIndexOf(".") + 1);
+    const job = event.includes(".job_execution.") ? "job " : "";
+    return `${job}${WORKFLOW_EVENT_NAMES[name] ?? name}`;
+  });
+  return `on ${names.join(", ")}`;
+}
+
 function labelOf(g: GraphIndex, step: Step): string {
   if (step.verb === "read") return "read by";
   if (step.verb === "runs") return "runs one of";
-  if (step.verb !== "on change") return step.verb;
   const executor = g.nodes.get(nodeIdOf(step.to));
+  if (step.verb === "after") return workflowEventLabel(executor) ?? step.verb;
+  if (step.verb !== "on change") return step.verb;
   const events = executor ? eventsOf(executor) : [];
   const names = events.map((event) => EVENT_NAMES[event] ?? event);
   return names.length === 0 || names.length === CHANGE_EVENTS.length
@@ -496,16 +527,26 @@ export function buildDiagram(
     step.verb === "read"
       ? elsewhere(step.to, step)
       : step.verb === "writes" && elsewhere(step.from, step);
+  // Around anything but the selection these would crowd the flow.
+  const aside = (step: Step) =>
+    (step.verb === "user profile" && step.from !== root) ||
+    (g.nodes.get(step.from)?.kind === "secret" && step.to !== root);
+  const picks = (step: Step) =>
+    borrowed(step) || (step.verb === "starts" && dispatchers.has(step.from));
+  // Selected itself, a dispatcher shows what it picks between in place of what that code does.
+  const ofRoot = (step: Step) => (step.verb === "read" ? step.to : step.from) === root;
   const seen = new Set<string>();
-  const usable = all.filter((step) => {
-    const hidden = borrowed(step) || (step.verb === "starts" && dispatchers.has(step.from));
-    if (hidden) return false;
-    const key = `${step.from}\n${step.to}\n${step.verb}`;
-    const drawn = !seen.has(key) && !isLeftOut(step.from) && !isLeftOut(step.to);
-    seen.add(key);
-    return drawn;
-  });
-  // Selected itself, a dispatcher shows what it picks between.
+  const usable = all
+    .filter((step) => !aside(step) && !(picks(step) && ofRoot(step)))
+    .map((step): Step => ({ ...step, maybe: picks(step) }))
+    // A step also taken for certain is drawn as that.
+    .toSorted((a, b) => Number(a.maybe) - Number(b.maybe))
+    .filter((step) => {
+      const key = `${step.from}\n${step.to}\n${step.verb}`;
+      const drawn = !seen.has(key) && !isLeftOut(step.from) && !isLeftOut(step.to);
+      seen.add(key);
+      return drawn;
+    });
   for (const to of dispatchers.get(root) ?? []) usable.push({ from: root, to, verb: "runs" });
   const { split, both, twice } = splitReadWriters(usable, root);
   const steps = g.nodes.get(root)!.kind === "tailordbType" ? split : splitOwnTables(split, root);
@@ -519,13 +560,15 @@ export function buildDiagram(
   }
   for (const step of joinedHalves(steps, root)) push(into, step.to, step);
 
+  // Drawn whatever the box shows of its next steps, as nothing else says it has them.
+  const isAside = (id: string) => ["auth", "secret"].includes(g.nodes.get(id)?.kind ?? "");
   const nameOfStep = (id: string) => g.nodes.get(nodeIdOf(id))?.name ?? id;
   const near = (
     side: "to" | "from",
     next: Map<string, Step[]>,
     skip: (id: string) => boolean,
     expanded: DiagramLimit["expanded"],
-  ) => within(root, side, next, skip, { ...limit, expanded }, nameOfStep);
+  ) => within(root, side, next, skip, { ...limit, expanded }, nameOfStep, isAside);
   // Which side a node is on does not depend on what was opened, so a click does not move it across.
   const downstream = near("to", out, () => false, new Map()).included;
   const upstream = near("from", into, (id) => downstream.has(id), limit.expanded);
@@ -589,6 +632,7 @@ export function buildDiagram(
     to: step.to,
     label: labelOf(g, step),
     maybe:
+      step.maybe === true ||
       step.verb === "runs" ||
       (step.verb === "on change" && written.has(step.from) && !runsOnEveryChange(g, step.to)),
     slots: keys.map((key, i) => ({ column: from + i, row: rows.get(key)! })),
