@@ -75,7 +75,7 @@ interface BundleForRunResult {
   bundledCode: string;
   /** Name used for the script */
   scriptName: string;
-  /** Absolute paths of the project files bundled into the script, excluding installed packages */
+  /** Absolute paths of the project files loaded for the script, excluding installed packages */
   sourceFiles: string[];
 }
 
@@ -123,6 +123,7 @@ export async function bundleForRun(options: BundleForRunOptions): Promise<Bundle
 
   const bundleLog = createBundleLog({ tsconfig });
   const hookFailures = createHookFailures();
+  let loadedModuleIds: string[] = [];
   const buildResult = await hookFailures.run(() =>
     rolldown.build({
       plugins: [
@@ -136,6 +137,13 @@ export async function bundleForRun(options: BundleForRunOptions): Promise<Bundle
           { dateDefault, decimalDefault, kyselyTemporal, kyselyDecimal },
         ),
         createSdkBuilderPurePlugin(),
+        {
+          name: "function-run-loaded-modules",
+          // `chunk.moduleIds` leaves out modules whose code is all inlined or re-exported.
+          buildEnd() {
+            loadedModuleIds = [...this.getModuleIds()];
+          },
+        },
       ],
       input: entryPath,
       write: false,
@@ -175,7 +183,7 @@ export async function bundleForRun(options: BundleForRunOptions): Promise<Bundle
     projectSources: options.inlineSourcemapProjectSources,
     sourcesDir: process.cwd(),
   });
-  const sourceFiles = chunk.moduleIds
+  const sourceFiles = loadedModuleIds
     .map((id) => path.normalize(id))
     .filter((id) => path.isAbsolute(id) && id !== entryPath && !id.includes("/node_modules/"));
 
