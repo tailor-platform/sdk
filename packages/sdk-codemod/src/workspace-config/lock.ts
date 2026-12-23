@@ -21,7 +21,6 @@ type LockTarget = {
     apps?: LockApp[];
     erdPreview?: unknown;
     architecturePreview?: unknown;
-    migrationTest?: unknown;
     migrationDriftCheck?: unknown;
     seedValidate?: unknown;
     erdNamespaces?: unknown;
@@ -45,16 +44,13 @@ function normalizeDir(dir: string): string {
   return normalized === "" ? "." : normalized;
 }
 
+// Keep in step with assertWorkspaceConfigOptions() in @tailor-platform/sdk-plugin-setup.
 function hasUnsupportedJobs(inputs: NonNullable<LockTarget["inputs"]>): boolean {
-  return (
-    inputs.erdPreview === true ||
-    inputs.architecturePreview === true ||
-    inputs.migrationTest === true
-  );
+  return inputs.erdPreview === true || inputs.architecturePreview === true;
 }
 
 function unsupportedJobsWarning(lockPath: string, target: LockTarget): string {
-  return `${lockPath}: the ${String(target.kind)} ${String(target.workspaceName)} workflow previews ERDs or the architecture, or runs migration tests, which a workspace config does not support yet. Run \`tailor setup ci ${String(target.kind)}\` again without --erd-preview, --architecture-preview, and --migration-test`;
+  return `${lockPath}: the ${String(target.kind)} ${String(target.workspaceName)} workflow previews ERDs or the architecture, which a workspace config does not support yet. Run \`tailor setup ci ${String(target.kind)}\` again for the workspace config without --erd-preview and --architecture-preview`;
 }
 
 /** The `.github/tailor.lock` that governs the project, with the edits the conversions make. */

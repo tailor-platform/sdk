@@ -947,7 +947,7 @@ describe("v3/config-to-workspace", () => {
     );
   });
 
-  test.each([{ erdPreview: true }, { architecturePreview: true }, { migrationTest: true }])(
+  test.each([{ erdPreview: true }, { architecturePreview: true }])(
     "warns about setup targets the conversion cannot retarget, and retargets the autofix workflow (%j)",
     async (unsupported) => {
       const project = createProject({
@@ -982,7 +982,7 @@ describe("v3/config-to-workspace", () => {
       expect(result.warnings).toEqual(
         expect.arrayContaining([
           ".github/tailor.lock: the preview user workflow deploys only apps/user, whose config was merged into tailor.config.ts. Run `tailor setup ci preview` again for the workspace config, or delete the workflow.",
-          ".github/tailor.lock: the branch shop workflow previews ERDs or the architecture, or runs migration tests, which a workspace config does not support yet. Run `tailor setup ci branch` again without --erd-preview, --architecture-preview, and --migration-test. Until then, it deploys the deleted configs.",
+          ".github/tailor.lock: the branch shop workflow previews ERDs or the architecture, which a workspace config does not support yet. Run `tailor setup ci branch` again for the workspace config without --erd-preview and --architecture-preview. Until then, it deploys the deleted configs.",
           ".github/tailor.lock: the autofix workflow now deploys tailor.config.ts. Run `tailor setup update` to regenerate it.",
         ]),
       );
@@ -1003,6 +1003,27 @@ describe("v3/config-to-workspace", () => {
       '  executor: { files: ["./executors/*.ts"] },',
       "});",
     );
+
+  test("warns that a merged config's application exposes only the first of its IdPs, without the note on migration tests, which cannot clone several applications", async () => {
+    const project = createProject({
+      "package.json": deployedTogether("a/tailor.config.ts", "b/tailor.config.ts"),
+      "a/tailor.config.ts": lines(
+        'import { defineConfig, defineIdp } from "@tailor-platform/sdk";',
+        "",
+        'const idp = defineIdp("a-idp", { clients: ["web"] });',
+        'const partnerIdp = defineIdp("partner-idp", { clients: ["partner"] });',
+        "",
+        'export default defineConfig({ name: "a", idp: [idp, partnerIdp] });',
+      ),
+      "b/tailor.config.ts": dbConfig("b"),
+    });
+
+    const result = await runOnProject(CODEMODS, project);
+
+    expect(result.warnings).toContain(
+      "a/tailor.config.ts: application a exposes only the first of its IdPs (a-idp) in its GraphQL API, as before; the others (partner-idp) stay defined in the workspace.",
+    );
+  });
 
   test("names the IdP, Auth service, and application of a merged config's triggers and GraphQL operations", async () => {
     const project = createProject({
