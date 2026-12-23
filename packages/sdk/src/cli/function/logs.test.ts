@@ -900,6 +900,8 @@ describe("logs command detail output", () => {
     const plain = stripVTControlCharacters(stderr.output);
     expect(plain).toContain("[WARNING] from warn");
     expect(plain).toContain("[ERROR] from error");
+    expect(plain).toContain("[UNSPECIFIED] from a newer level");
+    expect(plain).not.toContain("from unspecified");
     expect(plain).not.toContain("from info");
     expect(plain).not.toContain("from console.log");
   });
@@ -942,6 +944,24 @@ describe("logs command detail output", () => {
     expect(plain.match(/\[WARNING\] high/g)).toHaveLength(1);
     expect(plain.match(/\[ERROR\] later/g)).toHaveLength(1);
     expect(plain).not.toContain("quiet");
+  });
+
+  test("--follow --severity prints no Logs heading when no line is high enough", async () => {
+    using _stdout = captureStdout();
+    using stderr = captureStderr();
+    const low = logEntry("quiet", FunctionLogSeverity.INFO, "2026-09-05T00:00:00.000Z");
+    const { deps } = mockClient([
+      functionExecution({ status: FunctionExecution_Status.RUNNING, logEntries: [low] }),
+      functionExecution({ status: FunctionExecution_Status.SUCCESS, logEntries: [low] }),
+    ]);
+
+    await runCommand(
+      logsCommand,
+      ["exec-1", "--follow", "--interval", "1ms", "--severity", "error"],
+      { deps },
+    );
+
+    expect(stripVTControlCharacters(stderr.output)).not.toContain("Logs:");
   });
 
   test("--severity requires an execution id", async () => {

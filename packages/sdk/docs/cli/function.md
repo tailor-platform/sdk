@@ -148,7 +148,7 @@ Execution details include `logEntries`, the structured log lines (message, sever
 
 Use `--follow` to keep polling a running execution and print new log entries as they arrive until it completes. Polling continues while the execution is suspended at a wait point, and indefinitely unless `--timeout` is set. With `--json`, `--follow` waits for completion and then emits the final execution details once.
 
-Use `--severity` to show only the log entries at that level or higher when viewing a specific execution. `console.log` lines (severity `LOG`) rank with `debug`, so `--severity info` hides them. An entry whose severity is `UNSPECIFIED` matches no level. The level applies to `logEntries` and `logs` with `--json` too.
+Use `--severity` to show only the log entries at that level or higher when viewing a specific execution. `console.log` lines (severity `LOG`) rank with `debug`, so `--severity info` hides them. An entry with no recorded severity matches no level. A severity newer than this CLI version knows is compared by its rank and shown as `UNSPECIFIED`. The level applies to `logEntries` and `logs` with `--json` too.
 
 When viewing a specific execution that failed, the command displays error details with the stack trace mapped back to your original source files (clickable file links and code snippets, matching `function run` output).
 
