@@ -4,7 +4,9 @@ import { z } from "zod";
 import { workspaceArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { CLIError } from "#/cli/errors/errors";
+import { withCallSignal } from "#/cli/platform/call-signal";
 import { type initOperatorClient } from "#/cli/platform/client";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { logger } from "#/cli/ui/logger";
 import { type ExecutorInfo, toExecutorInfo } from "./transform";
@@ -24,6 +26,8 @@ export type GetExecutorTypedOptions<E extends ExecutorLike = ExecutorLike> = {
   executor: E;
   workspaceId?: string | undefined;
   profile?: string | undefined;
+  /** Stops the call, rejecting with the signal's reason. */
+  signal?: AbortSignal | undefined;
 };
 
 /**
@@ -56,25 +60,35 @@ async function resolveExecutor(
 export async function getExecutor<E extends ExecutorLike>(
   options: GetExecutorTypedOptions<E>,
 ): Promise<ExecutorInfo> {
-  const name = options.executor.name;
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
-    profile: options.profile,
-    workspaceId: options.workspaceId,
-  });
+  return await getExecutorWith(defaultCliDeps, options);
+}
 
-  try {
-    const executor = await resolveExecutor(client, workspaceId, name);
-    return toExecutorInfo(executor);
-  } catch (error) {
-    if (error instanceof ConnectError && error.code === Code.NotFound) {
-      throw CLIError({
-        code: "EXECUTOR_NOT_FOUND",
-        message: `Executor '${name}' not found.`,
-        cause: error,
-      });
+async function getExecutorWith<E extends ExecutorLike>(
+  deps: CliDeps,
+  options: GetExecutorTypedOptions<E>,
+): Promise<ExecutorInfo> {
+  return await withCallSignal(options.signal, async (call) => {
+    const name = options.executor.name;
+    const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
+      profile: options.profile,
+      workspaceId: options.workspaceId,
+      call,
+    });
+
+    try {
+      const executor = await resolveExecutor(client, workspaceId, name);
+      return toExecutorInfo(executor);
+    } catch (error) {
+      if (error instanceof ConnectError && error.code === Code.NotFound) {
+        throw CLIError({
+          code: "EXECUTOR_NOT_FOUND",
+          message: `Executor '${name}' not found.`,
+          cause: error,
+        });
+      }
+      throw error;
     }
-    throw error;
-  }
+  });
 }
 
 export const getCommand = defineAppCommand({
@@ -85,7 +99,7 @@ export const getCommand = defineAppCommand({
     ...nameArgs,
   }),
   run: async (args) => {
-    const executor = await getExecutor({
+    const executor = await getExecutorWith(cliDeps(args), {
       executor: { name: args.name },
       workspaceId: args["workspace-id"],
       profile: args.profile,

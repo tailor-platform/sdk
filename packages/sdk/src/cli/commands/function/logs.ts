@@ -34,6 +34,7 @@ import {
   type FunctionExecutionErrorDisplay,
 } from "#/cli/function/logs";
 import { fetchPaged, type OperatorClient } from "#/cli/platform/client";
+import { cliDeps } from "#/cli/platform/deps";
 import { fetchWithinLimit, reportTruncation } from "#/cli/platform/limit";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { protoEnumName } from "#/cli/platform/proto-enum";
@@ -399,7 +400,7 @@ Stack traces are mapped only when the execution includes a content hash for the 
       });
     }
 
-    const { client, workspaceId } = await loadOperatorWorkspaceContext({
+    const { client, workspaceId } = await loadOperatorWorkspaceContext(cliDeps(args), {
       profile: args.profile,
       workspaceId: args["workspace-id"],
     });

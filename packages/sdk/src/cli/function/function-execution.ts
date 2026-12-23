@@ -5,8 +5,10 @@ import {
   FunctionLogSource,
 } from "@tailor-platform/tailor-proto/function_resource_pb";
 import { protoEnumLookup, protoEnumName } from "#/cli/platform/proto-enum";
+import { statusNotInFilter } from "#/cli/platform/status-filter";
 import { styles } from "#/cli/ui/logger";
 import type { FunctionLogEntry } from "@tailor-platform/tailor-proto/function_resource_pb";
+import type { Filter } from "@tailor-platform/tailor-proto/resource_pb";
 
 /**
  * A structured log line recorded while a function execution ran.
@@ -67,6 +69,18 @@ const FUNCTION_EXECUTION_TERMINAL = {
 export function isFunctionExecutionTerminalStatus(status: FunctionExecution_Status): boolean {
   // A status newer than the stubs is treated as not terminal, so waiting continues until the timeout.
   return protoEnumLookup(FUNCTION_EXECUTION_TERMINAL, status, false);
+}
+
+/**
+ * Filter that matches the function executions that are not terminal.
+ * @returns Filter that leaves out the statuses {@link isFunctionExecutionTerminalStatus} accepts
+ */
+export function activeFunctionExecutionFilter(): Filter {
+  const terminal = Object.values(FunctionExecution_Status).filter(
+    (status): status is FunctionExecution_Status =>
+      typeof status === "number" && isFunctionExecutionTerminalStatus(status),
+  );
+  return statusNotInFilter(terminal);
 }
 
 /**

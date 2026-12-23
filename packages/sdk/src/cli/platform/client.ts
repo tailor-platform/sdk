@@ -19,7 +19,9 @@ import { CLIError, internalError, isCLIError, toError } from "#/cli/errors/error
 import { invalidDataError } from "#/cli/errors/validation-errors";
 import { logger } from "#/cli/ui/logger";
 import { createApplyLimiter } from "./apply-concurrency";
+import { markGated, resendGate, sendGateInterceptor } from "./call-signal";
 import { userAgent } from "./user-agent";
+import { sleep, untilAborted } from "./wait-error";
 import type { OperatorService } from "@tailor-platform/tailor-proto/service_pb";
 
 export const defaultPlatformBaseUrl = "https://api.tailor.tech";
@@ -240,9 +242,9 @@ export async function initOperatorClient(
     retryInterceptor(options),
     errorHandlingInterceptor(),
     createTracingInterceptor(),
-    // Innermost: gates the actual network attempt so each retry re-acquires a
-    // slot and backoff waits happen outside the cap.
+    // Gates each network attempt, so a retry re-acquires a slot and backoff waits happen outside the cap.
     concurrencyLimitInterceptor(),
+    sendGateInterceptor(),
   ];
 
   const baseUrl = getPlatformBaseUrl(platformConfig);
@@ -252,7 +254,7 @@ export async function initOperatorClient(
     () => createTransport(baseUrl, interceptors),
     UPLOAD_POOL_MAX_CONNECTIONS,
   );
-  return createClient(OperatorService, transport);
+  return markGated(createClient(OperatorService, transport));
 }
 
 /**
@@ -525,7 +527,7 @@ export { userAgent };
  */
 async function bearerTokenInterceptor(source: AccessTokenSource): Promise<Interceptor> {
   return (next) => async (req) => {
-    const token = await currentAccessToken(source);
+    const token = await currentAccessToken(source, req.signal);
     req.header.set("Authorization", `Bearer ${token}`);
     try {
       return await next(req);
@@ -533,10 +535,12 @@ async function bearerTokenInterceptor(source: AccessTokenSource): Promise<Interc
       if (req.stream || !(error instanceof ConnectError) || error.code !== Code.Unauthenticated) {
         throw error;
       }
-      const replacement = await source.replaceRejected(token).catch((replaceError: unknown) => {
-        logger.debug(`Could not replace the rejected access token: ${String(replaceError)}`);
-        return undefined;
-      });
+      const replacement = await untilAborted(source.replaceRejected(token), req.signal).catch(
+        (replaceError: unknown) => {
+          logger.debug(`Could not replace the rejected access token: ${String(replaceError)}`);
+          return undefined;
+        },
+      );
       if (!replacement || replacement === token) throw error;
       req.header.set("Authorization", `Bearer ${replacement}`);
       return await next(req);
@@ -544,10 +548,11 @@ async function bearerTokenInterceptor(source: AccessTokenSource): Promise<Interc
   };
 }
 
-async function currentAccessToken(source: AccessTokenSource): Promise<string> {
+async function currentAccessToken(source: AccessTokenSource, signal: AbortSignal): Promise<string> {
   try {
-    return await source.current();
+    return await untilAborted(source.current(), signal);
   } catch (error) {
+    if (signal.aborted && error === signal.reason) throw error;
     throw withErrorDiagnostics(
       new ConnectError(
         error instanceof Error ? error.message : String(error),
@@ -573,7 +578,7 @@ async function currentAccessToken(source: AccessTokenSource): Promise<string> {
  * `REPEATABLE_METHODS`, and on `Aborted`/`Internal` only when declared
  * side-effect-free or idempotent.
  * A request that never reached the server (see `isUnsentRequest`) is retried for
- * every unary method.
+ * every unary method; its backoff also ends when its `resendGate` signal aborts.
  * When `createsPlannedResources` is set, a post-retry `AlreadyExists` from an
  * allowlisted Create (see `RETRY_SAFE_CREATE_METHODS`) is treated as success,
  * since it means a prior attempt already committed the resource server-side, and
@@ -594,9 +599,10 @@ export function retryInterceptor(
 
     let lastError: unknown;
     let priorAttemptMayHaveCommitted = false;
+    let resend: AbortSignal | undefined;
     for (let i = 0; i < MAX_RETRY_ATTEMPTS; i++) {
       if (i > 0) {
-        await waitRetryBackoff(i);
+        await waitRetryBackoff(i, resend ? AbortSignal.any([req.signal, resend]) : req.signal);
       }
 
       try {
@@ -615,14 +621,15 @@ export function retryInterceptor(
           }
           // The top-level handler skips ConnectError, so report it before it surfaces.
           if (!req.contextValues.get(alreadyExistsExpected)) {
-            const { reportCrash } = await import("#/cli/crashreport/index");
-            await reportCrash(error, "handledError");
+            const { reportHandledCrash } = await import("#/cli/crashreport/index");
+            await reportHandledCrash(error);
           }
         }
         const unsentRequest = isUnsentRequest(error);
         if (unsentRequest || isRetriable(error, req.method)) {
           lastError = error;
           priorAttemptMayHaveCommitted ||= !unsentRequest;
+          resend = priorAttemptMayHaveCommitted ? undefined : req.contextValues.get(resendGate)?.();
           logger.debug(
             `retry: ${req.method.name} attempt ${i + 1} failed with ` +
               `${retryErrorCodeName(error)}; retrying`,
@@ -887,13 +894,14 @@ export const REPEATABLE_METHODS: ReadonlySet<string> = new Set([
 /**
  * Wait for an exponential backoff delay with jitter.
  * @param attempt - Current retry attempt number (1-based)
- * @returns Promise that resolves after the delay
+ * @param signal - Signal that ends the wait
+ * @returns Promise that resolves after the delay; rejects with the signal's reason once it aborts
  */
-function waitRetryBackoff(attempt: number) {
+function waitRetryBackoff(attempt: number, signal?: AbortSignal) {
   const base = RETRY_BASE_DELAY_MS * 2 ** (attempt - 1);
   const jitter = 0.1 * (Math.random() * 2 - 1);
   const backoff = base * (1 + jitter);
-  return new Promise((resolve) => setTimeout(resolve, backoff));
+  return sleep(backoff, signal);
 }
 
 // Node/undici error codes for a connection torn down mid-request. Whether the
@@ -1285,9 +1293,15 @@ export async function fetchUserInfo(accessToken: string, config?: PlatformClient
  * @param url - OAuth2 server base URL
  * @param clientId - Client ID for the machine user
  * @param clientSecret - Client secret for the machine user
+ * @param signal - Signal that stops the request and its retries; the call then rejects with its reason
  * @returns Access token
  */
-export async function fetchMachineUserToken(url: string, clientId: string, clientSecret: string) {
+export async function fetchMachineUserToken(
+  url: string,
+  clientId: string,
+  clientSecret: string,
+  signal?: AbortSignal,
+) {
   logger.registerSecret(clientSecret);
   const tokenEndpoint = new URL("/oauth2/token", url).href;
   const formData = new URLSearchParams();
@@ -1302,9 +1316,12 @@ export async function fetchMachineUserToken(url: string, clientId: string, clien
       "Content-Type": "application/x-www-form-urlencoded",
     },
     body: formData,
+    signal,
   };
-  const resp = await withConnectTimeoutRetry("machine user token request", () =>
-    fetch(tokenEndpoint, request),
+  const resp = await withConnectTimeoutRetry(
+    "machine user token request",
+    () => fetch(tokenEndpoint, request),
+    signal,
   );
   if (!resp.ok) {
     const body = await resp.text().catch(() => "");
@@ -1345,9 +1362,14 @@ function isUndiciConnectTimeout(error: unknown): boolean {
  * the server, so replaying it cannot duplicate a server-side effect.
  * @param label - Request description for the retry debug log
  * @param send - Sends the request; called once per attempt
+ * @param signal - Signal that ends the wait between attempts
  * @returns The first successful result
  */
-async function withConnectTimeoutRetry<T>(label: string, send: () => Promise<T>): Promise<T> {
+async function withConnectTimeoutRetry<T>(
+  label: string,
+  send: () => Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> {
   for (let attempt = 1; ; attempt++) {
     try {
       return await send();
@@ -1358,7 +1380,7 @@ async function withConnectTimeoutRetry<T>(label: string, send: () => Promise<T>)
       logger.debug(
         `retry: ${label} attempt ${attempt} failed with UND_ERR_CONNECT_TIMEOUT; retrying`,
       );
-      await waitRetryBackoff(attempt);
+      await waitRetryBackoff(attempt, signal);
     }
   }
 }

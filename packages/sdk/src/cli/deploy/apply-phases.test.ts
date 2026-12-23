@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { collectWarnings } from "#/cli/errors/warnings";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
-import { logger } from "#/cli/ui/logger";
 import {
   applyDeploymentPlans,
   applyPrerequisiteResources,
@@ -412,39 +412,72 @@ describe("applyDeploymentPlans", () => {
     expect(mocks.calls.at(-1)).toBe("secret:supplier-secret:delete");
   });
 
-  test("returns and warns about the sdk-on-app labels the Platform had no room for", async () => {
-    using _logger = silenceLogger("warn");
-    const trn = (name: string) => `trn:v1:workspace:ws:tailordb:${name}`;
-    const onApp = (...apps: string[]) =>
-      Object.fromEntries(apps.map((app) => [`sdk-on-app-${app}`, ""]));
-    const client = mockOperatorClient({
-      getMetadata: { metadata: { labels: {} } },
-      setMetadata: async ({ labels }) => {
-        if (Object.keys(labels ?? {}).length > 2) throw labelCountRejection();
-        return {};
-      },
-      bulkSetMetadata: { results: [] },
-    });
-    client.bulkSetMetadata.mockRejectedValueOnce(bulkLabelCountRejection());
-    mocks.applyTailorDB.mockImplementationOnce(async (applyClient) => {
-      await writeMetadataLabels(applyClient, {
-        trn: trn("a"),
-        labels: onApp("shop", "admin", "ops"),
+  test.each([
+    {
+      phase: "applyPrerequisiteResources",
+      apply: applyPrerequisiteResources,
+      applyService: mocks.applyIdP,
+      kind: "idp",
+      resourceType: "idp.service",
+      label: "IdP service",
+    },
+    {
+      phase: "applyRemainingResources",
+      apply: applyRemainingResources,
+      applyService: mocks.applyTailorDB,
+      kind: "tailordb",
+      resourceType: "tailordb.service",
+      label: "TailorDB namespace",
+    },
+  ])(
+    "$phase reports the sdk-on-app labels the Platform had no room for",
+    async ({ apply, applyService, kind, resourceType, label }) => {
+      using _logger = silenceLogger("warn", "log");
+      const trn = (name: string) => `trn:v1:workspace:ws:${kind}:${name}`;
+      const onApp = (...apps: string[]) =>
+        Object.fromEntries(apps.map((app) => [`sdk-on-app-${app}`, ""]));
+      const client = mockOperatorClient({
+        getMetadata: { metadata: { labels: {} } },
+        setMetadata: async ({ labels }) => {
+          if (Object.keys(labels ?? {}).length > 2) throw labelCountRejection();
+          return {};
+        },
+        bulkSetMetadata: { results: [] },
       });
-      await writeMetadataLabels(applyClient, { trn: trn("b"), labels: onApp("shop") });
-      await writeMetadataLabels(applyClient, { trn: trn("c"), labels: onApp("x", "y", "z") });
-    });
+      client.bulkSetMetadata.mockRejectedValueOnce(bulkLabelCountRejection());
+      applyService.mockImplementationOnce(async (applyClient: OperatorClient) => {
+        await writeMetadataLabels(applyClient, {
+          trn: trn("a"),
+          labels: onApp("shop", "admin", "ops"),
+        });
+        await writeMetadataLabels(applyClient, { trn: trn("b"), labels: onApp("shop") });
+        await writeMetadataLabels(applyClient, {
+          trn: trn("c"),
+          labels: onApp("w", "x", "y", "z"),
+        });
+      });
 
-    const { droppedOnAppLabels } = await applyRemainingResources(client, [deployment("supplier")]);
+      const { warnings } = await collectWarnings(async () => {
+        await apply(client, [deployment("supplier")]);
+      });
 
-    expect(droppedOnAppLabels).toEqual([
-      { resourceType: "tailordb.service", name: "a", applications: ["shop"] },
-      { resourceType: "tailordb.service", name: "c", applications: ["z"] },
-    ]);
-    expect(logger.warn).toHaveBeenCalledWith(
-      'TailorDB namespace "a" has no room for more labels, so it is not labelled for these applications: shop. Remove labels that tailor does not set from it to make room.',
-    );
-  });
+      const suggestion = "Remove labels that tailor does not set from it to make room.";
+      expect(warnings).toEqual([
+        {
+          type: "onAppLabelsDropped",
+          message: `${label} "a" has no room for more labels, so it is not labelled for these applications: shop.`,
+          suggestion,
+          context: { resourceType, name: "a", applications: ["shop"] },
+        },
+        {
+          type: "onAppLabelsDropped",
+          message: `${label} "c" has no room for more labels, so it is not labelled for these applications: y, z.`,
+          suggestion,
+          context: { resourceType, name: "c", applications: ["y", "z"] },
+        },
+      ]);
+    },
+  );
 
   test("fails the one-shot apply on rejected application labels", async () => {
     mocks.applyApplication.mockResolvedValueOnce([applicationLabelRejection("supplier")]);
@@ -714,10 +747,25 @@ describe("applyRemainingResources with a held maintenance mode", () => {
       throw new Error("release failed");
     });
     mocks.applyExecutor.mockRejectedValueOnce(new Error("executor apply failed"));
+    using _logger = silenceLogger("warn");
 
-    await expect(
-      applyRemainingResources(mockOperatorClient({}), [deployment("supplier")]),
-    ).rejects.toThrow("executor apply failed");
+    const { warnings } = await collectWarnings(() =>
+      expect(
+        applyRemainingResources(mockOperatorClient({}), [deployment("supplier")]),
+      ).rejects.toThrow("executor apply failed"),
+    );
+
+    expect(warnings).toEqual([
+      {
+        type: "migrationRestorationFailed",
+        message: "Could not lift the maintenance mode of TailorDB tables: release failed",
+        context: {
+          application: "supplier",
+          configPath: "/supplier/tailor.config.ts",
+          error: { code: "UNEXPECTED_ERROR", message: "release failed" },
+        },
+      },
+    ]);
   });
 
   test("lifts every held maintenance mode when one release fails", async () => {

@@ -33,14 +33,26 @@ consumer below; the guard named with it fails while one is missing.
   planners and `confirm.ts` cannot import `managed-resources.ts` without an import cycle.
 - `managed-resources.ts`'s `MANAGED_RESOURCES` — map the type to its change set, and an item in a
   service namespace to that namespace and its owner type. Read the namespace from the items' own
-  fields, so a renamed request field fails to compile. The cross-config delete filter reads this
-  table, skipping the types in `NOT_CLAIMED_ACROSS_CONFIGS`. Guard: `managed-resources.test.ts`
-  fails for a change set or `*Deletes` list that is not exactly one entry's.
-- `managed-resources.ts`'s `GLOBAL_RESOURCE_NAMES` — add a type whose name is workspace-global
-  (its TRN carries no namespace or application), so two configs cannot define one name.
-- `managed-resources.ts`'s `collectImportantResourceDeletions` — add a type whose deletion needs
-  confirmation, and list it under **Confirmation** in
-  `packages/sdk/docs/cli/application.template.md`.
+  fields, so a renamed request field fails to compile. Guard: `managed-resources.test.ts` fails for
+  a change set or `*Deletes` list that is not exactly one entry's. The entry also states each
+  decision below (guard: required fields under `satisfies Record`); the key order is the order
+  confirmations and duplicate-name errors list the types in, with duplicate BigQuery datasets after
+  them.
+  - `globalNames` — the names each config defines when the type's name is workspace-global (its
+    TRN carries no namespace or application), so two configs cannot define one name. Give the
+    type an entry in `deploy.ts`'s `FORCE_APPLY_SERVICE_KINDS` too (guard: `satisfies Record` over
+    `GloballyNamedResourceType`): for a top-level service, the TRN kind `shouldForceApplyAll` looks
+    its names up under, so that a service another SDK version applied makes every planner that
+    reads `forceApplyAll` re-apply; otherwise `false`, as for `application`, which it looks up
+    separately (only apps with subgraphs).
+  - `confirms` — `"delete"` when deleting an item needs confirmation, or a `replace` note when
+    replacing one does too; list the type under **Confirmation** in
+    `packages/sdk/docs/cli/application.template.md`.
+  - `claimedAcrossConfigs` — `false` when another config planning the same item must not keep this
+    config from deleting it.
+  - `inUseChecked` — `true` when other resources reference the type, so deleting it while
+    referenced fails; give it a label in `resources-in-use.ts`'s `CHECKED_RESOURCES` (guard: its
+    `Record` over the checked types).
 - `test-helpers/plan-results.ts`'s `emptyPlanResults` — add the new plan result. `deploy.test.ts`
   puts a create, an update, and a delete into each change set and a delete into each `*Deletes`
   list, and checks the plan report; `remove.test.ts` checks that `remove` lists each delete. Name a
@@ -54,8 +66,6 @@ consumer below; the guard named with it fails while one is missing.
   send none an empty array (guard: `satisfies`, which requires each list the change set can hold).
   Check `unchanged` items only when deploy sends them again. `validate-plan.test.ts` plans an item
   whose workspace ID is not a UUID into each list with checks and expects a violation.
-- `resources-in-use.ts`'s `CHECKED_RESOURCES` — add a type that other resources reference, so
-  deleting it while referenced fails.
 - `label-refresh.test.ts`'s `CASES` — when the type's planner reads its SDK labels, attach a
   refresh to its unchanged items (`labeledResourceChecks` or `labelRefreshOf`) and write it in its
   create-update apply with `writeLabelRefreshes`; add its case, or the reason it has none (guard:
@@ -80,11 +90,11 @@ consumer below; the guard named with it fails while one is missing.
   listed twice.
 - `remove.ts` — add the plan to `plans` (`satisfies PlanResults`); `applyRemovalPlans` deletes it.
   Guard: `remove.test.ts`'s `APPLY_BY_PLAN`.
-- `deploy.ts`'s `REUSABLE_ON_REBUILD_KINDS` (and `ReusablePlanKind` in `apply-phases.ts`) — add
-  the kind when its plan embeds neither `env` nor this run's bundle content, so the conditional
-  rebuild reuses it instead of re-planning.
-- `deploy.ts`'s `shouldForceApplyAll` — add a candidate TRN for each top-level service of the
-  kind, so a change of SDK version re-applies its resources.
+- `apply-phases.ts`'s `REUSABLE_PLAN_KINDS` — add the kind when its plan embeds neither `env` nor
+  this run's bundle content, and give its planner call in `deploy.ts`'s `planDeploymentTarget` a
+  `skip?.has("<kind>") && previous` branch that returns `previous.<kind>`, so the conditional
+  rebuild reuses the plan instead of re-planning it. No guard: a listed kind without the branch is
+  re-planned.
 - The plan result carries `conflicts`, `unmanaged`, `takeovers`, and `resourceOwners`;
   `collectOwnerConflicts`, `collectUnmanagedResources`, `collectTakeovers`, and
   `collectResourceOwners` (`managed-resources.ts`) read every plan through `Object.values`. A

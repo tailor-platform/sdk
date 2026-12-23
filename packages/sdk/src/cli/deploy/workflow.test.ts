@@ -1,5 +1,6 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { describe, test, expect, vi } from "vitest";
+import { collectWarnings } from "#/cli/errors/warnings";
 import { MAX_PAGE_SIZE, type OperatorClient } from "#/cli/platform/client";
 import { mockOperatorClient, withOperatorClientMocks } from "#/cli/test-helpers/operator-client";
 import { logger, symbols } from "#/cli/ui/logger";
@@ -1289,44 +1290,46 @@ describe("planWorkflow", () => {
         .mockRejectedValueOnce(new ConnectError("gone", Code.NotFound))
         .mockResolvedValueOnce({});
 
-      await applyWorkflow(
-        client,
-        {
-          changeSet: {
-            title: "Workflows",
-            creates: [],
-            updates: [],
-            deletes: [
-              {
-                name: "removed-a",
-                workspaceId,
-                workflowId: "workflow-a",
-                usedJobNames: ["job-a"],
-              },
-              {
-                name: "removed-b",
-                workspaceId,
-                workflowId: "workflow-b",
-                usedJobNames: ["job-b"],
-              },
+      const { warnings } = await collectWarnings(() =>
+        applyWorkflow(
+          client,
+          {
+            changeSet: {
+              title: "Workflows",
+              creates: [],
+              updates: [],
+              deletes: [
+                {
+                  name: "removed-a",
+                  workspaceId,
+                  workflowId: "workflow-a",
+                  usedJobNames: ["job-a"],
+                },
+                {
+                  name: "removed-b",
+                  workspaceId,
+                  workflowId: "workflow-b",
+                  usedJobNames: ["job-b"],
+                },
+              ],
+              replaces: [],
+              unchanged: [],
+              isEmpty: () => false,
+              lines: () => [],
+            },
+            jobFunctionDeletes: [
+              { workspaceId, jobFunctionName: "job-a" },
+              { workspaceId, jobFunctionName: "job-b" },
+              { workspaceId, jobFunctionName: "job-c" },
             ],
-            replaces: [],
-            unchanged: [],
-            isEmpty: () => false,
-            lines: () => [],
-          },
-          jobFunctionDeletes: [
-            { workspaceId, jobFunctionName: "job-a" },
-            { workspaceId, jobFunctionName: "job-b" },
-            { workspaceId, jobFunctionName: "job-c" },
-          ],
-          conflicts: [],
-          unmanaged: [],
-          resourceOwners: new Set<string>(),
-          appName,
-          appId: undefined,
-        } as unknown as Awaited<ReturnType<typeof planWorkflow>>,
-        "delete",
+            conflicts: [],
+            unmanaged: [],
+            resourceOwners: new Set<string>(),
+            appName,
+            appId: undefined,
+          } as unknown as Awaited<ReturnType<typeof planWorkflow>>,
+          "delete",
+        ),
       );
 
       expect(client.deleteWorkflow).toHaveBeenCalledTimes(2);
@@ -1334,6 +1337,13 @@ describe("planWorkflow", () => {
       expect(warn).toHaveBeenCalledWith(
         'Skipped deleting Workflow job "job-a" because it is still referenced.',
       );
+      expect(warnings).toEqual([
+        {
+          type: "deleteSkippedStillReferenced",
+          message: 'Skipped deleting Workflow job "job-a" because it is still referenced.',
+          context: { resourceType: "workflow_job_function", name: "job-a" },
+        },
+      ]);
       warn.mockRestore();
     });
   });

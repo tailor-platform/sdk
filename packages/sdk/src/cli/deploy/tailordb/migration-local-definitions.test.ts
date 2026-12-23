@@ -8,12 +8,15 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { assert, describe, test, expect, vi, beforeEach } from "vitest";
 import {
+  enumValueInUseError,
   preconditionFailureError,
   requiredFieldNullValuesError,
 } from "#/cli/commands/tailordb/migrate/test-helpers/platform-errors";
 import { errorToJson } from "#/cli/errors/error-json";
 import { reconstructSnapshotFromMigrations } from "#/cli/tailordb/migrate/snapshot";
-import { captureStderr } from "#/cli/test-helpers/capture-output";
+import { buildSnapshotTableScripts } from "#/cli/tailordb/migrate/snapshot-script-compatibility";
+import { captureStderr, captureStdoutStream } from "#/cli/test-helpers/capture-output";
+import { withDeployProgress } from "../progress";
 import * as migrationModule from "./migration";
 import {
   createPlanResult,
@@ -37,6 +40,7 @@ import type { LoadedConfig } from "#/cli/config/config-loader";
 import type { OperatorClient } from "#/cli/platform/client";
 import type { DiffChange } from "#/cli/tailordb/migrate/diff-calculator";
 import type { TailorDBSnapshotType } from "#/cli/tailordb/migrate/snapshot";
+import type { DeployProgressEvent } from "../progress-events";
 
 vi.mock("./migration", async (importOriginal) => ({
   ...(await importOriginal()),
@@ -206,6 +210,7 @@ describe("migration flow: local definitions that no pending migration includes",
   test.each(["updates", "unchanged"] as const)(
     "applies the local definition of a table the plan lists under %s once the migrations commit",
     async (bucket) => {
+      using stdout = captureStdoutStream();
       using stderr = captureStderr();
       const client = createMockClient();
       const planResult = createMockPlanResult({
@@ -214,8 +219,11 @@ describe("migration flow: local definitions that no pending migration includes",
         unchanged: bucket === "unchanged" ? ["Post"] : [],
       });
       planResult.context.pendingMigrations = mockPending([addNickname]);
+      const progress = vi.fn<(event: DeployProgressEvent) => void>();
 
-      await applyTailorDB(client, planResult, "create-update");
+      const report = await withDeployProgress(progress, () =>
+        applyTailorDB(client, planResult, "create-update"),
+      );
 
       const postWrites = writesOf(client, "Post");
       expect(fieldNames(postWrites.at(-1))).toEqual(["body", "title"]);
@@ -228,9 +236,15 @@ describe("migration flow: local definitions that no pending migration includes",
       const localWrites = postWrites.filter((write) => fieldNames(write).includes("body"));
       for (const write of localWrites) expect(write.order).toBeGreaterThan(lastLabelOrder());
       expect(fieldNames(writesOf(client, "User").at(-1))).toEqual(["name", "nickname"]);
-      expect(stderr.output).toContain(
-        "Applied local definitions that migration test-ns/0001 does not include, after the pending migrations: Post.",
-      );
+      expect(progress).toHaveBeenCalledWith({
+        type: "localDefinitionsApplied",
+        namespace: "test-ns",
+        migrationNumber: 1,
+        tableNames: ["Post"],
+      });
+      expect(report).toMatchObject({ namespaces: ["test-ns"] });
+      expect(stdout.output).toBe("");
+      expect(stderr.output).toBe("");
     },
   );
 
@@ -283,6 +297,7 @@ describe("migration flow: local definitions that no pending migration includes",
       "failed_precondition with a REQUIRED_FIELD_HAS_NULL_VALUES violation",
       requiredFieldNullValuesError(),
     ],
+    ["failed_precondition with ENUM_VALUE_IN_USE violations", enumValueInUseError()],
   ])(
     "fails after the migrations commit when existing records refuse a local definition (%s)",
     async (_reason, rejection) => {
@@ -623,7 +638,6 @@ describe("migration flow: local definitions that no pending migration includes",
   });
 
   test("writes nothing more when the local definitions match the last pending migration", async () => {
-    using stderr = captureStderr();
     const client = createMockClient();
     const planResult = createMockPlanResult({
       local: [userWithNickname, post],
@@ -631,10 +645,45 @@ describe("migration flow: local definitions that no pending migration includes",
       unchanged: ["Post"],
     });
     planResult.context.pendingMigrations = mockPending([addNickname]);
+    const progress = vi.fn<(event: DeployProgressEvent) => void>();
 
-    await applyTailorDB(client, planResult, "create-update");
+    await withDeployProgress(progress, () => applyTailorDB(client, planResult, "create-update"));
 
-    expect(stderr.output).not.toContain("Applied local definitions");
+    expect(progress).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: "localDefinitionsApplied" }),
+    );
     expect(fieldNames(writesOf(client, "Post").at(-1))).toEqual(["title"]);
+  });
+
+  test("keeps the recorded script spelling when a local script differs only in how it is printed", async () => {
+    const hooked = (expr: string) =>
+      snapshotTable("Post", {
+        title: { type: "string", required: true, hooks: { create: { expr } } },
+      });
+    const recordedPost = hooked("(_value.trim())");
+    snapshotState.tablesByVersion = {
+      0: { User: user, Post: recordedPost },
+      1: { User: user, Post: recordedPost },
+    };
+    const client = createMockClient();
+    const planResult = createMockPlanResult({
+      local: [user, hooked("_value.trim()")],
+      unchanged: ["User", "Post"],
+    });
+    planResult.context.pendingMigrations = checkpoint.mockPending([
+      mkPendingMigration([], { hasScript: true }),
+    ]);
+    const progress = vi.fn<(event: DeployProgressEvent) => void>();
+
+    await withDeployProgress(progress, () => applyTailorDB(client, planResult, "create-update"));
+
+    expect(progress).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: "localDefinitionsApplied" }),
+    );
+    const recordedHook = buildSnapshotTableScripts(recordedPost).typeHook?.create?.expr;
+    expect(recordedHook).toBeDefined();
+    for (const write of writesOf(client, "Post")) {
+      expect(write.tailordbType.schema?.typeHook?.create?.expr).toBe(recordedHook);
+    }
   });
 });

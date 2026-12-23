@@ -62,31 +62,27 @@ export function recordedExpiresAt(expiresAt: Date): Date {
   );
 }
 
-/** What a workspace's own labels say about when it may be pruned. */
+/** What a workspace's own labels record about when it may be pruned. */
 export type WorkspaceExpiry =
-  | { state: "expired"; expiresAt: Date }
-  | { state: "pending"; expiresAt: Date }
+  | { state: "recorded"; expiresAt: Date }
   | { state: "unset" }
   | { state: "invalid"; value: string };
 
 /**
- * Read a workspace's recorded expiry and compare it against a reference time.
+ * Read the expiry a workspace's labels record, without judging whether it has passed.
  * @param labels - Labels stored on the workspace
- * @param now - Reference time
- * @returns The expiry state the labels describe
+ * @returns The expiry the labels record
  */
-export function readWorkspaceExpiry(
-  labels: Record<string, string> | undefined,
-  now: Date,
-): WorkspaceExpiry {
+export function readWorkspaceExpiry(labels: Record<string, string> | undefined): WorkspaceExpiry {
   const value = labels?.[expiresAtLabelKey];
   if (value === undefined || value === "") return { state: "unset" };
   const expiresAt = decodeExpiresAt(value);
   if (!expiresAt) return { state: "invalid", value };
-  return expiresAt.getTime() <= now.getTime()
-    ? { state: "expired", expiresAt }
-    : { state: "pending", expiresAt };
+  return { state: "recorded", expiresAt };
 }
+
+/** What reading a workspace's expiry produced: the expiry it records, or the error that prevented reading it. */
+export type WorkspaceExpiryRead = { expiry: WorkspaceExpiry } | { error: Error };
 
 /**
  * Fetch one workspace's expiry state.
@@ -96,17 +92,15 @@ export function readWorkspaceExpiry(
  * and delete on the strength of it.
  * @param client - Operator client instance
  * @param workspaceId - Workspace ID
- * @param now - Reference time
- * @returns The expiry state, or the error that prevented reading it
+ * @returns The expiry the workspace records, or the error that prevented reading it
  */
 export async function fetchWorkspaceExpiry(
   client: MetadataLabelClient,
   workspaceId: string,
-  now: Date,
-): Promise<{ expiry: WorkspaceExpiry } | { error: Error }> {
+): Promise<WorkspaceExpiryRead> {
   try {
     const response = await client.getMetadata({ trn: workspaceTrn(workspaceId) });
-    return { expiry: readWorkspaceExpiry(response.metadata?.labels, now) };
+    return { expiry: readWorkspaceExpiry(response.metadata?.labels) };
   } catch (error) {
     return { error: toError(error) };
   }
@@ -164,9 +158,7 @@ export type ReportedExpiry = string | null | "invalid" | "unavailable";
  * @param result - What reading the expiry produced
  * @returns The value to report
  */
-export function reportedExpiry(
-  result: { expiry: WorkspaceExpiry } | { error: Error },
-): ReportedExpiry {
+export function reportedExpiry(result: WorkspaceExpiryRead): ReportedExpiry {
   if ("error" in result) return "unavailable";
   switch (result.expiry.state) {
     case "unset":
@@ -182,18 +174,16 @@ export function reportedExpiry(
  * Read the recorded expiry of each workspace, bounded by the apply limiter.
  * @param client - Operator client instance
  * @param workspaceIds - Workspace IDs to read
- * @param now - Reference time
  * @returns Reported expiry per workspace, in the order given
  */
 export async function fetchReportedExpiries(
   client: MetadataLabelClient,
   workspaceIds: readonly string[],
-  now: Date,
 ): Promise<ReportedExpiry[]> {
   const limit = createApplyLimiter();
   return Promise.all(
     workspaceIds.map(async (workspaceId) => {
-      const result = await limit(() => fetchWorkspaceExpiry(client, workspaceId, now));
+      const result = await limit(() => fetchWorkspaceExpiry(client, workspaceId));
       return reportedExpiry(result);
     }),
   );

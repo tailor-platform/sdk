@@ -1,5 +1,25 @@
 # @tailor-platform/create-sdk
 
+## 2.58.0
+
+### Patch Changes
+
+- [#3671](https://github.com/tailor-platform/sdk/pull/3671) [`35ad09a`](https://github.com/tailor-platform/sdk/commit/35ad09ac515fc8f84c496421f293a5d8be7d6e02) Thanks [@tailor-bobbin](https://github.com/apps/tailor-bobbin)! - Accept the template as the second positional argument (`create-sdk my-app hello-world`), so `npm create @tailor-platform/sdk my-app --template hello-world` without `--` uses the template instead of warning and opening the template picker. When the terminal is not interactive and the project name or template is missing, exit with an error that says what to pass instead of waiting on a prompt.
+
+- [#3650](https://github.com/tailor-platform/sdk/pull/3650) [`f467c52`](https://github.com/tailor-platform/sdk/commit/f467c52bfed9d18f8008bc244e94e548434f2848) Thanks [@dqn](https://github.com/dqn)! - Update `@politty/zod` to 0.10.0. CLI plugins that import `defineCommand`, `runMain`, or `runCommand` from `@tailor-platform/sdk/cli` get the command changes in `@politty/zod` 0.8.0 and 0.8.1 ([release notes](https://github.com/toiroakr/politty/releases)), such as `--help` describing subcommands registered as loader functions.
+
+- [#3676](https://github.com/tailor-platform/sdk/pull/3676) [`394f120`](https://github.com/tailor-platform/sdk/commit/394f1209b778a162d89139e91382a26a5cb20b54) Thanks [@dqn](https://github.com/dqn)! - New projects' `pnpm-workspace.yaml` no longer lists `@prisma/engines`, `@swc/core`, and `protobufjs` under `allowBuilds`. The SDK installs none of them, and `pnpm install` warned that they matched no dependency.
+
+## 2.57.0
+
+No changes in this release.
+
+## 2.56.0
+
+### Patch Changes
+
+- [#3574](https://github.com/tailor-platform/sdk/pull/3574) [`d395a55`](https://github.com/tailor-platform/sdk/commit/d395a55903945d5c6e3563d7ae5e1c29db158f1d) Thanks [@toiroakr](https://github.com/toiroakr)! - Make `lint` in every project template fail on a disable directive that suppresses nothing, such as an `// oxlint-disable-next-line` left behind after the code it covered was fixed. `lint:fix` now removes those unused directives automatically.
+
 ## 2.55.0
 
 No changes in this release.

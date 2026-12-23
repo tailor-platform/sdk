@@ -19,8 +19,6 @@ permissions: {}
 jobs:
   publish: # zizmor: ignore[use-trusted-publishing] pkg.pr.new is a preview registry with no OIDC trusted publishing
     name: Publish preview packages
-    # Skip re-runs triggered by tailor-pr-trigger bot (changeset/generate commits)
-    if: github.event.action != 'synchronize' || github.event.sender.login != 'tailor-pr-trigger[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -29,7 +27,6 @@ jobs:
     outputs:
       sdk_url: ${{ steps.urls.outputs.sdk_url }}
       create_sdk_url: ${{ steps.urls.outputs.create_sdk_url }}
-      frontend_plugin_url: ${{ steps.urls.outputs.frontend_plugin_url }}
       seed_plugin_url: ${{ steps.urls.outputs.seed_plugin_url }}
       eslint_plugin_sdk_url: ${{ steps.urls.outputs.eslint_plugin_sdk_url }}
 
@@ -60,7 +57,6 @@ jobs:
           {
             echo "sdk_url=$SDK_URL"
             echo "create_sdk_url=$CREATE_SDK_URL"
-            echo "frontend_plugin_url=$FRONTEND_PLUGIN_URL"
             echo "seed_plugin_url=$SEED_PLUGIN_URL"
             echo "eslint_plugin_sdk_url=$ESLINT_PLUGIN_SDK_URL"
           } >> "$GITHUB_OUTPUT"

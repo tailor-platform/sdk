@@ -68,6 +68,7 @@ describe("assertMigrationSkipSteps", () => {
       requested: new Map([["main", ["a"]]]),
       pendingMigrations: [stepsMigration("main", 3)],
       inProgressByNamespace: { main: { number: 3, executionId: "exec-1", kind: "steps" } },
+      commandContext: { configPath: "custom.config.ts" },
     });
 
     expect(assertSkippableSteps).toHaveBeenCalledWith({
@@ -78,6 +79,7 @@ describe("assertMigrationSkipSteps", () => {
       order: ["a", "b"],
       inProgress: { number: 3, executionId: "exec-1", kind: "steps" },
       requested: ["a"],
+      commandContext: { configPath: "custom.config.ts" },
     });
   });
 
@@ -89,9 +91,13 @@ describe("assertMigrationSkipSteps", () => {
         requested: new Map([["audit", ["a"]]]),
         pendingMigrations: [stepsMigration("main", 3)],
         inProgressByNamespace: { main: { number: 3, kind: "steps" } },
+        commandContext: {},
       }),
     ).rejects.toMatchObject({
       code: "MIGRATION_SKIP_STEPS_INVALID",
+      suggestion: expect.stringContaining(
+        "Remove these entries from `migrationSkipSteps` / `--migration-skip-steps`.",
+      ),
       context: { namespace: "audit", requested: ["a"] },
     });
   });
@@ -104,6 +110,7 @@ describe("assertMigrationSkipSteps", () => {
         requested: new Map([["main", ["a"]]]),
         pendingMigrations: [stepsMigration("main", 3)],
         inProgressByNamespace: {},
+        commandContext: {},
       }),
     ).rejects.toMatchObject({ code: "MIGRATION_SKIP_STEPS_INVALID" });
   });
@@ -120,7 +127,9 @@ describe("assertSkipNamespacesKnown", () => {
     expect(() => assertSkipNamespacesKnown(new Map([["main", ["a"]]]), new Set())).toThrow(
       expect.objectContaining({
         code: "MIGRATION_SKIP_STEPS_INVALID",
-        suggestion: expect.stringContaining("Remove --migration-skip-steps"),
+        suggestion: expect.stringContaining(
+          "Remove `migrationSkipSteps` / `--migration-skip-steps`.",
+        ),
       }),
     );
   });

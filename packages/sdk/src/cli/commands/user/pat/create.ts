@@ -4,6 +4,7 @@ import { workspaceArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { assertWritable } from "#/cli/args/readonly-guard";
 import { internalError } from "#/cli/errors/errors";
+import { cliDeps } from "#/cli/platform/deps";
 import { logger } from "#/cli/ui/logger";
 import { getScopesFromWriteFlag, printCreatedToken } from "./transform";
 import { createPatOperatorClient } from "./user";
@@ -24,7 +25,7 @@ export const createCommand = defineAppCommand({
   }),
   run: async (args) => {
     await assertWritable({ profile: args.profile });
-    const client = await createPatOperatorClient(args.profile);
+    const client = await createPatOperatorClient(cliDeps(args), args.profile);
 
     const scopes = getScopesFromWriteFlag(args.write);
     const result = await client.createPersonalAccessToken({

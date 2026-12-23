@@ -1,29 +1,47 @@
 import { runCommand } from "@politty/zod";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { assertWritable } from "#/cli/args/readonly-guard";
-import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
+import { mockOperatorClient, type OperatorClientMock } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { updateCommand } from "./update";
 import { createPatOperatorClient } from "./user";
 
-vi.mock("#/cli/args/readonly-guard", () => ({ assertWritable: vi.fn() }));
 vi.mock("./user", () => ({ createPatOperatorClient: vi.fn() }));
 
 describe("user pat update", () => {
+  let deps: FakeCliDeps;
+  let client: OperatorClientMock<"deletePersonalAccessToken" | "createPersonalAccessToken">;
+
   beforeEach(() => {
-    vi.mocked(assertWritable).mockResolvedValue(undefined);
-    vi.mocked(createPatOperatorClient).mockResolvedValue(
-      mockOperatorClient({
-        deletePersonalAccessToken: {},
-        createPersonalAccessToken: { accessToken: "token" },
-      }),
-    );
+    platformLoginForTest({
+      profiles: {
+        dev: { workspaceId: testWorkspaceId },
+        readonly: { workspaceId: testWorkspaceId, readonly: true },
+      },
+    });
+    deps = fakeCliDeps();
+    client = mockOperatorClient({
+      deletePersonalAccessToken: {},
+      createPersonalAccessToken: { accessToken: "token" },
+    });
+    vi.mocked(createPatOperatorClient).mockResolvedValue(client);
   });
 
-  test("applies an explicit profile to the readonly guard and operator client", async () => {
-    const result = await runCommand(updateCommand, ["token-name", "--profile", "readonly"]);
+  test("applies an explicit profile to the operator client", async () => {
+    const result = await runCommand(updateCommand, ["token-name", "--profile", "dev"], {
+      deps,
+    });
 
     expect(result.success).toBe(true);
-    expect(assertWritable).toHaveBeenCalledWith({ profile: "readonly" });
-    expect(createPatOperatorClient).toHaveBeenCalledWith("readonly");
+    expect(createPatOperatorClient).toHaveBeenCalledWith(deps, "dev");
+  });
+
+  test("refuses an explicit read-only profile before replacing the token", async () => {
+    const result = await runCommand(updateCommand, ["token-name", "--profile", "readonly"], {
+      deps,
+    });
+
+    expect(result.error).toMatchObject({ code: "PROFILE_READONLY" });
+    expect(client.deletePersonalAccessToken).not.toHaveBeenCalled();
   });
 });

@@ -14,10 +14,6 @@ minimumReleaseAgeExclude:
 blockExoticSubdeps: true
 trustPolicy: no-downgrade
 trustPolicyExclude:
-  # Pre-existing transitive version without provenance attestation.
-  - "@swc/core@1.12.11"
-  # npm name transferred to oxc-project/tsrs; this release has its provenance.
-  - "tsrs@0.25.0-ts7.1.0-beta"
   # Security backport of the v9 line, which never had provenance; Quint's @octokit/request@8 depends on it, and Quint never loads either.
   - "@octokit/endpoint@9.0.6"
 
@@ -28,29 +24,20 @@ packages:
   - llm-challenge
 
 allowBuilds:
-  "@swc/core": true
   esbuild: true
   lefthook: true
   # Postinstall scripts not needed for our workspace:
   # - multiline-ts: only has `preinstall: npx only-allow pnpm` (pnpm guard for
   #   its own dev, not us).
-  # - oxc-resolver / unrs-resolver / @prisma/engines / protobufjs: napi-style
-  #   binary packages whose top-level install hook is unused — runtime loads
-  #   the per-platform `@<scope>/binding-*` sub-package directly.
+  # - protobufjs: its postinstall only warns about dependents' version ranges.
   multiline-ts: false
-  oxc-resolver: false
-  "@prisma/engines": false
   protobufjs: false
-  unrs-resolver: false
 
 overrides:
   # Remove once zinfer drops its typescript peer: lockfile.format v13 cannot write a peer that is also aliased as typescript-native.
   zinfer@0.5.4>typescript: "-"
-  brace-expansion@>=5.0.5 <5.0.8: 5.1.2
   esbuild@>=0.17.0 <0.28.1: 0.28.2
-  glob@>=9.0.0 <=14.0.1: 14.0.7
-  minimatch@<11.0.1: 11.0.10
-  tar@<8.0.0: 8.1.4
+  tar@<8.0.0: 8.1.10
 
 packageExtensions:
   # make-synchronized (via @ark/attest) imports prettier without declaring it.
@@ -60,6 +47,6 @@ packageExtensions:
 
 peerDependencyRules:
   allowedVersions:
-    # madge@8 still declares typescript ^5.4.4, but its parser
-    # (detective-typescript) supports typescript 6 and madge runs fine on it.
-    madge>typescript: "6"
+    # madge@8 declares typescript ^5.4.4 and fails on 7 when given a `tsConfig`
+    # path, which scripts/measure-bundle-size-sonda.js does not pass.
+    madge>typescript: "7"

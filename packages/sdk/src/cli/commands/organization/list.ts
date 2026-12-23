@@ -2,14 +2,17 @@ import { arg } from "@politty/zod";
 import { z } from "zod";
 import { positiveIntArg } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
-import { initOperatorClient } from "#/cli/platform/client";
-import { loadAccessToken } from "#/cli/platform/context";
+import { withCallSignal } from "#/cli/platform/call-signal";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { fetchWithinLimit, reportTruncation } from "#/cli/platform/limit";
+import { loadOperatorClient } from "#/cli/platform/operator-context";
 import { logger } from "#/cli/ui/logger";
 import { userOrganizationInfo, type UserOrganizationInfo } from "./transform";
 
 export interface ListOrganizationsOptions {
   limit?: number | undefined;
+  /** Stops the call, rejecting with the signal's reason. */
+  signal?: AbortSignal | undefined;
 }
 
 /**
@@ -20,17 +23,31 @@ export interface ListOrganizationsOptions {
 export async function listOrganizations(
   options?: ListOrganizationsOptions,
 ): Promise<UserOrganizationInfo[]> {
+  return await listOrganizationsWith(defaultCliDeps, options);
+}
+
+/**
+ * {@link listOrganizations} with the given Platform access.
+ * @param deps - Platform access
+ * @param options - Organization listing options
+ * @returns List of user organizations
+ */
+export async function listOrganizationsWith(
+  deps: CliDeps,
+  options?: ListOrganizationsOptions,
+): Promise<UserOrganizationInfo[]> {
   const limit = options?.limit;
-  const accessToken = await loadAccessToken();
-  const client = await initOperatorClient(accessToken);
+  return await withCallSignal(options?.signal, async (call) => {
+    const client = await loadOperatorClient(deps, { call });
 
-  const { userOrganizations } = await client.listUserOrganizations({});
-  const results = userOrganizations.map(userOrganizationInfo);
+    const { userOrganizations } = await client.listUserOrganizations({});
+    const results = userOrganizations.map(userOrganizationInfo);
 
-  if (limit !== undefined) {
-    return results.slice(0, limit);
-  }
-  return results;
+    if (limit !== undefined) {
+      return results.slice(0, limit);
+    }
+    return results;
+  });
 }
 
 export const listCommand = defineAppCommand({
@@ -43,7 +60,10 @@ export const listCommand = defineAppCommand({
     }),
   }),
   run: async (args) => {
-    const listed = await fetchWithinLimit(args.limit, (limit) => listOrganizations({ limit }));
+    const deps = cliDeps(args);
+    const listed = await fetchWithinLimit(args.limit, (limit) =>
+      listOrganizationsWith(deps, { limit }),
+    );
     logger.out(listed.items);
     await reportTruncation(listed, args.limit);
   },

@@ -1,22 +1,12 @@
 import { runCommand } from "@politty/zod";
 import { aroundEach, describe, expect, test, vi } from "vitest";
-import { fetchPaged, initOperatorClient } from "#/cli/platform/client";
-import { loadAccessToken, loadWorkspaceId } from "#/cli/platform/context";
 import { captureStdout } from "#/cli/test-helpers/capture-output";
+import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest } from "#/cli/test-helpers/platform-login";
 import { logger } from "#/cli/ui/logger";
 import { listCommand } from "./list";
 import type { ExecutorExecutor } from "@tailor-platform/tailor-proto/executor_resource_pb";
-
-vi.mock("#/cli/platform/client", () => ({
-  fetchPaged: vi.fn(),
-  initOperatorClient: vi.fn(),
-}));
-
-vi.mock("#/cli/platform/context", () => ({
-  loadAccessToken: vi.fn(),
-  loadWorkspaceId: vi.fn(),
-}));
 
 const workspaceId = "12345678-1234-4abc-8def-123456789012";
 
@@ -26,12 +16,16 @@ const webhookExecutor = {
   triggerConfig: { config: { case: "incomingWebhook", value: {} } },
 } as unknown as ExecutorExecutor;
 
+function executorsClient(executors: ExecutorExecutor[]) {
+  return mockOperatorClient({ listExecutorExecutors: { executors, nextPageToken: "" } });
+}
+
 describe("executor list", () => {
+  let deps: FakeCliDeps;
+
   aroundEach(async (runTest) => {
-    vi.mocked(loadAccessToken).mockResolvedValue("mock-token");
-    vi.mocked(loadWorkspaceId).mockResolvedValue(workspaceId);
-    vi.mocked(initOperatorClient).mockResolvedValue(mockOperatorClient({}));
-    vi.mocked(fetchPaged).mockResolvedValue([webhookExecutor]);
+    platformLoginForTest({ profiles: { dev: { workspaceId }, dev$1: { workspaceId } } });
+    deps = fakeCliDeps({ client: executorsClient([webhookExecutor]) });
     await runTest();
   });
 
@@ -39,12 +33,11 @@ describe("executor list", () => {
     using _stdout = captureStdout();
     using info = vi.spyOn(logger, "info").mockImplementation(() => undefined);
 
-    const result = await runCommand(listCommand, [
-      "--profile",
-      "dev",
-      "--workspace-id",
-      workspaceId,
-    ]);
+    const result = await runCommand(
+      listCommand,
+      ["--profile", "dev", "--workspace-id", workspaceId],
+      { deps },
+    );
 
     expect(result.success).toBe(true);
     expect(info).toHaveBeenCalledWith(
@@ -57,12 +50,11 @@ describe("executor list", () => {
     using _stdout = captureStdout();
     using info = vi.spyOn(logger, "info").mockImplementation(() => undefined);
 
-    const result = await runCommand(listCommand, [
-      "--profile",
-      "dev$1",
-      "--workspace-id",
-      workspaceId,
-    ]);
+    const result = await runCommand(
+      listCommand,
+      ["--profile", "dev$1", "--workspace-id", workspaceId],
+      { deps },
+    );
 
     expect(result.success).toBe(true);
     expect(info).toHaveBeenCalledWith(
@@ -76,14 +68,19 @@ describe("executor list", () => {
       disabled: false,
       triggerConfig: { config: { case: "schedule", value: {} } },
     } as unknown as ExecutorExecutor;
-    vi.mocked(fetchPaged).mockResolvedValue([scheduleExecutor, webhookExecutor]);
+    const client = executorsClient([scheduleExecutor, webhookExecutor]);
+    deps.initOperatorClient.mockResolvedValue(client);
     using stdout = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
     using info = vi.spyOn(logger, "info").mockImplementation(() => undefined);
 
-    const result = await runCommand(listCommand, ["--workspace-id", workspaceId, "--limit", "1"]);
+    const result = await runCommand(listCommand, ["--workspace-id", workspaceId, "--limit", "1"], {
+      deps,
+    });
 
     expect(result.success).toBe(true);
-    expect(fetchPaged).toHaveBeenCalledWith(expect.any(Function), { limit: 2 });
+    expect(client.listExecutorExecutors).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ workspaceId, pageSize: 2 }),
+    );
     const printed = stdout.mock.calls.map(([chunk]) => String(chunk)).join("");
     expect(printed).toContain("nightly");
     expect(printed).not.toContain("on-webhook");

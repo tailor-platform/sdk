@@ -8,7 +8,7 @@ import {
 import { compareRawSnapshots, createMockType } from "./test-helpers/snapshot-test";
 import type { TailorDBType } from "#/parser/service/tailordb/types";
 import type { RelationshipAddedChange } from "./diff-calculator";
-import type { SnapshotFieldConfig } from "./snapshot-types";
+import type { SnapshotActionPermission, SnapshotFieldConfig } from "./snapshot-types";
 
 describe("snapshot", () => {
   const namespace = "tailordb";
@@ -617,7 +617,7 @@ describe("snapshot", () => {
         expect(diff.warnings[0]!.fieldName).toBe("address.zip");
         expect(diff.warnings[0]!.reason).toBe(
           `${NESTED_MEMBER_REMOVED}. Possibly renamed to zipCode: confirm it with ` +
-            '--rename "User.address.zip:<newName>" to scaffold a copy script, ' +
+            '`renames` / `--rename` "User.address.zip:<newName>" to scaffold a copy script, ' +
             "or keep the removal and copy the values yourself",
         );
       });
@@ -1152,6 +1152,91 @@ describe("snapshot", () => {
         ).toBe(true);
       });
 
+      describe("with a foreign key to the renamed table", () => {
+        const reference = (target: string): SnapshotFieldConfig => ({
+          type: "uuid",
+          required: false,
+          foreignKey: true,
+          foreignKeyType: target,
+          foreignKeyField: "id",
+        });
+        const withOrder = (
+          base: SchemaSnapshot,
+          name: string,
+          fields: Record<string, SnapshotFieldConfig>,
+        ): SchemaSnapshot => ({
+          ...base,
+          tables: {
+            ...base.tables,
+            [name]: {
+              name,
+              pluralForm: `${name}s`,
+              fields: { id: { type: "uuid", required: true }, ...fields },
+            },
+          },
+        });
+
+        test("records both renames when the referencing table is renamed too", () => {
+          const diff = compareRawSnapshots(
+            withOrder(previous(), "Order", { ownerId: reference("User") }),
+            withOrder(current(), "Purchase", { ownerId: reference("Person") }),
+            { typeRenames: [{ previousTableName: "Order", tableName: "Purchase" }, rename] },
+          );
+
+          expect(
+            diff.changes.map((c) => [
+              c.kind,
+              c.tableName,
+              "previousTableName" in c && c.previousTableName,
+            ]),
+          ).toEqual([
+            ["table_renamed", "Purchase", "Order"],
+            ["table_renamed", "Person", "User"],
+          ]);
+          expect(diff.warnings).toEqual([]);
+        });
+
+        test("rejects renaming the referencing table without the table it points to", () => {
+          expect(() =>
+            compareRawSnapshots(
+              withOrder(previous(), "Order", { ownerId: reference("User") }),
+              withOrder(current(), "Purchase", { ownerId: reference("Person") }),
+              { typeRenames: [{ previousTableName: "Order", tableName: "Purchase" }] },
+            ),
+          ).toThrow("Cannot rename Order:Purchase: the tables are not rename-compatible");
+        });
+
+        test("records the rename of a foreign key field that follows the table rename", () => {
+          const diff = compareRawSnapshots(
+            withOrder(previous(), "Order", { userId: reference("User") }),
+            withOrder(current(), "Order", { personId: reference("Person") }),
+            {
+              typeRenames: [rename],
+              fieldRenames: [
+                { tableName: "Order", previousFieldName: "userId", fieldName: "personId" },
+              ],
+            },
+          );
+
+          expect(diff.changes.map((c) => c.kind)).toEqual(["table_renamed", "field_renamed"]);
+          expect(diff.warnings).toEqual([]);
+        });
+
+        test("rejects the rename of a foreign key field when the table rename is not confirmed", () => {
+          expect(() =>
+            compareRawSnapshots(
+              withOrder(previous(), "Order", { userId: reference("User") }),
+              withOrder(current(), "Order", { personId: reference("Person") }),
+              {
+                fieldRenames: [
+                  { tableName: "Order", previousFieldName: "userId", fieldName: "personId" },
+                ],
+              },
+            ),
+          ).toThrow("Cannot rename Order.userId:personId: the fields are not rename-compatible");
+        });
+      });
+
       test("rejects a rename between incompatible table shapes", () => {
         const incompatible: SchemaSnapshot = {
           ...createEmptySnapshot(),
@@ -1286,6 +1371,46 @@ describe("snapshot", () => {
       });
     });
 
+    describe("record permission changes", () => {
+      function snapshotWithReadPolicies(read: readonly SnapshotActionPermission[]): SchemaSnapshot {
+        return {
+          ...createEmptySnapshot(),
+          tables: {
+            Invoice: {
+              name: "Invoice",
+              pluralForm: "Invoices",
+              fields: { id: { type: "uuid", required: true } },
+              permissions: { record: { create: [], read, update: [], delete: [] } },
+            },
+          },
+        };
+      }
+
+      test("reads a policy the same whatever order its properties are in", () => {
+        const diff = compareRawSnapshots(
+          snapshotWithReadPolicies([
+            { conditions: [], description: "b", permit: "allow" },
+            { conditions: [], description: "a", permit: "allow" },
+          ]),
+          snapshotWithReadPolicies([
+            { conditions: [], permit: "allow", description: "b" },
+            { conditions: [], permit: "allow", description: "a" },
+          ]),
+        );
+
+        expect(diff.changes).toEqual([]);
+      });
+
+      test("detects a changed policy description", () => {
+        const diff = compareRawSnapshots(
+          snapshotWithReadPolicies([{ conditions: [], description: "a", permit: "allow" }]),
+          snapshotWithReadPolicies([{ conditions: [], permit: "allow", description: "b" }]),
+        );
+
+        expect(diff.changes.map((change) => change.kind)).toEqual(["permission_modified"]);
+      });
+    });
+
     describe("table-level index changes", () => {
       function snapshotWithIndexes(
         indexes: Record<string, { fields: string[]; unique?: boolean }> | undefined,
@@ -1306,6 +1431,26 @@ describe("snapshot", () => {
           },
         };
       }
+
+      test("reads an index the same whatever order its fields are in, with or without unique: false", () => {
+        const diff = compareRawSnapshots(
+          snapshotWithIndexes({ name_org: { fields: ["name", "org"] } }),
+          snapshotWithIndexes({ name_org: { fields: ["org", "name"], unique: false } }),
+        );
+
+        expect(diff.changes).toEqual([]);
+      });
+
+      test("names what changed on a modified index", () => {
+        const diff = compareRawSnapshots(
+          snapshotWithIndexes({ name_org: { fields: ["name", "org"], unique: true } }),
+          snapshotWithIndexes({ name_org: { fields: ["name"] } }),
+        );
+
+        expect(diff.changes).toMatchObject([
+          { kind: "index_modified", reason: "fields changed, unique constraint changed" },
+        ]);
+      });
 
       test("classifies unique index addition as breaking", () => {
         const diff = compareRawSnapshots(
@@ -1758,6 +1903,41 @@ describe("snapshot", () => {
           reason: expect.stringContaining("description changed"),
         }),
       ]);
+    });
+
+    test("ignores printer whitespace in table and field scripts but keeps changes to literals and logic", () => {
+      const snapshot = (expr: string): SchemaSnapshot => ({
+        ...createEmptySnapshot(),
+        tables: {
+          User: {
+            name: "User",
+            pluralForm: "Users",
+            fields: {
+              name: {
+                type: "string",
+                required: true,
+                hooks: { create: { expr } },
+                validate: [{ script: { expr }, errorMessage: "invalid" }],
+              },
+            },
+            typeHookExpr: { update: expr },
+            typeValidateExpr: expr,
+          },
+        },
+      });
+      const previous = snapshot('(({ value })=>value === "a b")({ value: _value })');
+      const formatted = snapshot('(({ value }) => value === "a b")(\n  { value: _value }\n)');
+      expect(compareRawSnapshots(previous, formatted).changes).toEqual([]);
+      for (const expr of [
+        '(({ value }) => value === "ab")({ value: _value })',
+        '(({ value }) => value !== "a b")({ value: _value })',
+      ]) {
+        expect(
+          compareRawSnapshots(previous, snapshot(expr))
+            .changes.map((change) => change.kind)
+            .toSorted(),
+        ).toEqual(["field_modified", "table_scripts_modified"]);
+      }
     });
 
     test("detects typeHookExpr addition", () => {

@@ -101,6 +101,11 @@
       "file": ".agents/rules/oxlint.md"
     },
     {
+      "name": "programmatic-api",
+      "paths": ["packages/sdk/src/cli/lib.ts"],
+      "file": ".agents/rules/programmatic-api.md"
+    },
+    {
       "name": "schema-types",
       "paths": [
         "packages/sdk/src/types/**/*.ts",

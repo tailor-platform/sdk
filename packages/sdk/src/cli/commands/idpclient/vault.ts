@@ -161,7 +161,7 @@ export interface ResolveVaultSyncParams extends AssertVaultNotSharedParams {
   /** Vault the operator named to write, which must be the one `tailor deploy` creates. */
   vaultName: string | undefined;
   /** The command to run again with `--vault-name` when the vault cannot be written on its own. */
-  retry: { command: string; args: string[] };
+  retry?: { command: string; args: string[] } | undefined;
 }
 
 /**
@@ -182,8 +182,8 @@ export async function resolveVaultSync(params: ResolveVaultSyncParams): Promise<
       code: "IDP_CLIENT_VAULT_NAME_MISMATCH",
       message: `Vault "${vaultName}" is not the vault tailor deploy creates for IdP client "${target.namespaceName}/${target.name}".`,
       suggestion: names
-        ? `Pass --vault-name ${expected}, or update other vaults with tailor secret update.`
-        : "This client's names are too long for tailor deploy to create a vault for it, so omit --vault-name.",
+        ? `Pass ${expected} as \`vaultName\` / \`--vault-name\`, or update other vaults with tailor secret update.`
+        : "This client's names are too long for tailor deploy to create a vault for it, so omit `vaultName` / `--vault-name`.",
       context: { ...idpClientContext(target), vaultName },
     });
   }
@@ -202,11 +202,13 @@ export async function resolveVaultSync(params: ResolveVaultSyncParams): Promise<
     message: `No Auth service's built-in IdP reads the secret of IdP client "${target.namespaceName}/${target.name}" from vault "${names.secretmanagerVaultName}".`,
     details:
       "The vault has the name tailor deploy gives this client's vault, but it may be used for something else, so it is not written without being named.",
-    suggestion: `Pass --vault-name ${names.secretmanagerVaultName} to write the secret to it.`,
-    next: {
-      command: params.retry.command,
-      args: [...params.retry.args, "--vault-name", names.secretmanagerVaultName],
-    },
+    suggestion: `Pass ${names.secretmanagerVaultName} as \`vaultName\` / \`--vault-name\` to write the secret to it.`,
+    ...(params.retry && {
+      next: {
+        command: params.retry.command,
+        args: [...params.retry.args, "--vault-name", names.secretmanagerVaultName],
+      },
+    }),
     context: { ...idpClientContext(target), vaultName: names.secretmanagerVaultName },
   });
 }

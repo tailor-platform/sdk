@@ -67,6 +67,7 @@ const windowsTestIncludes = [
   "src/cli/test-helpers/temp-cwd.test.ts",
   "scripts/oxlint-import-boundaries.test.ts",
   "scripts/oxlint-logger-mock-import-original.test.ts",
+  "scripts/oxlint-no-platform-module-mock.test.ts",
 ];
 
 const missingWindowsTests = windowsTestIncludes.filter(
@@ -193,9 +194,7 @@ export default defineConfig({
         },
       },
     ],
-    environment: "node",
     clearMocks: true,
-    globals: true,
     watch: false,
     // The dedicated tsconfig narrows tsc to the type-test files and their
     // imports; the full-project surface is already covered by `pnpm typecheck`.

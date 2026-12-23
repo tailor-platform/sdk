@@ -44,6 +44,8 @@ for (const message of [
   { type: "scheduled" },
   { type: "queued" },
   { type: "started" },
+  { type: "warning", warning: { type: "startedJobsNotRun", message: "only the body", context: {} } },
+  { type: "watcherFailed", error: { error: { message: "EMFILE" } } },
   { type: "finished", record: { success: true, result: "3", executionId: "e1" } },
   { type: "failed", error: { error: { message: "boom", suggestion: "Retry." } } },
   { type: "start-failed", message: "no workspace" },

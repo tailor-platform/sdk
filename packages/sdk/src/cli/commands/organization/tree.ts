@@ -3,10 +3,13 @@ import { z } from "zod";
 import { positiveIntArg } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { CLIError } from "#/cli/errors/errors";
-import { fetchAll, initOperatorClient, type OperatorClient } from "#/cli/platform/client";
+import { withCallSignal } from "#/cli/platform/call-signal";
+import { fetchAll, type OperatorClient } from "#/cli/platform/client";
 import { loadAccessToken } from "#/cli/platform/context";
+import { cliDeps, defaultCliDeps } from "#/cli/platform/deps";
+import { loadOperatorClient } from "#/cli/platform/operator-context";
 import { logger } from "#/cli/ui/logger";
-import { listOrganizations } from "./list";
+import { listOrganizations, listOrganizationsWith } from "./list";
 import type { UserOrganizationInfo } from "./transform";
 
 interface TreeNode {
@@ -17,18 +20,22 @@ interface TreeNode {
 export interface OrganizationTreeOptions {
   organizationId?: string | undefined;
   depth?: number | undefined;
+  /** Stops the call, rejecting with the signal's reason. */
+  signal?: AbortSignal | undefined;
 }
 
-interface OrganizationTreeJson {
+/** An organization and its folder tree, as {@link organizationTree} returns it. */
+export interface OrganizationTreeInfo {
   organizationId: string;
   organizationName: string;
-  folders: FolderTreeJson[];
+  folders: FolderTreeInfo[];
 }
 
-interface FolderTreeJson {
+/** A folder and its subfolders in an {@link OrganizationTreeInfo}. */
+export interface FolderTreeInfo {
   id: string;
   name: string;
-  children: FolderTreeJson[];
+  children: FolderTreeInfo[];
 }
 
 async function fetchChildFolders(
@@ -68,7 +75,7 @@ async function buildFolderTreeJson(
   parentFolderId: string,
   currentDepth: number,
   maxDepth: number | undefined,
-): Promise<FolderTreeJson[]> {
+): Promise<FolderTreeInfo[]> {
   if (maxDepth !== undefined && currentDepth >= maxDepth) {
     return [];
   }
@@ -83,7 +90,7 @@ async function buildFolderTreeJson(
     return [response.folders, response.nextPageToken];
   });
 
-  const result: FolderTreeJson[] = [];
+  const result: FolderTreeInfo[] = [];
   for (const folder of folders) {
     const children = folder.hasChildren
       ? await buildFolderTreeJson(client, organizationId, folder.id, currentDepth + 1, maxDepth)
@@ -125,42 +132,45 @@ async function buildOrgTree(
  */
 export async function organizationTree(
   options?: OrganizationTreeOptions,
-): Promise<OrganizationTreeJson[]> {
-  const accessToken = await loadAccessToken();
-  const client = await initOperatorClient(accessToken);
+): Promise<OrganizationTreeInfo[]> {
+  return await withCallSignal(options?.signal, async (call) => {
+    const client = await loadOperatorClient(defaultCliDeps, { call });
 
-  let orgs: UserOrganizationInfo[];
-  if (options?.organizationId) {
-    orgs = (await listOrganizations()).filter((o) => o.organizationId === options.organizationId);
-    if (orgs.length === 0) {
-      throw CLIError({
-        code: "ORGANIZATION_NOT_FOUND",
-        message: `Organization "${options.organizationId}" not found.`,
+    let orgs: UserOrganizationInfo[];
+    if (options?.organizationId) {
+      orgs = (await listOrganizations({ signal: call.signal })).filter(
+        (o) => o.organizationId === options.organizationId,
+      );
+      if (orgs.length === 0) {
+        throw CLIError({
+          code: "ORGANIZATION_NOT_FOUND",
+          message: `Organization "${options.organizationId}" not found.`,
+        });
+      }
+    } else {
+      orgs = await listOrganizations({ signal: call.signal });
+    }
+
+    const depth = options?.depth;
+
+    const jsonResult: OrganizationTreeInfo[] = [];
+    for (const org of orgs) {
+      const folders = await buildFolderTreeJson(
+        client,
+        org.organizationId,
+        org.rootFolderId,
+        0,
+        depth,
+      );
+      jsonResult.push({
+        organizationId: org.organizationId,
+        organizationName: org.organizationName,
+        folders,
       });
     }
-  } else {
-    orgs = await listOrganizations();
-  }
 
-  const depth = options?.depth;
-
-  const jsonResult: OrganizationTreeJson[] = [];
-  for (const org of orgs) {
-    const folders = await buildFolderTreeJson(
-      client,
-      org.organizationId,
-      org.rootFolderId,
-      0,
-      depth,
-    );
-    jsonResult.push({
-      organizationId: org.organizationId,
-      organizationName: org.organizationName,
-      folders,
-    });
-  }
-
-  return jsonResult;
+    return jsonResult;
+  });
 }
 
 export const treeCommand = defineAppCommand({
@@ -178,12 +188,13 @@ export const treeCommand = defineAppCommand({
     }),
   }),
   run: async (args) => {
+    const deps = cliDeps(args);
     const accessToken = await loadAccessToken();
-    const client = await initOperatorClient(accessToken);
+    const client = await deps.initOperatorClient(accessToken);
 
     let orgs: UserOrganizationInfo[];
     if (args["organization-id"]) {
-      orgs = (await listOrganizations()).filter(
+      orgs = (await listOrganizationsWith(deps)).filter(
         (o) => o.organizationId === args["organization-id"],
       );
       if (orgs.length === 0) {
@@ -193,11 +204,11 @@ export const treeCommand = defineAppCommand({
         });
       }
     } else {
-      orgs = await listOrganizations();
+      orgs = await listOrganizationsWith(deps);
     }
 
     if (logger.jsonMode) {
-      const jsonResult: OrganizationTreeJson[] = [];
+      const jsonResult: OrganizationTreeInfo[] = [];
       for (const org of orgs) {
         const folders = await buildFolderTreeJson(
           client,

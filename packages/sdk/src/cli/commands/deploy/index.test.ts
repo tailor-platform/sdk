@@ -6,21 +6,22 @@ import { describe, expect, test, vi } from "vitest";
 import { z } from "zod";
 import { commonArgs } from "#/cli/args/args";
 import { deployCommand } from "#/cli/commands/deploy/index";
+import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { runCliCommand } from "#/cli/test-helpers/run-cli-command";
 
 const mocks = vi.hoisted(() => ({
-  assertWritable: vi.fn(),
   deployFromCLI: vi.fn(),
   printDeployResult: vi.fn(),
   initTelemetry: vi.fn(),
 }));
 
-vi.mock("#/cli/deploy/deploy", () => ({
+vi.mock("#/cli/deploy/cli-deploy", () => ({
   deployFromCLI: mocks.deployFromCLI,
   printDeployResult: mocks.printDeployResult,
 }));
-vi.mock("#/cli/args/readonly-guard", () => ({ assertWritable: mocks.assertWritable }));
 vi.mock("#/cli/telemetry/index", () => ({ initTelemetry: mocks.initTelemetry }));
+
+const deps = fakeCliDeps();
 
 describe("deployCommand", () => {
   test.each([
@@ -45,15 +46,15 @@ describe("deployCommand", () => {
       "TAILOR_PLATFORM_ORGANIZATION_ID=11111111-1111-4111-8111-111111111111\nTAILOR_PLATFORM_FOLDER_ID=22222222-2222-4222-8222-222222222222\n",
     );
     try {
-      const result = await runCliCommand(deployCommand, [
-        "--create-workspace",
-        "--env-file",
-        envFile,
-        ...args,
-      ]);
+      const result = await runCliCommand(
+        deployCommand,
+        ["--create-workspace", "--env-file", envFile, ...args],
+        { deps },
+      );
 
       expect(result.success).toBe(true);
       expect(mocks.deployFromCLI).toHaveBeenCalledWith(
+        deps,
         expect.objectContaining({
           organizationId,
           folderId: "22222222-2222-4222-8222-222222222222",
@@ -66,19 +67,24 @@ describe("deployCommand", () => {
   });
 
   test("forwards workspace creation options", async () => {
-    await runCommand(deployCommand, [
-      "--create-workspace",
-      "--workspace-name",
-      "example-workspace",
-      "--workspace-region",
-      "us-west",
-      "--organization-id",
-      "11111111-1111-4111-8111-111111111111",
-      "--folder-id",
-      "22222222-2222-4222-8222-222222222222",
-    ]);
+    await runCommand(
+      deployCommand,
+      [
+        "--create-workspace",
+        "--workspace-name",
+        "example-workspace",
+        "--workspace-region",
+        "us-west",
+        "--organization-id",
+        "11111111-1111-4111-8111-111111111111",
+        "--folder-id",
+        "22222222-2222-4222-8222-222222222222",
+      ],
+      { deps },
+    );
 
     expect(mocks.deployFromCLI).toHaveBeenCalledWith(
+      deps,
       expect.objectContaining({
         createWorkspace: true,
         workspaceName: "example-workspace",
@@ -95,13 +101,13 @@ describe("deployCommand", () => {
       name: "reads comma-separated config paths from TAILOR_CONFIG_PATH",
       env: { TAILOR_CONFIG_PATH: "a/tailor.config.ts,b/tailor.config.ts" },
       args: [],
-      configPath: "a/tailor.config.ts,b/tailor.config.ts",
+      configPath: ["a/tailor.config.ts", "b/tailor.config.ts"],
     },
     {
-      name: "prefers --config over TAILOR_CONFIG_PATH",
+      name: "prefers comma-separated --config paths over TAILOR_CONFIG_PATH",
       env: { TAILOR_CONFIG_PATH: "env/tailor.config.ts" },
-      args: ["--config", "flag/tailor.config.ts"],
-      configPath: "flag/tailor.config.ts",
+      args: ["--config", "flag/a/tailor.config.ts,flag/b/tailor.config.ts"],
+      configPath: ["flag/a/tailor.config.ts", "flag/b/tailor.config.ts"],
     },
     {
       name: "leaves the config path to the default lookup when TAILOR_CONFIG_PATH is empty",
@@ -118,9 +124,10 @@ describe("deployCommand", () => {
   ])("$name", async ({ env, args, configPath }) => {
     for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
     try {
-      await runCommand(deployCommand, args);
+      await runCommand(deployCommand, args, { deps });
 
       expect(mocks.deployFromCLI).toHaveBeenCalledWith(
+        deps,
         expect.objectContaining({ configPath }),
         expect.any(Object),
       );
@@ -136,10 +143,11 @@ describe("deployCommand", () => {
     vi.stubEnv("TAILOR_CONFIG_PATH", undefined);
     fs.writeFileSync(envFile, "TAILOR_CONFIG_PATH=env-file/tailor.config.ts\n");
     try {
-      await runCliCommand(deployCommand, ["--env-file", envFile]);
+      await runCliCommand(deployCommand, ["--env-file", envFile], { deps });
 
       expect(mocks.deployFromCLI).toHaveBeenCalledWith(
-        expect.objectContaining({ configPath: "env-file/tailor.config.ts" }),
+        deps,
+        expect.objectContaining({ configPath: ["env-file/tailor.config.ts"] }),
         expect.any(Object),
       );
     } finally {
@@ -147,10 +155,27 @@ describe("deployCommand", () => {
     }
   });
 
-  test("does not treat --yes as workspace creation consent", async () => {
-    await runCommand(deployCommand, ["--yes"]);
+  test.each([
+    { args: [], options: { validate: true, cache: true, schemaCheck: true } },
+    {
+      args: ["--no-validate", "--no-cache", "--no-schema-check"],
+      options: { validate: false, cache: false, schemaCheck: false },
+    },
+  ])("maps $args to the deploy options $options", async ({ args, options }) => {
+    await runCommand(deployCommand, args, { deps });
 
     expect(mocks.deployFromCLI).toHaveBeenCalledWith(
+      deps,
+      expect.objectContaining(options),
+      expect.any(Object),
+    );
+  });
+
+  test("does not treat --yes as workspace creation consent", async () => {
+    await runCommand(deployCommand, ["--yes"], { deps });
+
+    expect(mocks.deployFromCLI).toHaveBeenCalledWith(
+      deps,
       expect.objectContaining({ yes: true, createWorkspace: undefined }),
       expect.any(Object),
     );
@@ -160,21 +185,25 @@ describe("deployCommand", () => {
     await runCommand(deployCommand, ["--verbose", "--json"], {
       // strip unknown keys
       globalArgs: z.object(commonArgs),
+      deps,
     });
 
     const cliContext = { verbose: true };
     expect(mocks.deployFromCLI).toHaveBeenCalledWith(
+      deps,
       expect.not.objectContaining(cliContext),
       cliContext,
     );
   });
 
-  test("prints the result of an applied deploy", async () => {
-    const applied = { summary: {}, status: "applied", workspaceId: "ws" };
-    mocks.deployFromCLI.mockResolvedValueOnce(applied);
+  test.each([
+    { status: "applied", summary: {}, workspaceId: "ws", changes: [] },
+    { status: "dryRun", summary: {}, changes: [] },
+  ])("passes a $status result to printDeployResult", async (result) => {
+    mocks.deployFromCLI.mockResolvedValueOnce(result);
 
-    await runCommand(deployCommand, []);
+    await runCommand(deployCommand, [], { deps });
 
-    expect(mocks.printDeployResult).toHaveBeenCalledExactlyOnceWith(applied);
+    expect(mocks.printDeployResult).toHaveBeenCalledExactlyOnceWith(result);
   });
 });

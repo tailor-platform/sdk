@@ -4,6 +4,7 @@ import { confirmationArgs, SKIP_CONFIRMATION_SUGGESTION, workspaceArgs } from "#
 import { defineAppCommand } from "#/cli/args/command";
 import { assertWritable } from "#/cli/args/readonly-guard";
 import { CLIError } from "#/cli/errors/errors";
+import { cliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { logBetaWarning } from "#/cli/ui/beta";
 import { logger } from "#/cli/ui/logger";
@@ -30,7 +31,7 @@ export const destroyCommand = defineAppCommand({
   run: async (args) => {
     logBetaWarning("sandbox");
     await assertWritable({ profile: args.profile });
-    const { client, workspaceId } = await loadOperatorWorkspaceContext({
+    const { client, workspaceId } = await loadOperatorWorkspaceContext(cliDeps(args), {
       profile: args.profile,
       workspaceId: args["workspace-id"],
     });

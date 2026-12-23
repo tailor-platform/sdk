@@ -42,8 +42,7 @@ interface Confirmation {
 }
 
 const DEFAULT_CANCEL_SUGGESTIONS = {
-  DEPLOY_CANCELLED:
-    "Run again and confirm, or skip the confirmation with --yes (CLI) or { yes: true } (deploy()).",
+  DEPLOY_CANCELLED: "Run again and confirm, or skip the confirmation with --yes.",
   REMOVE_CANCELLED: "Run the command again and confirm, or pass --yes to skip the confirmation.",
 } as const;
 

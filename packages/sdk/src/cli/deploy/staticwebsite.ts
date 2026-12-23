@@ -14,7 +14,6 @@ import {
 } from "@tailor-platform/tailor-proto/staticwebsite_resource_pb";
 import { CLIError } from "#/cli/errors/errors";
 import { fetchAllTolerant, getOrNull, type OperatorClient } from "#/cli/platform/client";
-import { logger } from "#/cli/ui/logger";
 import { createChangeSet } from "./change-set";
 import { defineRequestComparison, isRequestUnchanged } from "./compare";
 import { diffKeyed, labeledResourceChecks } from "./keyed-diff";
@@ -29,6 +28,7 @@ import {
   writeMetadataLabels,
 } from "./label";
 import { createOwnershipTracker, fetchExistingResourcesWithLabels } from "./owned-resource";
+import { reportDeployProgress } from "./progress";
 import type { ApplyPhase, PlanContext } from "#/cli/deploy/types";
 import type { CustomDomainTransfer } from "@tailor-platform/tailor-proto/staticwebsite_resource_pb";
 
@@ -64,9 +64,11 @@ export async function applyStaticWebsite(
         const { transfer } = await client.addCustomDomain(add.request);
         await writeMetadataLabels(client, add.metaRequest);
         if (transfer) {
-          logger.info(
-            `Custom domain "${add.name}" was transferred from workspace ${transfer.sourceWorkspaceId}.`,
-          );
+          reportDeployProgress({
+            type: "customDomainTransferred",
+            domain: add.name,
+            sourceWorkspaceId: transfer.sourceWorkspaceId,
+          });
         }
       }),
       ...customDomainChangeSet.updates.map((adopt) =>

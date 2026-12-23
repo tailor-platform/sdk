@@ -4,15 +4,16 @@ import { z } from "zod";
 import { confirmationArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { assertWritable } from "#/cli/args/readonly-guard";
-import { CLIError, errorSummary, indentContinuation } from "#/cli/errors/errors";
+import { CLIError, errorSummary, indentContinuation, internalError } from "#/cli/errors/errors";
 import { createApplyLimiter } from "#/cli/platform/apply-concurrency";
-import { fetchPaged, initOperatorClient, type OperatorClient } from "#/cli/platform/client";
+import { fetchPaged, type OperatorClient } from "#/cli/platform/client";
 import { loadAccessToken, loadPlatformClientConfig } from "#/cli/platform/context";
+import { cliDeps } from "#/cli/platform/deps";
 import { formatTimestamp } from "#/cli/ui/format";
 import { logger } from "#/cli/ui/logger";
 import { prompt } from "#/cli/ui/prompt";
 import { ageArg, parseAge } from "#/cli/workspace/age";
-import { fetchWorkspaceExpiry, type WorkspaceExpiry } from "#/cli/workspace/expiry";
+import { fetchWorkspaceExpiry, type WorkspaceExpiryRead } from "#/cli/workspace/expiry";
 import { profileNameSchema } from "#/cli/workspace/profile-name";
 import {
   workspaceDisplayName,
@@ -21,6 +22,7 @@ import {
   type WorkspaceInfo,
 } from "#/cli/workspace/transform";
 import ml from "#/utils/multiline";
+import { decidePruneVerdict } from "./expiry-deletion";
 import { removeProfilesForWorkspaces } from "./profile-cleanup";
 import type { Workspace } from "@tailor-platform/tailor-proto/workspace_resource_pb";
 
@@ -187,42 +189,41 @@ async function partitionByExpiry(
   const results = await Promise.all(
     workspaces.map(async (workspace) => ({
       workspace,
-      result: await limit(() => fetchWorkspaceExpiry(client, workspace.id, now)),
+      result: await limit(() => fetchWorkspaceExpiry(client, workspace.id)),
     })),
   );
 
   const partition: ExpiryPartition = { expired: [], pending: [], unset: [], unreadable: [] };
   for (const { workspace, result } of results) {
-    if ("error" in result) {
-      partition.unreadable.push({ workspace, reason: errorSummary(result.error) });
+    const verdict = decidePruneVerdict(result, now);
+    if (verdict.verdict === "candidate") {
+      partition.expired.push(workspace);
       continue;
     }
-    recordExpiryState(partition, workspace, result.expiry);
+    switch (verdict.reason) {
+      case "notExpired":
+        partition.pending.push(workspace);
+        break;
+      case "unset":
+        partition.unset.push(workspace);
+        break;
+      case "readFailed":
+      case "invalid":
+        partition.unreadable.push({ workspace, reason: unreadableReason(result) });
+        break;
+    }
   }
   return partition;
 }
 
-function recordExpiryState(
-  partition: ExpiryPartition,
-  workspace: Workspace,
-  expiry: WorkspaceExpiry,
-): void {
-  switch (expiry.state) {
-    case "expired":
-      partition.expired.push(workspace);
-      return;
-    case "pending":
-      partition.pending.push(workspace);
-      return;
-    case "unset":
-      partition.unset.push(workspace);
-      return;
-    case "invalid":
-      partition.unreadable.push({
-        workspace,
-        reason: `recorded expiry "${expiry.value}" is not a value this CLI wrote`,
-      });
+function unreadableReason(read: WorkspaceExpiryRead): string {
+  if ("error" in read) return errorSummary(read.error);
+  if (read.expiry.state === "invalid") {
+    return `recorded expiry "${read.expiry.value}" is not a value this CLI wrote`;
   }
+  throw internalError(
+    `The prune decision kept a workspace as unreadable, but its expiry read is ${read.expiry.state}.`,
+  );
 }
 
 async function fetchAllWorkspaces(client: OperatorClient): Promise<Workspace[]> {
@@ -413,9 +414,10 @@ export const pruneCommand = defineAppCommand({
         `No location was specified. Every workspace visible to this login is a candidate for the name and age filters. ${UNSCOPED_SWEEP_SUGGESTION}`,
       );
     }
+    const deps = cliDeps(args);
     const accessToken = await loadAccessToken({ profile: args.profile });
     const platformConfig = await loadPlatformClientConfig({ profile: args.profile });
-    const client = await initOperatorClient(accessToken, platformConfig);
+    const client = await deps.initOperatorClient(accessToken, platformConfig);
 
     const now = new Date();
     const selection = selectPruneCandidates(await fetchAllWorkspaces(client), criteria, now);
@@ -533,7 +535,7 @@ export const pruneCommand = defineAppCommand({
           continue;
         }
         if (args.expired) {
-          const recheck = await fetchWorkspaceExpiry(client, workspace.id, new Date());
+          const recheck = await fetchWorkspaceExpiry(client, workspace.id);
           if (
             "error" in recheck &&
             recheck.error instanceof ConnectError &&
@@ -541,8 +543,7 @@ export const pruneCommand = defineAppCommand({
           ) {
             throw recheck.error;
           }
-          const state = "error" in recheck ? "unreadable" : recheck.expiry.state;
-          if (state !== "expired") {
+          if (decidePruneVerdict(recheck, new Date()).verdict !== "candidate") {
             result.skipped.expiryChanged.push(displayName);
             logger.info(
               `Skipped ${displayName} (${workspace.id}): its recorded expiry no longer selects it.`,
@@ -551,6 +552,8 @@ export const pruneCommand = defineAppCommand({
           }
         }
         profileCleanupIds.add(workspace.id);
+        // The expiry recheck above and this delete are one step; the delete API takes only a workspace id,
+        // so a change between the two calls cannot be excluded.
         await client.deleteWorkspace({ workspaceId: workspace.id });
         result.deleted.push(workspace);
         logger.success(`Deleted ${displayName} (${workspace.id}).`);

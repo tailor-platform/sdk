@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { buildView, EXECUTORS_CARD, WORKFLOWS_CARD, type CardView, type View } from "./model";
+import { EXECUTORS_CARD, WORKFLOWS_CARD } from "./graph";
+import { buildView, type CardView, type View } from "./model";
 import { fixtureGraph } from "./model.fixture";
 import type { GraphNode } from "@tailor-platform/sdk/cli";
 
@@ -204,19 +205,28 @@ describe("buildView", () => {
     expect(view.kinds).toEqual([]);
   });
 
-  test("a service defined outside this project says so and has no findings", () => {
+  test("a service defined outside this project says so and has no findings or Data flow link", () => {
     const view = buildView(
       fixtureGraph({
         nodes: [
           { id: "tailordb:shared", kind: "tailordb", name: "shared", attrs: { external: true } },
+          {
+            id: "resolverNamespace:partners",
+            kind: "resolverNamespace",
+            name: "partners",
+            attrs: { external: true },
+          },
         ],
       }),
+      "/data-flow",
     );
     expect(card(view, "tailordb:shared")).toMatchObject({
       meta: "TailorDB · external",
       undeclared: [],
       untraced: [],
     });
+    expect(card(view, "tailordb:shared")).not.toHaveProperty("href");
+    expect(card(view, "resolverNamespace:partners")).not.toHaveProperty("href");
   });
 
   test("a card lists what its code uses undeclared, and the lines the analysis could not follow", () => {
@@ -318,24 +328,35 @@ describe("buildView", () => {
     ]);
   });
 
-  test("inside Studio, resolver, executor, workflow and TailorDB cards link to the Data flow", () => {
+  test("inside Studio, function cards link to their functions in Data flow and TailorDB cards to all their tables", () => {
     const view = buildView(fixtureGraph({ nodes: workflowNodes }), "/data-flow");
-    const hrefs = Object.fromEntries(
-      view.columns.flatMap((column) => column.cards.map((c) => [c.id, c.href])),
+    const links = Object.fromEntries(
+      view.columns.flatMap((column) => column.cards.map((c) => [c.id, [c.href, c.target]])),
     );
-    expect(hrefs).toEqual({
-      "application:shop": undefined,
-      "auth:main-auth": undefined,
-      "resolverNamespace:orders": "/data-flow#scope=resolverNamespace%3Aorders",
-      [EXECUTORS_CARD]: "/data-flow#scope=executors",
-      [WORKFLOWS_CARD]: "/data-flow#scope=workflows",
-      "tailordb:main": "/data-flow#scope=tailordb%3Amain",
-      "secretVault:payments": undefined,
+    expect(links).toEqual({
+      "application:shop": [undefined, undefined],
+      "auth:main-auth": [undefined, undefined],
+      "resolverNamespace:orders": [
+        "/data-flow#by=function&scope=resolverNamespace%3Aorders",
+        "_top",
+      ],
+      [EXECUTORS_CARD]: ["/data-flow#by=function&scope=executors", "_top"],
+      [WORKFLOWS_CARD]: ["/data-flow#by=function&scope=workflows", "_top"],
+      "tailordb:main": ["/data-flow#scope=tailordb%3Amain&all=1", "_top"],
+      "secretVault:payments": [undefined, undefined],
     });
     expect(
       buildView(fixtureGraph())
         .columns.flatMap((column) => column.cards)
         .every((c) => c.href === undefined),
     ).toBe(true);
+  });
+
+  test("in a page that also shows Data flow, cards link within the page", () => {
+    const card = buildView(fixtureGraph(), "")
+      .columns.flatMap((column) => column.cards)
+      .find((c) => c.id === "tailordb:main");
+    expect(card).toMatchObject({ href: "#scope=tailordb%3Amain&all=1" });
+    expect(card).not.toHaveProperty("target");
   });
 });

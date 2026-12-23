@@ -86,11 +86,17 @@ export type LoadedConfigFile =
   | { kind: "workspace"; workspace: LoadedWorkspaceConfig; plugins: Plugin[] };
 
 const CONFIG_NOT_FOUND_SUGGESTION =
-  "Run the command from the app directory, or pass the config file with --config.";
+  "Run from the app directory, or pass the config file with `configPath` / `--config`.";
 
 export interface LoadConfigOptions {
   /** Import cache-busting value for callers that reload the config module after a rebuild. */
   importNonce?: string | undefined;
+}
+
+/** The config and plugins {@link loadConfig} loads. */
+export interface LoadConfigResult {
+  config: LoadedConfig;
+  plugins: Plugin[];
 }
 
 /** What a command that does not accept a workspace config says about it. */
@@ -122,7 +128,7 @@ export function configKindUnsupportedError(
 export async function loadConfig(
   configPath?: string,
   options: LoadConfigOptions = {},
-): Promise<{ config: LoadedConfig; plugins: Plugin[] }> {
+): Promise<LoadConfigResult> {
   const loaded = await loadConfigFile(configPath, options);
   if (loaded.kind === "workspace") {
     throw configKindUnsupportedError(loaded.workspace, {
@@ -167,7 +173,7 @@ export async function loadConfigFile(
     throw CLIError({
       code: "CONFIG_NOT_FOUND",
       message: `Configuration file not found: ${foundPath}`,
-      suggestion: "Check the path given with --config or TAILOR_CONFIG_PATH.",
+      suggestion: "Check the path given with `configPath` / `--config` or TAILOR_CONFIG_PATH.",
       context: { file: resolvedPath },
     });
   }

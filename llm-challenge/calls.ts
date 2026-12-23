@@ -67,7 +67,9 @@ function parseGrep(value: string | undefined): RegExp | undefined {
   try {
     return new RegExp(value);
   } catch (error) {
-    throw new Error(`--grep is not a valid regular expression: ${(error as Error).message}`);
+    throw new Error(`--grep is not a valid regular expression: ${(error as Error).message}`, {
+      cause: error,
+    });
   }
 }
 

@@ -62,7 +62,7 @@ export const cliErrorCodes = {
   },
   APP_ID_NOT_RECORDED: {
     description:
-      "`.github/tailor.lock` records no app id for a config but still records ids for configs that no longer exist, so the config may be one of them moved, and the CLI could not ask whether it was: several configs or entries are involved, or it cannot prompt. A local `tailor deploy` without `--dry-run`, `tailor setup ci`, and `tailor setup update` report it when they would assign the config an id.",
+      "`.github/tailor.lock` records no app id for a config but still records ids for configs that no longer exist, so the config may be one of them moved, and whether it was could not be asked: several configs or entries are involved, the CLI cannot prompt, or a `deploy()` call passed no `confirmAppIdMove` or a `planAppIds()` call no `confirmMove`. A local `tailor deploy` or `deploy()` without `--dry-run` (`dryRun`), `tailor setup ci`, and `tailor setup update` report it when they would assign the config an id.",
     beta: true,
   },
   AUTHORIZATION_CODE_MISSING: {
@@ -233,7 +233,7 @@ export const cliErrorCodes = {
   },
   DEPLOYED_HOOK_FAILED: {
     description:
-      "after `tailor deploy` applied the resources, a plugin's `onDeployed` hook failed, including by returning `outputs` that are not a plain object of JSON values, or the deployed information passed to the hooks could not be loaded. The applied resources stay applied, and the error lists the hooks that did not run.",
+      "after `tailor deploy`, or `deploy()` from `@tailor-platform/sdk/cli`, applied the resources, a plugin's `onDeployed` hook failed, including by returning `outputs` that are not a plain object of JSON values, the deployed information passed to the hooks could not be loaded, or the deploy's signal stopped the hooks, which `deploy()` reports as a `deployAborted` warning. The applied resources stay applied, and the error lists the hooks that did not run.",
   },
   DEPLOYED_HOOK_OUTPUTS_INVALID: {
     description:
@@ -241,11 +241,15 @@ export const cliErrorCodes = {
   },
   DEPLOY_CANCELLED: {
     description:
-      "a confirmation that `tailor deploy` asked before applying was declined: to reset migration checkpoints, to continue without configs recorded as depending on the deploy, to take over or re-tag resources that another application, a workspace config, or no SDK config manages, or to delete resources.",
+      "a confirmation that `tailor deploy` asked before applying was declined, or the `confirm` callback of `deploy()` returned false: to reset migration checkpoints, to continue without configs recorded as depending on the deploy, to take over or re-tag resources that another application, a workspace config, or no SDK config manages, or to delete resources.",
   },
   DEPLOY_CONFIG_REQUIRED: {
     description:
-      "the comma-separated config list of `tailor deploy`, from `--config` or `TAILOR_CONFIG_PATH`, has an empty entry.",
+      "the config list of `tailor deploy` or `deploy()`, from `configPath` / `--config` or `TAILOR_CONFIG_PATH`, is empty or has an empty entry.",
+  },
+  DEPLOY_CONFIRMATION_REQUIRED: {
+    description:
+      "the plan of `deploy()` needs a confirmation (the entries of its `confirmations`) and the call passed neither a `confirm` callback nor the deprecated `yes: true`. `error.context.confirmations` lists them. Nothing they cover was applied, but when `env` references the URL of a static website the deploy creates, its secret manager, static website, AI gateway, IdP, and auth resources may already have been applied.",
   },
   DEPLOY_DUPLICATE_RESOURCE_NAME: {
     description:
@@ -266,6 +270,10 @@ export const cliErrorCodes = {
   DEPLOY_ONLY_CLI_IMPORT: {
     description:
       "code that runs on the Platform, such as a resolver or an auth hook, uses `@tailor-platform/sdk/cli`, which works only where the CLI runs. Commands that bundle functions report it, such as `tailor deploy` and `tailor function run`. `error.context.files` lists the files that import it.",
+  },
+  DEPLOY_OPTIONS_CONFLICT: {
+    description:
+      "`deploy()` from `@tailor-platform/sdk/cli` was given the deprecated `yes: true` together with `confirm`.",
   },
   DEPLOY_OTHER_CONFIG_RESOURCES: {
     description:
@@ -291,7 +299,7 @@ export const cliErrorCodes = {
   },
   DEPLOY_RESULT_LOAD_FAILED: {
     description:
-      "under `--json`, `tailor deploy` applied the resources but could not load the deployed application information for its result.",
+      "`tailor deploy` with `--json`, or `deploy()` from `@tailor-platform/sdk/cli`, applied the resources but could not load the deployed application information for its result. `error.context.workspaceId` names the workspace the resources were applied to.",
   },
   DEPLOY_VALIDATION_FAILED: {
     description:
@@ -304,7 +312,7 @@ export const cliErrorCodes = {
   },
   DIRECTORY_NOT_FOUND: {
     description:
-      "the directory to publish to a static website does not exist or is not a directory: the `--dir` of `tailor staticwebsite deploy`, or the directory a plugin's `onDeployed` hook passes to `publish`.",
+      "the directory to publish to a static website does not exist or is not a directory: the `--dir` of `tailor staticwebsite deploy` or the `distDir` of `deployStaticWebsite()`, or the directory a plugin's `onDeployed` hook passes to `publish`.",
   },
   EDITOR_FAILED: {
     description:
@@ -665,7 +673,7 @@ export const cliErrorCodes = {
   },
   MIGRATION_CHECKPOINT_UNKNOWN: {
     description:
-      "the workspace's checkpoint is not in the local migration history: it is past the latest local migration, or it belongs to another migration history. `tailor deploy` checks this while planning, so `--dry-run` reports it too.",
+      "the workspace's checkpoint is not in the local migration history: it is past the latest local migration, or it belongs to another migration history. `tailor deploy` checks this while planning, so `--dry-run` reports it too. `error.context.namespaces` lists each namespace with its `remoteCheckpoint`, `localLatestMigration`, and `historyIdMismatch`, which is `true` when the checkpoint belongs to another migration history, and `replacedLatestMigration` when it fell behind before `tailor tailordb migration rebaseline` ran.",
     beta: true,
   },
   MIGRATION_CHECKPOINT_UNVERIFIED: {
@@ -684,7 +692,7 @@ export const cliErrorCodes = {
   },
   MIGRATION_DROP_FLAG_INVALID: {
     description:
-      "a `--drop` value of `tailor tailordb migration generate` is not in the form `Table`, `Table.field`, or `Table.field.member`.",
+      "a `--drop` value of `tailor tailordb migration generate` is not in the form `Table`, `Table.field`, or `Table.field.member`. `migrateGenerate()` takes `drops` as objects and reports a malformed one as `OPTIONS_INVALID`.",
     beta: true,
   },
   MIGRATION_EXECUTION_ACTIVE: {
@@ -694,12 +702,12 @@ export const cliErrorCodes = {
   },
   MIGRATION_EXPAND_CONTRACT_FLAG_INVALID: {
     description:
-      "an `--expand-contract` value of `tailor tailordb migration generate` is not in the form `Table.field`.",
+      "an `--expand-contract` value of `tailor tailordb migration generate` is not in the form `Table.field`. `migrateGenerate()` takes `expandContracts` as objects and reports a malformed one as `OPTIONS_INVALID`.",
     beta: true,
   },
   MIGRATION_EXPAND_CONTRACT_INELIGIBLE: {
     description:
-      "an `--expand-contract` value of `tailor tailordb migration generate` names a field whose change cannot be carried through a temporary field, for example because another schema feature references the field. The message gives the reason for each value.",
+      "an `--expand-contract` value of `tailor tailordb migration generate`, or an `expandContracts` entry of `migrateGenerate()`, names a field whose change cannot be carried through a temporary field, for example because another schema feature references the field. The message gives the reason for each, naming the field as `Table.field`.",
     beta: true,
   },
   MIGRATION_EXPAND_CONTRACT_NAME_UNAVAILABLE: {
@@ -709,7 +717,7 @@ export const cliErrorCodes = {
   },
   MIGRATION_EXPAND_CONTRACT_UNMATCHED: {
     description:
-      "an `--expand-contract` value of `tailor tailordb migration generate` names no field whose type or array-ness changed.",
+      "an `--expand-contract` value of `tailor tailordb migration generate`, or an `expandContracts` entry of `migrateGenerate()`, names no field whose type or array-ness changed. The message names each as `Table.field`.",
     beta: true,
   },
   MIGRATION_FAILED: {
@@ -738,17 +746,22 @@ export const cliErrorCodes = {
   },
   MIGRATION_FLAG_UNMATCHED: {
     description:
-      "a `--rename` or `--drop` value of `tailor tailordb migration generate` matches no change in any namespace: the field, table, or nested member it names was not removed, or, for a rename, the new one was not added.",
+      "a `--rename` or `--drop` value of `tailor tailordb migration generate`, or a `renames` or `drops` entry of `migrateGenerate()`, matches no change in any namespace: the field, table, or nested member it names was not removed, or, for a rename, the new one was not added. The message names each in the notation of `--rename` and `--drop`.",
     beta: true,
   },
   MIGRATION_GENERATE_CANCELLED: {
     description:
-      "the `--init` confirmation of `tailor tailordb migration generate` was declined, so no migration files were deleted.",
+      "the `--init` confirmation of `tailor tailordb migration generate`, or the `init` confirmation `migrateGenerate()` asks through `confirm`, was declined, so no migration files were deleted.",
+    beta: true,
+  },
+  MIGRATION_GENERATE_CONFIRMATION_REQUIRED: {
+    description:
+      "`migrateGenerate()` was called without `confirm` when it needed a confirmation: `init` deleting existing migration directories, or the breaking changes of a namespace. Nothing was written; `error.context.confirmations` lists the confirmations it needed.",
     beta: true,
   },
   MIGRATION_GENERATE_OPTIONS_CONFLICT: {
     description:
-      "the options of `tailor tailordb migration generate` conflict: `--rename`, `--drop`, or `--expand-contract` with `--init` or `--data-only`, `--init` with `--data-only`, `--namespace` without `--data-only` or `--init`, or `--init --namespace` for a namespace whose migrations directory contains that of another namespace.",
+      "the options of `tailor tailordb migration generate` or `migrateGenerate()` conflict: `--rename`, `--drop`, or `--expand-contract` (`renames`, `drops`, or `expandContracts`) with `--init` or `--data-only` (`init` or `dataOnly`), `--init` with `--data-only`, `--namespace` (`namespace`) without `--data-only` or `--init`, or `--init --namespace` for a namespace whose migrations directory contains that of another namespace.",
     beta: true,
   },
   MIGRATION_HISTORY_INVALID: {
@@ -797,7 +810,7 @@ export const cliErrorCodes = {
   },
   MIGRATION_NAMESPACE_REQUIRED: {
     description:
-      "the config has more than one TailorDB namespace with migrations configured, and a command that works on one namespace was not given `--namespace`: `tailor tailordb migration script`, `sync`, `resolve`, `rebaseline`, or `generate --data-only`.",
+      "the config has more than one TailorDB namespace with migrations configured, and a command that works on one namespace was not given `--namespace`: `tailor tailordb migration script`, `sync`, `resolve`, `rebaseline`, or `generate --data-only` (or `migrateGenerate()` with `dataOnly` and no `namespace`). `error.context.namespaces` lists the namespaces.",
     beta: true,
   },
   MIGRATION_NOT_FOUND: {
@@ -827,7 +840,7 @@ export const cliErrorCodes = {
   },
   MIGRATION_PARTIALLY_APPLIED: {
     description:
-      "a migration stopped partway and stays in progress, so `tailor deploy` did not roll its schema back: a migration whose `migrate.ts` exports `steps` failed after some of its steps may have been applied, could not be confirmed to have started, or found an earlier run of itself still running, or the deploy could not clear the in-progress record of a failed migration. `error.context.namespace` and `error.context.migrationNumber` name the migration, unless the error carries `error.context.restoration`.",
+      "a migration stopped partway and stays in progress, so `tailor deploy` did not roll its schema back: a migration whose `migrate.ts` exports `steps` failed after some of its steps may have been applied, could not be confirmed to have started, or found an earlier run of itself still running; the deploy lost track of such a migration's run while it waited, as when `deploy()`'s `signal` aborts; `deploy()`'s `signal` aborted before the deploy started or resumed the run of such a migration that an earlier deploy left in progress; or the deploy could not clear the in-progress record of a failed migration. `error.context.namespace` and `error.context.migrationNumber` name the migration, unless the error carries `error.context.restoration`.",
     beta: true,
   },
   MIGRATION_PGLITE_SCHEMA_UNSUPPORTED: {
@@ -837,27 +850,27 @@ export const cliErrorCodes = {
   },
   MIGRATION_REMOTE_DRIFT: {
     description:
-      "the workspace's tables differ from the schema that the namespace's migration checkpoint, or the migration it records as in progress, gives them. `tailor deploy` checks this while planning, so `--dry-run` reports it too.",
+      "the workspace's tables differ from the schema that the namespace's migration checkpoint, or the migration it records as in progress, gives them. `tailor deploy` checks this while planning, so `--dry-run` reports it too. `error.context.namespaces` lists each namespace that differs with its `remoteMigrationNumber` and `drifts`, as `tailor tailordb migration validate --json` prints them, and `checkpointUnset: true` when the namespace has tables but no checkpoint.",
     beta: true,
   },
   MIGRATION_RENAME_DROP_CONFLICT: {
     description:
-      "a `--rename` and a `--drop` of `tailor tailordb migration generate` name the same field, table, or nested member.",
+      "a `--rename` and a `--drop` of `tailor tailordb migration generate`, or a `renames` and a `drops` entry of `migrateGenerate()`, name the same field, table, or nested member.",
     beta: true,
   },
   MIGRATION_RENAME_FLAG_INVALID: {
     description:
-      "a `--rename` value of `tailor tailordb migration generate` is not in the form `OldTable:NewTable`, `Table.oldField:newField`, or `Table.field.oldMember:newMember`, or its old and new names are the same.",
+      "a `--rename` value of `tailor tailordb migration generate` is not in the form `OldTable:NewTable`, `Table.oldField:newField`, or `Table.field.oldMember:newMember`, or its old and new names are the same. `migrateGenerate()` takes `renames` as objects: one in none of their shapes, or with an empty name or path, gets `OPTIONS_INVALID`, and one whose old and new names are the same matches no change (`MIGRATION_FLAG_UNMATCHED`).",
     beta: true,
   },
   MIGRATION_RENAME_INVALID: {
     description:
-      "a rename that `tailor tailordb migration generate` would record, from `--rename` or a confirmation at its prompt, is not valid: a field, table, or nested member appears in more than one rename, the old name is not removed or the new name not added between the previous and the current schema, or the two are not rename-compatible.",
+      "a rename that `tailor tailordb migration generate` or `migrateGenerate()` would record, from `--rename` (`renames`) or a confirmation at the command's prompt, is not valid: a field, table, or nested member appears in more than one rename, the old name is not removed or the new name not added between the previous and the current schema, or the two are not rename-compatible.",
     beta: true,
   },
   MIGRATION_RENAME_UNRESOLVED: {
     description:
-      "`tailor tailordb migration generate` could not prompt (with `--yes` or without a terminal) and found a removed field, table, or nested member that may have been renamed to an added one, which no `--rename` or `--drop` settles.",
+      "`tailor tailordb migration generate` could not prompt (with `--yes` or without a terminal), or `migrateGenerate()` ran, and found a removed field, table, or nested member that may have been renamed to an added one, which no `--rename` or `--drop` (a `renames` or `drops` entry) settles. `error.context.candidates` lists them, naming each removed item as `Table.field`, `Table`, or `Table.field.member`.",
     beta: true,
   },
   MIGRATION_RESOLVE_CANCELLED: {
@@ -936,12 +949,12 @@ export const cliErrorCodes = {
   },
   MIGRATION_SCHEMA_CHANGES_PENDING: {
     description:
-      "`tailor tailordb migration generate --data-only` found that the namespace's local table definitions have changes that no migration file records.",
+      "`tailor tailordb migration generate --data-only`, or `migrateGenerate()` with `dataOnly`, found that the namespace's local table definitions have changes that no migration file records.",
     beta: true,
   },
   MIGRATION_SCHEMA_CHECK_FAILED: {
     description:
-      "the local table definitions have changes that no migration file records. `tailor deploy` checks this while planning, so `--dry-run` reports it too.",
+      "the local table definitions have changes that no migration file records. `tailor deploy` checks this while planning, so `--dry-run` reports it too. `error.context.namespaces` lists each namespace with the changes as `diff`, as `tailor tailordb migration validate --json` prints them, or with `snapshotMissing: true` when it has no migration files yet.",
     beta: true,
   },
   MIGRATION_SCRIPT_BUNDLE_FAILED: {
@@ -1006,7 +1019,7 @@ export const cliErrorCodes = {
   },
   MIGRATION_SKIP_STEPS_INVALID: {
     description:
-      "a `--migration-skip-steps` entry of `tailor deploy` or `tailor tailordb migration validate` names a namespace that the config does not define or that has no partially applied multi-step migration, or a step that is not in the migration, that has no earlier run, or that did not succeed in the earlier run. `error.context.namespace` names the namespace.",
+      "a `--migration-skip-steps` entry of `tailor deploy` or `tailor tailordb migration validate` names a namespace that the config does not define or that has no partially applied multi-step migration, or a step that is not in the migration, whose migration's earlier run is no longer available, or that did not succeed in the earlier run. `error.context.namespace` names the namespace.",
     beta: true,
   },
   MIGRATION_SKIP_STEPS_UNVERIFIED: {
@@ -1129,7 +1142,7 @@ export const cliErrorCodes = {
   },
   MIGRATION_UNSUPPORTED_SCHEMA_CHANGE: {
     description:
-      "`tailor tailordb migration generate` found a field change that a migration cannot apply and that `--expand-contract` does not cover, such as a change between a single value and an array, or a type change that cannot be made in place. The message lists each table, field, and reason.",
+      "`tailor tailordb migration generate` or `migrateGenerate()` found a field change that a migration cannot apply and that `--expand-contract` (`expandContracts`) does not cover, such as a change between a single value and an array, or a type change that cannot be made in place. The message lists each table, field, and reason; `error.context` carries them with the fields `--expand-contract` can convert.",
     beta: true,
   },
   MIGRATION_VALIDATE_OPTIONS_CONFLICT: {
@@ -1282,7 +1295,7 @@ export const cliErrorCodes = {
   },
   PROFILE_OPTIONS_INVALID: {
     description:
-      "the options of `tailor profile create` or `tailor profile update` are invalid: `--machine-user-override deny` would leave the profile without a machine user, or, for `create`, `--permission` is not `write` or `read`, or a platform or console URL is not a URL.",
+      'the options of `tailor profile create`, `createProfile()`, or `tailor profile update` are invalid: `--machine-user-override deny` (`machineUserOverride: "deny"`) would leave the profile without a machine user, or, for `create`, `--permission` (`permission`) is not `write` or `read`, or a platform or console URL is not a URL.',
   },
   PROFILE_READONLY: {
     description:
@@ -1499,7 +1512,7 @@ export const cliErrorCodes = {
   },
   SCRIPT_WORKFLOW_EXECUTION_ACTIVE: {
     description:
-      "a temporary workflow that `tailor seed apply` runs its seed data through still has a running execution from an earlier run, such as one that was interrupted. `error.context.workflowName` and `error.context.executionId` name it.",
+      "a temporary workflow that `tailor seed apply` or `withScriptWorkflow()` runs a script through, or that `assertNoActiveScriptWorkflow()` checks (both from `@tailor-platform/sdk/cli`), still has a running execution from an earlier run, such as one that was interrupted or stopped through `signal`, or whose execution could not be followed to its end. `error.context.workflowName` and `error.context.executionId` name it.",
   },
   SECRET_CREATION_CANCELLED: {
     description:
@@ -1606,6 +1619,10 @@ export const cliErrorCodes = {
     description:
       "a `.ts` or `.mts` file that the CLI loads cannot be parsed: the config, a TailorDB type, resolver, executor, workflow, or HTTP adapter file, the file passed to `tailor function run`, or a file one of them imports. `error.context.file` names the file, and `error.context.line` the line when known.",
   },
+  TAILORDB_ENUM_VALUE_IN_USE: {
+    description:
+      "the Platform refused a table update that removes enum values from a field because some records still hold them (`tailor deploy`, `tailor tailordb migration sync`, `tailor tailordb migration resolve`, `tailor tailordb migration test`). The error message names each field and the values the update removes. A `tailor deploy` that makes the update while applying a migration can report the failure as `MIGRATION_ROLLED_BACK` or `MIGRATION_PARTIALLY_APPLIED` instead.",
+  },
   TAILORDB_HOOK_UNRESOLVED_REFERENCE: {
     description:
       "a hook or validator of a TailorDB table uses a variable that cannot be resolved from the imports and top-level declarations of the file that defines the table, such as a local variable of an enclosing function. `error.context` names the `tableName`, the `kind` of hook or validator, and the variable `names`.",
@@ -1660,7 +1677,7 @@ export const cliErrorCodes = {
   },
   TAILORDB_REQUIRED_FIELD_HAS_NULL_VALUES: {
     description:
-      "the Platform refused a table update that makes a field required because some records have no value for it (`tailor deploy`, `tailor tailordb migration sync`, `tailor tailordb migration resolve`). A `tailor deploy` that makes the update while applying a migration can report the failure as `MIGRATION_ROLLED_BACK` or `MIGRATION_PARTIALLY_APPLIED` instead.",
+      "the Platform refused a table update that makes a field required because some records have no value for it (`tailor deploy`, `tailor tailordb migration sync`, `tailor tailordb migration resolve`, `tailor tailordb migration test`). A `tailor deploy` that makes the update while applying a migration can report the failure as `MIGRATION_ROLLED_BACK` or `MIGRATION_PARTIALLY_APPLIED` instead.",
   },
   TAILORDB_TABLE_NAMESPACE_AMBIGUOUS: {
     description:
@@ -1907,7 +1924,7 @@ export const cliErrorCodes = {
   },
   WORKSPACE_CONTEXT_CONFLICT: {
     description:
-      "the config files that `tailor deploy` deploys together have saved workspace selections that name different workspaces, no workspace was given explicitly, and the run cannot prompt. `error.context.savedWorkspaceIds` lists the saved workspaces.",
+      "the config files that `tailor deploy` deploys together have saved workspace selections that name different workspaces, no workspace was given explicitly, and the run cannot prompt (`deploy()` never does). `error.context.savedWorkspaceIds` lists the saved workspaces.",
   },
   WORKSPACE_CONTEXT_SAVE_FAILED: {
     description:
@@ -1915,7 +1932,7 @@ export const cliErrorCodes = {
   },
   WORKSPACE_CONTEXT_STALE: {
     description:
-      "`tailor deploy` found a saved workspace selection for the config, but that workspace is not among the workspaces the account can access, for example because it was deleted, and the run cannot prompt for another. `error.context.savedWorkspaceIds` lists the saved selection and `error.context.workspaces` the accessible workspaces.",
+      "`tailor deploy` found a saved workspace selection for the config, but that workspace is not among the workspaces the account can access, for example because it was deleted, and the run cannot prompt for another (`deploy()` never does). `error.context.savedWorkspaceIds` lists the saved selection and `error.context.workspaces` the accessible workspaces.",
   },
   WORKSPACE_CREATE_CONFLICT: {
     description:
@@ -1923,7 +1940,7 @@ export const cliErrorCodes = {
   },
   WORKSPACE_CREATE_FLAG_REQUIRED: {
     description:
-      "`tailor deploy` was given `--workspace-name` or `--workspace-region` without `--create-workspace`. `error.context.options` lists the options given.",
+      "`tailor deploy` was given `--workspace-name` or `--workspace-region` without `--create-workspace`. `error.context.options` lists the options given, such as `workspaceName`.",
   },
   WORKSPACE_CREATE_OPTIONS_INVALID: {
     description:
@@ -1931,7 +1948,7 @@ export const cliErrorCodes = {
   },
   WORKSPACE_CREATE_OPTIONS_REQUIRED: {
     description:
-      "`tailor deploy --create-workspace` has to create a workspace in a run that cannot prompt, but `--workspace-name` or `--workspace-region` is missing. `error.context.missingOptions` lists the missing options.",
+      "`tailor deploy --create-workspace` has to create a workspace in a run that cannot prompt (`deploy()` never does), but `--workspace-name` or `--workspace-region` is missing. `error.context.missingOptions` lists the missing options, such as `workspaceRegion`.",
   },
   WORKSPACE_CREATION_CANCELLED: {
     description:
@@ -1963,7 +1980,7 @@ export const cliErrorCodes = {
   },
   WORKSPACE_NOT_FOUND: {
     description:
-      "the workspace with the given ID was not found: the Platform reports no such workspace (`tailor workspace get`, `tailor workspace delete`, `tailor deploy`), or it is not among the workspaces the user can access (`tailor profile create`, `tailor profile update`). `tailor deploy` also reports it when it is given no workspace, the project has no saved selection, the account has no workspace, and a run that cannot prompt has neither `--create-workspace` nor `--dry-run`.",
+      "the workspace with the given ID was not found: the Platform reports no such workspace (`tailor workspace get`, `tailor workspace delete`, `tailor deploy`), or it is not among the workspaces the user can access (`tailor profile create`, `tailor profile update`). `tailor deploy` also reports it when it is given no workspace, the project has no saved selection, the account has no workspace, and a run that cannot prompt (`deploy()` never does) has neither `--create-workspace` nor `--dry-run`.",
   },
   WORKSPACE_ORGANIZATION_MISSING: {
     description:
@@ -1983,7 +2000,7 @@ export const cliErrorCodes = {
   },
   WORKSPACE_SELECTION_REQUIRED: {
     description:
-      "`tailor deploy` was given no workspace and found no saved selection it could use, and the account has workspaces to choose from, but the run cannot prompt. `error.context.workspaces` lists the accessible workspaces.",
+      "`tailor deploy` or `deploy()` was given no workspace and found no saved selection it could use, and the account has workspaces to choose from, but the run cannot prompt (`deploy()` never does). `error.context.workspaces` lists the accessible workspaces.",
   },
   WORKSPACE_TTL_WRITE_FAILED: {
     description:

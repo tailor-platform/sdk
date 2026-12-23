@@ -240,7 +240,12 @@ tailor executor jobs daily-workflow "$job_id" \
 
 **Programmatic API**
 
-Import your executor definition and pass it to the typed API:
+Import your executor definition and pass it to the typed API. `watchExecutorJob`
+prints no progress: pass `onProgress` to follow the watch, which receives
+`ExecutorJobWatchProgressEvent` objects discriminated by `type`, and `signal` to
+stop watching: the call then rejects with the signal's `reason`, and the job and
+its downstream execution keep running. `result.warnings` lists the downstream executions and logs it could not
+read, as `downstreamExecutionNotTracked` and `workflowLogsNotFetched` warnings.
 
 ```ts
 import { triggerExecutor, watchExecutorJob } from "@tailor-platform/sdk/cli";
@@ -279,7 +284,7 @@ The executor receives the `--data` JSON as `body` and the `--header` values as `
 
 When using `--wait`, the CLI tracks not only the executor job but also any downstream executions:
 
-- **Workflow targets**: Waits for the workflow execution to complete (SUCCESS, FAILED, or PENDING_RESUME). Shows real-time status changes and currently running job names during execution (same output as `workflow start --wait`).
+- **Workflow targets**: Waits until the workflow execution succeeds, fails, is canceled, or one of its jobs reaches a wait point (WAITING). A job can reach one while the workflow status is another one, such as RUNNING while other parallel jobs still run. Shows real-time status changes and currently running job names during execution (same output as `workflow start --wait`).
 - **Function targets**: Waits for the function execution to complete
 - **Webhook/GraphQL targets**: Only waits for the executor job itself
 

@@ -1,8 +1,10 @@
+import * as vm from "node:vm";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { ExecutorExecutorSchema } from "@tailor-platform/tailor-proto/executor_resource_pb";
 import { describe, test, expect, vi } from "vitest";
 import { getErrorDiagnostics } from "#/cli/errors/error-diagnostics";
+import { collectWarnings } from "#/cli/errors/warnings";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { logger, symbols } from "#/cli/ui/logger";
 import { deployApplicationOf } from "./deploy-application";
@@ -329,10 +331,11 @@ describe("planExecutor", () => {
     });
 
     test.each([
-      ["false", false, "false"],
-      ["zero", 0, "0"],
-      ["empty string", "", '""'],
-    ])("preserves %s workflow args", async (_description, args, expectedExpression) => {
+      ["false", false],
+      ["zero", 0],
+      ["empty string", ""],
+      ["object", { reportType: "summary" }],
+    ])("preserves %s workflow args", async (_description, args) => {
       const executor = createMockExecutor("workflow-executor");
       executor.operation = {
         kind: "workflow",
@@ -348,7 +351,7 @@ describe("planExecutor", () => {
         throw new Error("Expected workflow target config");
       }
 
-      expect(targetConfig.value.variables?.expr).toBe(expectedExpression);
+      expect(vm.runInNewContext(targetConfig.value.variables?.expr ?? "")).toEqual(args);
     });
 
     test.each([
@@ -1301,15 +1304,17 @@ describe("planExecutor", () => {
         resolverNames: { myResolver: "my-pipeline" },
       });
 
-      const result = await planExecutor({
-        client,
-        workspaceId,
-        application,
-        applications: [deployApplicationOf(application)],
-        owner: applicationOwner(application),
-        forRemoval: false,
-        config: mockConfig,
-      });
+      const { value: result, warnings } = await collectWarnings(() =>
+        planExecutor({
+          client,
+          workspaceId,
+          application,
+          applications: [deployApplicationOf(application)],
+          owner: applicationOwner(application),
+          forRemoval: false,
+          config: mockConfig,
+        }),
+      );
 
       const typedConfig = getEventConfig(result);
       expect(typedConfig.case).toBe("pipeline");
@@ -1317,6 +1322,7 @@ describe("planExecutor", () => {
       expect(typedConfig.value.namespaceName).toBe("my-pipeline");
       expect(typedConfig.value.resolverName).toBe("myResolver");
       expect(typedConfig.value.condition).toBeUndefined();
+      expect(warnings).toEqual([]);
     });
 
     test("resolverExecuted resolves same-run peer resolver namespaces", async () => {
@@ -1665,12 +1671,28 @@ describe("planExecutor", () => {
           resolverNamespaces: sharedResolvers,
         });
 
-        const result = await planExecutor(buildPlanContext(application));
+        const { value: result, warnings } = await collectWarnings(() =>
+          planExecutor(buildPlanContext(application)),
+        );
 
         expect(getEventConfig(result).value.namespaceName).toBe("shop-api");
         expect(warn).toHaveBeenCalledWith(
           'Executor "on-lead-created" triggers on Resolver "createLead", which several namespaces define: shop-api, crm-api. It subscribes to the one in "shop-api"; name another with the trigger\'s `namespace` option.',
         );
+        expect(warnings).toEqual([
+          {
+            type: "executorTriggerNamespaceAmbiguous",
+            message:
+              'Executor "on-lead-created" triggers on Resolver "createLead", which several namespaces define: shop-api, crm-api. It subscribes to the one in "shop-api"; name another with the trigger\'s `namespace` option.',
+            context: {
+              executor: "on-lead-created",
+              resourceType: "pipeline.resolver",
+              resource: "createLead",
+              namespaces: ["shop-api", "crm-api"],
+              namespace: "shop-api",
+            },
+          },
+        ]);
       });
     });
 

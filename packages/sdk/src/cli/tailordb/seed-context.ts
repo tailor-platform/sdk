@@ -28,6 +28,7 @@ import { namesSharedAcrossNamespaces } from "#/utils/tailordb-type-names";
 import { loadConfigFileNamespaces } from "./tailordb-namespaces";
 import type { LoadedConfig } from "#/cli/config/config-loader";
 import type { FlatIssue } from "#/cli/errors/zod-issues";
+import type { GenerateUserTypesResult } from "#/cli/generate/type-generator";
 import type { AuthInvokerObject } from "#/types/auth.generated";
 
 export type { SeedNamespaceConfig };
@@ -81,6 +82,8 @@ export interface SeedContext {
    * among the config's Auth services. Always set by {@link loadSeedContext}.
    */
   resolveMachineUser?: (machineUser: string) => AuthInvokerObject;
+  /** What generating the user type definitions of a `defineConfig()` config while loading did. */
+  typeDefinitions?: GenerateUserTypesResult | undefined;
 }
 
 /**
@@ -105,7 +108,7 @@ export interface LoadSeedContextOptions {
  * @returns The seed context computed from the local config.
  */
 export async function loadSeedContext(options: LoadSeedContextOptions = {}): Promise<SeedContext> {
-  const { loaded, services, namespaces } = await loadConfigFileNamespaces({
+  const { loaded, services, namespaces, typeDefinitions } = await loadConfigFileNamespaces({
     configPath: options.configPath,
   });
   const config = configOf(loaded);
@@ -189,6 +192,7 @@ export async function loadSeedContext(options: LoadSeedContextOptions = {}): Pro
     idpUser,
     appName: loaded.kind === "config" ? loaded.config.name : undefined,
     resolveMachineUser: (value) => resolveMachineUser({ value, auths }),
+    typeDefinitions,
   };
 }
 

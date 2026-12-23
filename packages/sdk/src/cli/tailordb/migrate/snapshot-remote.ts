@@ -25,6 +25,7 @@ import { assertDefined } from "#/utils/assert";
 import { type DiffChange, SCHEMA_SNAPSHOT_VERSION } from "./diff-calculator";
 import { compareSnapshots } from "./snapshot-comparison";
 import { createSnapshotRecord, normalizeSchemaSnapshot } from "./snapshot-normalization";
+import { buildSnapshotTableScripts, sameTableScripts } from "./snapshot-script-compatibility";
 import {
   SNAPSHOT_FIELD_BOOLEAN_PROPS,
   type NormalizedSchemaSnapshot,
@@ -951,6 +952,13 @@ function remoteHasScripts(remoteType: ProtoTailorDBType): boolean {
  */
 export const MISSING_REMOTE_SCRIPT_HASH_SUFFIX = "has no script hash on remote";
 
+function printedAlike(remoteType: ProtoTailorDBType, snapshotType: TailorDBSnapshotType): boolean {
+  return sameTableScripts(buildSnapshotTableScripts(snapshotType), {
+    typeHook: remoteType.schema?.typeHook,
+    typeValidate: remoteType.schema?.typeValidate,
+  });
+}
+
 function compareScriptHashes(
   remoteTypes: ProtoTailorDBType[],
   snapshot: SchemaSnapshot,
@@ -970,7 +978,7 @@ function compareScriptHashes(
     if (localHash) {
       const remoteState = extractRemoteScriptHashState(remoteType);
       const remoteHash = remoteState.kind === "hash" ? remoteState.hash : undefined;
-      if (localHash !== remoteHash) {
+      if (localHash !== remoteHash && !printedAlike(remoteType, snapshotType)) {
         const details =
           remoteState.kind === "hash"
             ? `Table '${tableName}' scripts differ between remote and snapshot`

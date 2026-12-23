@@ -11,6 +11,7 @@ export class DocumentedClass {
    * @returns Greeting string
    */
   greet(): string {
+    this.internalHelper();
     return "hi";
   }
 

@@ -1,6 +1,6 @@
 import { CLIError } from "#/cli/errors/errors";
+import { reportWarning } from "#/cli/errors/warnings";
 import { isNotFoundError, type OperatorClient } from "#/cli/platform/client";
-import { logger } from "#/cli/ui/logger";
 import type { Order } from "#/cli/args/args";
 import type { LoadedConfigFile } from "#/cli/config/config-loader";
 import type { Application } from "@tailor-platform/tailor-proto/application_resource_pb";
@@ -9,6 +9,8 @@ interface LoadAuthApplicationParams {
   client: OperatorClient;
   workspaceId: string;
   name: string;
+  /** Stops the request. */
+  signal?: AbortSignal | undefined;
 }
 
 /**
@@ -17,8 +19,11 @@ interface LoadAuthApplicationParams {
  * @returns The application
  */
 export async function loadAuthApplication(params: LoadAuthApplicationParams): Promise<Application> {
-  const { client, workspaceId, name } = params;
-  const { application } = await client.getApplication({ workspaceId, applicationName: name });
+  const { client, workspaceId, name, signal } = params;
+  const request = { workspaceId, applicationName: name };
+  const { application } = await (signal
+    ? client.getApplication(request, { signal })
+    : client.getApplication(request));
   if (!application?.authNamespace) {
     throw CLIError({
       code: "AUTH_CONFIG_REQUIRED",
@@ -89,9 +94,11 @@ export async function listAcrossAuthNamespaces<T>(
         return await fetch(authNamespace, limit);
       } catch (error) {
         if (!isNotFoundError(error)) throw error;
-        logger.warn(
-          `Skipped the ${itemLabel} of Auth service "${authNamespace}", which is not deployed yet.`,
-        );
+        reportWarning({
+          type: "authServiceNotDeployed",
+          message: `Skipped the ${itemLabel} of Auth service "${authNamespace}", which is not deployed yet.`,
+          context: { namespace: authNamespace },
+        });
         return [];
       }
     }),

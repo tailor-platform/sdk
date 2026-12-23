@@ -1,18 +1,18 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { runCommand } from "@politty/zod";
 import { describe, expect, test, vi } from "vitest";
+import { SKIP_CONFIRMATION_SUGGESTION } from "#/cli/args/args";
 import { loadConfigFile, type LoadedConfig } from "#/cli/config/config-loader";
 import { CLIError } from "#/cli/errors/errors";
-import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
+import { reportWarning } from "#/cli/errors/warnings";
 import { captureStdout } from "#/cli/test-helpers/capture-output";
+import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
+import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { prompt } from "#/cli/ui/prompt";
-import { rotateMachineUserSecret, rotateSecretCommand } from "./rotate-secret";
-
-vi.mock("#/cli/platform/operator-context", () => ({
-  loadOperatorWorkspaceContext: vi.fn(),
-}));
+import { rotateMachineUserSecretWith, rotateSecretCommand } from "./rotate-secret";
 
 vi.mock("#/cli/config/config-loader", () => ({
   loadConfigFile: vi.fn(),
@@ -22,9 +22,7 @@ vi.mock("#/cli/ui/prompt", () => ({
   prompt: { text: vi.fn() },
 }));
 
-vi.mock("#/cli/args/readonly-guard", () => ({
-  assertWritable: vi.fn(),
-}));
+let deps: FakeCliDeps;
 
 function mockContextClient() {
   const client = mockOperatorClient({
@@ -32,7 +30,8 @@ function mockContextClient() {
       machineUser: { name: "bot", clientId: "client-id", clientSecret: "new-secret" },
     },
   });
-  vi.mocked(loadOperatorWorkspaceContext).mockResolvedValue({ client, workspaceId: "workspace-1" });
+  platformLoginForTest({ workspaceId: testWorkspaceId });
+  deps = fakeCliDeps({ client });
   return client;
 }
 
@@ -42,12 +41,12 @@ describe("machineuser rotate-secret command", () => {
     using _json = jsonMode();
     using stdout = captureStdout();
 
-    const result = await runCommand(rotateSecretCommand, ["my-auth/bot", "--yes"]);
+    const result = await runCommand(rotateSecretCommand, ["my-auth/bot", "--yes"], { deps });
 
     expect(result.success).toBe(true);
     expect(loadConfigFile).not.toHaveBeenCalled();
     expect(client.rotateAuthMachineUserClientSecret).toHaveBeenCalledWith({
-      workspaceId: "workspace-1",
+      workspaceId: testWorkspaceId,
       authNamespace: "my-auth",
       name: "bot",
     });
@@ -67,7 +66,7 @@ describe("machineuser rotate-secret command", () => {
       plugins: [],
     });
 
-    const result = await runCommand(rotateSecretCommand, ["bot", "--yes"]);
+    const result = await runCommand(rotateSecretCommand, ["bot", "--yes"], { deps });
 
     expect(result.success).toBe(true);
     expect(client.rotateAuthMachineUserClientSecret).toHaveBeenCalledWith(
@@ -81,7 +80,7 @@ describe("machineuser rotate-secret command", () => {
       CLIError({ code: "CONFIG_NOT_FOUND", message: "Configuration file not found" }),
     );
 
-    const result = await runCommand(rotateSecretCommand, ["bot", "--yes"]);
+    const result = await runCommand(rotateSecretCommand, ["bot", "--yes"], { deps });
 
     expect(result.success).toBe(false);
     expect(result.error).toMatchObject({
@@ -91,15 +90,26 @@ describe("machineuser rotate-secret command", () => {
     expect(client.rotateAuthMachineUserClientSecret).not.toHaveBeenCalled();
   });
 
-  test("does not rotate when the entered name does not match", async () => {
+  test("rotates only when the entered name matches", async () => {
     const client = mockContextClient();
     vi.mocked(prompt.text).mockResolvedValue("other");
 
-    const result = await runCommand(rotateSecretCommand, ["my-auth/bot"]);
+    const result = await runCommand(rotateSecretCommand, ["my-auth/bot"], { deps });
 
+    expect(prompt.text).toHaveBeenCalledWith({
+      message: 'Enter the machine user name to confirm the secret rotation ("my-auth/bot"):',
+      suggestion: SKIP_CONFIRMATION_SUGGESTION,
+    });
     expect(result.success).toBe(false);
     expect(result.error).toMatchObject({ code: "MACHINE_USER_SECRET_ROTATION_CANCELLED" });
     expect(client.rotateAuthMachineUserClientSecret).not.toHaveBeenCalled();
+
+    vi.mocked(prompt.text).mockResolvedValue("my-auth/bot");
+
+    const matched = await runCommand(rotateSecretCommand, ["my-auth/bot"], { deps });
+
+    expect(matched.success).toBe(true);
+    expect(client.rotateAuthMachineUserClientSecret).toHaveBeenCalledTimes(1);
   });
 
   test("warns that the old secret may be revoked when the rotation outcome is unknown", async () => {
@@ -108,7 +118,7 @@ describe("machineuser rotate-secret command", () => {
       new ConnectError("deadline exceeded", Code.DeadlineExceeded),
     );
 
-    const result = await runCommand(rotateSecretCommand, ["my-auth/bot", "--yes"]);
+    const result = await runCommand(rotateSecretCommand, ["my-auth/bot", "--yes"], { deps });
 
     expect(result.success).toBe(false);
     expect(result.error).toMatchObject({ code: "MACHINE_USER_SECRET_ROTATION_UNCERTAIN" });
@@ -120,7 +130,7 @@ describe("machineuser rotate-secret command", () => {
       new ConnectError("denied", Code.PermissionDenied),
     );
 
-    const result = await runCommand(rotateSecretCommand, ["my-auth/bot", "--yes"]);
+    const result = await runCommand(rotateSecretCommand, ["my-auth/bot", "--yes"], { deps });
 
     expect(result.success).toBe(false);
     expect(result.error).toBeInstanceOf(ConnectError);
@@ -132,7 +142,7 @@ describe("machineuser rotate-secret command", () => {
       new ConnectError("not found", Code.NotFound),
     );
 
-    const result = await runCommand(rotateSecretCommand, ["my-auth/bot", "--yes"]);
+    const result = await runCommand(rotateSecretCommand, ["my-auth/bot", "--yes"], { deps });
 
     expect(result.success).toBe(false);
     expect(result.error).toMatchObject({ code: "MACHINE_USER_NOT_FOUND" });
@@ -143,12 +153,37 @@ describe("rotateMachineUserSecret", () => {
   test("returns the rotated machine user without asking for confirmation", async () => {
     mockContextClient();
 
-    await expect(rotateMachineUserSecret({ name: "my-auth/bot" })).resolves.toEqual({
+    await expect(rotateMachineUserSecretWith(deps, { name: "my-auth/bot" })).resolves.toEqual({
       authNamespace: "my-auth",
       name: "bot",
       clientId: "client-id",
       clientSecret: "new-secret",
     });
     expect(prompt.text).not.toHaveBeenCalled();
+  });
+
+  test("returns the warnings it reported in the result and the JSON output", async () => {
+    const client = mockContextClient();
+    const warning = {
+      type: "envValueLooksLikeCredential",
+      message: "env.TOKEN looks like a randomly generated credential.",
+      context: { path: "env.TOKEN", configPath: "tailor.config.ts" },
+    } as const;
+    const rotateWarning = async () => {
+      reportWarning(warning);
+      return { machineUser: { name: "bot", clientId: "client-id", clientSecret: "new-secret" } };
+    };
+    client.rotateAuthMachineUserClientSecret
+      .mockImplementationOnce(rotateWarning)
+      .mockImplementationOnce(rotateWarning);
+    using _logger = silenceLogger("warn");
+    using _json = jsonMode();
+    using stdout = captureStdout();
+
+    const result = await rotateMachineUserSecretWith(deps, { name: "my-auth/bot" });
+    await runCommand(rotateSecretCommand, ["my-auth/bot", "--yes"], { deps });
+
+    expect(result.warnings).toEqual([warning]);
+    expect(JSON.parse(stdout.output)).toEqual(expect.objectContaining({ warnings: [warning] }));
   });
 });

@@ -44,6 +44,9 @@ The configure module's import boundaries enforced by oxlint:
 2. **Cannot import from `parser/`** (except `parser/**/types.ts`, type-only) — prevents Zod from leaking into user bundles
 3. **Cannot import from `plugin/`** (except `plugin/types.ts`, type-only) — prevents plugin system code from bundling into user output
 4. **Can only import allowlisted `utils/` modules** — pure helpers such as `brand` and `plugin-validation-error` are explicitly allowed by oxlint; other utils helpers may have dependencies that would inflate user bundle sizes
+5. **Can import only types from `zod`** — a runtime `zod` import would bundle Zod into user output
+
+Parser, plugin, and `src/vitest/` modules cannot import `cli/` either, and `src/types/` imports none of `configure/`, `parser/`, `plugin/`, and `cli/`.
 
 ## Design Decisions
 
@@ -77,9 +80,9 @@ configure/auth/index.ts
 
 **Solution:** Three kinds of type homes, none of which can reach Zod:
 
-1. **Generated types** — Zod schemas live in `parser/**/schema.ts`; their types are generated into `src/types/*.generated.ts` by zinfer (`pnpm generate`). `src/types/` contains only these and `helpers.ts` (generic utilities).
-2. **Pure type modules** — hand-written shared types live next to the code that owns them, in files named `types.ts` (or `*.types.ts` under `configure/`): e.g. `parser/service/tailordb/types.ts` (parsed structures), `configure/services/auth/types.ts` (config input types), `plugin/types.ts` (plugin authoring types), `runtime/types.ts` (runtime principal types). oxlint enforces that these files contain type-only imports, keep their layer's import boundaries, and reference neither `cli`, `zod`, nor `**/schema` — even type-only, so the user's tsc never loads Zod's type machinery either.
-3. **Cross-layer access** — otherwise-closed boundaries (configure → parser, cli → configure, plugin → configure) are open _only_ for pure type modules, _only_ type-only. Exceptions: built-in plugins (`plugin/builtin/**`) may import configure; `plugin/manager.ts` may import `configure/services/tailordb/index` (`db`, to build plugin-generated tables); and `cli/lib.ts` and `cli/workflow/start.ts` import types from the public entry `@tailor-platform/sdk`, so the `./cli` d.ts references them there instead of inlining them, and the generated `declare module "@tailor-platform/sdk"` narrows them.
+1. **Generated types** — Zod schemas live in `parser/**/schema.ts`, which exports schemas, never types; their types are generated into `src/types/*.generated.ts` by zinfer (`pnpm generate`). `src/types/` contains only these and `helpers.ts` (generic utilities).
+2. **Pure type modules** — hand-written shared types live next to the code that owns them, in `parser/**/types.ts`, `configure/**/types.ts`, `configure/**/*.types.ts`, `plugin/types.ts`, and `runtime/types.ts`: e.g. `parser/service/tailordb/types.ts` (parsed structures), `configure/services/auth/types.ts` (config input types), `plugin/types.ts` (plugin authoring types), `runtime/types.ts` (runtime principal types). oxlint enforces that these files contain type-only imports, keep their layer's import boundaries, and reference neither `cli`, `zod`, nor `**/schema` — even type-only, so the user's tsc never loads Zod's type machinery either.
+3. **Cross-layer access** — otherwise-closed boundaries (configure → parser and plugin, parser → configure, cli → configure, plugin → configure) are open _only_ for pure type modules, _only_ type-only. Exceptions: built-in plugins (`plugin/builtin/**`) may import configure; `plugin/manager.ts` may import `configure/services/tailordb/index` (`db`, to build plugin-generated tables); and `cli/lib.ts` and `cli/workflow/start.ts` import types from the public entry `@tailor-platform/sdk`, so the `./cli` d.ts references them there instead of inlining them, and the generated `declare module "@tailor-platform/sdk"` narrows them.
 
 Because a pure type module's import closure contains no runtime modules at all, even a bundler that resolves the full module graph finds nothing to include.
 
@@ -97,6 +100,8 @@ The CLI module cannot import from configure directly (except configure pure type
 2. Validation logic lives in one place (parser)
 3. CLI depends on validated/transformed types, not raw user input
 
+For TailorDB, `TailorDBService.loadTypes()` (`src/cli/services/tailordb/service.ts`) runs the parser's `parseTypes` (inflection, relationship building) on the tables it loads, and `processNamespacePlugins()` runs it again after namespace plugins add tables; read the parsed types from `types`.
+
 ### CLI Plugin Dispatch
 
 `main.ts` wires politty's `onUnknownSubcommand` to `dispatchPluginWithInstallHint` (`packages/sdk/src/cli/plugin/plugin.ts`); [CLI Plugins](../packages/sdk/docs/cli-reference.md#cli-plugins-beta) describes what users see.
@@ -106,7 +111,7 @@ The CLI module cannot import from configure directly (except configure pure type
 
 ### CLI Command Boundaries
 
-A top-level command's directory, `cli/commands/<name>/` (or its file, `cli/commands/<name>.ts`), holds the command's definition and the code only that command uses. Code that another command or a module outside `cli/commands/` uses lives in a feature directory, `cli/<name>/`, instead (or in a lower layer when a project or foundation module uses it; see [CLI Layers](#cli-layers)): `tailor remove` uses the deploy planners in `cli/deploy/`, not `cli/commands/deploy/`. The `private` entry of [`local/import-boundaries`](#import-boundaries) rejects an import of a command's module from outside that command. Two entry points are exempt: `cli/main.ts`, which builds the command tree, and `cli/lib.ts`, which re-exports command functions as the programmatic API (`@tailor-platform/sdk/cli`). So are tests (`*.test.ts`, `*.test-d.ts`), test helpers, and test fixtures.
+A top-level command's directory, `cli/commands/<name>/` (or its file, `cli/commands/<name>.ts`), holds the command's definition and the code only that command uses. Code that another command or a module outside `cli/commands/` uses lives in a feature directory, `cli/<name>/`, instead (or in a lower layer when a project or foundation module uses it; see [CLI Layers](#cli-layers)): `tailor remove` uses the deploy planners in `cli/deploy/`, not `cli/commands/deploy/`. The `private` entry of [`local/import-boundaries`](#import-boundaries) rejects an import of a command's module from outside that command. Two entry points are exempt: `cli/main.ts`, which builds the command tree, and `cli/lib.ts`, which re-exports command functions as the [programmatic API](programmatic-api.md) (`@tailor-platform/sdk/cli`). So are tests (`*.test.ts`, `*.test-d.ts`), test helpers, and test fixtures.
 
 Keeping the code other modules use out of `cli/commands/` lets a command change its options, output, and internal helpers without touching another command.
 
@@ -116,7 +121,7 @@ The directories under `src/cli/` form layers. A module may import its own layer 
 
 | Layer        | Under `src/cli/`                                                                                | Holds                                                                                                                                             |
 | ------------ | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Entry points | `main.ts`, `lib.ts`                                                                             | The command tree, and the programmatic API (`@tailor-platform/sdk/cli`)                                                                           |
+| Entry points | `main.ts`, `lib.ts`                                                                             | The command tree, and `@tailor-platform/sdk/cli`: the programmatic API and the CLI plugin toolkit                                                 |
 | Commands     | `commands/`                                                                                     | Command definitions and the code only one command uses ([CLI Command Boundaries](#cli-command-boundaries))                                        |
 | Features     | every directory no other layer lists (`deploy/`, `tailordb/`, `workflow/`, ...)                 | A feature's code that commands and other features use                                                                                             |
 | Project      | `bundler/`, `cache/`, `config/`, `services/`                                                    | Loading the user's project: `tailor.config.ts`, the services it defines, bundling, and the bundle cache                                           |
@@ -134,11 +139,11 @@ politty's plugin dispatch ([CLI Plugin Dispatch](#cli-plugin-dispatch)) skips an
 
 ## Package Exports
 
-| Entry point                     | Source module       | Used by                                                          |
-| ------------------------------- | ------------------- | ---------------------------------------------------------------- |
-| `@tailor-platform/sdk`          | `configure/`        | SDK users in `tailor.config.ts`, resolvers, executors, workflows |
-| `@tailor-platform/sdk/cli`      | `cli/lib.ts`        | Programmatic CLI access (e.g., `getDB()`)                        |
-| `@tailor-platform/sdk/test`     | `utils/test/`       | Test utilities (`createTailorDBHook`, etc.)                      |
-| `@tailor-platform/sdk/kysely`   | `kysely/`           | Kysely type re-exports                                           |
-| `@tailor-platform/sdk/plugin`   | `plugin/`           | Custom plugin development                                        |
-| `@tailor-platform/sdk/plugin/*` | `plugin/builtin/*/` | Built-in plugins (kysely-type, enum-constants, file-utils, seed) |
+| Entry point                     | Source module       | Used by                                                            |
+| ------------------------------- | ------------------- | ------------------------------------------------------------------ |
+| `@tailor-platform/sdk`          | `configure/`        | SDK users in `tailor.config.ts`, resolvers, executors, workflows   |
+| `@tailor-platform/sdk/cli`      | `cli/lib.ts`        | [Programmatic API](programmatic-api.md) and the CLI plugin toolkit |
+| `@tailor-platform/sdk/test`     | `utils/test/`       | Test utilities (`createTailorDBHook`, etc.)                        |
+| `@tailor-platform/sdk/kysely`   | `kysely/`           | Kysely type re-exports                                             |
+| `@tailor-platform/sdk/plugin`   | `plugin/`           | Custom plugin development                                          |
+| `@tailor-platform/sdk/plugin/*` | `plugin/builtin/*/` | Built-in plugins (kysely-type, enum-constants, file-utils, seed)   |

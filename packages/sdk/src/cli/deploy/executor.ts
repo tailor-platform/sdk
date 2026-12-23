@@ -15,10 +15,10 @@ import {
 } from "@tailor-platform/tailor-proto/executor_resource_pb";
 import { buildExecutorArgsExpr } from "#/cli/bundler/runtime-exprs";
 import { type CLIError, internalError, locatedCLIError } from "#/cli/errors/errors";
+import { reportWarning } from "#/cli/errors/warnings";
 import { type OperatorClient } from "#/cli/platform/client";
 import { type ApplicationEnv } from "#/cli/services/static-website-urls";
 import { tailorDBNamespacesDefining } from "#/cli/services/tailordb/service";
-import { logger } from "#/cli/ui/logger";
 import { stringifyFunction } from "#/parser/service/tailordb/index";
 import { assertDefined } from "#/utils/assert";
 import { omitUndefined } from "#/utils/omit-undefined";
@@ -55,6 +55,7 @@ import type {
   TailorDBTrigger,
 } from "#/types/executor.generated";
 import type { DeployApplication } from "./deploy-application";
+import type { ManagedResourceType } from "./managed-resource-type";
 
 type ExistingExecutors = WithLabel<
   Awaited<ReturnType<OperatorClient["listExecutorExecutors"]>>["executors"][number]
@@ -380,6 +381,7 @@ type NamespacedResource = {
   executor: DefinitionRef;
   /** Kind of the resource in error messages, such as `TailorDB table`. */
   label: string;
+  resourceType: ManagedResourceType;
   name: string;
 };
 
@@ -460,13 +462,21 @@ function resolveNamespace(params: ResolveNamespaceParams): string {
     whenSeveral,
     sameRunNamespaces,
   } = params;
-  const { executor, label, name } = resource;
+  const { executor, label, resourceType, name } = resource;
   const localNamespace = pickLocalNamespace(definingNamespaces, namedNamespace, whenSeveral);
   if (localNamespace !== undefined) {
     if (namedNamespace === undefined && definingNamespaces.length > 1) {
-      logger.warn(
-        `Executor "${executor.name}" triggers on ${label} "${name}", which several namespaces define: ${definingNamespaces.join(", ")}. It subscribes to the one in "${localNamespace}"; name another with the trigger's \`namespace\` option.`,
-      );
+      reportWarning({
+        type: "executorTriggerNamespaceAmbiguous",
+        message: `Executor "${executor.name}" triggers on ${label} "${name}", which several namespaces define: ${definingNamespaces.join(", ")}. It subscribes to the one in "${localNamespace}"; name another with the trigger's \`namespace\` option.`,
+        context: {
+          executor: executor.name,
+          resourceType,
+          resource: name,
+          namespaces: [...definingNamespaces],
+          namespace: localNamespace,
+        },
+      });
     }
     return localNamespace;
   }
@@ -504,7 +514,12 @@ function resolveTailorDBNamespace(
   sameRunNamespaces?: NamespacesByName,
 ): string {
   return resolveNamespace({
-    resource: { executor, label: "TailorDB table", name: trigger.tableName },
+    resource: {
+      executor,
+      label: "TailorDB table",
+      resourceType: "tailordb.type",
+      name: trigger.tableName,
+    },
     namedNamespace: trigger.namespace,
     localNamespaces: application.tailorDBServices.map((service) => service.namespace),
     definingNamespaces: tailorDBNamespacesDefining(application.tailorDBServices, trigger.tableName),
@@ -520,7 +535,12 @@ function resolveResolverNamespace(
   sameRunNamespaces?: NamespacesByName,
 ): string {
   return resolveNamespace({
-    resource: { executor, label: "Resolver", name: trigger.resolverName },
+    resource: {
+      executor,
+      label: "Resolver",
+      resourceType: "pipeline.resolver",
+      name: trigger.resolverName,
+    },
     namedNamespace: trigger.namespace,
     localNamespaces: application.resolverServices.map((service) => service.namespace),
     definingNamespaces: resolverNamespacesDefining(application, trigger.resolverName),
@@ -909,7 +929,7 @@ function protoExecutor(
               target.args !== undefined
                 ? typeof target.args === "function"
                   ? { expr: `(${stringifyFunction(target.args)})(${argsExpr})` }
-                  : { expr: JSON.stringify(target.args) }
+                  : { expr: `(${JSON.stringify(target.args)})` }
                 : undefined,
             invoker: normalizeInvoker(target.invoker, invokerScope, definition),
           }),

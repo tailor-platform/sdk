@@ -2,35 +2,33 @@ import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { runCommand } from "@politty/zod";
 import { PATScope } from "@tailor-platform/tailor-proto/auth_resource_pb";
 import { aroundEach, describe, expect, test, vi } from "vitest";
-import { initOperatorClient } from "#/cli/platform/client";
-import { loadAccessToken } from "#/cli/platform/context";
+import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import {
+  platformLoginForTest,
+  testProfileToken,
+  testWorkspaceId,
+} from "#/cli/test-helpers/platform-login";
 import { listCommand } from "./list";
 
-vi.mock("#/cli/platform/client", async (importOriginal) => ({
-  ...(await importOriginal()),
-  initOperatorClient: vi.fn(),
-}));
-
-vi.mock("#/cli/platform/context", async (importOriginal) => ({
-  ...(await importOriginal()),
-  loadAccessToken: vi.fn(),
-}));
-
 describe("user pat list", () => {
+  let deps: FakeCliDeps;
+
   aroundEach(async (runTest) => {
+    platformLoginForTest({
+      profiles: { dev: { workspaceId: testWorkspaceId }, prod: { workspaceId: testWorkspaceId } },
+    });
     vi.stubEnv("TAILOR_PLATFORM_PROFILE", "dev");
     vi.clearAllMocks();
-    vi.mocked(loadAccessToken).mockResolvedValue("scoped-token");
-    vi.mocked(initOperatorClient).mockResolvedValue(
-      mockOperatorClient({
+    deps = fakeCliDeps({
+      client: mockOperatorClient({
         listPersonalAccessTokens: {
           personalAccessTokens: [],
           nextPageToken: "",
         },
       }),
-    );
+    });
     await runTest();
     vi.unstubAllEnvs();
   });
@@ -39,39 +37,36 @@ describe("user pat list", () => {
     vi.stubEnv("TAILOR_PLATFORM_PROFILE", "dev");
     using _json = jsonMode();
 
-    const result = await runCommand(listCommand, ["--profile", ""]);
+    const result = await runCommand(listCommand, ["--profile", ""], { deps });
 
     expect(result.success).toBe(true);
-    expect(loadAccessToken).toHaveBeenCalledWith({ profile: "" });
-    expect(initOperatorClient).toHaveBeenCalledWith("scoped-token");
+    expect(deps.initOperatorClient).toHaveBeenCalledWith(testProfileToken("dev"));
   });
 
   test("uses the environment profile when --profile is omitted", async () => {
     vi.stubEnv("TAILOR_PLATFORM_PROFILE", "dev");
     using _json = jsonMode();
 
-    const result = await runCommand(listCommand, []);
+    const result = await runCommand(listCommand, [], { deps });
 
     expect(result.success).toBe(true);
-    expect(loadAccessToken).toHaveBeenCalledWith({ profile: "dev" });
-    expect(initOperatorClient).toHaveBeenCalledWith("scoped-token");
+    expect(deps.initOperatorClient).toHaveBeenCalledWith(testProfileToken("dev"));
   });
 
   test("prefers an explicit profile over TAILOR_PLATFORM_PROFILE", async () => {
     vi.stubEnv("TAILOR_PLATFORM_PROFILE", "dev");
     using _json = jsonMode();
 
-    const result = await runCommand(listCommand, ["--profile", "prod"]);
+    const result = await runCommand(listCommand, ["--profile", "prod"], { deps });
 
     expect(result.success).toBe(true);
-    expect(loadAccessToken).toHaveBeenCalledWith({ profile: "prod" });
-    expect(initOperatorClient).toHaveBeenCalledWith("scoped-token");
+    expect(deps.initOperatorClient).toHaveBeenCalledWith(testProfileToken("prod"));
   });
 
   test("renders scopes, usage timestamps, and a never-used token as never", async () => {
     const createdAt = new Date("2026-01-02T03:04:05Z");
     const lastUsedAt = new Date("2026-03-04T05:06:07Z");
-    vi.mocked(initOperatorClient).mockResolvedValue(
+    deps.initOperatorClient.mockResolvedValue(
       mockOperatorClient({
         listPersonalAccessTokens: {
           personalAccessTokens: [
@@ -97,7 +92,7 @@ describe("user pat list", () => {
       return true;
     });
 
-    const result = await runCommand(listCommand, []);
+    const result = await runCommand(listCommand, [], { deps });
 
     expect(result.success).toBe(true);
     const rows = chunks
@@ -119,7 +114,7 @@ describe("user pat list", () => {
 
   test("keeps usage timestamps as dates in JSON mode", async () => {
     const createdAt = new Date("2026-01-02T03:04:05Z");
-    vi.mocked(initOperatorClient).mockResolvedValue(
+    deps.initOperatorClient.mockResolvedValue(
       mockOperatorClient({
         listPersonalAccessTokens: {
           personalAccessTokens: [
@@ -136,7 +131,7 @@ describe("user pat list", () => {
     using _json = jsonMode();
     using logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
 
-    const result = await runCommand(listCommand, []);
+    const result = await runCommand(listCommand, [], { deps });
 
     expect(result.success).toBe(true);
     expect(JSON.parse(logSpy.mock.calls[0]?.[0] as string)).toEqual([

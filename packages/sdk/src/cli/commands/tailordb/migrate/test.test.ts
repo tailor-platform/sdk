@@ -3,6 +3,7 @@ import * as path from "node:path";
 import { runCommand } from "@politty/zod";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { tailorArgv } from "#/cli/test-helpers/process-argv";
 import { runCliCommand } from "#/cli/test-helpers/run-cli-command";
 import { logger } from "#/cli/ui/logger";
@@ -16,11 +17,12 @@ import type * as TestRuntime from "#/cli/tailordb/migrate/test-runtime";
 
 const mocks = vi.hoisted(() => ({ dependencies: undefined as unknown }));
 
-vi.mock("#/cli/args/readonly-guard", () => ({ assertWritable: vi.fn() }));
 vi.mock("#/cli/tailordb/migrate/test-runtime", async (importOriginal) => ({
   ...(await importOriginal<typeof TestRuntime>()),
   createMigrationTestDependencies: () => mocks.dependencies,
 }));
+
+const deps = fakeCliDeps();
 
 const prepared: PreparedMigrationTest = {
   sourceWorkspaceId: "11111111-1111-4111-8111-111111111111",
@@ -193,7 +195,9 @@ describe("tailordb migration test", () => {
     const dependencies = createDependencies([]);
     mocks.dependencies = dependencies;
 
-    const result = await runCommand(testCommand, ["--data", "clone", "--clone-timeout", "10m"]);
+    const result = await runCommand(testCommand, ["--data", "clone", "--clone-timeout", "10m"], {
+      deps,
+    });
 
     expect(result.success).toBe(true);
     expect(dependencies.cloneData).toHaveBeenCalledWith(
@@ -246,7 +250,7 @@ describe("tailordb migration test", () => {
       const dependencies = createDependencies([]);
       mocks.dependencies = dependencies;
 
-      const result = await runCliCommand(testCommand, ["--env-file", envFile]);
+      const result = await runCliCommand(testCommand, ["--env-file", envFile], { deps });
 
       expect(result.success).toBe(true);
       expect(dependencies.prepare).toHaveBeenCalledWith(expect.objectContaining(row.expected));
@@ -256,7 +260,7 @@ describe("tailordb migration test", () => {
       const dependencies = createDependencies([]);
       mocks.dependencies = dependencies;
 
-      const result = await runCliCommand(testCommand, ["--organization-id", value]);
+      const result = await runCliCommand(testCommand, ["--organization-id", value], { deps });
 
       expect(result.success).toBe(false);
       expect(dependencies.prepare).not.toHaveBeenCalled();

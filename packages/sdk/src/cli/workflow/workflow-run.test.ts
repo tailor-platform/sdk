@@ -7,9 +7,12 @@ import {
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { writeMetadataLabelsDirect } from "#/cli/deploy/label";
+import { type CollectedWarnings, collectWarnings } from "#/cli/errors/warnings";
 import { createConcurrencyProbe } from "#/cli/test-helpers/concurrency-probe";
 import { freezeDate, neverAnswers } from "#/cli/test-helpers/deadline-read";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { matchesStatusFilter } from "#/cli/test-helpers/status-filter";
+import { activeWorkflowExecutionFilter } from "#/cli/workflow/temporary-workflow";
 import {
   assertPollInterval,
   assertWaitTimeout,
@@ -22,9 +25,16 @@ import {
   type WorkflowRunOutcome,
   workflowRunHints,
 } from "./workflow-run";
-import { createRunId, workflowRunJobFunctionName, workflowRunLabels } from "./workflow-run-labels";
+import {
+  createRunId,
+  functionRunResourceName,
+  workflowRunJobFunctionName,
+  workflowRunLabels,
+} from "./workflow-run-labels";
 import type { ScriptInvoker } from "#/cli/function/script-executor";
 import type * as LoggerModule from "#/cli/ui/logger";
+import type { MessageInitShape } from "@bufbuild/protobuf";
+import type { FilterSchema } from "@tailor-platform/tailor-proto/resource_pb";
 
 const logger = await vi.hoisted(async () => {
   const { mockCliLogger } = await import("@tailor-platform/shared/test-helpers/cli-logger");
@@ -509,18 +519,20 @@ describe("awaitWorkflowRun when removing the resources is slow", () => {
   });
 
   function startWaiting(client: ReturnType<typeof createClient>) {
-    let outcome: WorkflowRunOutcome | undefined;
-    void awaitWorkflowRun({
-      client,
-      workspaceId: "ws",
-      started,
-      pollInterval: 1,
-      timeoutMs: 60_000,
-      profile: "staging",
-    }).then((settled) => {
+    let outcome: CollectedWarnings<WorkflowRunOutcome> | undefined;
+    void collectWarnings(() =>
+      awaitWorkflowRun({
+        client,
+        workspaceId: "ws",
+        started,
+        pollInterval: 1,
+        timeoutMs: 60_000,
+        profile: "staging",
+      }),
+    ).then((settled) => {
       outcome = settled;
     });
-    return () => outcome;
+    return Object.assign(() => outcome?.value, { warnings: () => outcome?.warnings });
   }
 
   test("reports the result once a removal gets no answer within 30 seconds, and warns once about it and the removals it skipped", async () => {
@@ -539,13 +551,24 @@ describe("awaitWorkflowRun when removing the resources is slow", () => {
     expect(outcome()).toMatchObject({ state: "finished", result: { success: true } });
     expect(client.deleteWorkflow).toHaveBeenCalledOnce();
     expect(client.deleteFunctionRegistry).not.toHaveBeenCalled();
-    expect(vi.mocked(logger.warn).mock.calls).toEqual([
-      [
-        `The temporary workflow run job function '${mainFunctionName}' ` +
-          `and function '${mainFunctionName}' may remain. ` +
-          "`tailor workflow prune --workspace-id=ws --profile=staging` retries the removal once the run has finished. " +
-          `Reason: the removal of the job function '${mainFunctionName}' got no answer within 30 seconds.`,
-      ],
+    const message =
+      `The temporary workflow run job function '${mainFunctionName}' ` +
+      `and function '${mainFunctionName}' may remain. ` +
+      "`tailor workflow prune --workspace-id=ws --profile=staging` retries the removal once the run has finished. " +
+      `Reason: the removal of the job function '${mainFunctionName}' got no answer within 30 seconds.`;
+    expect(vi.mocked(logger.warn).mock.calls).toEqual([[message]]);
+    expect(outcome.warnings()).toEqual([
+      {
+        type: "temporaryResourcesRemain",
+        message,
+        context: {
+          subject: "workflow run",
+          resources: [
+            { kind: "job function", name: mainFunctionName },
+            { kind: "function", name: mainFunctionName },
+          ],
+        },
+      },
     ]);
   });
 
@@ -1041,6 +1064,12 @@ interface Remote {
   functionExecutions?: FunctionExecution_Status[];
 }
 
+function scriptNameOf(filter: MessageInitShape<typeof FilterSchema> | undefined): unknown {
+  if (!filter) return undefined;
+  if (filter.condition?.field === "script_name") return filter.condition.value?.kind?.value;
+  return (filter.and ?? []).map(scriptNameOf).find((name) => name !== undefined);
+}
+
 function createSweepClient(remote: Remote[]) {
   const kindOf = (item: Remote) => item.kind ?? "workflow";
   const listed = (kind: NonNullable<Remote["kind"]>) =>
@@ -1064,29 +1093,33 @@ function createSweepClient(remote: Remote[]) {
     getMetadata: async ({ trn = "" }) => ({
       metadata: { labels: remote.find((item) => trn.endsWith(`:${item.name}`))?.labels ?? {} },
     }),
-    listWorkflowExecutions: async ({ workflowName }) => {
+    listWorkflowExecutions: async ({ workflowName, filter }) => {
       const item = remote.find((candidate) => candidate.name === workflowName);
       return {
-        executions: (item?.executions ?? []).map((status, index) => ({
-          id: `e${index}`,
-          status,
-          finishedAt: item?.finishedAt && timestampFromDate(item.finishedAt),
-        })),
+        executions: (item?.executions ?? [])
+          .map((status, index) => ({
+            id: `e${index}`,
+            status,
+            finishedAt: item?.finishedAt && timestampFromDate(item.finishedAt),
+          }))
+          .filter((execution) => matchesStatusFilter(filter, execution.status)),
         nextPageToken: "",
       };
     },
     listFunctionExecutions: async ({ filter }) => {
-      const scriptName = filter?.condition?.value?.kind?.value;
+      const scriptName = scriptNameOf(filter);
       const item = remote.find(
         (candidate) => candidate.kind === "function" && candidate.name === scriptName,
       );
       return {
-        executions: (item?.functionExecutions ?? []).map((status, index) => ({
-          id: `fe${index}`,
-          scriptName: item?.name,
-          status,
-          finishedAt: item?.finishedAt && timestampFromDate(item.finishedAt),
-        })),
+        executions: (item?.functionExecutions ?? [])
+          .map((status, index) => ({
+            id: `fe${index}`,
+            scriptName: item?.name,
+            status,
+            finishedAt: item?.finishedAt && timestampFromDate(item.finishedAt),
+          }))
+          .filter((execution) => matchesStatusFilter(filter, execution.status)),
         nextPageToken: "",
       };
     },
@@ -1807,6 +1840,81 @@ describe("reclaimWorkflowRuns with resources that carry no run label", () => {
 
 describe("reclaimWorkflowRuns for a workflow that is still running", () => {
   const old = new Date(now.getTime() + 60 * 60 * 1000);
+
+  test("asks for one execution that has not finished when it sweeps an unlabeled workflow", async () => {
+    const name = `tmp-run-${runId}`;
+    const client = createSweepClient([
+      { name, labels: {}, executions: [WorkflowExecution_Status.RUNNING] },
+    ]);
+
+    await reclaimWorkflowRuns({
+      client,
+      workspaceId: "ws",
+      profile: undefined,
+      now: old,
+      includeUnlabeled: true,
+    });
+
+    expect(client.deleteWorkflow).not.toHaveBeenCalled();
+    expect(client.listWorkflowExecutions).toHaveBeenCalledWith(
+      expect.objectContaining({
+        workflowName: name,
+        pageSize: 1,
+        filter: activeWorkflowExecutionFilter(),
+      }),
+    );
+  });
+
+  test("keeps an unlabeled function while one of its executions has not finished", async () => {
+    const name = functionRunResourceName(runId);
+    const client = createSweepClient([
+      {
+        kind: "function",
+        name,
+        labels: {},
+        functionExecutions: [FunctionExecution_Status.RUNNING],
+      },
+    ]);
+
+    await reclaimWorkflowRuns({
+      client,
+      workspaceId: "ws",
+      profile: undefined,
+      now: old,
+      includeUnlabeled: true,
+    });
+
+    expect(client.deleteFunctionRegistry).not.toHaveBeenCalled();
+    expect(client.listFunctionExecutions).toHaveBeenCalledWith(
+      expect.objectContaining({ pageSize: 1 }),
+    );
+  });
+
+  test("removes an unlabeled function whose executions have all finished", async () => {
+    const name = functionRunResourceName(runId);
+    const client = createSweepClient([
+      {
+        kind: "function",
+        name,
+        labels: {},
+        functionExecutions: [
+          FunctionExecution_Status.SUCCESS,
+          FunctionExecution_Status.FAILED,
+          FunctionExecution_Status.CANCELED,
+        ],
+      },
+    ]);
+
+    await reclaimWorkflowRuns({
+      client,
+      workspaceId: "ws",
+      profile: undefined,
+      now: old,
+      includeUnlabeled: true,
+    });
+
+    expect(client.deleteFunctionRegistry).toHaveBeenCalledOnce();
+  });
 
   test("keeps the functions of a run whose workflow lost its run label", async () => {
     const name = `tmp-run-${runId}`;

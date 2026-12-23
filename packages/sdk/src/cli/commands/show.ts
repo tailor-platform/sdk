@@ -16,7 +16,10 @@ import {
 } from "#/cli/config/config-applications";
 import { loadConfigFile } from "#/cli/config/config-loader";
 import { formatCommandHint } from "#/cli/errors/errors";
+import { reportWarning } from "#/cli/errors/warnings";
+import { type CallScope, withCallSignal } from "#/cli/platform/call-signal";
 import { fetchAllTolerant, getOrNull, type OperatorClient } from "#/cli/platform/client";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { logger } from "#/cli/ui/logger";
 import {
@@ -32,6 +35,8 @@ export interface ShowOptions {
   configPath?: string | undefined;
   /** Application to show when the config defines several. Defaults to the only application. */
   app?: string | undefined;
+  /** Stops the call, rejecting with the signal's reason. */
+  signal?: AbortSignal | undefined;
 }
 
 interface WorkspaceInfo {
@@ -174,9 +179,11 @@ async function listOAuth2Clients(
     });
   } catch (error) {
     if (error instanceof ConnectError && error.code === Code.PermissionDenied) {
-      logger.warn(
-        `The current credentials cannot list OAuth2 clients in auth namespace "${namespaceName}", so oauth2Clients is null.`,
-      );
+      reportWarning({
+        type: "oauth2ClientsNotListed",
+        message: `The current credentials cannot list OAuth2 clients in auth namespace "${namespaceName}", so oauth2Clients is null.`,
+        context: { namespace: namespaceName },
+      });
       return null;
     }
     throw error;
@@ -224,10 +231,15 @@ interface ShowTarget {
   options: ShowOptions | undefined;
 }
 
-async function loadShowTarget(options?: ShowOptions): Promise<ShowTarget> {
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+async function loadShowTarget(
+  deps: CliDeps,
+  options?: ShowOptions,
+  call?: CallScope,
+): Promise<ShowTarget> {
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options?.profile,
     workspaceId: options?.workspaceId,
+    call,
   });
   const config = configApplications(await loadConfigFile(options?.configPath));
   return { client, workspaceId, config, options };
@@ -337,9 +349,12 @@ async function showWorkspace(target: ShowTarget): Promise<WorkspaceShowInfo> {
   ]);
   for (const { name, fetched } of applications) {
     if (fetched === undefined) {
-      logger.warn(
-        `Skipped application "${name}": it is not deployed yet, or the current credentials cannot read it. To deploy it, run ${deployHint(target)}.`,
-      );
+      reportWarning({
+        type: "applicationNotShown",
+        message: `Skipped application "${name}": it is not deployed yet, or the current credentials cannot read it.`,
+        suggestion: `To deploy it, run ${deployHint(target)}.`,
+        context: { application: name },
+      });
     }
   }
   return {
@@ -358,11 +373,23 @@ async function showWorkspace(target: ShowTarget): Promise<WorkspaceShowInfo> {
  * @returns Deployed application with its subgraphs, workspace, AI Gateway, static website, and OAuth2 client information
  */
 export async function show(options?: ShowOptions): Promise<ShowInfo> {
-  const target = await loadShowTarget(options);
-  return showApplication(
-    target,
-    requireApplication({ config: target.config, name: options?.app, option: "the app option" }),
-  );
+  return await showWith(defaultCliDeps, options);
+}
+
+/**
+ * {@link show} with the given Platform access.
+ * @param deps - Platform access
+ * @param options - Show options
+ * @returns Deployed application with its subgraphs, workspace, AI Gateway, static website, and OAuth2 client information
+ */
+export async function showWith(deps: CliDeps, options?: ShowOptions): Promise<ShowInfo> {
+  return await withCallSignal(options?.signal, async (call) => {
+    const target = await loadShowTarget(deps, options, call);
+    return showApplication(
+      target,
+      requireApplication({ config: target.config, name: options?.app, option: "the app option" }),
+    );
+  });
 }
 
 const showWorkspaceNameTransformer = createWorkspaceNameTransformer(
@@ -379,7 +406,7 @@ export const showCommand = defineAppCommand({
     ...appArg("every deployed application"),
   }),
   run: async (args) => {
-    const target = await loadShowTarget({
+    const target = await loadShowTarget(cliDeps(args), {
       workspaceId: args["workspace-id"],
       profile: args.profile,
       configPath: args.config,

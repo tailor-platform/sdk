@@ -10,6 +10,7 @@ import { localTailorDBTriggerNamespace } from "#/cli/deploy/executor";
 import { resourceTrn } from "#/cli/deploy/label";
 import { clearMaintenanceModeRecord, updateMigrationLabel } from "#/cli/deploy/tailordb/migration";
 import { CLIError, formatCommandHint } from "#/cli/errors/errors";
+import { cliDeps, type CliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import {
   getNamespacesWithMigrations,
@@ -36,7 +37,7 @@ import {
   formatMigrationNumber,
   reconstructSnapshotFromMigrations,
 } from "#/cli/tailordb/migrate/snapshot";
-import { handleOptionalToRequiredError } from "#/cli/tailordb/migrate/types";
+import { handlePreconditionViolation } from "#/cli/tailordb/migrate/types";
 import { subscribesToEvents } from "#/cli/tailordb/publish-events";
 import { logBetaWarning } from "#/cli/ui/beta";
 import { logger, styles } from "#/cli/ui/logger";
@@ -194,10 +195,11 @@ type SyncResult = {
  * Intended for recovering from drift introduced by `deploy --no-schema-check`,
  * and for moving a checkpoint that `deploy` refuses as not in the local
  * migration history back to that history on purpose.
+ * @param deps - Platform access
  * @param options - Command options
  * @returns What the sync sent to the remote, and whether it changed anything
  */
-async function sync(options: SyncOptions): Promise<SyncResult> {
+async function sync(deps: CliDeps, options: SyncOptions): Promise<SyncResult> {
   logBetaWarning("tailordb migration");
 
   const targetVersion = parseMigrationNumberArg(options.number);
@@ -223,7 +225,7 @@ async function sync(options: SyncOptions): Promise<SyncResult> {
 
   const manifestOptions = await assertMigrationsReproduceLocalTypes(loaded, target);
 
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options.profile,
     workspaceId: options.workspaceId,
     clientOptions: { createsPlannedResources: true },
@@ -336,11 +338,14 @@ async function sync(options: SyncOptions): Promise<SyncResult> {
       plan,
     });
   } catch (error) {
-    handleOptionalToRequiredError(
-      error,
-      "The target snapshot marks a field as required, but existing remote records have no value for it. " +
+    handlePreconditionViolation(error, {
+      requiredFieldHasNullValues:
+        "The target snapshot marks a field as required, but existing remote records have no value for it. " +
         "Fill in those records first (for example with a migration script applied via `tailor deploy`), then run the sync again.",
-    );
+      enumValueInUse:
+        "The target snapshot removes enum values that existing remote records still hold. " +
+        "Change those records to a value the field keeps first (for example with `tailor query --engine sql`), then run the sync again.",
+    });
   }
 
   const removesMaintenanceRecord = currentState.maintenanceModeCheckpoint !== null;
@@ -409,7 +414,7 @@ export const syncCommand = defineAppCommand({
   }),
   run: async (args) => {
     await assertWritable({ profile: args.profile });
-    const synced = await sync({
+    const synced = await sync(cliDeps(args), {
       configPath: args.config,
       number: args.number,
       namespace: args.namespace,

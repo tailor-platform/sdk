@@ -1,35 +1,27 @@
+import { stripVTControlCharacters } from "node:util";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { runCommand } from "@politty/zod";
 import { WorkflowExecution_Status } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 import { aroundEach, describe, expect, test, vi } from "vitest";
-import { resumeCommand } from "#/cli/commands/workflow/resume";
+import { resumeCommand, resumeWorkflowWith } from "#/cli/commands/workflow/resume";
 import { startCommand } from "#/cli/commands/workflow/start";
 import { loadConfigFile } from "#/cli/config/config-loader";
-import { initOperatorClient } from "#/cli/platform/client";
-import { loadAccessToken, loadMachineUserName, loadWorkspaceId } from "#/cli/platform/context";
 import {
   captureStderr,
   captureStdout,
   captureStdoutStream,
 } from "#/cli/test-helpers/capture-output";
+import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { resolveWorkflow } from "./get";
-import { startWorkflow, startWorkflowByName } from "./start";
+import { startWorkflowByName, startWorkflowWith } from "./start";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type {
   WorkflowExecutionSchema,
   WorkflowJobExecutionSchema,
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
-
-vi.mock("#/cli/platform/context", () => ({
-  loadAccessToken: vi.fn(),
-  loadWorkspaceId: vi.fn(),
-  loadMachineUserName: vi.fn(),
-}));
-
-vi.mock("#/cli/platform/client", () => ({
-  initOperatorClient: vi.fn(),
-}));
 
 vi.mock("#/cli/config/config-loader", () => ({
   loadConfigFile: vi.fn(),
@@ -61,6 +53,7 @@ function createClient() {
       },
     },
     getWorkflowExecution: executionResponse(WorkflowExecution_Status.SUCCESS),
+    getFunctionExecution: {},
     startWorkflow: {
       executionId: "execution-1",
     },
@@ -68,25 +61,35 @@ function createClient() {
   });
 }
 
-function runWaitCommand(command: "start" | "resume", ...flags: string[]) {
+function runWaitCommand(deps: FakeCliDeps, command: "start" | "resume", ...flags: string[]) {
   return command === "start"
-    ? runCommand(startCommand, [
-        "legacy-workflow",
-        "--machine-user",
-        "legacy-user",
-        "--wait",
-        ...flags,
-      ])
-    : runCommand(resumeCommand, ["execution-1", "--wait", ...flags]);
+    ? runCommand(
+        startCommand,
+        ["legacy-workflow", "--machine-user", "legacy-user", "--wait", ...flags],
+        { deps },
+      )
+    : runCommand(resumeCommand, ["execution-1", "--wait", ...flags], { deps });
 }
 
 describe("startWorkflow", () => {
   let client: ReturnType<typeof createClient>;
+  let deps: FakeCliDeps;
+  const waitHandles = [
+    {
+      handle: "startWorkflow",
+      start: () =>
+        startWorkflowWith(deps, {
+          workflow: { name: "legacy-workflow", mainJob: { body: () => undefined } },
+          invoker: "typed-user",
+        }),
+    },
+    {
+      handle: "resumeWorkflow",
+      start: () => resumeWorkflowWith(deps, { executionId: "execution-1" }),
+    },
+  ];
 
   aroundEach(async (runTest) => {
-    vi.mocked(loadAccessToken).mockResolvedValue("mock-token");
-    vi.mocked(loadWorkspaceId).mockResolvedValue("workspace-1");
-    vi.mocked(loadMachineUserName).mockResolvedValue("legacy-user");
     vi.mocked(loadConfigFile).mockResolvedValue({
       kind: "config",
       plugins: [],
@@ -96,7 +99,9 @@ describe("startWorkflow", () => {
     } as unknown as Awaited<ReturnType<typeof loadConfigFile>>);
 
     client = createClient();
-    vi.mocked(initOperatorClient).mockResolvedValue(client);
+    platformLoginForTest({ workspaceId: testWorkspaceId });
+    vi.stubEnv("TAILOR_PLATFORM_MACHINE_USER_NAME", "legacy-user");
+    deps = fakeCliDeps({ client });
 
     vi.mocked(resolveWorkflow).mockImplementation(async (_client, _workspaceId, workflowName) => {
       return {
@@ -107,7 +112,7 @@ describe("startWorkflow", () => {
   });
 
   test("typed shape resolves auth namespace from config and sends proto credentials", async () => {
-    await startWorkflow({
+    await startWorkflowWith(deps, {
       workflow: {
         name: "typed-workflow",
         mainJob: {
@@ -119,7 +124,7 @@ describe("startWorkflow", () => {
 
     expect(loadConfigFile).toHaveBeenCalledTimes(1);
     expect(client.getApplication).toHaveBeenCalledWith({
-      workspaceId: "workspace-1",
+      workspaceId: testWorkspaceId,
       applicationName: "my-app",
     });
     expect(client.startWorkflow).toHaveBeenCalledWith(
@@ -146,7 +151,7 @@ describe("startWorkflow", () => {
       application: {},
     });
 
-    await startWorkflow({
+    await startWorkflowWith(deps, {
       workflow: {
         name: "typed-workflow",
         mainJob: {
@@ -173,7 +178,7 @@ describe("startWorkflow", () => {
     });
 
     await expect(
-      startWorkflow({
+      startWorkflowWith(deps, {
         workflow: {
           name: "typed-workflow",
           mainJob: {
@@ -191,7 +196,7 @@ describe("startWorkflow", () => {
     using stderr = captureStderr();
     using _json = jsonMode();
 
-    await runCommand(startCommand, ["legacy-workflow", "--machine-user", "legacy-user"]);
+    await runCommand(startCommand, ["legacy-workflow", "--machine-user", "legacy-user"], { deps });
 
     expect(JSON.parse(stdout.output)).toEqual({ executionId: "execution-1" });
     expect(stderr.output).not.toBe("");
@@ -202,7 +207,16 @@ describe("startWorkflow", () => {
     using _stderr = captureStderr();
     using _json = jsonMode();
 
-    await runWaitCommand("start", "--until", "success", "--timeout", "1s", "--interval", "1ms");
+    await runWaitCommand(
+      deps,
+      "start",
+      "--until",
+      "success",
+      "--timeout",
+      "1s",
+      "--interval",
+      "1ms",
+    );
 
     expect(JSON.parse(stdout.output)).toMatchObject({
       id: "execution-1",
@@ -224,7 +238,7 @@ describe("startWorkflow", () => {
       client.getWorkflowExecution.mockResolvedValue(
         executionResponse(WorkflowExecution_Status.FAILED),
       );
-      const result = await runWaitCommand(command);
+      const result = await runWaitCommand(deps, command);
       expect(result.success).toBe(false);
       expect(JSON.parse(stdout.output)).toMatchObject({ id: "execution-1", status: "FAILED" });
       expect(client.getWorkflowExecution).toHaveBeenCalledTimes(1);
@@ -240,7 +254,7 @@ describe("startWorkflow", () => {
       client.getWorkflowExecution
         .mockResolvedValueOnce(executionResponse(WorkflowExecution_Status.SUCCESS))
         .mockResolvedValue(executionResponse(WorkflowExecution_Status.FAILED));
-      const result = await runWaitCommand(command, "--logs");
+      const result = await runWaitCommand(deps, command, "--logs");
       expect(result.success).toBe(true);
       expect(stdout.output).toContain("FAILED");
     },
@@ -263,7 +277,7 @@ describe("startWorkflow", () => {
           },
         ]),
       );
-      const result = await runWaitCommand(command, "--logs");
+      const result = await runWaitCommand(deps, command, "--logs");
       expect(result.success).toBe(true);
       expect(JSON.parse(stdout.output)).toMatchObject({
         status: "SUCCESS",
@@ -272,16 +286,102 @@ describe("startWorkflow", () => {
     },
   );
 
+  test.each(["start", "resume"] as const)(
+    "%s prints the warning of a log lookup and returns it in its JSON output",
+    async (command) => {
+      using stderr = captureStderr();
+      using stdout = captureStdout();
+      using _json = jsonMode();
+      client.getWorkflowExecution.mockResolvedValue(
+        executionResponse(WorkflowExecution_Status.SUCCESS, [
+          {
+            id: "job-1",
+            stackedJobName: "main",
+            status: 0,
+            executionId: "function-execution-1",
+            kind: { case: "jobFunction", value: { name: "main" } },
+          },
+        ]),
+      );
+      client.getFunctionExecution.mockRejectedValue(
+        new ConnectError("try later", Code.Unavailable),
+      );
+      const message =
+        "Could not fetch logs for function execution 'function-execution-1': [unavailable] try later";
+
+      await runWaitCommand(deps, command, "--logs");
+
+      expect(stripVTControlCharacters(stderr.output)).toContain(message);
+      expect(JSON.parse(stdout.output)).toMatchObject({
+        warnings: [{ type: "workflowLogsNotFetched", message }],
+      });
+    },
+  );
+
+  test.each(["start", "resume"] as const)(
+    "%s renders the wait's progress and outcome",
+    async (command) => {
+      using stderr = captureStderr();
+      using _stdout = captureStdout();
+      using _json = jsonMode(false);
+
+      await runWaitCommand(deps, command, "--until", "success", "--interval", "1ms");
+
+      expect(stderr.output).toContain("Status: SUCCESS");
+      expect(stderr.output).toContain("Completed: SUCCESS");
+    },
+  );
+
+  test.each(waitHandles)(
+    "the wait of $handle prints nothing and reports its progress",
+    async ({ start }) => {
+      using stderr = captureStderr();
+      using _json = jsonMode(false);
+      const { wait } = await start();
+      const statuses: string[] = [];
+
+      await wait({
+        until: "success",
+        onProgress: (event) => {
+          if (event.type === "statusChanged") statuses.push(event.status);
+        },
+      });
+
+      expect(statuses).toEqual(["SUCCESS"]);
+      expect(stderr.output).toBe("");
+    },
+  );
+
+  test.each(waitHandles)(
+    "the wait of $handle prints its progress when showProgress asks, with no warning without onProgress",
+    async ({ start }) => {
+      using stderr = captureStderr();
+      using _json = jsonMode(false);
+      const { wait } = await start();
+
+      // oxlint-disable-next-line typescript/no-deprecated -- pins what the deprecated option still prints
+      await wait({ until: "success", showProgress: true });
+
+      expect(stderr.output).toContain("Completed: SUCCESS");
+      expect(stderr.output).not.toContain("A progress listener failed");
+    },
+  );
+
+  test.each(waitHandles)("the wait of $handle stops when its signal aborts", async ({ start }) => {
+    const { wait } = await start();
+
+    await expect(wait({ signal: AbortSignal.abort("stopped") })).rejects.toBe("stopped");
+    expect(client.getWorkflowExecution).not.toHaveBeenCalled();
+  });
+
   test("uses machine user from profile default when --machine-user flag is absent", async () => {
-    vi.mocked(loadMachineUserName).mockResolvedValue("profile-bot");
-
-    await startWorkflowByName({ name: "my-workflow" });
-
-    expect(loadMachineUserName).toHaveBeenCalledWith({
-      machineUser: undefined,
-      machineUserSource: undefined,
-      profile: undefined,
+    platformLoginForTest({
+      profiles: { dev: { workspaceId: testWorkspaceId, machineUser: "profile-bot" } },
     });
+    vi.stubEnv("TAILOR_PLATFORM_MACHINE_USER_NAME", undefined);
+
+    await startWorkflowByName(deps, { name: "my-workflow", profile: "dev" });
+
     expect(client.startWorkflow).toHaveBeenCalledWith(
       expect.objectContaining({
         authInvoker: expect.objectContaining({ machineUserName: "profile-bot" }),
@@ -290,19 +390,19 @@ describe("startWorkflow", () => {
   });
 
   test("forwards the machineUser option to machine user resolution", async () => {
-    await startWorkflowByName({ name: "my-workflow", machineUser: "flag-bot" });
+    await startWorkflowByName(deps, { name: "my-workflow", machineUser: "flag-bot" });
 
-    expect(loadMachineUserName).toHaveBeenCalledWith({
-      machineUser: "flag-bot",
-      machineUserSource: undefined,
-      profile: undefined,
-    });
+    expect(client.startWorkflow).toHaveBeenCalledWith(
+      expect.objectContaining({
+        authInvoker: expect.objectContaining({ machineUserName: "flag-bot" }),
+      }),
+    );
   });
 
   test("throws when no machine user source is available", async () => {
-    vi.mocked(loadMachineUserName).mockResolvedValue(undefined);
+    vi.stubEnv("TAILOR_PLATFORM_MACHINE_USER_NAME", undefined);
 
-    await expect(startWorkflowByName({ name: "my-workflow" })).rejects.toThrow(
+    await expect(startWorkflowByName(deps, { name: "my-workflow" })).rejects.toThrow(
       "Machine user is required",
     );
   });

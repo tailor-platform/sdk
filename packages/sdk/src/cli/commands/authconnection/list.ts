@@ -4,6 +4,7 @@ import { z } from "zod";
 import { paginationArgs, toPageDirection, workspaceArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { fetchPaged } from "#/cli/platform/client";
+import { cliDeps } from "#/cli/platform/deps";
 import { fetchWithinLimit, reportTruncation } from "#/cli/platform/limit";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { logger } from "#/cli/ui/logger";
@@ -40,7 +41,7 @@ export const listAuthConnectionCommand = defineAppCommand({
   description: "List all auth connections.",
   args: z.strictObject({ ...workspaceArgs, ...paginationArgs() }),
   run: async (args) => {
-    const { client, workspaceId } = await loadOperatorWorkspaceContext({
+    const { client, workspaceId } = await loadOperatorWorkspaceContext(cliDeps(args), {
       profile: args.profile,
       workspaceId: args["workspace-id"],
     });

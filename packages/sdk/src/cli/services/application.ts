@@ -48,7 +48,6 @@ import { assertUniqueLocalTailorDBTypeNames } from "#/cli/services/tailordb/type
 import { bundleWorkflowJobs, type BundleWorkflowJobsResult } from "#/cli/services/workflow/bundler";
 import { createWorkflowService, type WorkflowService } from "#/cli/services/workflow/service";
 import { buildStartContext, type StartContext } from "#/cli/services/workflow/start-context";
-import { logger } from "#/cli/ui/logger";
 import {
   type AppConfig,
   type ExecutorServiceInput,
@@ -1651,7 +1650,6 @@ async function loadServices(params: LoadServicesParams): Promise<LoadedServices>
   if (httpAdapterService) {
     httpAdapterService.printLoadedAdapters();
   }
-  logger.newline();
 
   return {
     defined: {

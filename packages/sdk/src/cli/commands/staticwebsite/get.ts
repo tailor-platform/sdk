@@ -4,6 +4,7 @@ import { z } from "zod";
 import { workspaceArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { CLIError } from "#/cli/errors/errors";
+import { cliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { logger } from "#/cli/ui/logger";
 
@@ -18,7 +19,7 @@ export const getCommand = defineAppCommand({
     }),
   }),
   run: async (args) => {
-    const { client, workspaceId } = await loadOperatorWorkspaceContext({
+    const { client, workspaceId } = await loadOperatorWorkspaceContext(cliDeps(args), {
       profile: args.profile,
       workspaceId: args["workspace-id"],
     });

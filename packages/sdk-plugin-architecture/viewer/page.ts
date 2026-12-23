@@ -30,6 +30,8 @@ export interface PageSpec {
   title: string;
   /** Label of the band under the header, such as a legend. */
   band: string;
+  /** Link to the other screen of a page that shows more than one. */
+  switchTo?: { label: string; href: string };
 }
 
 const REFRESH_LABEL = "Analyze again";
@@ -56,7 +58,7 @@ function refreshButton(page: () => Page): HTMLButtonElement {
 /**
  * The page rendered into `root`, built on first use and kept so focus survives updates.
  * @param root - Element the screen is rendered into
- * @param spec - Title and band label
+ * @param spec - Title, band label, and link to the other screen
  * @returns The page
  */
 export function pageOf(root: HTMLElement, spec: PageSpec): Page {
@@ -88,6 +90,8 @@ export function pageOf(root: HTMLElement, spec: PageSpec): Page {
       ),
       h("span", { class: "studio-spacer" }),
       page.tools,
+      spec.switchTo &&
+        h("a", { class: "studio-button", href: spec.switchTo.href }, spec.switchTo.label),
       page.refresh,
     ),
     page.band,

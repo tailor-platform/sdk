@@ -9,6 +9,7 @@ import * as path from "pathe";
 import { describe, expect, test, vi, aroundEach } from "vitest";
 import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
 import { CLIError } from "#/cli/errors/errors";
+import { collectWarnings } from "#/cli/errors/warnings";
 import {
   SCHEMA_SNAPSHOT_VERSION,
   type MigrationDiff,
@@ -29,6 +30,8 @@ import {
 import { mockOperatorClient, withOperatorClientMocks } from "#/cli/test-helpers/operator-client";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { withMetadataWriteBatch } from "../label";
+import { withDeployProgress } from "../progress";
+import { withDeploySignal } from "../signal";
 import { labelCountRejection } from "../test-helpers/label-count-rejection";
 import {
   detectPendingMigrations,
@@ -49,6 +52,8 @@ import type { NamespaceWithMigrations } from "#/cli/tailordb/migrate/config";
 import type { MigrationScriptForm } from "#/cli/tailordb/migrate/script-form";
 import type { PendingMigration } from "#/cli/tailordb/migrate/types";
 import type * as LoggerModule from "#/cli/ui/logger";
+import type { DeployProgressEvent } from "../progress-events";
+import type * as MigrationWorkflowModule from "./migration-workflow";
 import type { MigrationRunEvent } from "./migration-workflow";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { MetadataSchema } from "@tailor-platform/tailor-proto/metadata_resource_pb";
@@ -66,18 +71,6 @@ vi.mock("#/cli/ui/logger", async (importOriginal) => ({
   styles: {
     bold: (s: string) => s,
   },
-}));
-
-// Mock spinner so tests don't render TTY frames
-const spinnerMock = vi.hoisted(() => ({
-  succeed: vi.fn(),
-  fail: vi.fn(),
-  stop: vi.fn(),
-  start: vi.fn(),
-  text: "",
-}));
-vi.mock("#/cli/ui/spinner", () => ({
-  spinner: () => ({ start: () => spinnerMock }),
 }));
 
 // Mock the bundler and the workflow executor so executeMigrations can run
@@ -103,16 +96,21 @@ vi.mock("#/cli/tailordb/migrate/bundler", () => ({
 const executeMigrationAsWorkflowMock = vi.fn();
 const executeMigrationStepsAsWorkflowMock = vi.fn();
 const removeMigrationWorkflowResourcesMock = vi.fn();
-vi.mock("./migration-workflow", () => ({
-  executeMigrationAsWorkflow: (...args: unknown[]) => executeMigrationAsWorkflowMock(...args),
-  executeMigrationStepsAsWorkflow: (...args: unknown[]) =>
-    executeMigrationStepsAsWorkflowMock(...args),
-  removeMigrationWorkflowResources: (...args: unknown[]) =>
-    removeMigrationWorkflowResourcesMock(...args),
-  migrationStepRunnerName: (name: string) => `${name}--step`,
-  migrationWorkflowResourceName: (namespace: string, number: number) =>
-    `tailordb-migration--${namespace}--${number}`,
-}));
+vi.mock("./migration-workflow", async (importOriginal) => {
+  const actual = await importOriginal<typeof MigrationWorkflowModule>();
+  return {
+    formatMigrationExecutionsHint: actual.formatMigrationExecutionsHint,
+    keepStepsFromRunningAgainAdvice: actual.keepStepsFromRunningAgainAdvice,
+    executeMigrationAsWorkflow: (...args: unknown[]) => executeMigrationAsWorkflowMock(...args),
+    executeMigrationStepsAsWorkflow: (...args: unknown[]) =>
+      executeMigrationStepsAsWorkflowMock(...args),
+    removeMigrationWorkflowResources: (...args: unknown[]) =>
+      removeMigrationWorkflowResourcesMock(...args),
+    migrationStepRunnerName: (name: string) => `${name}--step`,
+    migrationWorkflowResourceName: (namespace: string, number: number) =>
+      `tailordb-migration--${namespace}--${number}`,
+  };
+});
 
 function createMockMigration(overrides: Partial<PendingMigration> = {}): PendingMigration {
   return {
@@ -1008,7 +1006,15 @@ describe("migration", () => {
     /** What the deploy expects of a namespace the metadata of these tests leaves without a checkpoint. */
     const checkpoints = new Map([["tailordb", { number: null, historyId: null }]]);
 
+    const progress = vi.fn<(event: DeployProgressEvent) => void>();
+    const reporting = <T>(run: () => T): T => withDeployProgress(progress, run);
+    const reported = <Type extends DeployProgressEvent["type"]>(type: Type) =>
+      progress.mock.calls.flatMap(([event]) =>
+        event.type === type ? [event as Extract<DeployProgressEvent, { type: Type }>] : [],
+      );
+
     aroundEach(async (runTest) => {
+      progress.mockReset();
       bundleMigrationScriptMock.mockReset();
       executeMigrationAsWorkflowMock.mockReset();
       bundleMigrationScriptMock.mockResolvedValue({
@@ -1093,7 +1099,7 @@ describe("migration", () => {
       expect(bundleMigrationStepsMock.mock.calls[0]![0].skipSteps ?? []).toEqual([]);
     });
 
-    test("shows what to do about a notice below the notice itself", async () => {
+    test("reports a notice of the migration with what to do about it, between its start and end", async () => {
       const migration = createMockMigration({ scriptForm: stepsForm });
       executeMigrationStepsAsWorkflowMock.mockImplementationOnce(
         async (options: {
@@ -1104,6 +1110,7 @@ describe("migration", () => {
             "every step runs again",
             "skip them with --migration-skip-steps",
           );
+          options.notify?.("info", "Resuming migration");
           return {
             success: true,
             logs: "",
@@ -1113,52 +1120,75 @@ describe("migration", () => {
           };
         },
       );
-      vi.mocked(logger.warn).mockClear();
-      vi.mocked(logger.log).mockClear();
 
-      await executeMigrations(stepsContext(), [migration], checkpoints, {
-        tailordb: { number: 1, kind: "steps" },
-      });
+      await reporting(() =>
+        executeMigrations(stepsContext(), [migration], checkpoints, {
+          tailordb: { number: 1, kind: "steps" },
+        }),
+      );
 
-      expect(logger.warn).toHaveBeenCalledWith("every step runs again");
-      expect(logger.log).toHaveBeenCalledWith("skip them with --migration-skip-steps");
+      expect(progress.mock.calls.map(([event]) => event.type)).toEqual([
+        "migrationMachineUserSelected",
+        "migrationStarted",
+        "migrationNotice",
+        "migrationNotice",
+        "migrationRunEnded",
+        "migrationSucceeded",
+      ]);
+      expect(reported("migrationNotice")).toEqual([
+        {
+          type: "migrationNotice",
+          namespace: "tailordb",
+          migrationNumber: 1,
+          level: "warn",
+          message: "every step runs again",
+          suggestion: "skip them with --migration-skip-steps",
+        },
+        {
+          type: "migrationNotice",
+          namespace: "tailordb",
+          migrationNumber: 1,
+          level: "info",
+          message: "Resuming migration",
+        },
+      ]);
+      expect(reported("migrationMachineUserSelected")).toEqual([
+        {
+          type: "migrationMachineUserSelected",
+          namespace: "tailordb",
+          authNamespace: "auth",
+          machineUser: "test-machine-user",
+        },
+      ]);
     });
 
-    test.each([
-      {
-        run: "a steps run of this deploy",
-        reused: {},
-        outcome: "Migration tailordb/0001 completed successfully",
-        heading: "Logs:",
-      },
-      {
-        run: "a reused earlier steps run",
-        reused: { reusedEarlierRun: true },
-        outcome:
-          "Steps of migration tailordb/0001 completed in an earlier run and were not run again",
-        heading: "Logs from the earlier run:",
-      },
-    ])("reports $run with its logs", async ({ reused, outcome, heading }) => {
+    test("reports a reused earlier steps run with its logs", async () => {
       executeMigrationStepsAsWorkflowMock.mockResolvedValueOnce({
         success: true,
         logs: "[backfill] done",
         completedSteps: ["backfill", "recompute"],
         failedSteps: [],
         stepsMayHaveCommitted: true,
-        ...reused,
+        reusedEarlierRun: true,
       });
-      spinnerMock.succeed.mockClear();
-      vi.mocked(logger.log).mockClear();
 
-      await executeMigrations(
-        stepsContext(),
-        [createMockMigration({ scriptForm: stepsForm })],
-        checkpoints,
-        { tailordb: { number: 1, kind: "steps" } },
+      await reporting(() =>
+        executeMigrations(
+          stepsContext(),
+          [createMockMigration({ scriptForm: stepsForm })],
+          checkpoints,
+          { tailordb: { number: 1, kind: "steps" } },
+        ),
       );
 
-      expect(spinnerMock.succeed).toHaveBeenCalledWith(outcome);
-      expect(logger.log).toHaveBeenCalledWith(`${heading}\n[backfill] done`);
+      expect(reported("migrationSucceeded")).toEqual([
+        expect.objectContaining({
+          namespace: "tailordb",
+          migrationNumber: 1,
+          reusedEarlierRun: true,
+          logs: "[backfill] done",
+        }),
+      ]);
     });
 
     test("treats another deploy's active run as in progress without touching its records", async () => {
@@ -1212,6 +1242,8 @@ describe("migration", () => {
 
     interface FailingRunOptions {
       onBeforeStart?: () => Promise<void>;
+      onRemovingLeftovers?: () => void;
+      onExecutionStarted?: (executionId: string) => Promise<void>;
     }
 
     const failBeforeStart = async (options: FailingRunOptions) => {
@@ -1344,20 +1376,59 @@ describe("migration", () => {
       executeMigrationStepsAsWorkflowMock.mockImplementationOnce(failBeforeStart);
 
       await expect(
-        executeMigrations(
-          { ...createMockContext(), client: store.client },
-          [migration],
-          checkpoints,
+        reporting(() =>
+          executeMigrations(
+            { ...createMockContext(), client: store.client },
+            [migration],
+            checkpoints,
+          ),
         ),
       ).rejects.toMatchObject({
         code: "MIGRATION_PARTIALLY_APPLIED",
         suggestion: expect.stringContaining(
-          "tailor tailordb migration resolve --rollback --namespace tailordb",
+          "Fix the failure and deploy again, or run `tailor tailordb migration resolve --rollback --namespace tailordb",
         ),
       });
-      expect(logger.warn).toHaveBeenCalledWith(
-        "Could not clear the in-progress record of migration tailordb/0003: [unavailable] unavailable",
+      expect(reported("migrationNotice")).toEqual([
+        {
+          type: "migrationNotice",
+          namespace: "tailordb",
+          migrationNumber: 3,
+          level: "warn",
+          message:
+            "Could not clear the in-progress record of migration tailordb/0003: [unavailable] unavailable",
+        },
+      ]);
+    });
+
+    test("asks only to deploy again when the signal stopped the deploy before the run and the record could not be cleared", async () => {
+      const store = createMetadataStore({ failSets: [1] });
+      const migration = createMockMigration({ number: 3, scriptForm: stepsForm });
+      const reason = new Error("stop");
+      executeMigrationStepsAsWorkflowMock.mockImplementationOnce(
+        async (options: FailingRunOptions) => {
+          await options.onBeforeStart?.();
+          throw reason;
+        },
       );
+
+      const controller = new AbortController();
+      const error = await withDeploySignal(controller.signal, () => {
+        controller.abort(reason);
+        return executeMigrations(
+          { ...createMockContext(), client: store.client },
+          [migration],
+          checkpoints,
+        );
+      }).catch((rejection: unknown) => rejection);
+
+      expect(error).toMatchObject({
+        code: "MIGRATION_PARTIALLY_APPLIED",
+        suggestion: expect.stringContaining(
+          "the next deploy runs every step again. Deploy again, or run",
+        ),
+      });
+      expect((error as { suggestion?: string }).suggestion).not.toMatch(/fix the failure/i);
     });
 
     test("asks to check the record when it can be neither cleared nor read", async () => {
@@ -1386,42 +1457,166 @@ describe("migration", () => {
       });
     });
 
-    test("pauses the spinner for notices and reports a partial failure before its logs", async () => {
+    test("reports a partial failure with its logs, printing nothing", async () => {
       const migration = createMockMigration({ scriptForm: stepsForm });
-      executeMigrationStepsAsWorkflowMock.mockImplementationOnce(
-        async (options: { notify?: (level: "info" | "warn", message: string) => void }) => {
-          options.notify?.("warn", "cannot be resumed; every step runs again");
-          return {
-            success: false,
-            logs: "[backfill] boom",
-            error: "boom",
-            executionId: "exec-1",
-            completedSteps: ["backfill"],
-            failedSteps: [],
-            stepsMayHaveCommitted: true,
-          };
-        },
-      );
-      vi.mocked(logger.warn).mockClear();
+      executeMigrationStepsAsWorkflowMock.mockResolvedValueOnce({
+        success: false,
+        logs: "[backfill] boom",
+        error: "boom",
+        executionId: "exec-1",
+        completedSteps: ["backfill"],
+        failedSteps: [],
+        stepsMayHaveCommitted: true,
+      });
       vi.mocked(logger.error).mockClear();
-      spinnerMock.stop.mockClear();
-      spinnerMock.start.mockClear();
-      spinnerMock.fail.mockClear();
 
       await expect(
-        executeMigrations(stepsContext(), [migration], checkpoints, {
-          tailordb: { number: 1, kind: "steps" },
-        }),
+        reporting(() =>
+          executeMigrations(stepsContext(), [migration], checkpoints, {
+            tailordb: { number: 1, kind: "steps" },
+          }),
+        ),
       ).rejects.toMatchObject({ code: "MIGRATION_PARTIALLY_APPLIED" });
 
-      interface OrderMock {
-        mock: { invocationCallOrder: number[] };
-      }
-      const order = (mock: OrderMock) => mock.mock.invocationCallOrder[0] ?? Number.NaN;
-      expect(order(spinnerMock.stop)).toBeLessThan(order(vi.mocked(logger.warn)));
-      expect(order(vi.mocked(logger.warn))).toBeLessThan(order(spinnerMock.start));
-      expect(vi.mocked(logger.error)).toHaveBeenCalledWith("Logs:\n[backfill] boom");
-      expect(order(spinnerMock.fail)).toBeLessThan(order(vi.mocked(logger.error)));
+      expect(progress).toHaveBeenCalledWith({
+        type: "migrationFailed",
+        namespace: "tailordb",
+        migrationNumber: 1,
+        startRefused: false,
+        logs: "[backfill] boom",
+      });
+      expect(vi.mocked(logger.error)).not.toHaveBeenCalled();
+    });
+
+    test("asks to wait for a run the deploy lost track of instead of fixing a step", async () => {
+      const migration = createMockMigration({ scriptForm: stepsForm });
+      executeMigrationStepsAsWorkflowMock.mockResolvedValueOnce({
+        success: false,
+        logs: "",
+        error: "Lost track of migration workflow execution 'exec-1': stop",
+        executionId: "exec-1",
+        completedSteps: [],
+        failedSteps: [],
+        stepsMayHaveCommitted: true,
+        runEnded: false,
+      });
+
+      const error = await executeMigrations(stepsContext(), [migration], checkpoints, {
+        tailordb: { number: 1, kind: "steps" },
+      }).catch((rejection: unknown) => rejection);
+
+      expect(error).toMatchObject({ code: "MIGRATION_PARTIALLY_APPLIED" });
+      expect((error as { suggestion?: string }).suggestion).toMatch(
+        /^Run `tailor workflow executions --workflow-name tailordb-migration--tailordb--0001[^`]*` until its execution has finished, then deploy again; steps that already completed do not run again/,
+      );
+    });
+
+    const stopReason = new Error("stop");
+    test.each([
+      {
+        ended: "the signal's reason",
+        thrown: stopReason,
+        suggestion:
+          /^This deploy stopped before running the steps\. Deploy again to run them; steps that already completed do not run again/,
+      },
+      {
+        ended: "another error",
+        thrown: new Error("boom"),
+        suggestion: /^Fix the failing step in migrate\.ts and deploy again; /,
+      },
+    ])(
+      "advises by what ended a deploy whose signal aborted before it ran an earlier deploy's steps: $ended",
+      async ({ thrown, suggestion }) => {
+        const migration = createMockMigration({ scriptForm: stepsForm });
+        executeMigrationStepsAsWorkflowMock.mockRejectedValueOnce(thrown);
+
+        const controller = new AbortController();
+        const error = await withDeploySignal(controller.signal, () => {
+          controller.abort(stopReason);
+          return executeMigrations(stepsContext(), [migration], checkpoints, {
+            tailordb: { number: 1, kind: "steps" },
+          });
+        }).catch((rejection: unknown) => rejection);
+
+        expect(error).toMatchObject({ code: "MIGRATION_PARTIALLY_APPLIED", cause: thrown });
+        expect((error as { suggestion?: string }).suggestion).toMatch(suggestion);
+      },
+    );
+
+    const earlierRunRemoved =
+      "This deploy stopped after it removed what was left of the migration's earlier run and before it started a new one, so the next deploy runs every step again, including any that already succeeded, and cannot skip any. " +
+      "To keep a step that is not safe to run twice from running again, apply what the steps that have not completed do yourself (for example with `tailor query --engine sql`), " +
+      "then run `tailor tailordb migration resolve --complete --namespace tailordb";
+    test.each([
+      { ended: "the signal's reason", aborts: true, thrown: stopReason, lead: "" },
+      { ended: "another error", aborts: false, thrown: new Error("boom"), lead: "" },
+      {
+        ended: "an error with its own suggestion",
+        aborts: false,
+        thrown: CLIError({ code: "RPC_UNAVAILABLE", message: "down", suggestion: "Retry later." }),
+        lead: "Retry later. ",
+      },
+    ])(
+      "says that the earlier run is gone when the deploy stopped after it began replacing it: $ended",
+      async ({ aborts, thrown, lead }) => {
+        const migration = createMockMigration({ scriptForm: stepsForm });
+        executeMigrationStepsAsWorkflowMock.mockImplementationOnce(
+          async (options: FailingRunOptions) => {
+            await options.onBeforeStart?.();
+            options.onRemovingLeftovers?.();
+            throw thrown;
+          },
+        );
+
+        const controller = new AbortController();
+        const error = await withDeploySignal(controller.signal, () => {
+          if (aborts) controller.abort(stopReason);
+          return executeMigrations(stepsContext(), [migration], checkpoints, {
+            tailordb: { number: 1, kind: "steps" },
+          });
+        }).catch((rejection: unknown) => rejection);
+
+        expect(error).toMatchObject({
+          code: "MIGRATION_PARTIALLY_APPLIED",
+          message: `Migration tailordb/0001 failed after some steps may have completed: ${thrown.message}`,
+          cause: thrown,
+        });
+        const { suggestion } = error as { suggestion: string };
+        expect(suggestion.slice(0, lead.length + earlierRunRemoved.length)).toBe(
+          `${lead}${earlierRunRemoved}`,
+        );
+      },
+    );
+
+    test.each([
+      {
+        failed: "after its new run started",
+        failing: async (options: FailingRunOptions) => {
+          await options.onBeforeStart?.();
+          options.onRemovingLeftovers?.();
+          await options.onExecutionStarted?.("exec-new");
+          throw new Error("boom");
+        },
+      },
+      {
+        failed: "before it began removing the earlier run",
+        failing: async (options: FailingRunOptions) => {
+          await options.onBeforeStart?.();
+          throw new Error("boom");
+        },
+      },
+    ])("keeps the usual advice for a deploy that failed $failed", async ({ failing }) => {
+      const migration = createMockMigration({ scriptForm: stepsForm });
+      executeMigrationStepsAsWorkflowMock.mockImplementationOnce(failing);
+
+      const error = await executeMigrations(stepsContext(), [migration], checkpoints, {
+        tailordb: { number: 1, kind: "steps" },
+      }).catch((rejection: unknown) => rejection);
+
+      expect(error).toMatchObject({ code: "MIGRATION_PARTIALLY_APPLIED" });
+      expect((error as { suggestion?: string }).suggestion).toMatch(
+        /^Fix the failing step in migrate\.ts and deploy again; /,
+      );
     });
 
     test("qualifies the resume advice of a step failure with what runs every step again", async () => {
@@ -1455,7 +1650,7 @@ describe("migration", () => {
         failedSteps: ["recompute"],
         stepsMayHaveCommitted: true,
         suggestion:
-          /^The run was canceled, so the next deploy runs every step again\. To keep backfill from running again, pass --migration-skip-steps tailordb\/backfill to that deploy; every other step must be safe to run twice\./,
+          /^The run was canceled, so the next deploy runs every step again\. To keep backfill from running again, pass tailordb\/backfill as `migrationSkipSteps` \/ `--migration-skip-steps` to that deploy; every other step must be safe to run twice\./,
       },
       {
         outcome: "that each step must be safe to run twice when none completed",
@@ -1543,14 +1738,16 @@ describe("migration", () => {
         message: "Could not confirm whether migration tailordb/0001 started: [unavailable] lost",
       });
       executeMigrationAsWorkflowMock.mockRejectedValueOnce(unknown);
-      spinnerMock.fail.mockClear();
 
       await expect(
-        executeMigrations(createMockContext(), [createMockMigration({ number: 1 })], checkpoints),
+        reporting(() =>
+          executeMigrations(createMockContext(), [createMockMigration({ number: 1 })], checkpoints),
+        ),
       ).rejects.toBe(unknown);
-      expect(spinnerMock.fail).toHaveBeenCalledWith(
-        "Could not confirm the outcome of migration tailordb/0001",
-      );
+      expect(progress.mock.calls.map(([event]) => event).slice(-2)).toEqual([
+        { type: "migrationRunEnded", namespace: "tailordb", migrationNumber: 1 },
+        { type: "migrationOutcomeUnknown", namespace: "tailordb", migrationNumber: 1 },
+      ]);
     });
 
     describe("a checkpoint that changed after the deploy read it", () => {
@@ -1603,15 +1800,23 @@ describe("migration", () => {
       test("reports the migration as not started rather than failed", async () => {
         const store = createMetadataStore({}, { [MIGRATION_LABEL_KEY]: "m0000" });
         executeMigrationAsWorkflowMock.mockImplementationOnce(startRun);
-        spinnerMock.fail.mockClear();
 
-        await executeMigrations(
-          { ...createMockContext(), client: store.client },
-          [createMockMigration({ number: 3 })],
-          new Map([["tailordb", { number: 2, historyId: null }]]),
+        await reporting(() =>
+          executeMigrations(
+            { ...createMockContext(), client: store.client },
+            [createMockMigration({ number: 3 })],
+            new Map([["tailordb", { number: 2, historyId: null }]]),
+          ),
         ).catch(() => undefined);
 
-        expect(spinnerMock.fail).toHaveBeenCalledWith("Migration tailordb/0003 did not start");
+        expect(reported("migrationFailed")).toEqual([
+          {
+            type: "migrationFailed",
+            namespace: "tailordb",
+            migrationNumber: 3,
+            startRefused: true,
+          },
+        ]);
       });
 
       test.each([
@@ -1892,23 +2097,27 @@ describe("migration", () => {
         },
       );
 
-      test("clears the record and removes the run's resources when the run fails", async () => {
+      test("clears the record and removes the run's resources when the run fails, warning when they cannot be removed", async () => {
         const store = createMetadataStore({});
         executeMigrationAsWorkflowMock.mockImplementationOnce(
           runThat(() => ({ success: false, logs: "", error: "boom" })),
         );
+        removeMigrationWorkflowResourcesMock.mockRejectedValueOnce(new Error("cleanup failed"));
 
-        await expect(
-          executeMigrations(
-            { ...createMockContext(), client: store.client },
-            [createMockMigration({ number: 3 })],
-            checkpoints,
-          ),
-        ).rejects.toMatchObject({
-          code: "MIGRATION_FAILED",
-          message: "Migration tailordb/0003 failed: boom",
-          context: { namespace: "tailordb", migrationNumber: 3 },
-        });
+        const { warnings } = await collectWarnings(() =>
+          expect(
+            executeMigrations(
+              { ...createMockContext(), client: store.client },
+              [createMockMigration({ number: 3 })],
+              checkpoints,
+            ),
+          ).rejects.toMatchObject({
+            code: "MIGRATION_FAILED",
+            message: "Migration tailordb/0003 failed: boom",
+            context: { namespace: "tailordb", migrationNumber: 3 },
+          }),
+        );
+
         expect(store.labels()).not.toHaveProperty(MIGRATION_IN_PROGRESS_LABEL_KEY);
         expect(store.labels()).not.toHaveProperty(MIGRATION_EXECUTION_LABEL_KEY);
         expect(removeMigrationWorkflowResourcesMock).toHaveBeenCalledWith(
@@ -1917,6 +2126,20 @@ describe("migration", () => {
           "tailordb",
           3,
         );
+        expect(warnings).toEqual([
+          {
+            type: "temporaryResourcesRemain",
+            message:
+              "Could not remove the temporary resources of migration tailordb/0003: cleanup failed",
+            suggestion: "A later deploy removes them.",
+            context: {
+              subject: "migration",
+              namespace: "tailordb",
+              migrationNumber: 3,
+              error: { code: "UNEXPECTED_ERROR", message: "cleanup failed" },
+            },
+          },
+        ]);
       });
 
       test("names the migration when the failed run reports no error", async () => {
@@ -2299,10 +2522,7 @@ describe("migration", () => {
       aroundEach(async (runTest) => {
         clock = 0;
         const now = vi.spyOn(performance, "now").mockImplementation(() => clock);
-        logger.verbose = false;
-        vi.mocked(logger.info).mockClear();
         vi.mocked(logger.debug).mockClear();
-        spinnerMock.succeed.mockClear();
         try {
           await runTest();
         } finally {
@@ -2311,7 +2531,6 @@ describe("migration", () => {
       });
 
       function emitting(events: (MigrationRunEvent | { advanceTo: number })[]) {
-        const texts: string[] = [];
         executeMigrationAsWorkflowMock.mockImplementationOnce(
           async (options: { onRunEvent?: (event: MigrationRunEvent) => void }) => {
             for (const event of events) {
@@ -2321,13 +2540,18 @@ describe("migration", () => {
               }
               clock = event.at;
               options.onRunEvent?.(event);
-              texts.push(spinnerMock.text);
             }
             return { success: true, logs: "" };
           },
         );
-        return texts;
       }
+
+      const runUpdates = () =>
+        reported("migrationRunUpdated").map(({ phase, phaseElapsedMs, steps }) => ({
+          phase,
+          phaseElapsedMs,
+          ...(steps ? { steps } : {}),
+        }));
 
       const polled = (at: number, job: WorkflowJobExecution_Status): MigrationRunEvent => ({
         type: "polled",
@@ -2349,22 +2573,38 @@ describe("migration", () => {
         const timeline = new MaintenanceTimeline();
         timeline.enter("preMigration", 0);
 
-        await executeMigrations(
-          createMockContext(),
-          [createMockMigration()],
-          checkpoints,
-          {},
-          timeline,
+        await reporting(() =>
+          executeMigrations(
+            createMockContext(),
+            [createMockMigration()],
+            checkpoints,
+            {},
+            timeline,
+          ),
         );
         timeline.finish(72_000);
 
-        expect(logger.info).toHaveBeenCalledWith(
-          "Migration tailordb/0001 started running after waiting 1m00s for its job to start.",
-          { mode: "stream" },
-        );
-        expect(spinnerMock.succeed).toHaveBeenCalledWith(
-          "Migration tailordb/0001 completed successfully (waiting to start 1m00s, running 9.0s)",
-        );
+        expect(reported("migrationScriptStarted")).toEqual([
+          {
+            type: "migrationScriptStarted",
+            namespace: "tailordb",
+            migrationNumber: 1,
+            waitedMs: 60_000,
+          },
+        ]);
+        expect(reported("migrationSucceeded")).toEqual([
+          {
+            type: "migrationSucceeded",
+            namespace: "tailordb",
+            migrationNumber: 1,
+            reusedEarlierRun: false,
+            startObserved: true,
+            waitedMs: 60_000,
+            ranMs: 9_000,
+            unobservedMs: 0,
+            logs: "",
+          },
+        ]);
         expect(timeline.report(["tailordb"])).toMatchObject({
           phases: { jobSetup: 2_000, waitingToStart: 60_000, running: 9_000, jobCleanup: 1_000 },
           migrations: [
@@ -2387,22 +2627,26 @@ describe("migration", () => {
         const timeline = new MaintenanceTimeline();
         timeline.enter("preMigration", 0);
 
-        await executeMigrations(
-          createMockContext(),
-          [createMockMigration()],
-          checkpoints,
-          {},
-          timeline,
+        await reporting(() =>
+          executeMigrations(
+            createMockContext(),
+            [createMockMigration()],
+            checkpoints,
+            {},
+            timeline,
+          ),
         );
         timeline.finish(6_000);
 
-        expect(logger.info).not.toHaveBeenCalledWith(
-          expect.stringContaining("started running"),
-          expect.anything(),
-        );
-        expect(spinnerMock.succeed).toHaveBeenCalledWith(
-          "Migration tailordb/0001 completed successfully (waiting to start or running 4.0s)",
-        );
+        expect(reported("migrationScriptStarted")).toEqual([]);
+        expect(reported("migrationSucceeded")).toEqual([
+          expect.objectContaining({
+            startObserved: false,
+            waitedMs: 0,
+            ranMs: 0,
+            unobservedMs: 4_000,
+          }),
+        ]);
         expect(timeline.report(["tailordb"]).migrations).toEqual([
           expect.objectContaining({
             startObserved: false,
@@ -2414,74 +2658,48 @@ describe("migration", () => {
       });
 
       test("reports the stretches it could not observe apart from waiting and running", async () => {
-        const texts = emitting([
+        emitting([
           { type: "waiting", at: 1_000 },
           { type: "running", at: 5_000 },
           { type: "unknown", at: 8_000 },
           { type: "finished", at: 20_000, scriptStarted: true },
         ]);
 
-        await executeMigrations(createMockContext(), [createMockMigration()], checkpoints);
-
-        expect(texts[2]).toBe("Executing migration tailordb/0001 (0.0s)...");
-        expect(spinnerMock.succeed).toHaveBeenCalledWith(
-          "Migration tailordb/0001 completed successfully (waiting to start 4.0s, running 3.0s, waiting to start or running 12s)",
+        await reporting(() =>
+          executeMigrations(createMockContext(), [createMockMigration()], checkpoints),
         );
-      });
 
-      test("does not describe the run's status unless --verbose is on", async () => {
-        const jobExecutions = vi.fn(() => []);
-        emitting([
-          { type: "waiting", at: 1_000 },
-          {
-            type: "polled",
-            at: 2_000,
-            execution: {
-              status: WorkflowExecution_Status.RUNNING,
-              get jobExecutions() {
-                return jobExecutions();
-              },
-            } as never,
-          },
+        expect(runUpdates()[2]).toEqual({ phase: "waitingOrRunning", phaseElapsedMs: 0 });
+        expect(reported("migrationRunStatusUnknown")).toEqual([
+          { type: "migrationRunStatusUnknown", namespace: "tailordb", migrationNumber: 1 },
         ]);
-
-        await executeMigrations(createMockContext(), [createMockMigration()], checkpoints);
-
-        expect(jobExecutions).not.toHaveBeenCalled();
-      });
-
-      test("updates the spinner before reporting that the script started running", async () => {
-        emitting([
-          { type: "waiting", at: 1_000 },
-          { type: "running", at: 16_000 },
+        expect(reported("migrationSucceeded")).toEqual([
+          expect.objectContaining({
+            startObserved: true,
+            waitedMs: 4_000,
+            ranMs: 3_000,
+            unobservedMs: 12_000,
+          }),
         ]);
-        let textOnRestart: string | undefined;
-        spinnerMock.start.mockImplementationOnce(() => {
-          textOnRestart = spinnerMock.text;
-        });
-
-        await executeMigrations(createMockContext(), [createMockMigration()], checkpoints);
-
-        expect(textOnRestart).toBe("Running migration tailordb/0001 (0.0s)...");
       });
 
-      test("stops the spinner before logging the run's phases", async () => {
+      test("reports the end of the run before logging the run's phases", async () => {
         emitting([
           { type: "waiting", at: 1_000 },
           { type: "running", at: 16_000 },
           { type: "finished", at: 20_000, scriptStarted: true },
         ]);
-        spinnerMock.start.mockClear();
-        spinnerMock.stop.mockClear();
         const timeline = new MaintenanceTimeline();
         timeline.enter("preMigration", 0);
 
-        await executeMigrations(
-          createMockContext(),
-          [createMockMigration()],
-          checkpoints,
-          {},
-          timeline,
+        await reporting(() =>
+          executeMigrations(
+            createMockContext(),
+            [createMockMigration()],
+            checkpoints,
+            {},
+            timeline,
+          ),
         );
 
         const debug = vi.mocked(logger.debug).mock;
@@ -2489,17 +2707,22 @@ describe("migration", () => {
           message.startsWith("Maintenance phase"),
         );
         expect(firstPhaseLine).toBeGreaterThanOrEqual(0);
-        const phaseLoggedAt = debug.invocationCallOrder[firstPhaseLine] ?? Number.NaN;
-        const lastRestartAt = Math.max(...spinnerMock.start.mock.invocationCallOrder);
-        expect(
-          spinnerMock.stop.mock.invocationCallOrder.some(
-            (order) => order > lastRestartAt && order < phaseLoggedAt,
-          ),
-        ).toBe(true);
+        const ended = progress.mock.calls.findIndex(
+          ([event]) => event.type === "migrationRunEnded",
+        );
+        expect(progress.mock.invocationCallOrder[ended]).toBeLessThan(
+          debug.invocationCallOrder[firstPhaseLine] ?? Number.NaN,
+        );
+        const succeeded = progress.mock.calls.findIndex(
+          ([event]) => event.type === "migrationSucceeded",
+        );
+        expect(progress.mock.invocationCallOrder[succeeded]).toBeGreaterThan(
+          debug.invocationCallOrder.at(-1) ?? Number.NaN,
+        );
       });
 
-      test("shows in the spinner what the run is doing and for how long", async () => {
-        const texts = emitting([
+      test("reports what the run is doing and for how long, before that the script started running", async () => {
+        emitting([
           { type: "waiting", at: 1_000 },
           polled(13_000, WorkflowJobExecution_Status.RUNNING),
           { type: "running", at: 16_000 },
@@ -2507,39 +2730,57 @@ describe("migration", () => {
           polled(21_000, WorkflowJobExecution_Status.RUNNING),
         ]);
 
-        await executeMigrations(createMockContext(), [createMockMigration()], checkpoints);
+        await reporting(() =>
+          executeMigrations(createMockContext(), [createMockMigration()], checkpoints),
+        );
 
-        expect(texts).toEqual([
-          "Waiting for a job of migration tailordb/0001 to start (0.0s)...",
-          "Waiting for a job of migration tailordb/0001 to start (12s)...",
-          "Running migration tailordb/0001 (0.0s)...",
-          "Running migration tailordb/0001 (0.0s)...",
-          "Running migration tailordb/0001 (5.0s)...",
+        expect(runUpdates()).toEqual([
+          { phase: "waitingToStart", phaseElapsedMs: 0 },
+          { phase: "waitingToStart", phaseElapsedMs: 12_000 },
+          { phase: "running", phaseElapsedMs: 0 },
+          { phase: "running", phaseElapsedMs: 0 },
+          { phase: "running", phaseElapsedMs: 5_000 },
         ]);
+        const types = progress.mock.calls.map(([event]) => event.type);
+        const started = types.indexOf("migrationScriptStarted");
+        expect(types[started - 1]).toBe("migrationRunUpdated");
+        expect(progress.mock.calls[started - 1]?.[0]).toMatchObject({
+          phase: "running",
+          phaseElapsedMs: 0,
+        });
       });
 
-      test("logs each change of the run's status under --verbose", async () => {
+      test("reports each change of the run's status", async () => {
         emitting([
           { type: "waiting", at: 1_000 },
           polled(2_000, WorkflowJobExecution_Status.RUNNING),
           polled(5_000, WorkflowJobExecution_Status.RUNNING),
           polled(8_000, WorkflowJobExecution_Status.SUCCESS),
         ]);
-        logger.verbose = true;
 
-        await executeMigrations(createMockContext(), [createMockMigration()], checkpoints);
+        await reporting(() =>
+          executeMigrations(createMockContext(), [createMockMigration()], checkpoints),
+        );
 
-        const statusLines = vi
-          .mocked(logger.debug)
-          .mock.calls.map(([message]) => message)
-          .filter((message) => message.includes("workflow execution"));
-        expect(statusLines).toEqual([
-          "Migration tailordb/0001: workflow execution RUNNING, jobs job=RUNNING.",
-          "Migration tailordb/0001: workflow execution RUNNING, jobs job=SUCCESS.",
+        expect(reported("migrationRunStatusChanged")).toEqual([
+          {
+            type: "migrationRunStatusChanged",
+            namespace: "tailordb",
+            migrationNumber: 1,
+            executionStatus: "RUNNING",
+            jobs: [{ name: "job", status: "RUNNING" }],
+          },
+          {
+            type: "migrationRunStatusChanged",
+            namespace: "tailordb",
+            migrationNumber: 1,
+            executionStatus: "RUNNING",
+            jobs: [{ name: "job", status: "SUCCESS" }],
+          },
         ]);
       });
 
-      test("explains under --verbose only for a run whose script was never seen starting", async () => {
+      test("reports a run whose script was never seen starting as unobserved", async () => {
         emitting([
           { type: "waiting", at: 1_000 },
           { type: "running", at: 2_000 },
@@ -2549,37 +2790,32 @@ describe("migration", () => {
           { type: "waiting", at: 4_000 },
           { type: "finished", at: 5_000, scriptStarted: false },
         ]);
-        logger.verbose = true;
 
-        await executeMigrations(
-          createMockContext(),
-          [createMockMigration({ number: 1 }), createMockMigration({ number: 2 })],
-          checkpoints,
+        await reporting(() =>
+          executeMigrations(
+            createMockContext(),
+            [createMockMigration({ number: 1 }), createMockMigration({ number: 2 })],
+            checkpoints,
+          ),
         );
 
-        const unsplit = vi
-          .mocked(logger.debug)
-          .mock.calls.map(([message]) => message)
-          .filter((message) => message.startsWith("Could not observe"));
-        expect(unsplit).toEqual([
-          "Could not observe when migration tailordb/0002 started running, so its run is not split into waiting and running.",
+        expect(reported("migrationRunStartUnobserved")).toEqual([
+          { type: "migrationRunStartUnobserved", namespace: "tailordb", migrationNumber: 2 },
         ]);
       });
 
-      test("shows a steps migration's progress next to how long it has run", async () => {
-        let text: string | undefined;
+      test("reports a steps migration's progress next to how long it has run", async () => {
         executeMigrationStepsAsWorkflowMock.mockImplementationOnce(
           async (options: {
             onRunEvent: (event: MigrationRunEvent) => void;
-            onProgress: (completed: number, total: number) => void;
+            onStepsCompleted: (completed: number, total: number) => void;
           }) => {
             clock = 1_000;
             options.onRunEvent({ type: "waiting", at: clock });
             clock = 16_000;
             options.onRunEvent({ type: "running", at: clock });
             clock = 21_000;
-            options.onProgress(0, 1);
-            text = spinnerMock.text;
+            options.onStepsCompleted(0, 1);
             return {
               success: true,
               logs: "",
@@ -2590,13 +2826,19 @@ describe("migration", () => {
           },
         );
 
-        await executeMigrations(
-          createMockContext(),
-          [createMockMigration({ scriptForm: stepsForm })],
-          checkpoints,
+        await reporting(() =>
+          executeMigrations(
+            createMockContext(),
+            [createMockMigration({ scriptForm: stepsForm })],
+            checkpoints,
+          ),
         );
 
-        expect(text).toBe("Running migration tailordb/0001 (0/1 steps completed, 5.0s)...");
+        expect(runUpdates().at(-1)).toEqual({
+          phase: "running",
+          phaseElapsedMs: 5_000,
+          steps: { completed: 0, total: 1 },
+        });
       });
     });
   });

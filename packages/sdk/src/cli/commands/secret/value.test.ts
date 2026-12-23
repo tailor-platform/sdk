@@ -1,20 +1,14 @@
 import { Readable } from "node:stream";
 import { runCommand } from "@politty/zod";
 import { aroundEach, describe, expect, test, vi } from "vitest";
-import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
+import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { tempPlatformConfigDirForTest } from "#/cli/test-helpers/platform-config-dir";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { createSecretCommand } from "./create";
 import { updateSecretCommand } from "./update";
 import { MAX_PIPED_SECRET_KIB, resolveSecretValue } from "./value";
 import type * as LoggerModule from "#/cli/ui/logger";
-
-vi.mock("#/cli/platform/operator-context", () => ({
-  loadOperatorWorkspaceContext: vi.fn(),
-}));
-
-vi.mock("#/cli/args/readonly-guard", () => ({
-  assertWritable: vi.fn(),
-}));
 
 vi.mock("./check-vault-managed", () => ({
   checkVaultManaged: vi.fn().mockResolvedValue({ isManaged: false }),
@@ -145,8 +139,9 @@ function stubClient() {
     createSecretManagerSecret: {},
     updateSecretManagerSecret: {},
   });
-  vi.mocked(loadOperatorWorkspaceContext).mockResolvedValue({ client, workspaceId: "workspace-1" });
-  return client;
+  platformLoginForTest({ workspaceId: testWorkspaceId });
+  const deps = fakeCliDeps({ client });
+  return { client, deps };
 }
 
 describe.each([
@@ -160,21 +155,18 @@ describe.each([
   });
 
   test("sends the value passed with --value", async () => {
-    const client = stubClient();
+    const { client, deps } = stubClient();
 
-    const result = await runCommand(command, [
-      "--vault-name",
-      "api-keys",
-      "--name",
-      "stripe",
-      "--value",
-      "sk_live_flag",
-    ]);
+    const result = await runCommand(
+      command,
+      ["--vault-name", "api-keys", "--name", "stripe", "--value", "sk_live_flag"],
+      { deps },
+    );
 
     expect(result.success).toBe(true);
     expect(logger.registerSecret).toHaveBeenCalledWith("sk_live_flag");
     expect(client[rpc]).toHaveBeenCalledWith({
-      workspaceId: "workspace-1",
+      workspaceId: testWorkspaceId,
       secretmanagerVaultName: "api-keys",
       secretmanagerSecretName: "stripe",
       secretmanagerSecretValue: "sk_live_flag",
@@ -182,17 +174,19 @@ describe.each([
   });
 
   test("sends the value piped to standard input when --value is omitted", async () => {
-    const client = stubClient();
+    const { client, deps } = stubClient();
     vi.spyOn(process, "stdin", "get").mockReturnValue(
       input(["sk_live_piped\n"]) as unknown as typeof process.stdin,
     );
 
-    const result = await runCommand(command, ["--vault-name", "api-keys", "--name", "stripe"]);
+    const result = await runCommand(command, ["--vault-name", "api-keys", "--name", "stripe"], {
+      deps,
+    });
 
     expect(result.success).toBe(true);
     expect(logger.registerSecret).toHaveBeenCalledWith("sk_live_piped");
     expect(client[rpc]).toHaveBeenCalledWith({
-      workspaceId: "workspace-1",
+      workspaceId: testWorkspaceId,
       secretmanagerVaultName: "api-keys",
       secretmanagerSecretName: "stripe",
       secretmanagerSecretValue: "sk_live_piped",
@@ -200,15 +194,18 @@ describe.each([
   });
 
   test("rejects a missing value before contacting the platform", async () => {
-    stubClient();
+    tempPlatformConfigDirForTest();
+    const deps = fakeCliDeps({ client: mockOperatorClient({}) });
     vi.spyOn(process, "stdin", "get").mockReturnValue(
       input([], true) as unknown as typeof process.stdin,
     );
 
-    const result = await runCommand(command, ["--vault-name", "api-keys", "--name", "stripe"]);
+    const result = await runCommand(command, ["--vault-name", "api-keys", "--name", "stripe"], {
+      deps,
+    });
 
     expect(result.success).toBe(false);
     expect(result.error).toMatchObject({ code: "SECRET_VALUE_REQUIRED" });
-    expect(loadOperatorWorkspaceContext).not.toHaveBeenCalled();
+    expect(deps.initOperatorClient).not.toHaveBeenCalled();
   });
 });

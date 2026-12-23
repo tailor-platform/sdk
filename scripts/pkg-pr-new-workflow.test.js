@@ -31,12 +31,6 @@ describe("pkg.pr.new workflow", () => {
     ).toBe(true);
   });
 
-  test("exposes the frontend plugin's preview URL", () => {
-    expect(workflow).toContain(
-      "frontend_plugin_url: ${{ steps.urls.outputs.frontend_plugin_url }}",
-    );
-  });
-
   test("smoke-tests the generators template seed dependency", () => {
     expect(workflow).toContain("template: generators");
     expect(workflow).toContain("EXPECTED_SEED_PLUGIN_URL");

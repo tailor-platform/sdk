@@ -4,6 +4,7 @@ import { z } from "zod";
 import { workspaceArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { loadConsoleBaseUrl } from "#/cli/platform/context";
+import { cliDeps } from "#/cli/platform/deps";
 import { humanizeRelativeTime } from "#/cli/ui/format";
 import { logger, styles } from "#/cli/ui/logger";
 import { createNotificationClient } from "./client";
@@ -84,7 +85,7 @@ export const readCommand = defineAppCommand({
     profile: workspaceArgs.profile,
   }),
   run: async (args) => {
-    const client = await createNotificationClient(args.profile);
+    const client = await createNotificationClient(cliDeps(args), args.profile);
 
     // Show and mark what the platform returns; the ids it does not are reported at the end.
     const details: NotificationDetailInfo[] = [];

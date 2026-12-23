@@ -1,3 +1,5 @@
+import { errorToJson } from "#/cli/errors/error-json";
+import { reportWarning } from "#/cli/errors/warnings";
 import {
   applyPreMigrationFieldAdjustments,
   applyPreMigrationIndexAdjustments,
@@ -6,11 +8,16 @@ import {
   createPreMigrationSnapshotType,
 } from "#/cli/tailordb/migrate/pre-migration-schema";
 import { formatMigrationNumber } from "#/cli/tailordb/migrate/snapshot";
-import { handleOptionalToRequiredError } from "#/cli/tailordb/migrate/types";
+import {
+  handlePreconditionViolation,
+  type PendingMigration,
+  type PreconditionViolationSuggestions,
+} from "#/cli/tailordb/migrate/types";
 import { withSpan } from "#/cli/telemetry/index";
 import { logger } from "#/cli/ui/logger";
 import { assertDefined } from "#/utils/assert";
 import { omitUndefined } from "#/utils/omit-undefined";
+import { isDeployAbortReason } from "../signal";
 import {
   executeMigrations,
   isMigrationOutcomeUnknown,
@@ -31,13 +38,12 @@ import {
   entriesOfNamespace,
 } from "./migration-execution";
 import { rollbackMigration } from "./migration-rollback";
-import { formatMigrationSkipSteps } from "./migration-skip-steps";
+import { formatMigrationSkipSteps, MIGRATION_SKIP_STEPS_OPTION } from "./migration-skip-steps";
 import type { OperatorClient } from "#/cli/platform/client";
 import type {
   FieldDiffChange,
   TableScriptsModifiedChange,
 } from "#/cli/tailordb/migrate/diff-calculator";
-import type { PendingMigration } from "#/cli/tailordb/migrate/types";
 import type {
   MigrationFlow,
   MigrationAttempt,
@@ -64,6 +70,7 @@ export async function runPreMigrationPhase(
     gqlPermissionUndo,
   } = attempt;
   flow.timeline?.enter("preMigration");
+  let prePhaseApplied = false;
   try {
     // Pre-migration phase: Create/update tables with breaking fields as optional
     await withSpan("apply.tailorDB.migration.prePhase", () =>
@@ -79,6 +86,7 @@ export async function runPreMigrationPhase(
         gqlPermissionUndo,
       ),
     );
+    prePhaseApplied = true;
 
     // Script execution (only if migrate.ts exists for this migration)
     if (migration.hasScript && migrationCtx) {
@@ -93,6 +101,9 @@ export async function runPreMigrationPhase(
       );
     }
   } catch (error) {
+    // The deploy's signal stops the Pre-phase only before its first write is sent, but a resumed
+    // migration's tables already hold the Pre-phase schema of an earlier deploy.
+    if (!prePhaseApplied && !inProgress && isDeployAbortReason(error)) throw error;
     const shouldKeepPreMigrationSchema =
       isMigrationOutcomeUnknown(error) ||
       (rollsBackOnFailure
@@ -163,7 +174,7 @@ export async function runPostMigrationPhase(
         attemptedTables,
         gqlPermissionUndo,
       );
-      handleOptionalToRequiredError(error, completedStepsRequiredFieldSuggestion(migration));
+      handlePreconditionViolation(error, completedStepsSuggestions(migration));
     }
     const failure = await rollbackMigration(flow, attempt, restoration, runLog, error, true);
     if (isRollbackSkippedWithRecord(failure)) {
@@ -220,26 +231,36 @@ async function reapplyPrePhaseAfterPostPhaseFailure(
       gqlPermissionUndo,
     );
   } catch (error) {
-    logger.warn(
-      `Could not return migration ${migration.namespace}/${formatMigrationNumber(migration.number)} to its pre-migration schema: ` +
+    reportWarning({
+      type: "preMigrationSchemaNotRestored",
+      message:
+        `Could not return migration ${migration.namespace}/${formatMigrationNumber(migration.number)} to its pre-migration schema: ` +
         (error instanceof Error ? error.message : String(error)),
-    );
+      context: {
+        namespace: migration.namespace,
+        migrationNumber: migration.number,
+        error: errorToJson(error).error,
+      },
+    });
     logger.log("The original migration error is reported below.");
   }
 }
 
-function completedStepsRequiredFieldSuggestion(migration: PendingMigration): string {
+function completedStepsSuggestions(migration: PendingMigration): PreconditionViolationSuggestions {
   const steps = migration.scriptForm?.kind === "steps" ? migration.scriptForm.order : [];
   const skipSteps = assertDefined(
     formatMigrationSkipSteps(new Map([[migration.namespace, steps]])),
     `Migration ${migration.namespace}/${formatMigrationNumber(migration.number)} kept a step run without steps.`,
   );
-  return (
+  const suggestion = (goal: string, verb: string) =>
     "Every step completed, so the next deploy retries only the schema changes and runs the steps again only when you add, remove, or rename a step, change the order the steps run in, or the earlier run is no longer available. " +
     "Editing a completed step has no effect. " +
-    "To fill in the records without a value, rename the step that should fill them and update the `dependsOn` lists that name it, or add a step that fills them. " +
-    `Every step then runs again from the beginning; to keep the others from running twice, pass --migration-skip-steps ${skipSteps} to that deploy, leaving out a renamed step, which cannot be skipped.`
-  );
+    `To ${goal}, rename the step that should ${verb} them and update the \`dependsOn\` lists that name it, or add a step that ${verb}s them. ` +
+    `Every step then runs again from the beginning; to keep the others from running twice, pass ${skipSteps} as ${MIGRATION_SKIP_STEPS_OPTION} to that deploy, leaving out a renamed step, which cannot be skipped.`;
+  return {
+    requiredFieldHasNullValues: suggestion("fill in the records without a value", "fill"),
+    enumValueInUse: suggestion("change the records that hold a removed enum value", "change"),
+  };
 }
 
 /**
@@ -549,11 +570,16 @@ async function executeSingleMigrationPostPhase(
       });
     }
   } catch (error) {
-    handleOptionalToRequiredError(
-      error,
-      "This error occurred during post-migration phase. Please check your migration script. " +
+    const checkScript =
+      "This error occurred during post-migration phase. Please check your migration script. ";
+    handlePreconditionViolation(error, {
+      requiredFieldHasNullValues:
+        checkScript +
         "Ensure all existing records have values for fields being changed to required.",
-    );
+      enumValueInUse:
+        checkScript +
+        "Ensure the script changes every record that holds an enum value the migration removes.",
+    });
   }
 }
 

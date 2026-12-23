@@ -12,23 +12,16 @@ import { PageDirection } from "@tailor-platform/tailor-proto/resource_pb";
 import * as path from "pathe";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { captureStdout } from "#/cli/test-helpers/capture-output";
+import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { brandedDefault } from "#/cli/test-helpers/workspace-config";
 import { logger } from "#/cli/ui/logger";
-import { getOAuth2Client } from "./get";
-import { listCommand, listOAuth2Clients } from "./list";
+import { getOAuth2ClientWith } from "./get";
+import { listCommand, listOAuth2ClientsWith } from "./list";
 import type { OAuth2ClientInfo } from "./transform";
-
-const client = vi.hoisted(() => ({ current: undefined as unknown }));
-
-vi.mock("#/cli/platform/operator-context", () => ({
-  loadOperatorWorkspaceContext: vi.fn(async () => ({
-    client: client.current,
-    workspaceId: "workspace-id",
-  })),
-}));
 
 const WORKSPACE_CONFIG = `import { defineAuth } from "@tailor-platform/sdk";
 ${brandedDefault(
@@ -101,13 +94,15 @@ const qualifiedNames = (oauth2Clients: OAuth2ClientInfo[]) =>
 describe("oauth2client with a workspace config", () => {
   let dir: string;
   let configPath: string;
+  let deps: FakeCliDeps;
 
   beforeEach(() => {
     dir = tempDirForTest(".workspace-oauth2client-", { parent: import.meta.dirname });
     configPath = path.join(dir, "tailor.config.ts");
     fs.writeFileSync(configPath, WORKSPACE_CONFIG);
     silenceLogger("log", "info", "success", "debug");
-    client.current = workspaceClient();
+    platformLoginForTest({ workspaceId: testWorkspaceId });
+    deps = fakeCliDeps({ client: workspaceClient() });
   });
 
   afterEach(() => {
@@ -116,7 +111,7 @@ describe("oauth2client with a workspace config", () => {
 
   describe("list", () => {
     test("lists the OAuth2 clients of every Auth service, ordered together by creation", async () => {
-      const oauth2Clients = await listOAuth2Clients({ configPath, order: "desc" });
+      const oauth2Clients = await listOAuth2ClientsWith(deps, { configPath, order: "desc" });
 
       expect(qualifiedNames(oauth2Clients)).toEqual([
         "corp-auth/cli",
@@ -129,14 +124,11 @@ describe("oauth2client with a workspace config", () => {
       using stdout = captureStdout();
       using _json = jsonMode();
 
-      const result = await runCommand(listCommand, [
-        "--config",
-        configPath,
-        "--order",
-        "asc",
-        "--limit",
-        "2",
-      ]);
+      const result = await runCommand(
+        listCommand,
+        ["--config", configPath, "--order", "asc", "--limit", "2"],
+        { deps },
+      );
 
       expect(result.success).toBe(true);
       expect(qualifiedNames(JSON.parse(stdout.output))).toEqual([
@@ -152,7 +144,7 @@ describe("oauth2client with a workspace config", () => {
         return true;
       });
 
-      const result = await runCommand(listCommand, ["--config", configPath]);
+      const result = await runCommand(listCommand, ["--config", configPath], { deps });
 
       expect(result.success).toBe(true);
       expect(output).toMatch(/│\s+authNamespace\s+│/);
@@ -160,10 +152,12 @@ describe("oauth2client with a workspace config", () => {
     });
 
     test("skips an Auth service that is not deployed yet, with a warning", async () => {
-      client.current = workspaceClient({ "corp-auth": DEPLOYED["corp-auth"]! });
+      deps.initOperatorClient.mockResolvedValue(
+        workspaceClient({ "corp-auth": DEPLOYED["corp-auth"]! }),
+      );
       using warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
 
-      const oauth2Clients = await listOAuth2Clients({ configPath, order: "asc" });
+      const oauth2Clients = await listOAuth2ClientsWith(deps, { configPath, order: "asc" });
 
       expect(qualifiedNames(oauth2Clients)).toEqual(["corp-auth/web", "corp-auth/cli"]);
       expect(warn).toHaveBeenCalledWith(expect.stringContaining('"partner-auth"'));
@@ -172,14 +166,14 @@ describe("oauth2client with a workspace config", () => {
 
   describe("get", () => {
     test("gets an OAuth2 client from the only Auth service that defines it", async () => {
-      await expect(getOAuth2Client({ configPath, name: "cli" })).resolves.toMatchObject({
+      await expect(getOAuth2ClientWith(deps, { configPath, name: "cli" })).resolves.toMatchObject({
         clientId: "corp-auth-cli",
       });
     });
 
     test("takes an OAuth2 client qualified by its Auth service", async () => {
       await expect(
-        getOAuth2Client({ configPath, name: "partner-auth/web" }),
+        getOAuth2ClientWith(deps, { configPath, name: "partner-auth/web" }),
       ).resolves.toMatchObject({ clientId: "partner-auth-web" });
     });
 
@@ -191,9 +185,9 @@ describe("oauth2client with a workspace config", () => {
       ["corp-auth/web/extra", "OAUTH2_CLIENT_INVALID"],
     ])("rejects %s with %s before asking the Platform", async (name, code) => {
       const mock = workspaceClient();
-      client.current = mock;
+      deps.initOperatorClient.mockResolvedValue(mock);
 
-      await expect(getOAuth2Client({ configPath, name })).rejects.toMatchObject({ code });
+      await expect(getOAuth2ClientWith(deps, { configPath, name })).rejects.toMatchObject({ code });
       expect(mock.getAuthOAuth2Client).not.toHaveBeenCalled();
     });
   });

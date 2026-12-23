@@ -5,14 +5,21 @@ import { aroundEach, describe, expect, test, vi } from "vitest";
 import { queryCommand } from "#/cli/commands/query";
 import { withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
 import { captureStderr, captureStdoutStream } from "#/cli/test-helpers/capture-output";
+import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { tempPlatformConfigDirForTest } from "#/cli/test-helpers/platform-config-dir";
+import {
+  machineUserTokenRoute,
+  platformHttpForTest,
+  type PlatformHttpRequest,
+} from "#/cli/test-helpers/platform-http";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { runCliCommand } from "#/cli/test-helpers/run-cli-command";
 import { ttyStreams } from "#/cli/test-helpers/tty-streams";
 import { logger } from "#/cli/ui/logger";
 import { omitUndefined } from "#/utils/omit-undefined";
-import { getReplHistoryPath, query, type QueryEngine, resolveReplCommand } from "./index";
+import { getReplHistoryPath, type QueryEngine, queryWith, resolveReplCommand } from "./index";
 
 vi.mock("@toiroakr/read-multiline", async (importOriginal) => ({
   ...(await importOriginal()),
@@ -20,17 +27,6 @@ vi.mock("@toiroakr/read-multiline", async (importOriginal) => ({
 }));
 
 const mockClient = mockOperatorClient({ getApplication: {}, getAuthMachineUser: {} });
-
-vi.mock("#/cli/platform/context", () => ({
-  loadAccessToken: vi.fn(),
-  loadWorkspaceId: vi.fn(),
-  loadMachineUserName: vi.fn(),
-}));
-
-vi.mock("#/cli/platform/client", () => ({
-  initOperatorClient: vi.fn(),
-  fetchMachineUserToken: vi.fn(),
-}));
 
 vi.mock("#/cli/config/config-loader", () => ({
   loadConfigFile: vi.fn(),
@@ -61,16 +57,24 @@ vi.mock("./type-field-order", () => ({
   loadTypeFieldOrder: vi.fn(),
 }));
 
+function usesProfileDefaultMachineUser(machineUser: string) {
+  platformLoginForTest({ profiles: { dev: { workspaceId: testWorkspaceId, machineUser } } });
+  vi.stubEnv("TAILOR_PLATFORM_MACHINE_USER_NAME", undefined);
+}
+
 function sqlRowKeys(result: unknown): string[] {
   return Object.keys((result as { rows: Record<string, unknown>[] }).rows[0]!);
 }
 
 describe("query", () => {
+  let deps: FakeCliDeps;
+  let httpRequests: PlatformHttpRequest[];
+
   aroundEach(async (runTest) => {
+    platformLoginForTest({ workspaceId: testWorkspaceId });
+    vi.stubEnv("TAILOR_PLATFORM_MACHINE_USER_NAME", "bot");
+    httpRequests = platformHttpForTest(machineUserTokenRoute("mu-token"));
     using _tty = ttyStreams({ stdin: true, stdout: true });
-    const { loadAccessToken, loadWorkspaceId, loadMachineUserName } =
-      await import("#/cli/platform/context");
-    const { initOperatorClient, fetchMachineUserToken } = await import("#/cli/platform/client");
     const { loadConfigFile } = await import("#/cli/config/config-loader");
     const { extractAllNamespaces } = await import("#/cli/config/config");
     const { bundleQueryScript } = await import("./query-bundler");
@@ -80,10 +84,7 @@ describe("query", () => {
       await import("./sql-type-extractor");
     const { loadTypeFieldOrder } = await import("./type-field-order");
 
-    vi.mocked(loadAccessToken).mockResolvedValue("access-token");
-    vi.mocked(loadWorkspaceId).mockResolvedValue("workspace-1");
-    vi.mocked(loadMachineUserName).mockImplementation(async (opts) => opts?.machineUser ?? "bot");
-    vi.mocked(initOperatorClient).mockResolvedValue(mockClient);
+    deps = fakeCliDeps({ client: mockClient });
     vi.mocked(loadConfigFile).mockResolvedValue({
       kind: "config",
       config: {
@@ -99,9 +100,6 @@ describe("query", () => {
       logs: "",
       result: '{"rows":[{"id":"1"}],"rowCount":1}',
     });
-    vi.mocked(fetchMachineUserToken).mockResolvedValue({
-      access_token: "mu-token",
-    } as never);
     vi.mocked(resolveUniqueTableNamespaces).mockResolvedValue(new Map([["User", "tailordb"]]));
     vi.mocked(extractTableNamesFromSql).mockReturnValue(["User"]);
     vi.mocked(extractColumnTemplate).mockReturnValue(null);
@@ -129,8 +127,8 @@ describe("query", () => {
     const { bundleQueryScript } = await import("./query-bundler");
     const { resolveUniqueTableNamespaces } = await import("#/cli/tailordb/tailordb-namespace");
 
-    const result = await query({
-      workspaceId: "workspace-1",
+    const result = await queryWith(deps, {
+      workspaceId: testWorkspaceId,
       configPath: "tailor.config.ts",
       engine: "sql",
       machineUser: "bot",
@@ -141,7 +139,7 @@ describe("query", () => {
     expect(resolveUniqueTableNamespaces).not.toHaveBeenCalled();
     expect(executeScript).toHaveBeenCalledWith(
       expect.objectContaining({
-        workspaceId: "workspace-1",
+        workspaceId: testWorkspaceId,
         name: "query-sql-tailordb.js",
         code: "export async function main() {}\n",
       }),
@@ -158,27 +156,162 @@ describe("query", () => {
     });
   });
 
-  test("resolves namespace from SQL type names when multiple namespaces exist", async () => {
+  test.each([
+    { engine: "sql" as const, query: 'select * from "User";' },
+    { engine: "gql" as const, query: "{ viewer { id } }" },
+  ])("passes the signal to the requests of the $engine query", async ({ engine, query: text }) => {
+    const { executeScript } = await import("#/cli/function/script-executor");
+    const { signal } = new AbortController();
+
+    await queryWith(deps, {
+      workspaceId: testWorkspaceId,
+      configPath: "tailor.config.ts",
+      engine,
+      machineUser: "bot",
+      query: text,
+      signal,
+    });
+
+    expect(mockClient.getApplication).toHaveBeenCalledWith(
+      { workspaceId: testWorkspaceId, applicationName: "sample-app" },
+      { signal },
+    );
+    expect(mockClient.getAuthMachineUser).toHaveBeenCalledWith(
+      { workspaceId: testWorkspaceId, authNamespace: "auth", name: "bot" },
+      { signal },
+    );
+    expect(executeScript).toHaveBeenCalledWith(expect.objectContaining({ signal }));
+  });
+
+  test("rejects with the reason of a signal that aborts while the gql query's token request runs", async () => {
+    const tokenRequests = platformHttpForTest({
+      "POST /oauth2/token": () => new Promise<Response>(() => {}),
+    });
+    const controller = new AbortController();
+    let outcome: unknown = "pending";
+    void queryWith(deps, {
+      workspaceId: testWorkspaceId,
+      configPath: "tailor.config.ts",
+      engine: "gql",
+      machineUser: "bot",
+      query: "{ viewer { id } }",
+      signal: controller.signal,
+    }).then(
+      () => (outcome = "resolved"),
+      (error: unknown) => (outcome = error),
+    );
+    await vi.waitFor(() => expect(tokenRequests).toHaveLength(1));
+
+    controller.abort("stopped");
+
+    await vi.waitFor(() => expect(outcome).toBe("stopped"));
+  });
+
+  test("rejects with the reason of a signal aborted before the call, without loading the config", async () => {
+    const { loadConfigFile } = await import("#/cli/config/config-loader");
+
+    await expect(
+      queryWith(deps, {
+        workspaceId: testWorkspaceId,
+        configPath: "tailor.config.ts",
+        engine: "sql",
+        machineUser: "bot",
+        query: 'select * from "User";',
+        signal: AbortSignal.abort("stopped"),
+      }),
+    ).rejects.toBe("stopped");
+    expect(loadConfigFile).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    { aborted: "the script", request: "executeScript" },
+    { aborted: "the machine user lookup", request: "getAuthMachineUser" },
+  ] as const)(
+    "rejects with the reason of a signal that aborts $aborted, not a request failure",
+    async ({ request }) => {
+      const { executeScript } = await import("#/cli/function/script-executor");
+      const controller = new AbortController();
+      const aborting = () => {
+        controller.abort("stopped");
+        return Promise.reject(new ConnectError("the operation was aborted", Code.Canceled));
+      };
+      if (request === "executeScript") vi.mocked(executeScript).mockImplementation(aborting);
+      else mockClient.getAuthMachineUser.mockImplementationOnce(aborting);
+
+      await expect(
+        queryWith(deps, {
+          workspaceId: testWorkspaceId,
+          configPath: "tailor.config.ts",
+          engine: "sql",
+          machineUser: "bot",
+          query: 'select * from "User";',
+          signal: controller.signal,
+        }),
+      ).rejects.toBe("stopped");
+    },
+  );
+
+  test.each([
+    {
+      source: "--machine-user",
+      args: ["--machine-user", "other"],
+      env: undefined,
+      details: 'This profile fixes the machine user to "pinned" for application-data commands.',
+    },
+    {
+      source: "TAILOR_PLATFORM_MACHINE_USER_NAME",
+      args: [],
+      env: "other",
+      details:
+        'The machine user is being set to "other" via the TAILOR_PLATFORM_MACHINE_USER_NAME environment variable, which conflicts with this profile\'s pinned machine user "pinned".',
+    },
+  ])(
+    "names $source as what overrides the profile's pinned machine user",
+    async ({ args, env, details }) => {
+      platformLoginForTest({
+        profiles: {
+          dev: { workspaceId: testWorkspaceId, machineUser: "pinned", machineUserOverride: "deny" },
+        },
+      });
+      vi.stubEnv("TAILOR_PLATFORM_MACHINE_USER_NAME", env);
+
+      const result = await runCliCommand(
+        queryCommand,
+        ["--engine", "sql", "-q", 'select * from "User";', "--profile", "dev", ...args],
+        { deps },
+      );
+
+      expect(result.error).toMatchObject({
+        code: "PROFILE_MACHINE_USER_OVERRIDE_DENIED",
+        details,
+      });
+    },
+  );
+
+  test("resolves namespace from SQL type names when multiple namespaces exist, passing the signal", async () => {
     const { extractAllNamespaces } = await import("#/cli/config/config");
     const { resolveUniqueTableNamespaces } = await import("#/cli/tailordb/tailordb-namespace");
     const { executeScript } = await import("#/cli/function/script-executor");
+    const { signal } = new AbortController();
 
     vi.mocked(extractAllNamespaces).mockReturnValue(["crm", "sales"]);
     vi.mocked(resolveUniqueTableNamespaces).mockResolvedValue(new Map([["User", "sales"]]));
 
-    await query({
-      workspaceId: "workspace-1",
+    await queryWith(deps, {
+      workspaceId: testWorkspaceId,
       configPath: "tailor.config.ts",
       engine: "sql",
       machineUser: "bot",
       query: 'select * from "User";',
+      signal,
     });
 
     expect(resolveUniqueTableNamespaces).toHaveBeenCalledWith({
-      workspaceId: "workspace-1",
+      workspaceId: testWorkspaceId,
       namespaces: ["crm", "sales"],
       tableNames: ["User"],
       client: mockClient,
+      signal,
     });
     expect(executeScript).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -189,8 +322,8 @@ describe("query", () => {
 
   test("rejects blank SQL query string with parse error", async () => {
     await expect(
-      query({
-        workspaceId: "workspace-1",
+      queryWith(deps, {
+        workspaceId: testWorkspaceId,
         configPath: "tailor.config.ts",
         engine: "sql",
         machineUser: "bot",
@@ -207,8 +340,8 @@ describe("query", () => {
 
   test("passes a local SQL parse error through although it quotes a mapped server message", async () => {
     await expect(
-      query({
-        workspaceId: "workspace-1",
+      queryWith(deps, {
+        workspaceId: testWorkspaceId,
         configPath: "tailor.config.ts",
         engine: "sql",
         machineUser: "bot",
@@ -228,8 +361,8 @@ describe("query", () => {
     vi.mocked(extractTableNamesFromSql).mockReturnValue([]);
 
     await expect(
-      query({
-        workspaceId: "workspace-1",
+      queryWith(deps, {
+        workspaceId: testWorkspaceId,
         configPath: "tailor.config.ts",
         engine: "sql",
         machineUser: "bot",
@@ -239,7 +372,7 @@ describe("query", () => {
       code: "QUERY_NAMESPACE_UNRESOLVED",
       message: "Could not infer namespace from query. Detected namespaces: crm, sales.",
       suggestion:
-        "Reference a TailorDB table in the query, whose namespace is resolved from it, or pass --namespace.",
+        "Reference a TailorDB table in the query, whose namespace is resolved from it, or pass `namespace` / `--namespace`.",
       context: { namespaces: ["crm", "sales"] },
     });
   });
@@ -249,8 +382,8 @@ describe("query", () => {
     vi.mocked(extractAllNamespaces).mockReturnValue([]);
 
     await expect(
-      query({
-        workspaceId: "workspace-1",
+      queryWith(deps, {
+        workspaceId: testWorkspaceId,
         configPath: "tailor.config.ts",
         engine: "sql",
         machineUser: "bot",
@@ -271,8 +404,8 @@ describe("query", () => {
     vi.mocked(resolveUniqueTableNamespaces).mockResolvedValue(new Map([["User", "sales"]]));
 
     await expect(
-      query({
-        workspaceId: "workspace-1",
+      queryWith(deps, {
+        workspaceId: testWorkspaceId,
         configPath: "tailor.config.ts",
         engine: "sql",
         machineUser: "bot",
@@ -282,7 +415,7 @@ describe("query", () => {
       code: "QUERY_NAMESPACE_UNRESOLVED",
       message: "Could not find namespace for tables in query: Ghost.",
       suggestion:
-        "Check the table names against the types deployed in namespaces: crm, sales, or pass --namespace.",
+        "Check the table names against the types deployed in namespaces: crm, sales, or pass `namespace` / `--namespace`.",
       context: { tables: ["Ghost"], namespaces: ["crm", "sales"] },
     });
   });
@@ -301,8 +434,8 @@ describe("query", () => {
     );
 
     await expect(
-      query({
-        workspaceId: "workspace-1",
+      queryWith(deps, {
+        workspaceId: testWorkspaceId,
         configPath: "tailor.config.ts",
         engine: "sql",
         machineUser: "bot",
@@ -329,8 +462,8 @@ describe("query", () => {
     });
 
     await expect(
-      query({
-        workspaceId: "workspace-1",
+      queryWith(deps, {
+        workspaceId: testWorkspaceId,
         configPath: "tailor.config.ts",
         engine,
         machineUser: "bot",
@@ -353,8 +486,8 @@ describe("query", () => {
     });
 
     await expect(
-      query({
-        workspaceId: "workspace-1",
+      queryWith(deps, {
+        workspaceId: testWorkspaceId,
         configPath: "tailor.config.ts",
         engine: "sql",
         machineUser: "bot",
@@ -378,8 +511,8 @@ describe("query", () => {
     });
 
     await expect(
-      query({
-        workspaceId: "workspace-1",
+      queryWith(deps, {
+        workspaceId: testWorkspaceId,
         configPath: "tailor.config.ts",
         engine: "sql",
         machineUser: "bot",
@@ -402,8 +535,8 @@ describe("query", () => {
       result: '[{"rows":[{"n":1}],"rowCount":1},{"rows":[{"n":2}],"rowCount":1}]',
     });
 
-    await query({
-      workspaceId: "workspace-1",
+    await queryWith(deps, {
+      workspaceId: testWorkspaceId,
       configPath: "tailor.config.ts",
       engine: "sql",
       machineUser: "bot",
@@ -420,8 +553,8 @@ describe("query", () => {
   test("does not split semicolons inside string literals", async () => {
     const { executeScript } = await import("#/cli/function/script-executor");
 
-    await query({
-      workspaceId: "workspace-1",
+    await queryWith(deps, {
+      workspaceId: testWorkspaceId,
       configPath: "tailor.config.ts",
       engine: "sql",
       machineUser: "bot",
@@ -435,7 +568,6 @@ describe("query", () => {
 
   test("executes GraphQL query via machine user token flow", async () => {
     const { executeScript } = await import("#/cli/function/script-executor");
-    const { fetchMachineUserToken } = await import("#/cli/platform/client");
 
     vi.mocked(executeScript).mockResolvedValue({
       success: true,
@@ -443,19 +575,29 @@ describe("query", () => {
       result: "raw graphql result",
     });
 
-    const result = await query({
-      workspaceId: "workspace-1",
+    const result = await queryWith(deps, {
+      workspaceId: testWorkspaceId,
       configPath: "tailor.config.ts",
       engine: "gql",
       machineUser: "bot",
       query: "{ viewer { id } }",
     });
 
-    expect(fetchMachineUserToken).toHaveBeenCalledWith(
-      "https://app.example.com",
-      "client-id",
-      "client-secret",
-    );
+    expect(
+      httpRequests.map(({ url, body }) => ({
+        url: url.href,
+        form: Object.fromEntries(new URLSearchParams(body)),
+      })),
+    ).toEqual([
+      {
+        url: "https://app.example.com/oauth2/token",
+        form: {
+          grant_type: "client_credentials",
+          client_id: "client-id",
+          client_secret: "client-secret",
+        },
+      },
+    ]);
     expect(executeScript).toHaveBeenCalledWith(
       expect.objectContaining({
         name: "query-gql.js",
@@ -482,8 +624,8 @@ describe("query", () => {
     });
 
     await expect(
-      query({
-        workspaceId: "workspace-1",
+      queryWith(deps, {
+        workspaceId: testWorkspaceId,
         configPath: "tailor.config.ts",
         engine: "gql",
         machineUser: "bot",
@@ -499,8 +641,8 @@ describe("query", () => {
     mockClient.getAuthMachineUser.mockResolvedValue(omitUndefined({ machineUser: undefined }));
 
     await expect(
-      query({
-        workspaceId: "workspace-1",
+      queryWith(deps, {
+        workspaceId: testWorkspaceId,
         configPath: "tailor.config.ts",
         engine: "gql",
         machineUser: "missing-user",
@@ -539,8 +681,8 @@ describe("query", () => {
       }),
     });
 
-    const result = await query({
-      workspaceId: "workspace-1",
+    const result = await queryWith(deps, {
+      workspaceId: testWorkspaceId,
       configPath: "tailor.config.ts",
       engine: "sql",
       machineUser: "bot",
@@ -591,8 +733,8 @@ describe("query", () => {
       }),
     });
 
-    const result = await query({
-      workspaceId: "workspace-1",
+    const result = await queryWith(deps, {
+      workspaceId: testWorkspaceId,
       configPath: "tailor.config.ts",
       engine: "sql",
       machineUser: "bot",
@@ -627,8 +769,8 @@ describe("query", () => {
       }),
     });
 
-    const result = await query({
-      workspaceId: "workspace-1",
+    const result = await queryWith(deps, {
+      workspaceId: testWorkspaceId,
       configPath: "tailor.config.ts",
       engine: "sql",
       machineUser: "bot",
@@ -667,8 +809,8 @@ describe("query", () => {
       }),
     });
 
-    const result = await query({
-      workspaceId: "workspace-1",
+    const result = await queryWith(deps, {
+      workspaceId: testWorkspaceId,
       configPath: "tailor.config.ts",
       engine: "sql",
       machineUser: "bot",
@@ -680,11 +822,11 @@ describe("query", () => {
   });
 
   test("uses machine user resolved from profile default when machineUser option is absent", async () => {
-    const { loadMachineUserName } = await import("#/cli/platform/context");
-    vi.mocked(loadMachineUserName).mockResolvedValue("profile-bot");
+    usesProfileDefaultMachineUser("profile-bot");
 
-    await query({
-      workspaceId: "workspace-1",
+    await queryWith(deps, {
+      workspaceId: testWorkspaceId,
+      profile: "dev",
       configPath: "tailor.config.ts",
       engine: "sql",
       query: 'select * from "User";',
@@ -696,9 +838,8 @@ describe("query", () => {
   });
 
   test("execution error names the resolved machine user when machineUser option is absent", async () => {
-    const { loadMachineUserName } = await import("#/cli/platform/context");
     const { executeScript } = await import("#/cli/function/script-executor");
-    vi.mocked(loadMachineUserName).mockResolvedValue("profile-bot");
+    usesProfileDefaultMachineUser("profile-bot");
     mockClient.getAuthMachineUser.mockResolvedValue({
       machineUser: {
         name: "profile-bot",
@@ -714,8 +855,9 @@ describe("query", () => {
     });
 
     await expect(
-      query({
-        workspaceId: "workspace-1",
+      queryWith(deps, {
+        workspaceId: testWorkspaceId,
+        profile: "dev",
         configPath: "tailor.config.ts",
         engine: "sql",
         query: 'select * from "User";',
@@ -727,12 +869,11 @@ describe("query", () => {
   });
 
   test("throws 'Machine user is required' error when no machine user source resolves", async () => {
-    const { loadMachineUserName } = await import("#/cli/platform/context");
-    vi.mocked(loadMachineUserName).mockResolvedValue(undefined);
+    vi.stubEnv("TAILOR_PLATFORM_MACHINE_USER_NAME", undefined);
 
     await expect(
-      query({
-        workspaceId: "workspace-1",
+      queryWith(deps, {
+        workspaceId: testWorkspaceId,
         configPath: "tailor.config.ts",
         engine: "sql",
         query: 'select * from "User";',
@@ -741,7 +882,7 @@ describe("query", () => {
       code: "MACHINE_USER_REQUIRED",
       message: "Machine user is required.",
       suggestion:
-        "Specify --machine-user, set TAILOR_PLATFORM_MACHINE_USER_NAME, or set a profile default with 'tailor profile update <profile> --machine-user <name>'.",
+        "Specify `machineUser` / `--machine-user`, set TAILOR_PLATFORM_MACHINE_USER_NAME, or set a profile default with 'tailor profile update <profile> --machine-user <name>'.",
     });
   });
 
@@ -755,13 +896,11 @@ describe("query", () => {
     vi.mocked(executeScript).mockResolvedValue({ success: true, logs: "", result: scriptResult });
     using outSpy = vi.spyOn(logger, "out").mockImplementation(() => {});
     using infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {});
-    const result = await runCliCommand(queryCommand, [
-      "--engine",
-      engine,
-      "-q",
-      queryText,
-      ...extraArgs,
-    ]);
+    const result = await runCliCommand(
+      queryCommand,
+      ["--engine", engine, "-q", queryText, ...extraArgs],
+      { deps },
+    );
     expect(result.success).toBe(true);
     return { out: outSpy.mock.calls, info: infoSpy.mock.calls };
   }
@@ -839,7 +978,7 @@ describe("query", () => {
       using stdout = captureStdoutStream();
       using _info = vi.spyOn(logger, "info").mockImplementation(() => {});
 
-      await runCliCommand(queryCommand, ["--engine", "gql", "-q", gqlQuery]);
+      await runCliCommand(queryCommand, ["--engine", "gql", "-q", gqlQuery], { deps });
 
       expect(stdout.output).toBe('{\n  "viewer": {\n    "id": "1"\n  }\n}\n');
     });
@@ -854,7 +993,7 @@ describe("query", () => {
     using _json = jsonMode();
     using outSpy = vi.spyOn(logger, "out").mockImplementation(() => {});
 
-    await runCliCommand(queryCommand, ["--engine", "sql", "--json"]);
+    await runCliCommand(queryCommand, ["--engine", "sql", "--json"], { deps });
 
     expect(outSpy.mock.calls).toEqual([[{ results: [{ id: "1" }], rowCount: 1 }]]);
   });
@@ -878,7 +1017,7 @@ describe("query", () => {
     vi.mocked(createPrompt).mockReturnValueOnce(prompt as never);
     using stderr = captureStderr();
 
-    await runCliCommand(queryCommand, ["--engine", "sql"]);
+    await runCliCommand(queryCommand, ["--engine", "sql"], { deps });
 
     const output = stripVTControlCharacters(stderr.output);
     expect(output).toMatch(/\[unavailable\] no route\n {2}Suggestion: Check network connectivity/);
@@ -897,7 +1036,9 @@ describe("REPL mode", () => {
   ])("is rejected when %s is not a terminal", async (_label, terminals) => {
     using _tty = ttyStreams(terminals);
 
-    const result = await runCliCommand(queryCommand, ["--engine", "sql"]);
+    const result = await runCliCommand(queryCommand, ["--engine", "sql"], {
+      deps: fakeCliDeps(),
+    });
 
     expect(result).toMatchObject({
       success: false,

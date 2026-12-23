@@ -392,6 +392,8 @@ export interface BreakingChangeInfo {
  * (e.g. removing a field or table). Unlike breaking changes, a migration
  * script is not required, but writing one is recommended if you need to
  * preserve or transform data before the change applies.
+ *
+ * **Beta:** This API may change in future releases.
  */
 export interface WarningChangeInfo {
   tableName: string;

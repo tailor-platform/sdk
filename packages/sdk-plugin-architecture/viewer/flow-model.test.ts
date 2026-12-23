@@ -1,14 +1,19 @@
 import { describe, expect, test } from "vitest";
 import {
+  ARCHITECTURE_HASH,
   buildFlowView,
   buildFunctionsView,
+  DATA_FLOW_HASH,
   flowHash,
+  inPageFlowHash,
+  navigatedSince,
   parseFlowHash,
+  screenOfHash,
   tableKey,
   usageSummary,
   type FlowState,
 } from "./flow-model";
-import { EXECUTORS_CARD, WORKFLOWS_CARD } from "./model";
+import { EXECUTORS_CARD, WORKFLOWS_CARD } from "./graph";
 import { fixtureGraph } from "./model.fixture";
 import type { GraphEdge, GraphNode } from "@tailor-platform/sdk/cli";
 
@@ -404,6 +409,21 @@ describe("flow hash", () => {
   });
 });
 
+describe("a page showing both Architecture and Data flow", () => {
+  test("an empty hash or #architecture shows Architecture, any other hash Data flow", () => {
+    expect(screenOfHash("")).toBe("architecture");
+    expect(screenOfHash(ARCHITECTURE_HASH)).toBe("architecture");
+    expect(screenOfHash(DATA_FLOW_HASH)).toBe("dataFlow");
+    expect(screenOfHash(flowHash({ table: "main/Order", showAll: false }))).toBe("dataFlow");
+  });
+
+  test("Data flow's default state keeps a hash that shows Data flow", () => {
+    expect(inPageFlowHash({ showAll: false })).toBe(DATA_FLOW_HASH);
+    expect(parseFlowHash(DATA_FLOW_HASH)).toEqual({ showAll: false });
+    expect(inPageFlowHash({ table: "main/Order", showAll: false })).toBe("#table=main%2FOrder");
+  });
+});
+
 describe("buildFunctionsView", () => {
   const workflowGraph = () =>
     fixtureGraph({
@@ -750,5 +770,21 @@ describe("buildFunctionsView", () => {
       fn: "executor:order-audit",
       showAll: false,
     });
+  });
+});
+
+describe("navigatedSince", () => {
+  const row = "fn:resolver:orders/createOrder";
+  const scope = "resolverNamespace:orders";
+
+  test.each([
+    ["back from the other list", undefined, { row }, true],
+    ["to another row", { row: "fn:executor:order-audit" }, { row }, true],
+    ["into a card's list", { row }, { row, scope }, true],
+    ["from one card's list to another's", { row, scope: EXECUTORS_CARD }, { row, scope }, true],
+    ["nowhere in a card's list", { row, scope }, { row, scope }, false],
+    ["from a card's list to every row", { row, scope }, { row }, false],
+  ])("%s", (_, last, now, expected) => {
+    expect(navigatedSince(last, now)).toBe(expected);
   });
 });

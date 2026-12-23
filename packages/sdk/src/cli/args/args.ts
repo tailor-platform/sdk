@@ -38,7 +38,7 @@ const durationPattern = /^(\d+)(ms|s|m)$/;
 export const durationArg = z
   .string()
   .refine((val) => durationPattern.test(val), {
-    message: "Invalid duration format. Expected format: '3s', '500ms', '1m'",
+    error: "Invalid duration format. Expected format: '3s', '500ms', '1m'",
   })
   .refine(
     (val) => {
@@ -47,7 +47,7 @@ export const durationArg = z
       const digits = match[1];
       return digits !== undefined && parseInt(digits, 10) > 0;
     },
-    { message: "Duration must be greater than 0" },
+    { error: "Duration must be greater than 0" },
   );
 
 /**
@@ -142,7 +142,8 @@ export function resolveMachineUserInputSource(
 // Env File Helpers
 // ============================================================================
 
-type EnvFileArg = string | string[] | undefined;
+/** An env file path, or several, as `loadEnvFiles()` takes them. */
+export type EnvFileArg = string | string[] | undefined;
 
 /**
  * Load env files from parsed arguments.
@@ -509,10 +510,36 @@ export function readEnvFileArgs(
   return result;
 }
 
+let envFilesFromArgv: EnvFileArgs = { envFiles: [], envFilesIfExists: [] };
+
+/**
+ * Make {@link recoveryContextArgs} pass on the env files given on a command
+ * line, as absolute paths, without loading them.
+ * @param argv - Command-line arguments after the executable and script path
+ * @param options - Options passed to {@link createCommonArgs} for the global arguments
+ * @returns A function that restores the env files recorded before
+ */
+export function recordEnvFileArgs(
+  argv: readonly string[],
+  options: CommonArgsOptions = {},
+): () => void {
+  const previous = envFilesFromArgv;
+  const { envFiles, envFilesIfExists } = readEnvFileArgs(argv, options);
+  const absolute = (file: string) => path.resolve(process.cwd(), file);
+  envFilesFromArgv = {
+    envFiles: envFiles.map(absolute),
+    envFilesIfExists: envFilesIfExists.map(absolute),
+  };
+  return () => {
+    envFilesFromArgv = previous;
+  };
+}
+
 /**
  * Load the env files given on the command line, so that options backed by an
  * environment variable read the values these files set. Call it before the
  * CLI parses its arguments, such as from the `setup` hook of `runMain`.
+ * Hinted follow-up commands load the same files.
  * @param argv - Command-line arguments after the executable and script path
  * @param options - Options passed to {@link createCommonArgs} for the global arguments
  */
@@ -520,8 +547,8 @@ export function loadEnvFilesFromArgv(
   argv: readonly string[],
   options: CommonArgsOptions = {},
 ): void {
-  const { envFiles, envFilesIfExists } = readEnvFileArgs(argv, options);
-  loadEnvFiles(envFiles, envFilesIfExists);
+  recordEnvFileArgs(argv, options);
+  loadEnvFiles(envFilesFromArgv.envFiles, envFilesFromArgv.envFilesIfExists);
 }
 
 /**
@@ -567,21 +594,20 @@ export interface RecoveryContext {
 
 /**
  * Arguments that make a hinted follow-up command load the same env files and
- * select the same profile and workspace as the current run. The env files come
- * from `process.argv`, since parsed values drop the occurrences given before
- * the subcommand name, and are made absolute so they load from any directory.
- * The `--option=<value>` form keeps a leading-hyphen value bound as the option
- * value.
+ * select the same profile and workspace as the current run. The env files are
+ * those {@link loadEnvFilesFromArgv} loaded, as absolute paths so they load
+ * from any directory; a run that loaded none, such as a programmatic call,
+ * passes none on. The `--option=<value>` form keeps a leading-hyphen value
+ * bound as the option value.
  * @param {RecoveryContext} context - Profile and workspace id the current run used
  * @returns {readonly string[]} Arguments to append to the hinted command
  */
 export function recoveryContextArgs(context: RecoveryContext): readonly string[] {
-  const { envFiles, envFilesIfExists } = readEnvFileArgs(process.argv.slice(2));
-  const absolute = (file: string) => path.resolve(process.cwd(), file);
+  const { envFiles, envFilesIfExists } = envFilesFromArgv;
   // oxlint-disable local/no-hand-built-context-args -- the helper the rule points to
   return [
-    ...envFiles.map((file) => `--env-file=${absolute(file)}`),
-    ...envFilesIfExists.map((file) => `--env-file-if-exists=${absolute(file)}`),
+    ...envFiles.map((file) => `--env-file=${file}`),
+    ...envFilesIfExists.map((file) => `--env-file-if-exists=${file}`),
     ...(context.workspaceId ? [`--workspace-id=${context.workspaceId}`] : []),
     ...(context.profile ? [`--profile=${context.profile}`] : []),
   ];

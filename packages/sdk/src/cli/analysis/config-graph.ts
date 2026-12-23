@@ -1,5 +1,6 @@
 import * as path from "pathe";
 import { authNamespacesDefining } from "#/cli/platform/machine-user";
+import { parseStaticWebsiteUrlPlaceholder } from "#/cli/services/static-website-urls";
 import { nodeId, type GraphEdge, type GraphNode, type NodeKind, type Relation } from "./graph";
 import type { Application, ApplicationSubgraph } from "#/cli/services/application";
 import type { Executor } from "#/types/executor.generated";
@@ -54,11 +55,6 @@ function triggerDetail(trigger: Executor["trigger"]): string | undefined {
   }
 }
 
-function staticWebsiteNameOf(value: string, websiteNames: ReadonlySet<string>): string | undefined {
-  const match = /^(.+?):url(?:\/.*)?$/.exec(value);
-  return match?.[1] !== undefined && websiteNames.has(match[1]) ? match[1] : undefined;
-}
-
 /**
  * Build the nodes and edges of an application that its configuration declares.
  * Edges always point from the user to the used resource.
@@ -98,8 +94,10 @@ export function buildConfigGraph(
   }
   const addOrigins = (from: string, values: readonly string[] | undefined) => {
     for (const value of values ?? []) {
-      const name = staticWebsiteNameOf(value, staticWebsiteNames);
-      if (name !== undefined) addEdge(from, nodeId("staticWebsite", name), "origin");
+      const name = parseStaticWebsiteUrlPlaceholder(value)?.siteName;
+      if (name !== undefined && staticWebsiteNames.has(name)) {
+        addEdge(from, nodeId("staticWebsite", name), "origin");
+      }
     }
   };
   addOrigins(appId, application.config.cors);

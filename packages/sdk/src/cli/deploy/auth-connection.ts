@@ -4,6 +4,7 @@ import {
   AuthConnection_Type,
 } from "@tailor-platform/tailor-proto/auth_resource_pb";
 import { partition } from "es-toolkit";
+import { reportWarning } from "#/cli/errors/warnings";
 import { fetchAllTolerant, type OperatorClient } from "#/cli/platform/client";
 import { type AuthService } from "#/cli/services/auth/service";
 import { logger } from "#/cli/ui/logger";
@@ -19,6 +20,7 @@ import {
   writeMetadataLabels,
 } from "./label";
 import { createOwnershipTracker } from "./owned-resource";
+import { reportDeployProgress } from "./progress";
 import {
   hashValue,
   loadSecretsState,
@@ -26,6 +28,7 @@ import {
   withSecretsStateLock,
   type SecretsStateScope,
 } from "./secrets-state";
+import { deploySignal } from "./signal";
 import type { AuthConnectionConfig } from "#/types/auth-connection.generated";
 import type { ApplyPhase } from "./phase";
 import type {
@@ -110,6 +113,19 @@ function buildUpdateMask(
   if (v.tokenUrl !== (desired.tokenUrl ?? "")) paths.push("oauth2.token_url");
   if (secretChanged && desired.clientSecret) paths.push("oauth2.client_secret");
   return { paths };
+}
+
+// Called before the remote writes: a write the state never recorded must not leave the old hash.
+function forgetSecretHashes(stateScope: SecretsStateScope, names: ReadonlyArray<string>): void {
+  if (names.length === 0) return;
+  const state = loadSecretsState(stateScope);
+  const connections = state.connections ?? {};
+  const stored = names.filter((name) => Object.hasOwn(connections, name));
+  if (stored.length === 0) return;
+  for (const name of stored) {
+    delete connections[name];
+  }
+  saveSecretsState(stateScope, state);
 }
 
 /**
@@ -251,54 +267,62 @@ export async function applyAuthConnections(
   if (phase === "create-update") {
     const [configUpdates, labelUpdates] = partition(changeSet.updates, isConfigUpdate);
     if (changeSet.creates.length > 0 || configUpdates.length > 0) {
-      await withSecretsStateLock(stateScope, async () => {
-        await Promise.all(
-          changeSet.creates.map(async (create) => {
-            await client.createAuthConnection(create.request);
-            await writeMetadataLabels(client, create.metaRequest);
-            logger.info(
-              `Connection "${create.name}" was created. Authorize it with:\n` +
-                `  tailor authconnection authorize --name ${create.name}\n` +
-                `Or via the Console: tailor authconnection open`,
-            );
-          }),
-        );
+      const secretUpdates = configUpdates.filter((update) =>
+        update.request.updateMask?.paths?.includes("oauth2.client_secret"),
+      );
+      await withSecretsStateLock(
+        stateScope,
+        async () => {
+          forgetSecretHashes(stateScope, [
+            ...changeSet.creates.map((create) => create.name),
+            ...secretUpdates.map((update) => update.name),
+          ]);
 
-        for (const update of configUpdates) {
-          const resp = await client.updateAuthConnection(update.request);
-          if (resp.connection?.status === AuthConnection_Status.UNAUTHORIZED) {
-            logger.warn(
-              `Connection "${update.name}" requires re-authorization. Authorize with:\n` +
-                `  tailor authconnection authorize --name ${update.name}\n` +
-                `Or via the Console: tailor authconnection open`,
-            );
-          }
-          await writeMetadataLabels(client, update.metaRequest);
-        }
+          await Promise.all(
+            changeSet.creates.map(async (create) => {
+              await client.createAuthConnection(create.request);
+              await writeMetadataLabels(client, create.metaRequest);
+              reportDeployProgress({ type: "authConnectionCreated", name: create.name });
+            }),
+          );
 
-        const secretUpdates = configUpdates.filter((update) =>
-          update.request.updateMask?.paths?.includes("oauth2.client_secret"),
-        );
-        if (changeSet.creates.length > 0 || secretUpdates.length > 0) {
-          const state = loadSecretsState(stateScope);
-          if (!state.connections) {
-            state.connections = {};
-          }
-          for (const create of changeSet.creates) {
-            const conn = create.request.connection;
-            if (conn?.config?.case === "oauth2") {
-              state.connections[create.name] = hashValue(conn.config.value.clientSecret ?? "");
+          for (const update of configUpdates) {
+            const resp = await client.updateAuthConnection(update.request);
+            if (resp.connection?.status === AuthConnection_Status.UNAUTHORIZED) {
+              reportWarning({
+                type: "authConnectionUnauthorized",
+                message:
+                  `Connection "${update.name}" requires re-authorization. Authorize with:\n` +
+                  `  tailor authconnection authorize --name ${update.name}\n` +
+                  `Or via the Console: tailor authconnection open`,
+                context: { name: update.name },
+              });
             }
+            await writeMetadataLabels(client, update.metaRequest);
           }
-          for (const update of secretUpdates) {
-            const conn = update.request.connection;
-            if (conn?.config?.case === "oauth2") {
-              state.connections[update.name] = hashValue(conn.config.value.clientSecret ?? "");
+
+          if (changeSet.creates.length > 0 || secretUpdates.length > 0) {
+            const state = loadSecretsState(stateScope);
+            if (!state.connections) {
+              state.connections = {};
             }
+            for (const create of changeSet.creates) {
+              const conn = create.request.connection;
+              if (conn?.config?.case === "oauth2") {
+                state.connections[create.name] = hashValue(conn.config.value.clientSecret ?? "");
+              }
+            }
+            for (const update of secretUpdates) {
+              const conn = update.request.connection;
+              if (conn?.config?.case === "oauth2") {
+                state.connections[update.name] = hashValue(conn.config.value.clientSecret ?? "");
+              }
+            }
+            saveSecretsState(stateScope, state);
           }
-          saveSecretsState(stateScope, state);
-        }
-      });
+        },
+        deploySignal(),
+      );
     }
 
     // Metadata-only writes: backfill the SDK ownership label on connections
@@ -310,20 +334,21 @@ export async function applyAuthConnections(
       ...writeLabelRefreshes(client, changeSet.unchanged),
     ]);
   } else if (changeSet.deletes.length > 0) {
-    await withSecretsStateLock(stateScope, async () => {
-      await Promise.all(
-        changeSet.deletes.map(async (del) => {
-          await client.deleteAuthConnection(del.request);
-        }),
-      );
+    await withSecretsStateLock(
+      stateScope,
+      async () => {
+        forgetSecretHashes(
+          stateScope,
+          changeSet.deletes.map((del) => del.name),
+        );
 
-      const state = loadSecretsState(stateScope);
-      if (state.connections) {
-        for (const del of changeSet.deletes) {
-          delete state.connections[del.name];
-        }
-        saveSecretsState(stateScope, state);
-      }
-    });
+        await Promise.all(
+          changeSet.deletes.map(async (del) => {
+            await client.deleteAuthConnection(del.request);
+          }),
+        );
+      },
+      deploySignal(),
+    );
   }
 }

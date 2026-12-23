@@ -1,17 +1,19 @@
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { z } from "zod";
-import { parseOptions } from "#/cli/args/parse-options";
+import { parseOptions, signalOption, uuidOption } from "#/cli/args/parse-options";
 import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
 import { CLIError } from "#/cli/errors/errors";
-import { initOperatorClient, type OperatorClient } from "#/cli/platform/client";
+import { type CLIWarning, withCollectedWarnings } from "#/cli/errors/warnings";
+import { type CallScope, withCallSignal } from "#/cli/platform/call-signal";
+import { type OperatorClient } from "#/cli/platform/client";
 import {
-  loadAccessToken,
-  loadPlatformClientConfig,
   loadUserWorkspaceDefaults,
   readEnvironmentToken,
   type UserWorkspaceDefaults,
 } from "#/cli/platform/context";
+import { type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
+import { loadOperatorClient } from "#/cli/platform/operator-context";
 import { logger } from "#/cli/ui/logger";
 import { profileNameSchema } from "#/cli/workspace/profile-name";
 import { workspaceNameSchema } from "#/cli/workspace/workspace-name";
@@ -32,10 +34,15 @@ const createWorkspaceOptionsSchema = z.object({
   name: workspaceNameSchema,
   region: z.string(),
   deleteProtection: z.boolean().optional(),
-  organizationId: z.uuid().optional(),
-  folderId: z.uuid().optional(),
+  organizationId: uuidOption("organizationId", "organization-id").optional(),
+  folderId: uuidOption("folderId", "folder-id").optional(),
   ttl: ttlArg.optional(),
   profile: profileNameSchema.optional(),
+  /**
+   * Stops the call before it creates the workspace, rejecting with the signal's reason; once that
+   * request is sent, the call finishes.
+   */
+  signal: signalOption(),
 });
 
 export type CreateWorkspaceOptions = z.input<typeof createWorkspaceOptionsSchema>;
@@ -64,7 +71,11 @@ export async function resolveWorkspaceCreationLocation(options: WorkspaceCreatio
 }
 
 /** A created workspace, plus how recording its prune expiry went when one was requested. */
-export type CreatedWorkspaceInfo = WorkspaceInfo & { ttl?: TtlWriteResult | undefined };
+export type CreatedWorkspaceInfo = WorkspaceInfo & {
+  ttl?: TtlWriteResult | undefined;
+  /** What the creation warned about, in the order it warned; left out when there is nothing */
+  warnings?: CLIWarning[];
+};
 
 const validateRegion = async (region: string, client: OperatorClient) => {
   const availableRegions = await client.listAvailableWorkspaceRegions({});
@@ -88,8 +99,54 @@ const validateRegion = async (region: string, client: OperatorClient) => {
 export async function createWorkspace(
   options: CreateWorkspaceOptions,
 ): Promise<CreatedWorkspaceInfo> {
-  const { client, validated } = await prepareWorkspaceCreation(options);
-  return createValidatedWorkspaceWithClient(client, validated);
+  return await createWorkspaceWith(defaultCliDeps, options);
+}
+
+/**
+ * {@link createWorkspace} with the given Platform access.
+ * @param deps - Platform access
+ * @param options - Workspace creation options
+ * @returns Created workspace info
+ */
+export async function createWorkspaceWith(
+  deps: CliDeps,
+  options: CreateWorkspaceOptions,
+): Promise<CreatedWorkspaceInfo> {
+  return runWorkspaceCreation(deps, options);
+}
+
+/** What only the `tailor workspace create` command adds to a creation in the user defaults. */
+interface WorkspaceCreationAdapter {
+  /** Called with the user defaults the workspace is created in, before it is created. */
+  onUserDefaults?: ((defaults: UserWorkspaceDefaults) => void) | undefined;
+  /** Called with a failure to create the workspace in the user defaults, before it is thrown. */
+  onUserDefaultsFailure?: ((error: unknown, defaults: UserWorkspaceDefaults) => void) | undefined;
+}
+
+/**
+ * Validate the options, create the workspace, and collect the warnings the creation reports.
+ * @param deps - Platform access
+ * @param options - Workspace creation options
+ * @param adapter - What the command adds when the user defaults are used
+ * @returns Created workspace info, with the warnings the creation reported
+ */
+export async function runWorkspaceCreation(
+  deps: CliDeps,
+  options: CreateWorkspaceOptions,
+  adapter: WorkspaceCreationAdapter = {},
+): Promise<CreatedWorkspaceInfo> {
+  return withCollectedWarnings(() =>
+    withCallSignal(options.signal, async (call) => {
+      const { client, validated, defaults } = await prepareWorkspaceCreation(deps, options, call);
+      if (defaults) adapter.onUserDefaults?.(defaults);
+      try {
+        return await createValidatedWorkspaceWithClient(client, validated);
+      } catch (error) {
+        if (defaults) adapter.onUserDefaultsFailure?.(error, defaults);
+        throw error;
+      }
+    }),
+  );
 }
 
 type PreparedWorkspaceCreation = {
@@ -100,18 +157,24 @@ type PreparedWorkspaceCreation = {
 
 /**
  * Validate workspace creation options, resolve the organization and folder, and connect to the Platform.
+ * @param deps - Platform access
  * @param options - Workspace creation options as the caller gave them
+ * @param call - Call the client is bound to
  * @returns The client, the validated options, and the user's workspace defaults
  */
-export async function prepareWorkspaceCreation(
+async function prepareWorkspaceCreation(
+  deps: CliDeps,
   options: CreateWorkspaceOptions,
+  call: CallScope,
 ): Promise<PreparedWorkspaceCreation> {
   const provided = parseCreateWorkspaceOptions(options);
   const { organizationId, folderId, defaults } = await resolveWorkspaceCreationLocation(provided);
   const validated = validateCreateWorkspaceOptions({ ...provided, organizationId, folderId });
-  const accessToken = await loadAccessToken({ profile: validated.profile });
-  const platformConfig = await loadPlatformClientConfig({ profile: validated.profile });
-  const client = await initOperatorClient(accessToken, platformConfig);
+  const client = await loadOperatorClient(deps, {
+    profile: validated.profile,
+    profilePlatform: true,
+    call,
+  });
   await validateRegion(validated.region, client);
   return { client, validated, defaults };
 }
@@ -227,8 +290,8 @@ export function validateCreateWorkspaceOptions(
       message: "A workspace must be created in an organization.",
       // User defaults are not read while an environment token is set, so only point at them otherwise.
       suggestion: readEnvironmentToken()
-        ? "Pass --organization-id or set TAILOR_PLATFORM_ORGANIZATION_ID."
-        : "Pass --organization-id (or set TAILOR_PLATFORM_ORGANIZATION_ID), or set a default organization with `tailor user update --default-organization-id`.",
+        ? "Pass `organizationId` / `--organization-id` (the CLI also reads TAILOR_PLATFORM_ORGANIZATION_ID)."
+        : "Pass `organizationId` / `--organization-id` (the CLI also reads TAILOR_PLATFORM_ORGANIZATION_ID), or set a default organization with `tailor user update --default-organization-id`.",
     });
   }
   return validated;
@@ -282,7 +345,7 @@ export function pointAtUserDefaults(error: unknown, defaults: UserWorkspaceDefau
     (error.code === Code.NotFound || error.code === Code.PermissionDenied)
   ) {
     withErrorDiagnostics(error, {
-      suggestion: `${userDefaultsTarget(defaults)} Check that it exists and that this user can create workspaces there, or pass --organization-id (and --folder-id) to choose another location.`,
+      suggestion: `${userDefaultsTarget(defaults)} Check that it exists and that this user can create workspaces there, or pass \`organizationId\` / \`--organization-id\` (and \`folderId\` / \`--folder-id\`) to choose another location.`,
       context: {
         ...getErrorDiagnostics(error).context,
         ...userDefaultsContext(defaults),

@@ -2,10 +2,11 @@ import { arg } from "@politty/zod";
 import { z } from "zod";
 import { deploymentArgs, parseDuration, resolveMachineUserInputSource } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
+import { cliDeps } from "#/cli/platform/deps";
 import { logger } from "#/cli/ui/logger";
 import { nameArgs, waitArgs } from "#/cli/workflow/args";
 import { startWorkflowByName } from "#/cli/workflow/start";
-import { printWorkflowWaitResult } from "#/cli/workflow/wait-output";
+import { printWorkflowWaitResult, renderWorkflowWait } from "#/cli/workflow/wait-output";
 
 export const startCommand = defineAppCommand({
   name: "start",
@@ -26,7 +27,8 @@ export const startCommand = defineAppCommand({
     ...waitArgs,
   }),
   run: async (args) => {
-    const { executionId, wait } = await startWorkflowByName({
+    const deps = cliDeps(args);
+    const { executionId, wait } = await startWorkflowByName(deps, {
       name: args.name,
       machineUser: args["machine-user"],
       machineUserSource: resolveMachineUserInputSource(args["machine-user"]),
@@ -36,17 +38,14 @@ export const startCommand = defineAppCommand({
       configPath: args.config,
       interval: parseDuration(args.interval),
     });
-    const jsonOutput = logger.jsonMode;
 
     logger.info(`Execution ID: ${executionId}`, { mode: "stream" });
 
     if (args.wait) {
-      const result = await wait({
-        showProgress: !jsonOutput,
-        timeout: parseDuration(args.timeout),
-        until: args.until,
-      });
-      await printWorkflowWaitResult(result, {
+      const result = await renderWorkflowWait((onProgress) =>
+        wait({ timeout: parseDuration(args.timeout), until: args.until, onProgress }),
+      );
+      await printWorkflowWaitResult(deps, result, {
         executionId,
         workspaceId: args["workspace-id"],
         profile: args.profile,

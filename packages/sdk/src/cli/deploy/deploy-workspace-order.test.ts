@@ -1,5 +1,7 @@
 import * as path from "pathe";
 import { describe, expect, test, vi } from "vitest";
+import { defaultCliDeps } from "#/cli/platform/deps";
+import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { tailorArgv } from "#/cli/test-helpers/process-argv";
 
@@ -11,7 +13,8 @@ vi.mock("./workspace", () => ({
   resolveDeployWorkspace: mocks.resolveDeployWorkspace,
 }));
 
-import { deploy, deployFromCLI } from "./deploy";
+import { deployFromCLI } from "./cli-deploy";
+import { deploy } from "./deploy";
 
 describe("deploy workspace resolution", () => {
   test("validates the config before resolving or creating a workspace", async () => {
@@ -26,11 +29,12 @@ describe("deploy workspace resolution", () => {
     mocks.resolveDeployWorkspace.mockRejectedValue(workspaceError);
     const configPath = "src/cli/deploy/__test_fixtures__/tailor.config.ts";
 
-    await expect(deploy({ configPath, dryRun: true, noValidate: true })).rejects.toBe(
-      workspaceError,
-    );
+    await expect(
+      deployFromCLI(defaultCliDeps, { configPath, dryRun: true, validate: false }, {}),
+    ).rejects.toBe(workspaceError);
     expect(mocks.resolveDeployWorkspace).toHaveBeenCalledOnce();
     expect(mocks.resolveDeployWorkspace).toHaveBeenCalledWith(
+      defaultCliDeps,
       expect.objectContaining({
         dryRun: true,
         contextTargets: [
@@ -56,15 +60,20 @@ describe("deploy workspace resolution", () => {
     const configPath = "src/cli/deploy/__test_fixtures__/tailor.config.ts";
 
     await expect(
-      deploy({
-        configPath,
-        migrationSkipSteps: new Map([
-          ["main-db", ["backfillUser", "backfillInvoice"]],
-          ["audit", ["copy"]],
-        ]),
-      }),
+      deployFromCLI(
+        defaultCliDeps,
+        {
+          configPath,
+          migrationSkipSteps: new Map([
+            ["main-db", ["backfillUser", "backfillInvoice"]],
+            ["audit", ["copy"]],
+          ]),
+        },
+        {},
+      ),
     ).rejects.toBe(workspaceError);
     expect(mocks.resolveDeployWorkspace).toHaveBeenCalledWith(
+      defaultCliDeps,
       expect.objectContaining({
         deployArgs: [
           "deploy",
@@ -92,15 +101,17 @@ describe("deploy workspace resolution", () => {
     ]);
     using _json = jsonMode();
 
-    await expect(deployFromCLI({ configPath, profile: "staging" }, { verbose: true })).rejects.toBe(
-      workspaceError,
-    );
+    const deps = fakeCliDeps();
+    await expect(
+      deployFromCLI(deps, { configPath, profile: "staging" }, { verbose: true }),
+    ).rejects.toBe(workspaceError);
     const envFileArgs = [
       `--env-file=${path.resolve(".env.base")}`,
       `--env-file=${path.resolve(".env.workspace")}`,
       `--env-file-if-exists=${path.resolve(".env.local")}`,
     ];
     expect(mocks.resolveDeployWorkspace).toHaveBeenCalledWith(
+      deps,
       expect.objectContaining({
         deployArgs: [
           "deploy",
@@ -115,6 +126,25 @@ describe("deploy workspace resolution", () => {
         workspaceCommandJson: true,
       }),
     );
+  });
+
+  test("gives an API call's workspace resolution neither a rerun nor questions", async () => {
+    const workspaceError = new Error("workspace resolution stopped deploy");
+    mocks.resolveDeployWorkspace.mockRejectedValue(workspaceError);
+    const configPath = "src/cli/deploy/__test_fixtures__/tailor.config.ts";
+    using _argv = tailorArgv(["-e", ".env.base", "deploy"]);
+
+    await expect(deploy({ configPath, profile: "staging", validate: false })).rejects.toBe(
+      workspaceError,
+    );
+    const [, options] = mocks.resolveDeployWorkspace.mock.calls[0] as [
+      unknown,
+      Record<string, unknown>,
+    ];
+    expect(options).toMatchObject({
+      deployArgs: undefined,
+      workspaceCommandArgs: [`--env-file=${path.resolve(".env.base")}`, "--profile=staging"],
+    });
   });
 
   test("evaluates a valid config only once before workspace-scoped work", async () => {

@@ -1,6 +1,6 @@
 import { CLIError } from "#/cli/errors/errors";
+import { type CLIWarning, reportWarning } from "#/cli/errors/warnings";
 import { isNotFoundError, type OperatorClient } from "#/cli/platform/client";
-import { logger } from "#/cli/ui/logger";
 
 /**
  * Options for `resolveStaticWebsiteUrls`.
@@ -57,18 +57,21 @@ const STATIC_WEBSITE_URL_PATTERN = /:url(\/.*)?$/;
  * @param value - Value to test; non-strings are never placeholders
  * @returns True when the value still needs static website resolution
  */
-export function hasStaticWebsiteUrlPlaceholder(value: unknown): value is string {
-  return typeof value === "string" && STATIC_WEBSITE_URL_PATTERN.test(value);
+function hasStaticWebsiteUrlPlaceholder(value: unknown): value is string {
+  return parseStaticWebsiteUrlPlaceholder(value) !== undefined;
 }
 
 /**
- * Extract the static website name from a `name:url[/path]` placeholder.
- * @param value - A value already confirmed via {@link hasStaticWebsiteUrlPlaceholder}
- * @returns The site name, or the whole value if it does not actually match (defensive fallback)
+ * Split a `name:url[/path]` static website placeholder.
+ * @param value - Value to read; non-strings are never placeholders
+ * @returns The site name and the `/path` after `:url`, or undefined for a non-placeholder
  */
-export function staticWebsiteNameFromPlaceholder(value: string): string {
-  const match = value.match(STATIC_WEBSITE_URL_PATTERN);
-  return match?.index !== undefined ? value.substring(0, match.index) : value;
+export function parseStaticWebsiteUrlPlaceholder(
+  value: unknown,
+): { siteName: string; pathSuffix: string } | undefined {
+  if (typeof value !== "string") return undefined;
+  const match = STATIC_WEBSITE_URL_PATTERN.exec(value);
+  return match ? { siteName: value.slice(0, match.index), pathSuffix: match[1] ?? "" } : undefined;
 }
 
 /**
@@ -110,11 +113,10 @@ export async function resolveStaticWebsiteUrls(
 
   const results = await Promise.all(
     urls.map(async (url) => {
-      const match = url.match(STATIC_WEBSITE_URL_PATTERN);
+      const placeholder = parseStaticWebsiteUrlPlaceholder(url);
 
-      if (match && match.index !== undefined) {
-        const siteName = url.substring(0, match.index);
-        const pathSuffix = match[1] || "";
+      if (placeholder) {
+        const { siteName, pathSuffix } = placeholder;
 
         try {
           const response = await lookupSite(siteName);
@@ -133,18 +135,34 @@ export async function resolveStaticWebsiteUrls(
               suggestion: "Re-run the deploy once the static website's URL is available.",
             });
           }
-          logger.warn(`Static website "${siteName}" has no URL assigned yet. ${fallbackNote}`);
+          reportUrlWarning({
+            type: "staticWebsiteUrlNotAssigned",
+            message: `Static website "${siteName}" has no URL assigned yet. ${fallbackNote}`,
+            context: { staticWebsite: siteName, value: url },
+          });
           return unresolved(url);
         } catch (error) {
-          if (isNotFoundError(error)) {
+          const notFound = isNotFoundError(error);
+          if (notFound) {
             if (expectedLocalNames?.has(siteName)) {
               return [url];
             }
           } else if (failOnUnexpectedError) {
             throw error;
           }
-          logger.warn(
-            `Static website "${siteName}" not found for ${context} configuration. ${fallbackNote}`,
+          const message = `Static website "${siteName}" not found for ${context} configuration. ${fallbackNote}`;
+          const site = { staticWebsite: siteName, value: url };
+          reportUrlWarning(
+            notFound
+              ? { type: "staticWebsiteNotFound", message, context: site }
+              : {
+                  type: "staticWebsiteLookupFailed",
+                  message,
+                  context: {
+                    ...site,
+                    error: error instanceof Error ? error.message : String(error),
+                  },
+                },
           );
           return unresolved(url);
         }
@@ -247,18 +265,46 @@ function warnUnresolvedEnvPlaceholders(
   expectedLocalNames: ReadonlySet<string> | undefined,
 ): void {
   for (const [key, value] of Object.entries(env)) {
-    if (!hasStaticWebsiteUrlPlaceholder(value)) continue;
-    const siteName = value.slice(0, value.search(STATIC_WEBSITE_URL_PATTERN));
+    if (typeof value !== "string") continue;
+    const siteName = parseStaticWebsiteUrlPlaceholder(value)?.siteName;
+    if (siteName === undefined) continue;
+    const context = { envKey: key, value, staticWebsite: siteName };
     if (expectedLocalNames?.has(siteName)) {
-      logger.warn(
-        `${envLabel(key)} keeps the unresolved value "${value}" for now because static website "${siteName}" ` +
+      reportUrlWarning({
+        type: "envStaticWebsiteUrlPending",
+        message:
+          `${envLabel(key)} keeps the unresolved value "${value}" for now because static website "${siteName}" ` +
           `isn't available yet; this deploy rebuilds automatically once it is, to inject the real URL.`,
-      );
+        context,
+      });
       continue;
     }
-    logger.warn(
-      `${envLabel(key)} keeps the unresolved value "${value}". ` +
+    reportUrlWarning({
+      type: "envStaticWebsiteUrlUnresolved",
+      message:
+        `${envLabel(key)} keeps the unresolved value "${value}". ` +
         `The literal pattern is passed to your code at runtime.`,
-    );
+      context,
+    });
   }
+}
+
+/** A warning about a `name:url[/path]` placeholder left unresolved. */
+type StaticWebsiteUrlWarning = CLIWarning<
+  | "envStaticWebsiteUrlPending"
+  | "envStaticWebsiteUrlUnresolved"
+  | "staticWebsiteLookupFailed"
+  | "staticWebsiteNotFound"
+  | "staticWebsiteUrlNotAssigned"
+>;
+
+/**
+ * Report a warning about a placeholder once for each value, since a deploy resolves the same
+ * values again when it rebuilds for static website URLs and when it applies.
+ * @param warning - The warning
+ */
+function reportUrlWarning(warning: StaticWebsiteUrlWarning): void {
+  reportWarning(warning, {
+    onceKey: `${warning.type}:${warning.message}\0${warning.context.value}`,
+  });
 }

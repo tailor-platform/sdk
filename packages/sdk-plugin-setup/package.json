@@ -1,6 +1,6 @@
 {
   "name": "@tailor-platform/sdk-plugin-setup",
-  "version": "0.20.5",
+  "version": "0.21.0",
   "description": "Tailor CLI plugin providing the `tailor setup` commands (repository automation setup)",
   "license": "MIT",
   "repository": {
@@ -30,7 +30,7 @@
   },
   "dependencies": {
     "@croct/json5-parser": "0.2.2",
-    "@politty/zod": "0.7.9",
+    "@politty/zod": "0.10.0",
     "json5": "2.2.3",
     "pathe": "2.0.3",
     "pkg-types": "2.4.0",
@@ -41,12 +41,12 @@
   "devDependencies": {
     "@tailor-platform/sdk": "workspace:^",
     "@tailor-platform/shared": "workspace:^",
-    "@types/node": "26.6.11",
+    "@types/node": "26.6.12",
     "confbox": "0.3.2",
-    "oxlint": "1.96.0",
-    "tsdown": "0.23.8",
-    "tsrs": "0.25.0-ts7.1.0-beta",
-    "typescript": "6.0.3",
+    "oxlint": "1.98.0",
+    "tsdown": "0.23.11",
+    "tsrs": "7.1.0",
+    "typescript": "7.1.2",
     "vitest": "5.1.2"
   },
   "peerDependencies": {

@@ -350,8 +350,7 @@ export async function bundleWorkflowJobs(
     ({ usedJobs, mainJobDeps } = await filterUsedJobs(allJobs, mainJobNames, startContext));
   }
 
-  logger.newline();
-  logger.log(
+  logger.debug(
     `Bundling ${styles.highlight(usedJobs.length.toString())} files for ${styles.info('"workflow-job"')}`,
   );
 
@@ -398,7 +397,7 @@ export async function bundleWorkflowJobs(
     usedJobs.map((job) => startContext.jobFunctionName?.(job.name) ?? job.name),
   );
 
-  logger.log(`${styles.success("Bundled")} ${styles.info('"workflow-job"')}`);
+  logger.debug(`${styles.success("Bundled")} ${styles.info('"workflow-job"')}`);
 
   return {
     mainJobDeps,

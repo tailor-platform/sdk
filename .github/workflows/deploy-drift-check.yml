@@ -31,14 +31,12 @@ permissions: {}
 jobs:
   changes:
     name: Detect changes
-    # Skip re-runs triggered by tailor-pr-trigger bot (changeset/generate commits)
-    if: github.event.action != 'synchronize' || github.event.sender.login != 'tailor-pr-trigger[bot]'
     runs-on: ubuntu-latest
     permissions:
       contents: read
     timeout-minutes: 5
     outputs:
-      should_run: ${{ steps.filter.outputs.changes }}
+      should_run: ${{ steps.filter.outputs.deploy-drift-check }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -46,15 +44,7 @@ jobs:
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
         with:
-          filters: |
-            changes:
-              - .github/workflows/deploy-drift-check.yml
-              - .github/actions/**
-              - packages/**
-              - package.json
-              - tsconfig.json
-              - pnpm-workspace.yaml
-              - pnpm-lock.yaml
+          filters: .github/path-filters/workflows.yml
 
   drift-check:
     needs: changes
@@ -154,9 +144,7 @@ jobs:
   drift-check-result:
     name: Deploy drift check result
     needs: [changes, drift-check]
-    if: >-
-      always() &&
-      (github.event.action != 'synchronize' || github.event.sender.login != 'tailor-pr-trigger[bot]')
+    if: always()
     runs-on: ubuntu-latest
     permissions: {}
     timeout-minutes: 5

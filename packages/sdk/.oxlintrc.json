@@ -1,38 +1,10 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "extends": ["../../oxlint.shared.json"],
-  "plugins": ["typescript", "import", "jsdoc", "unicorn"],
-  "categories": {
-    "correctness": "error"
-  },
-  "env": {
-    "builtin": true
-  },
-  "ignorePatterns": [
-    "dist/",
-    "src/types/*.generated.ts",
-    "e2e/fixtures/",
-    ".tailor/",
-    "tailor.d.ts",
-    "plugin-defined.d.ts",
-    "**/__test_fixtures__/dist/",
-    "**/__test_fixtures__/*-compat-out/"
-  ],
+  "plugins": ["jsdoc"],
+  "ignorePatterns": ["src/types/*.generated.ts", "e2e/fixtures/"],
   "rules": {
-    "unicorn/no-array-reverse": "error",
-    "unicorn/no-array-sort": "error",
     "no-unsafe-optional-chaining": "off",
-    "getter-return": "error",
-    "no-unreachable": "error",
-    "no-array-constructor": "error",
-    "no-case-declarations": "error",
-    "no-fallthrough": "error",
-    "no-prototype-builtins": "error",
-    "no-redeclare": "error",
-    "no-empty": "error",
-    "no-regex-spaces": "error",
-    "no-unexpected-multiline": "error",
-    "preserve-caught-error": "error",
     "typescript/no-array-delete": "off",
     "typescript/no-base-to-string": "off",
     "typescript/no-duplicate-type-constituents": "off",
@@ -54,7 +26,6 @@
     "typescript/no-redundant-type-constituents": "off",
     "typescript/no-unsafe-unary-minus": "off",
     "typescript/no-useless-default-assignment": "off",
-    "typescript/prefer-string-starts-ends-with": "off",
     "typescript/require-array-sort-compare": "off",
     "typescript/restrict-template-expressions": "off",
     "typescript/unbound-method": "off",
@@ -97,12 +68,6 @@
         "ts-check": true
       }
     ],
-    "typescript/no-empty-object-type": "error",
-    "typescript/no-explicit-any": "error",
-    "typescript/no-namespace": "error",
-    "typescript/no-require-imports": "error",
-    "typescript/no-unnecessary-type-constraint": "error",
-    "typescript/no-unsafe-function-type": "error",
     "local/no-deprecated-type-matcher": "error",
     "local/require-param-strict": "error",
     "tailor-zod/require-object-policy-comment": "error",
@@ -352,31 +317,6 @@
       }
     },
     {
-      "files": ["**/*.ts", "**/*.tsx", "**/*.mts", "**/*.cts"],
-      "rules": {
-        "constructor-super": "off",
-        "getter-return": "off",
-        "no-class-assign": "off",
-        "no-const-assign": "off",
-        "no-dupe-class-members": "off",
-        "no-dupe-keys": "off",
-        "no-func-assign": "off",
-        "no-import-assign": "off",
-        "no-new-native-nonconstructor": "off",
-        "no-obj-calls": "off",
-        "no-redeclare": "off",
-        "no-setter-return": "off",
-        "no-this-before-super": "off",
-        "no-unreachable": "off",
-        "no-unsafe-negation": "off",
-        "no-var": "error",
-        "no-with": "off",
-        "prefer-const": "error",
-        "prefer-rest-params": "error",
-        "prefer-spread": "error"
-      }
-    },
-    {
       "files": [
         "src/**/*.ts",
         "mootant.config.ts",
@@ -458,6 +398,14 @@
                 "name": "open",
                 "message": "Use openBrowser from '@tailor-platform/shared/open-browser', which also warns when the launcher exits with an error."
               }
+            ],
+            "patterns": [
+              {
+                "group": ["**/platform/client"],
+                "importNames": ["initOperatorClient"],
+                "allowTypeImports": true,
+                "message": "Take Platform access from the command's deps (cliDeps(args) from '#/cli/platform/deps') so tests can pass fakes."
+              }
             ]
           }
         ],
@@ -480,9 +428,11 @@
       "files": ["src/cli/**/*.ts"],
       "rules": {
         "local/no-plain-error": "error",
+        "local/no-await-in-abort-guarded-call": "error",
         "local/no-raw-zod-error": "error",
         "local/no-hand-built-context-args": "error",
-        "local/no-computed-abort-timeout": "error"
+        "local/no-computed-abort-timeout": "error",
+        "local/guard-progress-listener": "error"
       }
     },
     {
@@ -528,15 +478,24 @@
       "rules": {
         "typescript/no-non-null-assertion": "off",
         "local/no-plain-error": "off",
+        "local/no-await-in-abort-guarded-call": "off",
         "local/no-raw-zod-error": "off",
         "local/no-hand-built-context-args": "off",
-        "local/no-computed-abort-timeout": "off"
+        "local/no-computed-abort-timeout": "off",
+        "local/guard-progress-listener": "off"
       }
     },
     {
       "files": ["**/*.test.ts", "**/test-helpers/**/*.ts"],
       "rules": {
         "local/typed-operator-client-mock": "error"
+      }
+    },
+    {
+      "files": ["**/*.test.ts", "**/test-helpers/**/*.ts", "vitest.setup.ts"],
+      "excludeFiles": ["src/cli/platform/**"],
+      "rules": {
+        "local/no-platform-module-mock": "error"
       }
     },
     {

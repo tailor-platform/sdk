@@ -42,17 +42,17 @@ jobs:
         with:
           persist-credentials: false
       - id: tailor-setup
-        uses: tailor-platform/actions/setup@1be302caca016cdcbbc33beb3cd492300b8116e8 # v2.11.1
+        uses: tailor-platform/actions/setup@72e1af9e74b46c146562e34512e295ae047daa8b # v2.12.0
         with:
           package-manager: __PACKAGE_MANAGER__
       - id: tailor-install
-        uses: tailor-platform/actions/install@1be302caca016cdcbbc33beb3cd492300b8116e8 # v2.11.1
+        uses: tailor-platform/actions/install@72e1af9e74b46c146562e34512e295ae047daa8b # v2.12.0
         with:
           package-manager: __PACKAGE_MANAGER__
       # __ENV_CHECK__
       # __GENERATE_CHECK_START__
       - id: tailor-generate-check
-        uses: tailor-platform/actions/generate-check@1be302caca016cdcbbc33beb3cd492300b8116e8 # v2.11.1
+        uses: tailor-platform/actions/generate-check@72e1af9e74b46c146562e34512e295ae047daa8b # v2.12.0
         with:
           package-manager: __PACKAGE_MANAGER__
           # __WORKING_DIRECTORY__
@@ -67,13 +67,13 @@ jobs:
       # __SEED_VALIDATE_END__
       # __PER_APP_SEED_VALIDATE__
       - id: tailor-drift-check
-        uses: tailor-platform/actions/drift-check@1be302caca016cdcbbc33beb3cd492300b8116e8 # v2.11.1
+        uses: tailor-platform/actions/drift-check@72e1af9e74b46c146562e34512e295ae047daa8b # v2.12.0
         with:
           package-manager: __PACKAGE_MANAGER__
           fail-on-drift: ${{ vars.TAILOR_PLATFORM_FAIL_ON_DRIFT == 'true' }}
       # __MIGRATION_DRIFT_CHECK_START__
       - id: tailor-migration-drift-check
-        uses: tailor-platform/actions/migration-drift-check@1be302caca016cdcbbc33beb3cd492300b8116e8 # v2.11.1
+        uses: tailor-platform/actions/migration-drift-check@72e1af9e74b46c146562e34512e295ae047daa8b # v2.12.0
         with:
           package-manager: __PACKAGE_MANAGER__
           # __WORKING_DIRECTORY__
@@ -82,7 +82,7 @@ jobs:
       - id: tailor-plan
         # Fork PRs cannot read secrets; the checks above still run for them.
         if: github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork
-        uses: tailor-platform/actions/plan@1be302caca016cdcbbc33beb3cd492300b8116e8 # v2.11.1
+        uses: tailor-platform/actions/plan@72e1af9e74b46c146562e34512e295ae047daa8b # v2.12.0
         # __CONFIG_ENV__
         with:
           workspace-id: ${{ vars.TAILOR_PLATFORM_WORKSPACE_ID }}
@@ -239,11 +239,11 @@ jobs:
         with:
           persist-credentials: false
       - id: tailor-setup
-        uses: tailor-platform/actions/setup@1be302caca016cdcbbc33beb3cd492300b8116e8 # v2.11.1
+        uses: tailor-platform/actions/setup@72e1af9e74b46c146562e34512e295ae047daa8b # v2.12.0
         with:
           package-manager: __PACKAGE_MANAGER__
       - id: tailor-install
-        uses: tailor-platform/actions/install@1be302caca016cdcbbc33beb3cd492300b8116e8 # v2.11.1
+        uses: tailor-platform/actions/install@72e1af9e74b46c146562e34512e295ae047daa8b # v2.12.0
         with:
           package-manager: __PACKAGE_MANAGER__
       - id: tailor-checkout-base
@@ -360,7 +360,7 @@ jobs:
               ;;
           esac
       - id: tailor-restore-head-setup
-        uses: tailor-platform/actions/setup@1be302caca016cdcbbc33beb3cd492300b8116e8 # v2.11.1
+        uses: tailor-platform/actions/setup@72e1af9e74b46c146562e34512e295ae047daa8b # v2.12.0
         with:
           package-manager: __PACKAGE_MANAGER__
       - id: tailor-build-erd-preview
@@ -401,6 +401,7 @@ jobs:
 
           tailor_cli_bin="$(
             run_head_node - <<'NODE'
+          const fs = require("node:fs");
           const path = require("node:path");
           const { createRequire } = require("node:module");
           const appDir = process.env.APP_DIR || ".";
@@ -409,25 +410,28 @@ jobs:
             throw new Error("GITHUB_WORKSPACE is required.");
           }
 
+          let sdkCli;
           let lastError;
           for (const manifestPath of [
             path.join(githubWorkspace, appDir, "package.json"),
             path.join(githubWorkspace, "package.json"),
           ]) {
             try {
-              const requireFromManifest = createRequire(manifestPath);
-              process.stdout.write(
-                path.join(
-                  path.dirname(requireFromManifest.resolve("@tailor-platform/sdk/cli")),
-                  "index.mjs",
-                ),
-              );
-              process.exit(0);
+              sdkCli = createRequire(manifestPath).resolve("@tailor-platform/sdk/cli");
+              break;
             } catch (error) {
               lastError = error;
             }
           }
-          throw lastError || new Error("Failed to resolve @tailor-platform/sdk/cli.");
+          if (!sdkCli) {
+            throw lastError;
+          }
+          let sdkRoot = path.dirname(sdkCli);
+          while (!fs.existsSync(path.join(sdkRoot, "package.json"))) {
+            sdkRoot = path.dirname(sdkRoot);
+          }
+          const { bin } = JSON.parse(fs.readFileSync(path.join(sdkRoot, "package.json"), "utf8"));
+          process.stdout.write(path.join(sdkRoot, bin.tailor));
           NODE
           )"
 
@@ -561,6 +565,9 @@ jobs:
           fi
 
           diff_args=(--namespace "$NAMESPACE" --output "$preview_html")
+          # __ERD_PR_ARTIFACTS_START__
+          diff_args+=(--output-json "$preview_output/$NAMESPACE-diff.json")
+          # __ERD_PR_ARTIFACTS_END__
           if [ "$head_missing" = "false" ]; then
             diff_args+=(--head-html "$head_html")
           fi
@@ -578,6 +585,17 @@ jobs:
           archive: false
           retention-days: 7
       # __ERD_GITHUB_COM_UPLOAD_END__
+      # __ERD_PR_ARTIFACTS_START__
+      - id: tailor-upload-erd-diff
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.namespace }}-diff.json
+          path: ${{ runner.temp }}/tailor-erd/preview/${{ matrix.namespace }}-diff.json
+          if-no-files-found: error
+          archive: false
+          retention-days: 7
+      # __ERD_PR_ARTIFACTS_END__
       # __ERD_GHES_UPLOAD_START__
       - id: tailor-upload-erd-viewer
         # upload-artifact v3.2.2: GitHub Enterprise Server does not support v4 or later.
@@ -602,6 +620,22 @@ jobs:
       # __ERD_GITHUB_COM_ACTIONS_READ_END__
       pull-requests: write
     steps:
+      # __ERD_PR_ARTIFACTS_START__
+      - id: tailor-download-erd-viewers
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "*-viewer.html"
+          path: ${{ runner.temp }}/tailor-erd/artifacts
+          merge-multiple: true
+      - id: tailor-download-erd-diffs
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "*-diff.json"
+          path: ${{ runner.temp }}/tailor-erd/artifacts
+          merge-multiple: true
+      # __ERD_PR_ARTIFACTS_END__
       - id: tailor-comment-erd-preview
         env:
           GH_TOKEN: ${{ github.token }}
@@ -609,9 +643,9 @@ jobs:
           REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
           SERVER: ${{ github.server_url }}
-          # __ERD_GHES_NAMESPACES_START__
+          # __ERD_COMMENT_NAMESPACES_START__
           NAMESPACES: ${{ needs.tailor-erd-preview-matrix.outputs.namespaces }}
-          # __ERD_GHES_NAMESPACES_END__
+          # __ERD_COMMENT_NAMESPACES_END__
           PR_NUMBER: ${{ github.event.pull_request.number }}
           BASE_REF: ${{ github.event.pull_request.base.ref }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -626,6 +660,44 @@ jobs:
             exit 0
           fi
 
+          # __ERD_PR_ARTIFACTS_START__
+          pr_artifact_notes=""
+          artifact_dir="$RUNNER_TEMP/tailor-erd/artifacts"
+          # __PR_ARTIFACT_PUT__
+          while IFS= read -r ns; do
+            viewer="$artifact_dir/$ns-viewer.html"
+            summary="$artifact_dir/$ns-summary.md"
+            note=""
+            failed=""
+            if [ -f "$viewer" ] && put_pr_artifact "erd-viewer __WORKSPACE_NAME__ $ns" embedded_html "$viewer"; then
+              note="[viewer]($SERVER/$REPO/pull/$PR_NUMBER/artifacts/$published)"
+            else
+              failed="viewer"
+            fi
+            if [ -f "$artifact_dir/$ns-diff.json" ] &&
+              jq -r --arg ws "__WORKSPACE_NAME__" --arg base "$BASE_REF" '
+                def cell: tostring | gsub("\\|"; "\\|") | gsub("\n"; " ");
+                "## TailorDB ERD diff: \(.namespace) (\($ws))\n\nCompared with base branch `\($base)`.\n\n" +
+                (if .changed then
+                  "| Added | Changed | Removed |\n| ---: | ---: | ---: |\n" +
+                  "| \(.summary.added) | \(.summary.changed) | \(.summary.removed) |\n\n" +
+                  "| Action | Entity | Path | Detail |\n| --- | --- | --- | --- |\n" +
+                  ([.changes[] | "| \(.action | cell) | \(.entity | cell) | `\(.path | cell)` | \(.detail | cell) |"] | join("\n"))
+                else "No schema changes." end)
+              ' "$artifact_dir/$ns-diff.json" >"$summary" &&
+              put_pr_artifact "erd-summary __WORKSPACE_NAME__ $ns" generic "$summary"; then
+              note+="${note:+, }[summary]($SERVER/$REPO/pull/$PR_NUMBER/artifacts/$published)"
+            else
+              failed+="${failed:+ and }summary"
+            fi
+            if [ -n "$failed" ]; then
+              echo "::warning::Could not publish the $ns ERD $failed to the pull request's Artifacts tab."
+              note+="${note:+; }$failed not published, see the workflow run"
+            fi
+            pr_artifact_notes+="$ns"$'\t'" · Pull request artifacts: $note"$'\n'
+          done < <(jq -r '.[]' <<<"$NAMESPACES")
+
+          # __ERD_PR_ARTIFACTS_END__
           body="$MARKER"$'\n'"### TailorDB ERD preview (__WORKSPACE_NAME__)"$'\n\n'
           # __ERD_GITHUB_COM_LINKS_START__
           body+="Self-contained ERD viewer HTML artifacts for this pull request. Each viewer can switch between the current schema and a diff against base branch \`$BASE_REF\`."$'\n'
@@ -651,6 +723,9 @@ jobs:
             ns=${name%-viewer.html}
             label="$ns viewer"
             body+=$'\n'"- **$label**: $(artifact_link "$name" "$id")"
+            # __ERD_PR_ARTIFACTS_START__
+            body+=$(awk -F '\t' -v ns="$ns" '$1 == ns { print $2 }' <<<"$pr_artifact_notes")
+            # __ERD_PR_ARTIFACTS_END__
           done <<<"$viewers"
 
           existing=$(gh api "repos/$REPO/issues/$PR_NUMBER/comments" --paginate \
@@ -662,6 +737,72 @@ jobs:
           fi
 
   # __ERD_PREVIEW_COMMENT_JOB_END__
+  # __ARCHITECTURE_PREVIEW_JOB_START__
+  tailor-architecture-preview:
+    # __ARCHITECTURE_PREVIEW_IF__
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      # __CHANGES_GUARD__
+      - id: tailor-checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: tailor-setup
+        uses: tailor-platform/actions/setup@72e1af9e74b46c146562e34512e295ae047daa8b # v2.12.0
+        with:
+          package-manager: __PACKAGE_MANAGER__
+      - id: tailor-install
+        uses: tailor-platform/actions/install@72e1af9e74b46c146562e34512e295ae047daa8b # v2.12.0
+        with:
+          package-manager: __PACKAGE_MANAGER__
+      # __ARCHITECTURE_EXPORT__
+      - id: tailor-upload-architecture-viewers
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: architecture-viewers
+          path: ${{ runner.temp }}/tailor-architecture
+          if-no-files-found: error
+          retention-days: 1
+
+  tailor-architecture-preview-publish:
+    needs: tailor-architecture-preview
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - id: tailor-download-architecture-viewers
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: architecture-viewers
+          path: ${{ runner.temp }}/tailor-architecture
+      - id: tailor-publish-architecture-preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SERVER: ${{ github.server_url }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          export GH_HOST="${GITHUB_SERVER_URL#*://}"
+          # __PR_ARTIFACT_PUT__
+          publish_viewer() {
+            local name=$1 file="$RUNNER_TEMP/tailor-architecture/$2.html"
+            if [ -f "$file" ] && put_pr_artifact "$name" embedded_html "$file"; then
+              echo "Published $name: $SERVER/$REPO/pull/$PR_NUMBER/artifacts/$published"
+            else
+              echo "::warning::Could not publish $name to the pull request's Artifacts tab."
+            fi
+          }
+          # __ARCHITECTURE_PUBLISH__
+
+  # __ARCHITECTURE_PREVIEW_JOB_END__
   # __MIGRATION_TEST_JOB_START__
   tailor-migration-test:
     if: |-
@@ -684,11 +825,11 @@ jobs:
         with:
           persist-credentials: false
       - id: tailor-setup
-        uses: tailor-platform/actions/setup@1be302caca016cdcbbc33beb3cd492300b8116e8 # v2.11.1
+        uses: tailor-platform/actions/setup@72e1af9e74b46c146562e34512e295ae047daa8b # v2.12.0
         with:
           package-manager: __PACKAGE_MANAGER__
       - id: tailor-install
-        uses: tailor-platform/actions/install@1be302caca016cdcbbc33beb3cd492300b8116e8 # v2.11.1
+        uses: tailor-platform/actions/install@72e1af9e74b46c146562e34512e295ae047daa8b # v2.12.0
         with:
           package-manager: __PACKAGE_MANAGER__
       # __ENV_CHECK__
@@ -757,11 +898,11 @@ jobs:
         with:
           persist-credentials: false
       - id: tailor-setup
-        uses: tailor-platform/actions/setup@1be302caca016cdcbbc33beb3cd492300b8116e8 # v2.11.1
+        uses: tailor-platform/actions/setup@72e1af9e74b46c146562e34512e295ae047daa8b # v2.12.0
         with:
           package-manager: __PACKAGE_MANAGER__
       - id: tailor-install
-        uses: tailor-platform/actions/install@1be302caca016cdcbbc33beb3cd492300b8116e8 # v2.11.1
+        uses: tailor-platform/actions/install@72e1af9e74b46c146562e34512e295ae047daa8b # v2.12.0
         with:
           package-manager: __PACKAGE_MANAGER__
       # __ENV_CHECK__
@@ -773,7 +914,7 @@ jobs:
         # __WORKING_DIRECTORY__
       # __SEED_PREFLIGHT_END__
       - id: tailor-apply
-        uses: tailor-platform/actions/deploy@1be302caca016cdcbbc33beb3cd492300b8116e8 # v2.11.1
+        uses: tailor-platform/actions/deploy@72e1af9e74b46c146562e34512e295ae047daa8b # v2.12.0
         # __CONFIG_ENV__
         with:
           workspace-id: ${{ vars.TAILOR_PLATFORM_WORKSPACE_ID }}
@@ -803,7 +944,7 @@ jobs:
           fi
       - id: tailor-notify
         if: always() && steps.tailor-slack-prereq.outputs.ready == 'true'
-        uses: tailor-platform/actions/notify@1be302caca016cdcbbc33beb3cd492300b8116e8 # v2.11.1
+        uses: tailor-platform/actions/notify@72e1af9e74b46c146562e34512e295ae047daa8b # v2.12.0
         with:
           provider: slack
           status: ${{ job.status }}

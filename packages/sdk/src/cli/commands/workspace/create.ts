@@ -13,20 +13,19 @@ import {
   type PlatformClientConfig,
 } from "#/cli/platform/client";
 import {
-  platformConfigFromProfile,
   readPlatformConfig,
   resolveConfigUser,
+  selectProfile,
   writePlatformConfig,
 } from "#/cli/platform/context";
+import { cliDeps } from "#/cli/platform/deps";
 import { logger } from "#/cli/ui/logger";
 import { ttlArg, ttlLimit } from "#/cli/workspace/age";
 import {
-  type CreatedWorkspaceInfo,
-  createValidatedWorkspaceWithClient,
   type TtlWriteResult,
   announceUserDefaults,
   pointAtUserDefaults,
-  prepareWorkspaceCreation,
+  runWorkspaceCreation,
 } from "#/cli/workspace/create";
 import { profileNameSchema } from "#/cli/workspace/profile-name";
 import { KNOWN_WORKSPACE_REGIONS } from "#/cli/workspace/regions";
@@ -111,7 +110,7 @@ export const createCommand = defineAppCommand({
     }),
     "profile-user": arg(z.string().optional(), {
       description:
-        "User email address or machine user client ID for the profile (defaults to current user)",
+        "User email address or machine user client ID for the profile that --profile-name creates (defaults to the user of --profile, then the current user)",
     }),
     permission: arg(z.enum(["write", "read"]).default("write"), {
       description:
@@ -137,12 +136,9 @@ export const createCommand = defineAppCommand({
         });
       }
 
-      const activeProfileName = args.profile;
-      const activeProfileEntry = activeProfileName ? config.profiles[activeProfileName] : undefined;
-      const platformConfig = activeProfileEntry
-        ? platformConfigFromProfile(activeProfileEntry)
-        : undefined;
-      const profileUser = args["profile-user"] || activeProfileEntry?.user || config.current_user;
+      const selected = selectProfile(config, args.profile);
+      const platformConfig = selected?.platformConfig;
+      const profileUser = args["profile-user"] || selected?.user || config.current_user;
       if (!profileUser) {
         throw CLIError({
           code: "USER_NOT_SET",
@@ -160,7 +156,7 @@ export const createCommand = defineAppCommand({
           suggestion: "Verify the user name and log in.",
           next: {
             command: "tailor",
-            args: ["login", ...recoveryContextArgs({ profile: activeProfileName })],
+            args: ["login", ...recoveryContextArgs({ profile: args.profile })],
           },
         });
       }
@@ -171,22 +167,23 @@ export const createCommand = defineAppCommand({
       };
     }
 
-    const { client, validated, defaults } = await prepareWorkspaceCreation({
-      name: args.name,
-      region: args.region,
-      deleteProtection: args["delete-protection"],
-      ...locationIds(args),
-      ttl: args.ttl,
-      profile: args.profile,
-    });
-    let workspace: CreatedWorkspaceInfo;
-    try {
-      if (defaults && !logger.jsonMode) announceUserDefaults(defaults);
-      workspace = await createValidatedWorkspaceWithClient(client, validated);
-    } catch (error) {
-      if (defaults) pointAtUserDefaults(error, defaults);
-      throw error;
-    }
+    const workspace = await runWorkspaceCreation(
+      cliDeps(args),
+      {
+        name: args.name,
+        region: args.region,
+        deleteProtection: args["delete-protection"],
+        ...locationIds(args),
+        ttl: args.ttl,
+        profile: args.profile,
+      },
+      {
+        onUserDefaults: (defaults) => {
+          if (!logger.jsonMode) announceUserDefaults(defaults);
+        },
+        onUserDefaultsFailure: pointAtUserDefaults,
+      },
+    );
 
     let profileInfo: ProfileInfo | undefined;
     if (profileSetup) {
@@ -216,7 +213,7 @@ export const createCommand = defineAppCommand({
       }
     }
 
-    const { ttl, ...workspaceOutput } = workspace;
+    const { ttl, warnings, ...workspaceOutput } = workspace;
     if (!logger.jsonMode) {
       logger.success(`Workspace "${workspaceDisplayName(workspace)}" created successfully.`);
       if (ttl?.state === "written") {
@@ -229,6 +226,7 @@ export const createCommand = defineAppCommand({
         ...workspaceOutput,
         ...(ttl ? { ttl: ttlOutput(ttl) } : {}),
         ...(profileInfo ? { profile: profileInfo } : {}),
+        ...(warnings ? { warnings } : {}),
       });
     } else {
       logger.out(workspaceOutput, {

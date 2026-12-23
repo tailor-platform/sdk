@@ -25,6 +25,7 @@ import {
   type PreparedFunction,
   printExecutionDetails,
 } from "#/cli/function/run-function";
+import { cliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { exitAfterOutput } from "#/cli/process/exit-after-output";
 import { logger } from "#/cli/ui/logger";
@@ -111,7 +112,7 @@ When the wait stops (\`--timeout\` elapsed), the run keeps going and its tempora
     const timeoutMs =
       args.timeout === undefined ? Number.POSITIVE_INFINITY : parseDuration(args.timeout);
     assertWaitTimeout(timeoutMs);
-    const { client, workspaceId } = await loadOperatorWorkspaceContext({
+    const { client, workspaceId } = await loadOperatorWorkspaceContext(cliDeps(args), {
       profile: args.profile,
       workspaceId: args["workspace-id"],
     });

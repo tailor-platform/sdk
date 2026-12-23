@@ -4,9 +4,12 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "pathe";
 import { z } from "zod";
+import { globalArgsApplied } from "#/cli/args/args";
 import { CLIError, isCLIError } from "#/cli/errors/errors";
 import { logger } from "#/cli/ui/logger";
 import { ensureSecretDir } from "./secret-file";
+import { TurnQueue } from "./turn-queue";
+import { sleep } from "./wait-error";
 
 const MAX_LOCK_AGE_MS = 2 * 60 * 1000;
 const DEFAULT_TIMEOUT_MS = MAX_LOCK_AGE_MS + 30_000;
@@ -39,10 +42,12 @@ type ObservedLock = {
 export type ConfigLockOptions = {
   /** How long to wait for another process to release the lock, in milliseconds. */
   timeoutMs?: number | undefined;
+  /** Stops the wait for the lock; the call then rejects with the signal's reason. */
+  signal?: AbortSignal | undefined;
 };
 
 const heldLocks = new AsyncLocalStorage<ReadonlySet<string>>();
-const localQueues = new Map<string, Promise<void>>();
+const localTurns = new TurnQueue();
 
 /**
  * Run a callback while holding an exclusive lock that every process on this host respects.
@@ -61,25 +66,18 @@ export async function withConfigLock<T>(
   const held = heldLocks.getStore();
   if (held?.has(lockPath)) return await fn();
 
-  const previous = localQueues.get(lockPath) ?? Promise.resolve();
-  let releaseLocal = () => {};
-  const turn = new Promise<void>((resolve) => {
-    releaseLocal = resolve;
-  });
-  const queue = previous.then(() => turn);
-  localQueues.set(lockPath, queue);
-  await previous;
-  try {
-    const nonce = await acquireFileLock(lockPath, options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+  return await localTurns.run(lockPath, options.signal, async () => {
+    const nonce = await acquireFileLock(
+      lockPath,
+      options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+      options.signal,
+    );
     try {
       return await heldLocks.run(new Set([...(held ?? []), lockPath]), fn);
     } finally {
       releaseFileLock(lockPath, nonce);
     }
-  } finally {
-    releaseLocal();
-    if (localQueues.get(lockPath) === queue) localQueues.delete(lockPath);
-  }
+  });
 }
 
 /**
@@ -91,7 +89,11 @@ export function isConfigLockTimeout(error: unknown): boolean {
   return isCLIError(error) && error.code === LOCK_TIMEOUT_CODE;
 }
 
-async function acquireFileLock(lockPath: string, timeoutMs: number): Promise<string> {
+async function acquireFileLock(
+  lockPath: string,
+  timeoutMs: number,
+  signal: AbortSignal | undefined,
+): Promise<string> {
   ensureSecretDir(path.dirname(lockPath));
   const nonce = crypto.randomUUID();
   const startedAt = Date.now();
@@ -104,9 +106,11 @@ async function acquireFileLock(lockPath: string, timeoutMs: number): Promise<str
     if (waitedMs >= timeoutMs) throw lockTimeoutError(lockPath);
     if (!noticeShown && waitedMs >= WAIT_NOTICE_DELAY_MS) {
       noticeShown = true;
-      logger.info(`Waiting for another tailor command to release ${lockPath}...`);
+      const notice = `Waiting for another tailor command to release ${lockPath}...`;
+      if (globalArgsApplied()) logger.info(notice);
+      else logger.debug(notice);
     }
-    await new Promise((resolve) => setTimeout(resolve, delay * (0.5 + Math.random())));
+    await sleep(delay * (0.5 + Math.random()), signal);
     delay = Math.min(delay * 2, MAX_RETRY_DELAY_MS);
   }
 }

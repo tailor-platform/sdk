@@ -1,5 +1,49 @@
 # @tailor-platform/sdk-codemod
 
+## 0.19.0
+
+### Minor Changes
+
+- [#3606](https://github.com/tailor-platform/sdk/pull/3606) [`0e7b7dc`](https://github.com/tailor-platform/sdk/commit/0e7b7dc02a5ade9a6f3601ffbde07218dfa325be) Thanks [@dqn](https://github.com/dqn)! - Add `v3/cli-wait-show-progress`, which reports each `showProgress` passed to `waitWorkflowExecution()`, `watchExecutorJob()`, or the `wait()` method of a `startWorkflow()` or `resumeWorkflow()` handle, an option removed in v3, for review.
+
+- [#3663](https://github.com/tailor-platform/sdk/pull/3663) [`ba6a7ea`](https://github.com/tailor-platform/sdk/commit/ba6a7ea5fd1e523f83e1c2f47b4814057f1eda25) Thanks [@dqn](https://github.com/dqn)! - Add `v3/workspace-sdk-version-warning-details`, for the `details` field that v3 removes from the `workspaceSdkVersionNotRecorded` warning of `deploy()`: it reports for review the files that name that warning, or read `details` in a file that also reads `warnings`, so they read `context.error` instead.
+
+### Patch Changes
+
+- [#3713](https://github.com/tailor-platform/sdk/pull/3713) [`f6cb761`](https://github.com/tailor-platform/sdk/commit/f6cb761a24d97416c77c1b323a0fd5bcbcf413f9) Thanks [@dqn](https://github.com/dqn)! - `tailor setup ci branch --erd-preview --pr-artifacts` also publishes each ERD viewer, and a Markdown summary of its changes, to the pull request's Artifacts tab, a GitHub.com feature in public preview. The comment links them beside each viewer artifact, and a failed publish logs a warning instead of failing the job. `--pr-artifacts` cannot be combined with `--ghes`, and `tailor setup update` keeps it. The preview draws the diagram only with this release of `@tailor-platform/sdk-plugin-tailordb-erd` or later, so update it in the project too. The ERD viewer HTML that `tailor tailordb erd export`, `diff`, `serve`, and `deploy` write now also draws its diagram where a page inserts it without running its `<script>` elements, such as GitHub's pull request artifact preview.
+  
+  `tailor setup ci branch --architecture-preview` publishes each app's architecture viewer to the pull request's Artifacts tab, from a job that builds it with `tailor architecture export --html`; the project needs `@tailor-platform/sdk-plugin-architecture`. It cannot be combined with `--ghes` or used with a workspace config, and `tailor setup update` keeps it. The HTML that `tailor architecture export --html` writes now holds the Data flow view too (`renderViewerHtml()` with `{ view: "both" }`): a card opens it in the same page, and links at the top switch between Architecture and Data flow. The architecture viewer also draws where a page inserts it without running its `<script>` elements, such as GitHub's pull request artifact preview, so update the plugin in the project. The workspace config conversion codemod warns about a branch target with `--architecture-preview` as it does for `--erd-preview`, since a workspace config supports neither.
+
+- [#3650](https://github.com/tailor-platform/sdk/pull/3650) [`f467c52`](https://github.com/tailor-platform/sdk/commit/f467c52bfed9d18f8008bc244e94e548434f2848) Thanks [@dqn](https://github.com/dqn)! - Update `@politty/zod` to 0.10.0. CLI plugins that import `defineCommand`, `runMain`, or `runCommand` from `@tailor-platform/sdk/cli` get the command changes in `@politty/zod` 0.8.0 and 0.8.1 ([release notes](https://github.com/toiroakr/politty/releases)), such as `--help` describing subcommands registered as loader functions.
+
+- [#3640](https://github.com/tailor-platform/sdk/pull/3640) [`9fd32eb`](https://github.com/tailor-platform/sdk/commit/9fd32ebba6ef6fe789b87613c0ca243aa2ae2fb3) Thanks [@renovate](https://github.com/apps/renovate)! - fix(deps): update dependency @​ast-grep/napi to v0.51.4
+
+## 0.18.0
+
+### Minor Changes
+
+- [#3603](https://github.com/tailor-platform/sdk/pull/3603) [`e489825`](https://github.com/tailor-platform/sdk/commit/e48982596962c3ea1f55c6adcbdbae2a8daeb94a) Thanks [@dqn](https://github.com/dqn)! - Passing several configs to `deploy()` from `@tailor-platform/sdk/cli` as one comma-separated `configPath` string is deprecated: pass an array. `tailor deploy --config` and `TAILOR_CONFIG_PATH` keep splitting on commas.
+  
+  `v3/cli-option-names` also rewrites a comma-separated `configPath` string of `deploy()` and `apply()` into an array, and its reports on options it cannot see say how to change one.
+
+- [#3603](https://github.com/tailor-platform/sdk/pull/3603) [`27cac93`](https://github.com/tailor-platform/sdk/commit/27cac930ac250c2a683afbcd539e80c3b3081c44) Thanks [@dqn](https://github.com/dqn)! - Add `v3/cli-option-names`, which rewrites the deprecated `yes`, `noValidate`, and `noCache` options of `deploy()` and `apply()` from `@tailor-platform/sdk/cli`: `yes: true` becomes `confirm: () => true`, `yes: false` is removed, and `noValidate: X` and `noCache: X` become `validate: !X` and `cache: !X`. It reports the options it cannot rewrite, such as a `yes` that is not `true` or `false`, an options object with a spread, or options passed from elsewhere, and the calls it cannot follow, such as through a re-export, `import()`, `require()`, or `deploy` passed as a value. It reports an exported options object it rewrote, for the modules that read the old names from it. Add `v3/cli-static-website-show-progress`, which reports `deployStaticWebsite()` calls that pass the deprecated boolean `showProgress` fifth argument, to replace with an options object with `onProgress`, and the uses of `deployStaticWebsite` it cannot follow, such as a re-export or a variable holding it. `v2/forward-relation-name`, which only reports, is now listed as a manual migration.
+
+### Patch Changes
+
+- [#3601](https://github.com/tailor-platform/sdk/pull/3601) [`9e82d0b`](https://github.com/tailor-platform/sdk/commit/9e82d0bcd2b7b15d30e9d953c3dbd38c9b18ddc6) Thanks [@dqn](https://github.com/dqn)! - `v3/cli-apply-to-deploy` now reports a test mock or another call that names `@tailor-platform/sdk/cli` in a file whose `apply` it rewrote, such as a mock whose factory is defined in another file, which still defines `apply` after the upgrade. It also counts `ApplyOptions` read as a type, so a namespace import read only as `cli.ApplyOptions` under a shadowing local binding is reported.
+
+- [#3515](https://github.com/tailor-platform/sdk/pull/3515) [`31b058d`](https://github.com/tailor-platform/sdk/commit/31b058d953072595defcda5fe93dba1231e6de76) Thanks [@dqn](https://github.com/dqn)! - Update dependency `@politty/zod` to v0.7.10.
+
+## 0.17.0
+
+### Minor Changes
+
+- [#3582](https://github.com/tailor-platform/sdk/pull/3582) [`63f124a`](https://github.com/tailor-platform/sdk/commit/63f124ac65ec4227770a8216a357c16f7db79513) Thanks [@dqn](https://github.com/dqn)! - Add the `v3/cli-apply-to-deploy` codemod. In files that import from `@tailor-platform/sdk/cli`, it imports `deploy` and `DeployOptions` in place of the deprecated `apply` and `ApplyOptions` and renames their uses, re-exports them under the names the file re-exported, and rewrites `apply` and `ApplyOptions` read through a namespace import. It reports an import of `apply` or `ApplyOptions` in a file that already binds `deploy` or `DeployOptions` or binds the old name again, a dynamic or type `import()` of the module in a file that names them, a shadowed namespace import or one used other than as a member access, an `export *` of the module, and any other call that names the module, such as a test mock or `vi.importActual()`, in a file that names `apply` or `ApplyOptions`.
+
+### Patch Changes
+
+- [#3562](https://github.com/tailor-platform/sdk/pull/3562) [`65d3b55`](https://github.com/tailor-platform/sdk/commit/65d3b558fc3202d39153556351a904d6d910bfb4) Thanks [@renovate](https://github.com/apps/renovate)! - fix(deps): update dependency get-tsconfig to v4.14.7
+
 ## 0.16.5
 
 ### Patch Changes

@@ -3,24 +3,13 @@ import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { executeScript } from "#/cli/function/script-executor";
+import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { machineUserTokenRoute, platformHttpForTest } from "#/cli/test-helpers/platform-http";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { writeWorkspaceProject } from "#/cli/test-helpers/workspace-config";
-import { query } from "./index";
-
-const client = vi.hoisted(() => ({ current: undefined as unknown }));
-
-vi.mock("#/cli/platform/context", async (importOriginal) => ({
-  ...(await importOriginal()),
-  loadAccessToken: vi.fn(async () => "token"),
-  loadWorkspaceId: vi.fn(async () => "workspace-id"),
-}));
-
-vi.mock("#/cli/platform/client", async (importOriginal) => ({
-  ...(await importOriginal()),
-  initOperatorClient: vi.fn(async () => client.current),
-  fetchMachineUserToken: vi.fn(async () => ({ access_token: "machine-token" })),
-}));
+import { queryWith } from "./index";
 
 vi.mock("./query-bundler", () => ({
   bundleQueryScript: vi.fn(async () => "bundled"),
@@ -78,15 +67,18 @@ function workspaceClient(tables = DEPLOYED_TABLES) {
 describe("query with a workspace config", () => {
   let dir: string;
   let configPath: string;
+  let deps: FakeCliDeps;
 
   beforeEach(() => {
     dir = tempDirForTest(".workspace-query-", { parent: import.meta.dirname });
     configPath = writeWorkspaceProject(dir);
+    platformLoginForTest({ workspaceId: testWorkspaceId });
+    platformHttpForTest(machineUserTokenRoute("machine-token"));
     vi.stubEnv("TAILOR_PLATFORM_PROFILE", "");
     vi.stubEnv("TAILOR_PLATFORM_MACHINE_USER_NAME", "");
     vi.stubEnv("TAILOR_BUILD_OUTPUT_DIR", path.join(dir, ".tailor"));
     silenceLogger("log", "info", "success", "warn", "debug");
-    client.current = workspaceClient();
+    deps = fakeCliDeps({ client: workspaceClient() });
   });
 
   afterEach(() => {
@@ -100,7 +92,7 @@ describe("query with a workspace config", () => {
   }
 
   const sql = (q: string, options: SqlOptions) =>
-    query({ configPath, engine: "sql", query: q, ...options });
+    queryWith(deps, { configPath, engine: "sql", query: q, ...options });
 
   test("infers a namespace no application lists, as the machine user of the Auth service that defines it", async () => {
     await expect(sql('SELECT * FROM "Entry"', { machineUser: "seeder" })).resolves.toMatchObject({
@@ -131,10 +123,13 @@ describe("query with a workspace config", () => {
   });
 
   test("rejects a table that several deployed namespaces have, and runs with --namespace", async () => {
-    client.current = workspaceClient({ ...DEPLOYED_TABLES, "ledger-db": ["Entry", "Order"] });
+    deps.initOperatorClient.mockResolvedValue(
+      workspaceClient({ ...DEPLOYED_TABLES, "ledger-db": ["Entry", "Order"] }),
+    );
 
     await expect(sql('SELECT * FROM "Order"', { machineUser: "seeder" })).rejects.toMatchObject({
       code: "TAILORDB_TABLE_NAMESPACE_AMBIGUOUS",
+      suggestion: "Pass `namespace` / `--namespace` to choose the namespace.",
     });
     await expect(
       sql('SELECT * FROM "Order"', { machineUser: "seeder", namespace: "ledger-db" }),
@@ -154,29 +149,38 @@ describe("query with a workspace config", () => {
     }
 
     const gql = (options: GqlOptions) =>
-      query({ configPath, engine: "gql", query: "{ __typename }", ...options });
+      queryWith(deps, { configPath, engine: "gql", query: "{ __typename }", ...options });
 
     test("needs --app when the workspace has several applications", async () => {
       await expect(gql({ machineUser: "seeder" })).rejects.toMatchObject({
         code: "CONFIG_APP_REQUIRED",
-        suggestion: "Choose the application with --app.",
+        suggestion: "Choose the application with `app` / `--app`.",
         context: { applications: ["shop", "backoffice", "partner"] },
       });
     });
 
-    test("queries the application --app names, as its Auth service's machine user", async () => {
-      await gql({ machineUser: "admin", app: "partner" });
-      expect(executeScript).toHaveBeenCalledWith(
-        expect.objectContaining({
-          arg: expect.objectContaining({ endpoint: "https://partner.example/query" }),
-          invoker: expect.objectContaining({ namespace: "partner-auth", machineUserName: "admin" }),
-        }),
-      );
-    });
+    test.each(["admin", "partner-auth/admin"])(
+      "queries the application --app names, as its Auth service's machine user %s",
+      async (machineUser) => {
+        await gql({ machineUser, app: "partner" });
+        expect(executeScript).toHaveBeenCalledWith(
+          expect.objectContaining({
+            arg: expect.objectContaining({ endpoint: "https://partner.example/query" }),
+            invoker: expect.objectContaining({
+              namespace: "partner-auth",
+              machineUserName: "admin",
+            }),
+          }),
+        );
+      },
+    );
 
     test("rejects a machine user of another Auth service than the application's", async () => {
       await expect(gql({ machineUser: "corp-auth/seeder", app: "partner" })).rejects.toMatchObject({
         code: "QUERY_MACHINE_USER_AUTH_MISMATCH",
+        suggestion:
+          'Use a machine user of Auth service "partner-auth", or pass the application that uses "corp-auth" as `app` / `--app`.',
+        context: { machineUser: "corp-auth/seeder", authNamespace: "partner-auth", app: "partner" },
       });
     });
 
@@ -188,21 +192,33 @@ describe("query with a workspace config", () => {
     });
   });
 
-  test("rejects --namespace with the gql engine", async () => {
-    await expect(
-      query({
-        configPath,
-        engine: "gql",
-        query: "{ __typename }",
-        machineUser: "seeder",
-        namespace: "order-db",
-      }),
-    ).rejects.toMatchObject({ code: "OPTIONS_INVALID" });
-  });
-
-  test("rejects --app with the sql engine", async () => {
-    await expect(
-      query({ configPath, engine: "sql", query: "SELECT 1", machineUser: "seeder", app: "shop" }),
-    ).rejects.toMatchObject({ code: "OPTIONS_INVALID" });
-  });
+  test.each([
+    {
+      option: "--namespace",
+      engine: "gql",
+      options: { query: "{ __typename }", namespace: "order-db" },
+      issuePath: ["namespace"],
+      message:
+        "`namespace` / `--namespace` applies to the sql engine only; a GraphQL query takes `app` / `--app`.",
+    },
+    {
+      option: "--app",
+      engine: "sql",
+      options: { query: "SELECT 1", app: "shop" },
+      issuePath: ["app"],
+      message:
+        "`app` / `--app` applies to the gql engine only; a SQL query takes `namespace` / `--namespace`.",
+    },
+  ] as const)(
+    "rejects $option with the $engine engine",
+    async ({ engine, options, issuePath, message }) => {
+      await expect(
+        queryWith(deps, { configPath, engine, machineUser: "seeder", ...options }),
+      ).rejects.toMatchObject({
+        code: "OPTIONS_INVALID",
+        message: expect.stringContaining(message),
+        context: { issues: [{ path: issuePath, message }] },
+      });
+    },
+  );
 });

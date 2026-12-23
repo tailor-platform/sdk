@@ -8,6 +8,7 @@ import { assertWritable } from "#/cli/args/readonly-guard";
 import { CLIError, formatCommandHint, toError } from "#/cli/errors/errors";
 import { sendCallbackFailure, sendCallbackSuccess } from "#/cli/platform/callback-page";
 import { fetchAll } from "#/cli/platform/client";
+import { cliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { logger } from "#/cli/ui/logger";
 import { printMutationResult } from "#/cli/ui/mutation-result";
@@ -77,7 +78,7 @@ export const authorizeAuthConnectionCommand = defineAppCommand({
         ...recoveryContextArgs({ profile: args.profile, workspaceId: args["workspace-id"] }),
       ],
     });
-    const { client, workspaceId } = await loadOperatorWorkspaceContext({
+    const { client, workspaceId } = await loadOperatorWorkspaceContext(cliDeps(args), {
       profile: args.profile,
       workspaceId: args["workspace-id"],
     });

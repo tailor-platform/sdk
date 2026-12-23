@@ -43,13 +43,13 @@ The viewer is an overview: one card per service the application deploys (applica
 
 Click a card to keep only it and what it connects to; the rest fades, and each of its lines shows how many relations it stands for. Click a line, or the number on it, to list those relations under the diagram: which function reads, writes, starts or runs on what, and the file and line where it was found, or that the config declares it. Press Esc or `Show all` to see every card again.
 
-`serve` listens on `127.0.0.1` (`--port`, a free port by default) and re-analyzes the project whenever a file under the directory of `tailor.config.ts` changes (`node_modules`, `.git` and `.tailor` are ignored); the open viewer picks up the result by itself. When the analysis fails, for example because a function does not bundle, the viewer shows the error with the file it comes from, and `Retry` loads it again.
+`serve` listens on `127.0.0.1` (`--port`, a free port by default) and re-analyzes the project whenever a file under the directory of `tailor.config.ts` changes (`node_modules`, `.git` and `.tailor` are ignored); the open viewer picks up the result by itself. When the analysis fails, for example because a function does not bundle, the viewer shows the error with the file it comes from, and `Retry` loads it again. An analysis that takes more than five minutes fails too.
 
-In `tailor studio`, the analysis starts when Studio starts, and the Architecture tab shows its result. Studio does not watch files, so edits appear after `Analyze again` (the button at the top right). If the analysis at start fails, the tab analyzes again when you open it.
+In `tailor studio`, the analysis starts when Studio starts, and the Architecture tab shows its result. Studio does not watch files, so edits appear after `Analyze again` (the button at the top right). If the analysis at start fails or takes more than five minutes, the tab analyzes again when you open it. To read a fixed project before a stuck analysis reaches its five minutes, restart `tailor studio`.
 
-In `tailor studio`, a chosen resolver, executor, workflow or TailorDB card links to the Data flow tab, which lists the tables they use. The Data flow tab shows one table at a time:
+In `tailor studio`, a chosen resolver namespace card, or the Executors or Workflows card, links to the Data flow tab listing its functions, and a chosen TailorDB namespace card links to it listing every table of that namespace. A card for a service defined outside the project has no link. The file `export --html` writes holds both views: a chosen card opens Data flow in the same page, and the links at the top switch between the two. The Data flow tab shows one table at a time:
 
-- the table, with a link to it in the ERD tab;
+- the table, with a link to it in the ERD tab (in Studio);
 - the functions that write it and read it (with the file and line where the access was found) and the Auth service that uses it as its user profile;
 - the executors that run when it changes, by event (create, update, delete), each with what it writes or starts in turn;
 - under them, a notice when GraphQL clients can create, update or delete the table directly, since those writes run the same executors.

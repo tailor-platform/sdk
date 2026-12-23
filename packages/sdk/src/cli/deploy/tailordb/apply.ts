@@ -1,6 +1,7 @@
 import * as path from "pathe";
 import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
 import { CLIError } from "#/cli/errors/errors";
+import { reportWarning } from "#/cli/errors/warnings";
 import { type OperatorClient } from "#/cli/platform/client";
 import { resolveStaticWebsiteUrlsInEnv } from "#/cli/services/static-website-urls";
 import {
@@ -25,10 +26,11 @@ import {
   getMigrationFiles,
   type TailorDBSnapshotType,
 } from "#/cli/tailordb/migrate/snapshot";
-import { handleOptionalToRequiredError } from "#/cli/tailordb/migrate/types";
-import { logger } from "#/cli/ui/logger";
+import { handlePreconditionViolation } from "#/cli/tailordb/migrate/types";
 import { assertDefined } from "#/utils/assert";
 import { resourceTrn, writeLabelRefreshes, writeMetadataLabels } from "../label";
+import { reportDeployProgress } from "../progress";
+import { deployStep } from "../signal";
 import {
   clearMigrationInProgress,
   removeRunResources,
@@ -63,7 +65,8 @@ import {
   loadPreMigrationSnapshots,
   releaseRecordedMaintenanceModes,
   applyChangesBeforeMigrations,
-  optionalToRequiredSuggestion,
+  preconditionViolationSuggestions,
+  settingsAtCheckpoint,
 } from "./migration-preparation";
 import {
   clearRecordAfterRelease,
@@ -75,6 +78,7 @@ import {
   finishMaintenance,
   excludeFromRestoration,
 } from "./migration-restoration";
+import { restoreUnreachedCheckpointPermissions } from "./migration-rollback";
 import { assertMigrationSkipSteps, selectSkipStepsOfNamespaces } from "./migration-skip-steps";
 import { MaintenanceTimeline, type MaintenanceReport } from "./migration-timing";
 import {
@@ -141,10 +145,13 @@ async function reconcileMigrationLabels(
         reconstructSnapshotFromMigrations(migrationsDir, 0)?.rebaseline,
       ).kind === "outside"
     ) {
-      logger.warn(
-        `Migration checkpoint of namespace ${namespace} is ${describeMigrationCheckpoint(currentVersion)}, which is not in the local migration history, so it was left unchanged. ` +
+      reportWarning({
+        type: "migrationCheckpointOutsideHistory",
+        message:
+          `Migration checkpoint of namespace ${namespace} is ${describeMigrationCheckpoint(currentVersion)}, which is not in the local migration history, so it was left unchanged. ` +
           `Run ${formatNamespaceMigrationHint({ ...commandContext, subcommand: ["status"], namespace })} to compare.`,
-      );
+        context: { namespace, remoteCheckpoint: currentVersion },
+      });
       continue;
     }
     await updateMigrationLabel(
@@ -154,15 +161,12 @@ async function reconcileMigrationLabels(
       targetVersion,
       historyId ?? undefined,
     );
-    if (remoteState) {
-      logger.info(
-        `Migration label for namespace ${namespace} reconciled: ${describeMigrationCheckpoint(currentVersion)} → ${formatMigrationNumber(targetVersion)}.`,
-      );
-    } else {
-      logger.info(
-        `Migration label for namespace ${namespace} reconciled to ${formatMigrationNumber(targetVersion)}.`,
-      );
-    }
+    reportDeployProgress({
+      type: "migrationLabelReconciled",
+      namespace,
+      migrationNumber: targetVersion,
+      ...(remoteState ? { previousMigrationNumber: currentVersion } : {}),
+    });
   }
 }
 
@@ -345,6 +349,7 @@ async function validateTailorDBMigrationState(
     ),
     pendingMigrations: validation.pendingMigrations,
     inProgressByNamespace: validation.inProgressMigrations,
+    commandContext: deployCommandContext(context),
   });
   return {
     ...validation,
@@ -462,9 +467,11 @@ async function applyCreateUpdate(
       repair.to,
       repair.toHistoryId,
     );
-    logger.info(
-      `Migration checkpoint for namespace ${repair.namespace} reset: ${formatMigrationNumber(repair.from)} → 0000.`,
-    );
+    reportDeployProgress({
+      type: "migrationCheckpointReset",
+      namespace: repair.namespace,
+      previousMigrationNumber: repair.from,
+    });
   }
 
   for (const stale of staleInProgress) {
@@ -571,13 +578,15 @@ async function applyWithMigrations(
   const deferredGqlPermissionKeys = await applyChangesBeforeMigrations(flow);
 
   if (flow.migrationsRequiringScripts.length > 0) {
-    logger.info(`Executing ${flow.migrationsRequiringScripts.length} data migration(s)...`);
-    logger.newline();
+    reportDeployProgress({
+      type: "dataMigrationsStarted",
+      count: flow.migrationsRequiringScripts.length,
+    });
   }
 
   const restoration: RestorationState = {
     snapshots: new Map(flow.preMigrationSnapshots),
-    settings: new Map(flow.settingsBeforeMaintenanceMode),
+    settings: settingsAtCheckpoint(flow),
     checkpoints: new Map(
       [...pending.firstByNamespace.keys()].map((namespaceName) => [
         namespaceName,
@@ -600,6 +609,7 @@ async function applyWithMigrations(
 
   flow.timeline?.enter("restore");
   const verified = await verifyRestorationCheckpoints(flow, restoration, runLog, runFailure);
+  if (runFailure) await restoreUnreachedCheckpointPermissions(flow, restoration, runLog);
   const { restorationFailures } = verified;
   const failure = verified.failure ?? (await applyLocalDefinitions(flow, restoration));
   keepPartialMigrationsRestricted(flow, restoration, runLog);
@@ -667,12 +677,14 @@ async function runPendingMigrations(
       );
     }
     for (const migration of flow.validation.pendingMigrations) {
-      await runMigration(flow, migration, restoration, runLog);
+      await deployStep(() => runMigration(flow, migration, restoration, runLog));
     }
 
     if (flow.migrationsRequiringScripts.length > 0) {
-      logger.newline();
-      logger.success(`All data migrations completed successfully.`);
+      reportDeployProgress({
+        type: "dataMigrationsCompleted",
+        count: flow.migrationsRequiringScripts.length,
+      });
     }
     return undefined;
   } catch (error) {
@@ -740,7 +752,7 @@ async function applyWithoutMigrations(
       ),
     );
   } catch (error) {
-    handleOptionalToRequiredError(error, optionalToRequiredSuggestion(migrationContext));
+    handlePreconditionViolation(error, preconditionViolationSuggestions(migrationContext));
   }
 
   // GQLPermissions

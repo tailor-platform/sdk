@@ -1,23 +1,20 @@
 import { runCommand } from "@politty/zod";
 import { aroundAll, aroundEach, describe, expect, test, vi } from "vitest";
 import { loadConfigFile } from "#/cli/config/config-loader";
-import { loadAccessToken, loadPlatformClientConfig, loadWorkspaceId } from "#/cli/platform/context";
+import { userAgent } from "#/cli/platform/user-agent";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { logger } from "#/cli/ui/logger";
 import { apiCall, apiCommand } from "./api";
-
-vi.mock("#/cli/platform/context", () => ({
-  loadAccessToken: vi.fn(),
-  loadPlatformClientConfig: vi.fn(),
-  loadWorkspaceId: vi.fn(),
-}));
+import type * as userAgentModule from "#/cli/platform/user-agent";
 
 vi.mock("#/cli/config/config-loader", () => ({
   loadConfigFile: vi.fn(),
 }));
 
-vi.mock("#/cli/args/readonly-guard", () => ({
-  assertWritable: vi.fn(),
-}));
+vi.mock("#/cli/platform/user-agent", async (importOriginal) => {
+  const actual = await importOriginal<typeof userAgentModule>();
+  return { ...actual, userAgent: vi.fn(actual.userAgent) };
+});
 
 const fetchMock = vi.fn();
 
@@ -46,8 +43,7 @@ describe("api command body auto-injection", () => {
   });
 
   aroundEach(async (runTest) => {
-    vi.mocked(loadPlatformClientConfig).mockResolvedValue(undefined);
-    vi.mocked(loadAccessToken).mockResolvedValue("mock-token");
+    platformLoginForTest({ workspaceId: testWorkspaceId });
     fetchMock.mockResolvedValue({
       ok: true,
       json: () => Promise.resolve({ result: "ok" }),
@@ -59,10 +55,6 @@ describe("api command body auto-injection", () => {
   describe("profile config precedence", () => {
     test("uses env access tokens even when the selected profile config cannot be loaded", async () => {
       vi.stubEnv("TAILOR_PLATFORM_TOKEN", "env-token");
-      vi.mocked(loadAccessToken).mockResolvedValue("env-token");
-      vi.mocked(loadPlatformClientConfig).mockRejectedValue(
-        new Error('Profile "missing" not found'),
-      );
       fetchMock.mockResolvedValueOnce({
         ok: true,
         status: 200,
@@ -72,7 +64,6 @@ describe("api command body auto-injection", () => {
       const result = await apiCall({ profile: "missing", endpoint: "Ping" });
 
       expect(result).toEqual({ status: 200, data: { result: "ok" } });
-      expect(loadAccessToken).toHaveBeenCalledWith({ profile: "missing" });
       expect(fetchMock).toHaveBeenCalledTimes(1);
       const [url, options] = fetchMock.mock.calls[0] as [string, RequestInit];
       expect(url).toBe("https://api.tailor.tech/tailor.v1.OperatorService/Ping");
@@ -81,10 +72,6 @@ describe("api command body auto-injection", () => {
 
     test("does not suppress profile config errors for empty env access tokens", async () => {
       vi.stubEnv("TAILOR_PLATFORM_TOKEN", "");
-      vi.mocked(loadAccessToken).mockResolvedValue("profile-token");
-      vi.mocked(loadPlatformClientConfig).mockRejectedValue(
-        new Error('Profile "missing" not found'),
-      );
 
       await expect(apiCall({ profile: "missing", endpoint: "Ping" })).rejects.toThrow(
         'Profile "missing" not found',
@@ -95,18 +82,14 @@ describe("api command body auto-injection", () => {
 
   describe("workspaceId injection", () => {
     test("should inject workspaceId when endpoint requires it and body does not have it", async () => {
-      vi.mocked(loadWorkspaceId).mockResolvedValue("resolved-workspace-id");
-
       await runCommand(apiCommand, ["GetFunctionExecution", "-b", '{"executionId":"exec-1"}']);
 
       const body = getRequestBody();
-      expect(body.workspaceId).toBe("resolved-workspace-id");
+      expect(body.workspaceId).toBe(testWorkspaceId);
       expect(body.executionId).toBe("exec-1");
     });
 
     test("should not override workspaceId when already present in body", async () => {
-      vi.mocked(loadWorkspaceId).mockResolvedValue("resolved-workspace-id");
-
       await runCommand(apiCommand, [
         "GetFunctionExecution",
         "-b",
@@ -117,7 +100,7 @@ describe("api command body auto-injection", () => {
     });
 
     test("should skip injection when workspaceId cannot be resolved", async () => {
-      vi.mocked(loadWorkspaceId).mockRejectedValue(new Error("not found"));
+      vi.stubEnv("TAILOR_PLATFORM_WORKSPACE_ID", undefined);
 
       await runCommand(apiCommand, ["GetFunctionExecution", "-b", '{"executionId":"exec-1"}']);
 
@@ -127,29 +110,24 @@ describe("api command body auto-injection", () => {
     });
 
     test("should not inject workspaceId for endpoints that do not require it", async () => {
-      vi.mocked(loadWorkspaceId).mockResolvedValue("resolved-workspace-id");
-
       await runCommand(apiCommand, ["Ping"]);
 
       expect(getRequestBody().workspaceId).toBeUndefined();
-      expect(loadWorkspaceId).not.toHaveBeenCalled();
     });
   });
 
   describe("namespaceName injection", () => {
     test("should inject namespaceName for Auth endpoint from config", async () => {
-      vi.mocked(loadWorkspaceId).mockResolvedValue("ws-1");
       mockConfigWith({ auth: { name: "my-auth" } });
 
       await runCommand(apiCommand, ["GetAuthService"]);
 
       const body = getRequestBody();
       expect(body.namespaceName).toBe("my-auth");
-      expect(body.workspaceId).toBe("ws-1");
+      expect(body.workspaceId).toBe(testWorkspaceId);
     });
 
     test("should inject namespaceName for TailorDB endpoint when single namespace", async () => {
-      vi.mocked(loadWorkspaceId).mockResolvedValue("ws-1");
       mockConfigWith({ db: { "my-db": { files: [] } } });
 
       await runCommand(apiCommand, ["ListTailorDBTypes"]);
@@ -158,7 +136,6 @@ describe("api command body auto-injection", () => {
     });
 
     test("should not inject namespaceName for TailorDB when multiple namespaces", async () => {
-      vi.mocked(loadWorkspaceId).mockResolvedValue("ws-1");
       mockConfigWith({ db: { "db-1": { files: [] }, "db-2": { files: [] } } });
 
       await runCommand(apiCommand, ["ListTailorDBTypes"]);
@@ -167,7 +144,6 @@ describe("api command body auto-injection", () => {
     });
 
     test("should inject namespaceName for IdP endpoint when single IdP", async () => {
-      vi.mocked(loadWorkspaceId).mockResolvedValue("ws-1");
       mockConfigWith({ idp: [{ name: "my-idp" }] });
 
       await runCommand(apiCommand, ["GetIdPService"]);
@@ -176,7 +152,6 @@ describe("api command body auto-injection", () => {
     });
 
     test("should inject namespaceName for IdP endpoint when idp is a single config", async () => {
-      vi.mocked(loadWorkspaceId).mockResolvedValue("ws-1");
       mockConfigWith({ idp: { name: "my-idp" } });
 
       await runCommand(apiCommand, ["GetIdPService"]);
@@ -185,7 +160,6 @@ describe("api command body auto-injection", () => {
     });
 
     test("should inject namespaceName for Pipeline endpoint when single resolver namespace", async () => {
-      vi.mocked(loadWorkspaceId).mockResolvedValue("ws-1");
       mockConfigWith({ resolver: { "my-pipeline": { files: [] } } });
 
       await runCommand(apiCommand, ["GetPipelineService"]);
@@ -194,7 +168,6 @@ describe("api command body auto-injection", () => {
     });
 
     test("should not override namespaceName when already present in body", async () => {
-      vi.mocked(loadWorkspaceId).mockResolvedValue("ws-1");
       mockConfigWith({ auth: { name: "my-auth" } });
 
       await runCommand(apiCommand, ["GetAuthService", "-b", '{"namespaceName":"custom-ns"}']);
@@ -203,14 +176,13 @@ describe("api command body auto-injection", () => {
     });
 
     test("should skip namespaceName injection when config loading fails", async () => {
-      vi.mocked(loadWorkspaceId).mockResolvedValue("ws-1");
       vi.mocked(loadConfigFile).mockRejectedValue(new Error("config not found"));
 
       await runCommand(apiCommand, ["GetAuthService"]);
 
       const body = getRequestBody();
       expect(body.namespaceName).toBeUndefined();
-      expect(body.workspaceId).toBe("ws-1");
+      expect(body.workspaceId).toBe(testWorkspaceId);
     });
   });
 
@@ -259,14 +231,12 @@ describe("api command body auto-injection", () => {
       await runCommand(apiCommand, ["GetFunctionExecution", "-b", '"just-a-string"']);
 
       expect(getRawRequestBody()).toBe('"just-a-string"');
-      expect(loadWorkspaceId).not.toHaveBeenCalled();
     });
 
     test("should pass through invalid JSON body without attempting injection", async () => {
       await runCommand(apiCommand, ["GetFunctionExecution", "-b", "not-json"]);
 
       expect(getRawRequestBody()).toBe("not-json");
-      expect(loadWorkspaceId).not.toHaveBeenCalled();
     });
 
     test("should not resolve workspaceId when body already contains it", async () => {
@@ -276,19 +246,17 @@ describe("api command body auto-injection", () => {
         '{"workspaceId":"ws-provided","executionId":"exec-1"}',
       ]);
 
-      expect(loadWorkspaceId).not.toHaveBeenCalled();
+      expect(getRequestBody().workspaceId).toBe("ws-provided");
     });
   });
 
   describe("--field option", () => {
     test("should set a flat field into the body", async () => {
-      vi.mocked(loadWorkspaceId).mockResolvedValue("ws-1");
-
       await runCommand(apiCommand, ["GetFunctionExecution", "-f", "executionId=exec-1"]);
 
       const body = getRequestBody();
       expect(body.executionId).toBe("exec-1");
-      expect(body.workspaceId).toBe("ws-1");
+      expect(body.workspaceId).toBe(testWorkspaceId);
     });
 
     test("should set nested fields via dotted keys", async () => {
@@ -330,7 +298,6 @@ describe("api command body auto-injection", () => {
         "executionId=exec-1",
       ]);
 
-      expect(loadWorkspaceId).not.toHaveBeenCalled();
       expect(getRequestBody().workspaceId).toBe("ws-x");
     });
 
@@ -349,8 +316,6 @@ describe("api command body auto-injection", () => {
     });
 
     test("should coerce true/false to booleans for bool-typed fields", async () => {
-      vi.mocked(loadWorkspaceId).mockResolvedValue("ws-1");
-
       await runCommand(apiCommand, [
         "CreateWorkspace",
         "-f",
@@ -365,8 +330,6 @@ describe("api command body auto-injection", () => {
     });
 
     test("should reject non-boolean values for bool-typed fields", async () => {
-      vi.mocked(loadWorkspaceId).mockResolvedValue("ws-1");
-
       const result = await runCommand(apiCommand, [
         "CreateWorkspace",
         "-f",
@@ -380,8 +343,6 @@ describe("api command body auto-injection", () => {
     });
 
     test("should leave string scalars unchanged", async () => {
-      vi.mocked(loadWorkspaceId).mockResolvedValue("ws-1");
-
       await runCommand(apiCommand, ["GetFunctionExecution", "-f", "executionId=exec-1"]);
 
       const body = getRequestBody();
@@ -408,4 +369,70 @@ describe("api command body auto-injection", () => {
       expect(({} as { polluted?: unknown }).polluted).toBeUndefined();
     });
   });
+});
+
+describe("apiCall signal", () => {
+  aroundEach(async (runTest) => {
+    vi.stubGlobal("fetch", fetchMock);
+    platformLoginForTest({ workspaceId: testWorkspaceId });
+    await runTest();
+    vi.unstubAllGlobals();
+  });
+
+  test.each(["ListWorkspaces", "/tailor.v1.OperatorService/ListWorkspaces"])(
+    "sends the read %s with the signal and rejects with its reason when it aborts in flight",
+    async (endpoint) => {
+      const controller = new AbortController();
+      const sent = Promise.withResolvers<void>();
+      fetchMock.mockImplementationOnce(async (_url: string, init: RequestInit) => {
+        sent.resolve();
+        const { signal } = init;
+        if (!signal) throw new Error("sent without a signal");
+        await new Promise((resolve) => signal.addEventListener("abort", resolve));
+        signal.throwIfAborted();
+      });
+
+      const call = apiCall({ endpoint, signal: controller.signal });
+      await sent.promise;
+      controller.abort("stopped");
+
+      await expect(call).rejects.toBe("stopped");
+    },
+  );
+
+  test("sends no change once the signal aborted", async () => {
+    await expect(
+      apiCall({ endpoint: "DeleteWorkspace", signal: AbortSignal.abort("stopped") }),
+    ).rejects.toBe("stopped");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test("sends no change when the signal aborts while the request is prepared", async () => {
+    const controller = new AbortController();
+    vi.mocked(userAgent).mockImplementationOnce(async () => {
+      controller.abort("stopped");
+      return "tailor/test";
+    });
+
+    await expect(apiCall({ endpoint: "DeleteWorkspace", signal: controller.signal })).rejects.toBe(
+      "stopped",
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test.each(["tailor.v1.OperatorService/DeleteWorkspace", "other.v1.Service/ListWorkspaces"])(
+    "sends %s, which is not an Operator read, without the signal and lets it finish",
+    async (endpoint) => {
+      const controller = new AbortController();
+      fetchMock.mockImplementationOnce(async (_url: string, init: RequestInit) => {
+        controller.abort("stopped");
+        return { ok: true, status: 200, json: async () => ({ aborted: init.signal?.aborted }) };
+      });
+
+      await expect(apiCall({ endpoint, signal: controller.signal })).resolves.toEqual({
+        status: 200,
+        data: {},
+      });
+    },
+  );
 });

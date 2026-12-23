@@ -1,11 +1,19 @@
+import { logger } from "@tailor-platform/sdk/cli";
+import * as path from "pathe";
 import { describe, expect, test, vi } from "vitest";
 import { serveWatchCommands } from "./worker-session";
 import type { WatchWorkerCommand, WatchWorkerInput } from "./watch-worker";
-import type { RunFunctionWatchOptions } from "@tailor-platform/sdk/cli";
+import type { FunctionRunWatch, RunFunctionWatchOptions } from "@tailor-platform/sdk/cli";
 
 const input: WatchWorkerInput = { file: "/p/f.ts", argFile: "/tmp/a.json" };
 
-function setup(overrides: { close?: () => Promise<void>; settle?: () => Promise<void> } = {}) {
+type SetupOverrides = {
+  close?: () => Promise<void>;
+  settle?: () => Promise<void>;
+  typeDefinitions?: FunctionRunWatch["typeDefinitions"];
+};
+
+function setup(overrides: SetupOverrides = {}) {
   const handlers: ((command: WatchWorkerCommand) => void)[] = [];
   const port = {
     on: (_event: "message", handler: (command: WatchWorkerCommand) => void) => {
@@ -13,7 +21,11 @@ function setup(overrides: { close?: () => Promise<void>; settle?: () => Promise<
     },
     postMessage: vi.fn(),
   };
-  const watch = { resume: vi.fn(), close: vi.fn(overrides.close ?? (async () => {})) };
+  const watch = {
+    resume: vi.fn(),
+    close: vi.fn(overrides.close ?? (async () => {})),
+    typeDefinitions: overrides.typeDefinitions,
+  };
   const settle = vi.fn(overrides.settle ?? (async () => {}));
   const exit = vi.fn();
   const runWatch = vi.fn(async (_options: RunFunctionWatchOptions) => watch);
@@ -64,6 +76,20 @@ describe("serveWatchCommands", () => {
       "/p/f.ts",
       [[{ type: "ready", argFile: "/tmp/a.json" }]],
     ]);
+  });
+
+  test("prints the type definitions the watch generated, as the watch printed them before", async () => {
+    using success = vi.spyOn(logger, "success").mockImplementation(() => {});
+    using _newline = vi.spyOn(logger, "newline").mockImplementation(() => {});
+    const { serve } = setup({
+      typeDefinitions: { written: true, path: path.resolve("tailor.d.ts") },
+    });
+
+    await serve();
+
+    expect(success).toHaveBeenCalledExactlyOnceWith("Generated type definitions: tailor.d.ts", {
+      mode: "plain",
+    });
   });
 
   test("resumes the watch when told to activate", async () => {

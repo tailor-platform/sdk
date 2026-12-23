@@ -7,15 +7,20 @@ import {
 } from "@tailor-platform/tailor-proto/resource_pb";
 import { WorkflowExecution_Status } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 import { type Order, toPageDirection } from "#/cli/args/args";
+import { errorToJson } from "#/cli/errors/error-json";
 import { CLIError } from "#/cli/errors/errors";
+import { type CLIWarning, collectWarnings, recordWarning } from "#/cli/errors/warnings";
 import {
   collectFunctionExecutionLogs,
   formatFunctionLogLines,
   type FunctionLogEntryInfo,
 } from "#/cli/function/function-execution";
-import { fetchAll, fetchPaged, getOrNull } from "#/cli/platform/client";
+import { withCallSignal } from "#/cli/platform/call-signal";
+import { fetchAll, fetchPaged, getOrNull, isRequestFailure } from "#/cli/platform/client";
+import { type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { parseProtoEnumName, protoEnumNames } from "#/cli/platform/proto-enum";
+import { sendUntilAborted } from "#/cli/platform/wait-error";
 import { formatKeyValueTable } from "#/cli/ui/format";
 import { styles, logger } from "#/cli/ui/logger";
 import { omitUndefined } from "#/utils/omit-undefined";
@@ -27,7 +32,11 @@ import {
   toWorkflowJobExecutionInfo,
   workflowJobExecutionLabel,
 } from "./transform";
-import { waitForWorkflowExecution, type WorkflowWaitResult } from "./waiter";
+import {
+  type WaitWorkflowExecutionOptions,
+  waitForWorkflowExecution,
+  type WorkflowWaitResult,
+} from "./waiter";
 import type { FunctionExecution } from "@tailor-platform/tailor-proto/function_resource_pb";
 
 type WorkflowLike = {
@@ -41,6 +50,8 @@ export type ListWorkflowExecutionsTypedOptions<W extends WorkflowLike = Workflow
   profile?: string | undefined;
   order?: Order | undefined;
   limit?: number | undefined;
+  /** Stops the call, rejecting with the signal's reason. */
+  signal?: AbortSignal | undefined;
 };
 
 export interface GetWorkflowExecutionOptions {
@@ -51,6 +62,8 @@ export interface GetWorkflowExecutionOptions {
   timeout?: number | undefined;
   until?: WorkflowWaitUntil | undefined;
   logs?: boolean | undefined;
+  /** Stops the call, rejecting with the signal's reason. The returned `wait()` takes its own. */
+  signal?: AbortSignal | undefined;
 }
 
 export interface WorkflowExecutionDetailInfo extends WorkflowExecutionInfo {
@@ -61,6 +74,8 @@ export interface WorkflowExecutionDetailInfo extends WorkflowExecutionInfo {
         result?: string | undefined;
       })[]
     | undefined;
+  /** Why the logs of some job executions could not be read; those jobs come without logs. */
+  warnings?: CLIWarning[] | undefined;
 }
 
 export interface WorkflowExecutionWaitInfo extends WorkflowExecutionDetailInfo {
@@ -71,9 +86,16 @@ export interface WorkflowExecutionWaitInfo extends WorkflowExecutionDetailInfo {
   lastError: string | null;
 }
 
+/** Options of the `wait()` that {@link getWorkflowExecution} returns. */
+export type WorkflowExecutionWaitOptions = Pick<
+  WaitWorkflowExecutionOptions,
+  "signal" | "onProgress"
+>;
+
 export interface GetWorkflowExecutionResult {
   execution: WorkflowExecutionDetailInfo;
-  wait: () => Promise<WorkflowExecutionWaitInfo>;
+  /** Waits for the execution, printing no progress, and reads it again with the same `logs`. */
+  wait: (options?: WorkflowExecutionWaitOptions) => Promise<WorkflowExecutionWaitInfo>;
 }
 
 function parseStatus(status: string): WorkflowExecution_Status {
@@ -141,74 +163,90 @@ function mergeByStartOrFinishTime(
 export async function listWorkflowExecutions<W extends WorkflowLike>(
   options?: ListWorkflowExecutionsTypedOptions<W>,
 ): Promise<WorkflowExecutionInfo[]> {
-  const workflowName = options?.workflow?.name;
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
-    profile: options?.profile,
-    workspaceId: options?.workspaceId,
-  });
+  return await listWorkflowExecutionsWith(defaultCliDeps, options);
+}
 
-  const filters: ReturnType<typeof create<typeof FilterSchema>>[] = [];
-
-  if (options?.status) {
-    const statusValue = parseStatus(options.status);
-    filters.push(
-      create(FilterSchema, {
-        condition: create(ConditionSchema, {
-          field: "status",
-          operator: Condition_Operator.EQ,
-          value: { kind: { case: "numberValue", value: statusValue } },
-        }),
-      }),
-    );
-  }
-
-  const filter =
-    filters.length > 0
-      ? create(FilterSchema, {
-          and: filters,
-        })
-      : undefined;
-
-  const order = options?.order ?? "desc";
-  const pageDirection = toPageDirection(order);
-  const listExecutionsOf = async (name: string) => {
-    const executions = await fetchPaged(
-      async (pageToken, pageSize) => {
-        const { executions, nextPageToken } = await client.listWorkflowExecutions(
-          omitUndefined({
-            workspaceId,
-            workflowName: name,
-            pageToken,
-            pageSize,
-            pageDirection,
-            filter,
-          }),
-        );
-        return [executions, nextPageToken];
-      },
-      { limit: options?.limit },
-    );
-    return executions.map(toWorkflowExecutionInfo);
-  };
-
-  if (workflowName !== undefined) {
-    return await listExecutionsOf(workflowName);
-  }
-
-  const workflows = await fetchAll(async (pageToken, pageSize) => {
-    const { workflows, nextPageToken } = await client.listWorkflows({
-      workspaceId,
-      pageToken,
-      pageSize,
+/**
+ * {@link listWorkflowExecutions} with the given Platform access.
+ * @param deps - Platform access
+ * @param options - Workflow execution listing options
+ * @returns List of workflow executions
+ */
+export async function listWorkflowExecutionsWith<W extends WorkflowLike>(
+  deps: CliDeps,
+  options?: ListWorkflowExecutionsTypedOptions<W>,
+): Promise<WorkflowExecutionInfo[]> {
+  return await withCallSignal(options?.signal, async (call) => {
+    const workflowName = options?.workflow?.name;
+    const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
+      profile: options?.profile,
+      workspaceId: options?.workspaceId,
+      call,
     });
-    return [workflows, nextPageToken];
+
+    const filters: ReturnType<typeof create<typeof FilterSchema>>[] = [];
+
+    if (options?.status) {
+      const statusValue = parseStatus(options.status);
+      filters.push(
+        create(FilterSchema, {
+          condition: create(ConditionSchema, {
+            field: "status",
+            operator: Condition_Operator.EQ,
+            value: { kind: { case: "numberValue", value: statusValue } },
+          }),
+        }),
+      );
+    }
+
+    const filter =
+      filters.length > 0
+        ? create(FilterSchema, {
+            and: filters,
+          })
+        : undefined;
+
+    const order = options?.order ?? "desc";
+    const pageDirection = toPageDirection(order);
+    const listExecutionsOf = async (name: string) => {
+      const executions = await fetchPaged(
+        async (pageToken, pageSize) => {
+          const { executions, nextPageToken } = await client.listWorkflowExecutions(
+            omitUndefined({
+              workspaceId,
+              workflowName: name,
+              pageToken,
+              pageSize,
+              pageDirection,
+              filter,
+            }),
+          );
+          return [executions, nextPageToken];
+        },
+        { limit: options?.limit },
+      );
+      return executions.map(toWorkflowExecutionInfo);
+    };
+
+    if (workflowName !== undefined) {
+      return await listExecutionsOf(workflowName);
+    }
+
+    const workflows = await fetchAll(async (pageToken, pageSize) => {
+      const { workflows, nextPageToken } = await client.listWorkflows({
+        workspaceId,
+        pageToken,
+        pageSize,
+      });
+      return [workflows, nextPageToken];
+    });
+    const lists = await Promise.all(
+      workflows.map(
+        async (workflow) => (await getOrNull(() => listExecutionsOf(workflow.name))) ?? [],
+      ),
+    );
+    return mergeByStartOrFinishTime(lists, order, options?.limit);
   });
-  const lists = await Promise.all(
-    workflows.map(
-      async (workflow) => (await getOrNull(() => listExecutionsOf(workflow.name))) ?? [],
-    ),
-  );
-  return mergeByStartOrFinishTime(lists, order, options?.limit);
 }
 
 /**
@@ -219,25 +257,48 @@ export async function listWorkflowExecutions<W extends WorkflowLike>(
 export async function getWorkflowExecution(
   options: GetWorkflowExecutionOptions,
 ): Promise<GetWorkflowExecutionResult> {
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+  return await getWorkflowExecutionWith(defaultCliDeps, options);
+}
+
+/**
+ * {@link getWorkflowExecution} with the given Platform access.
+ * @param deps - Platform access
+ * @param options - Workflow execution lookup options
+ * @returns Workflow execution with optional logs
+ */
+export async function getWorkflowExecutionWith(
+  deps: CliDeps,
+  options: GetWorkflowExecutionOptions,
+): Promise<GetWorkflowExecutionResult> {
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options.profile,
     workspaceId: options.workspaceId,
+    signal: options.signal,
   });
 
   async function fetchFunctionExecution(
     functionExecutionId: string,
+    signal: AbortSignal | undefined,
   ): Promise<FunctionExecution | undefined> {
     try {
-      const { execution } = await client.getFunctionExecution({
-        workspaceId,
-        executionId: functionExecutionId,
-      });
+      const request = { workspaceId, executionId: functionExecutionId };
+      const { execution } = await (signal
+        ? client.getFunctionExecution(request, { signal })
+        : client.getFunctionExecution(request));
       return execution;
     } catch (error) {
+      signal?.throwIfAborted();
+      if (!isRequestFailure(error)) throw error;
       if (!(error instanceof ConnectError && error.code === Code.NotFound)) {
-        logger.warn(
-          `Could not fetch logs for function execution '${functionExecutionId}': ${error instanceof Error ? error.message : String(error)}`,
-        );
+        recordWarning({
+          type: "workflowLogsNotFetched",
+          message: `Could not fetch logs for function execution '${functionExecutionId}': ${error.message}`,
+          context: {
+            workflowExecutionId: options.executionId,
+            functionExecutionId,
+            error: errorToJson(error).error,
+          },
+        });
       }
       return undefined;
     }
@@ -246,11 +307,16 @@ export async function getWorkflowExecution(
   async function fetchExecutionWithLogs(
     executionId: string,
     includeLogs: boolean,
+    signal: AbortSignal | undefined,
   ): Promise<WorkflowExecutionDetailInfo> {
-    const { execution } = await client.getWorkflowExecution({
-      workspaceId,
-      executionId,
-    });
+    const request = { workspaceId, executionId };
+    const { execution } = await sendUntilAborted(
+      () =>
+        signal
+          ? client.getWorkflowExecution(request, { signal })
+          : client.getWorkflowExecution(request),
+      signal,
+    );
 
     if (!execution) {
       throw CLIError({
@@ -262,28 +328,34 @@ export async function getWorkflowExecution(
     const result: WorkflowExecutionDetailInfo = toWorkflowExecutionInfo(execution);
 
     if (includeLogs && execution.jobExecutions.length > 0) {
-      result.jobDetails = await Promise.all(
-        execution.jobExecutions.map(async (job) => {
-          const jobInfo = toWorkflowJobExecutionInfo(job);
-          if (job.executionId) {
-            const functionExecution = await fetchFunctionExecution(job.executionId);
-            if (functionExecution) {
-              return {
-                ...jobInfo,
-                ...collectFunctionExecutionLogs(functionExecution.logEntries),
-                result: functionExecution.result || undefined,
-              };
+      const { value: jobDetails, warnings } = await collectWarnings(() =>
+        Promise.all(
+          execution.jobExecutions.map(async (job) => {
+            const jobInfo = toWorkflowJobExecutionInfo(job);
+            if (job.executionId) {
+              const functionExecution = await fetchFunctionExecution(job.executionId, signal);
+              if (functionExecution) {
+                return {
+                  ...jobInfo,
+                  ...collectFunctionExecutionLogs(functionExecution.logEntries),
+                  result: functionExecution.result || undefined,
+                };
+              }
             }
-          }
-          return jobInfo;
-        }),
+            return jobInfo;
+          }),
+        ),
       );
+      result.jobDetails = jobDetails;
+      if (warnings.length > 0) result.warnings = warnings;
     }
 
     return result;
   }
 
-  async function waitForCompletion(): Promise<WorkflowExecutionWaitInfo> {
+  async function waitForCompletion(
+    waitOptions?: WorkflowExecutionWaitOptions,
+  ): Promise<WorkflowExecutionWaitInfo> {
     const interval = options.interval ?? 3000;
     const waitResult = await waitForWorkflowExecution({
       client,
@@ -292,8 +364,15 @@ export async function getWorkflowExecution(
       interval,
       timeout: options.timeout,
       until: options.until ?? "terminal",
+      signal: waitOptions?.signal,
+      onProgress: waitOptions?.onProgress,
     });
-    const execution = await fetchExecutionWithLogs(options.executionId, options.logs ?? false);
+    const execution = await fetchExecutionWithLogs(
+      options.executionId,
+      options.logs ?? false,
+      waitOptions?.signal,
+    );
+    waitOptions?.signal?.throwIfAborted();
     return {
       ...execution,
       statusClass: waitResult.statusClass,
@@ -304,12 +383,26 @@ export async function getWorkflowExecution(
     };
   }
 
-  const execution = await fetchExecutionWithLogs(options.executionId, options.logs ?? false);
+  const execution = await fetchExecutionWithLogs(
+    options.executionId,
+    options.logs ?? false,
+    options.signal,
+  );
 
   return {
     execution,
     wait: waitForCompletion,
   };
+}
+
+/**
+ * Print the warnings of a workflow execution read with its logs, or of an executor job watch.
+ * @param execution - The execution or watch result that collected the warnings
+ */
+export function printExecutionWarnings(
+  execution: Pick<WorkflowExecutionDetailInfo, "warnings">,
+): void {
+  for (const warning of execution.warnings ?? []) logger.warn(warning.message);
 }
 
 /**

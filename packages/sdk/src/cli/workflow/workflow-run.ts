@@ -21,6 +21,7 @@ import { recoveryContextArgs } from "#/cli/args/args";
 import { resourceTrn, sdkAppIdLabelKey, sdkNameLabelKey } from "#/cli/deploy/label";
 import { CLIError, formatCommandHint, isCLIError } from "#/cli/errors/errors";
 import {
+  activeFunctionExecutionFilter,
   isFunctionExecutionTerminalStatus,
   joinFunctionLogMessages,
 } from "#/cli/function/function-execution";
@@ -37,6 +38,7 @@ import {
 } from "#/cli/workflow/script-workflow";
 import {
   createTemporaryWorkflow,
+  findActiveTemporaryWorkflowExecution,
   isExecutionActive,
   isStartRefused,
   POLL_DEADLINE_EXCEEDED,
@@ -60,6 +62,7 @@ import { omitUndefined } from "#/utils/omit-undefined";
 import type { ScriptInvoker } from "#/cli/function/script-executor";
 import type { OperatorClient } from "#/cli/platform/client";
 import type { FunctionExecutionSummary } from "@tailor-platform/tailor-proto/function_resource_pb";
+import type { Filter } from "@tailor-platform/tailor-proto/resource_pb";
 import type { WorkflowExecution } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 import type { Jsonifiable } from "type-fest";
 
@@ -290,6 +293,7 @@ export async function awaitWorkflowRun(
       pollInterval,
       subject: "Script",
       deadline,
+      signal: undefined,
       options: {
         onActive: (active) => {
           jobExecutionId = liveMainJobExecutionId(active);
@@ -324,6 +328,7 @@ export async function awaitWorkflowRun(
         started.jobNames[name] ??
         (name.startsWith(jobPrefix) ? name.slice(jobPrefix.length) : name),
       deadline: Date.now() + (params.outcomeTimeoutMs ?? OUTCOME_READ_TIMEOUT_MS),
+      signal: undefined,
     });
   } catch (error) {
     return {
@@ -692,21 +697,13 @@ export async function reclaimWorkflowRuns(
       continue;
     }
     if (resource.kind === "workflow") {
-      const executions = await listAllTemporaryWorkflowExecutions(
-        client,
-        workspaceId,
-        resource.name,
-      );
-      if (executions.some(isExecutionActive)) {
+      if (await findActiveTemporaryWorkflowExecution(client, workspaceId, resource.name)) {
         keep(resource.name);
         continue;
       }
     }
     if (resource.kind === "function" && isFunctionRunResourceName(resource.name)) {
-      const executions = await listFunctionRunExecutions(client, workspaceId, [resource.name]);
-      if (executions.some((execution) => !isFunctionExecutionTerminalStatus(execution.status))) {
-        continue;
-      }
+      if (await hasActiveFunctionRunExecution(client, workspaceId, resource.name)) continue;
     }
     const listed = { kind: resource.kind, name: resource.name };
     if (!params.includeUnlabeled) {
@@ -754,19 +751,39 @@ async function listFunctionRunExecutions(
           pageToken,
           pageSize,
           pageDirection: PageDirection.DESC,
-          filter: create(FilterSchema, {
-            condition: create(ConditionSchema, {
-              field: "script_name",
-              operator: Condition_Operator.EQ,
-              value: { kind: { case: "stringValue", value: name } },
-            }),
-          }),
+          filter: scriptNameFilter(name),
         });
         return [executions, nextPageToken];
       }, {}),
     ),
   );
   return lists.flat();
+}
+
+function scriptNameFilter(name: string): Filter {
+  return create(FilterSchema, {
+    condition: create(ConditionSchema, {
+      field: "script_name",
+      operator: Condition_Operator.EQ,
+      value: { kind: { case: "stringValue", value: name } },
+    }),
+  });
+}
+
+async function hasActiveFunctionRunExecution(
+  client: OperatorClient,
+  workspaceId: string,
+  name: string,
+): Promise<boolean> {
+  const { executions } = await client.listFunctionExecutions({
+    workspaceId,
+    pageSize: 1,
+    pageDirection: PageDirection.DESC,
+    filter: create(FilterSchema, {
+      and: [scriptNameFilter(name), activeFunctionExecutionFilter()],
+    }),
+  });
+  return executions.length > 0;
 }
 
 function finishedWithin(

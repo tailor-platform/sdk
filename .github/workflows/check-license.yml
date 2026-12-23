@@ -34,7 +34,7 @@ jobs:
         uses: $/.github/actions/install-deps
 
       - name: Check licenses
-        uses: tailor-platform/actions/check-licenses@1be302caca016cdcbbc33beb3cd492300b8116e8 # v2.11.1
+        uses: tailor-platform/actions/check-licenses@72e1af9e74b46c146562e34512e295ae047daa8b # v2.12.0
         with:
           license-groups: ${{ vars.CHECK_LICENSES_ALLOWED_LICENSE_GROUPS }}
           additional-licenses: ${{ vars.CHECK_LICENSES_ALLOWED_LICENSES }}

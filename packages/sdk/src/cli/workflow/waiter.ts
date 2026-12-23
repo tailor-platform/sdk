@@ -1,30 +1,25 @@
-import { setTimeout } from "node:timers/promises";
-import {
-  WorkflowExecution_Status,
-  WorkflowJobExecution_Status,
-} from "@tailor-platform/tailor-proto/workflow_resource_pb";
+import { WorkflowJobExecution_Status } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 import { CLIError } from "#/cli/errors/errors";
 import { type initOperatorClient } from "#/cli/platform/client";
+import { type CliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
-import { formatWaitError, isRetryableWaitError } from "#/cli/platform/wait-error";
-import { logger, styles } from "#/cli/ui/logger";
-import { spinner } from "#/cli/ui/spinner";
+import { pollOnce, sleep } from "#/cli/platform/wait-error";
+import { guardProgressListener } from "#/cli/ui/progress-listener";
 import {
   classifyWorkflowExecutionStatus,
   hasReachedWorkflowWaitTarget,
-  isWorkflowExecutionFailureStatus,
-  isWorkflowExecutionSuspendedStatus,
   type WorkflowExecutionStatusClass,
   type WorkflowWaitUntil,
 } from "./status";
 import {
   type WorkflowExecutionInfo,
+  type WorkflowJobExecutionInfo,
   toWorkflowExecutionInfo,
   toWorkflowJobExecutionInfo,
-  workflowJobExecutionLabel,
 } from "./transform";
 import type {
   WorkflowExecution,
+  WorkflowExecution_Status,
   WorkflowJobExecution,
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 
@@ -37,8 +32,9 @@ export interface WorkflowWaitOptions {
   interval?: number | undefined;
   timeout?: number | undefined;
   until?: WorkflowWaitUntil | undefined;
-  showProgress?: boolean | undefined;
   trackJobs?: boolean | undefined;
+  signal?: AbortSignal | undefined;
+  onProgress?: ((event: WorkflowWaitProgressEvent) => void) | undefined;
 }
 
 export interface WaitWorkflowExecutionOptions {
@@ -48,9 +44,30 @@ export interface WaitWorkflowExecutionOptions {
   interval?: number | undefined;
   timeout?: number | undefined;
   until?: WorkflowWaitUntil | undefined;
+  /**
+   * @deprecated since 2.58.0 — pass `onProgress` and print the events instead; until v3 removes it, `true` still prints the progress to stderr. codemod: v3/cli-wait-show-progress
+   */
   showProgress?: boolean | undefined;
+  /** Report the active job executions as they change, in `activeJobsChanged` progress events. Defaults to `true`. */
   trackJobs?: boolean | undefined;
+  /** Stops waiting when it aborts; the call then rejects with its reason. The execution keeps running. */
+  signal?: AbortSignal | undefined;
+  /** Called with each change the wait observes; see {@link WorkflowWaitProgressEvent}. An error it throws, or a rejection of a promise it returns, is logged as a warning, once per call, and does not end the wait; the promise is not awaited. */
+  onProgress?: ((event: WorkflowWaitProgressEvent) => void) | undefined;
 }
+
+/**
+ * What a workflow wait reports while it waits, discriminated by `type`:
+ * - `statusChanged`: the execution's status changed; the first poll reports the status it found.
+ * - `activeJobsChanged`: the active job executions changed; `status` is the execution's. `waitWorkflowExecution()` reports it unless `trackJobs` is `false`, the `wait()` of `startWorkflow()` and `watchExecutorJob()` always do, and the `wait()` of `resumeWorkflow()` and `getWorkflowExecution()` never do.
+ * - `polled`: a poll read the execution.
+ * - `pollFailed`: a poll failed with a transient error, which the next poll retries.
+ */
+export type WorkflowWaitProgressEvent =
+  | { type: "statusChanged"; status: string }
+  | { type: "activeJobsChanged"; status: string; jobs: WorkflowJobExecutionInfo[] }
+  | { type: "polled" }
+  | { type: "pollFailed"; error: string };
 
 export interface WorkflowWaitResult extends WorkflowExecutionInfo {
   statusClass: WorkflowExecutionStatusClass | "unknown";
@@ -58,33 +75,6 @@ export interface WorkflowWaitResult extends WorkflowExecutionInfo {
   attempts: number;
   timedOut: boolean;
   lastError: string | null;
-}
-
-function formatTime(date: Date): string {
-  return date.toLocaleTimeString("en-US", { hour12: false });
-}
-
-function colorizeStatus(status: WorkflowExecution_Status): string {
-  const statusText = WorkflowExecution_Status[status];
-  switch (status) {
-    case WorkflowExecution_Status.PENDING:
-    case WorkflowExecution_Status.UNSPECIFIED:
-      return styles.dim(statusText);
-    case WorkflowExecution_Status.PENDING_RESUME:
-    case WorkflowExecution_Status.PENDING_RETRY:
-    case WorkflowExecution_Status.WAITING:
-    case WorkflowExecution_Status.CANCELING:
-      return styles.warning(statusText);
-    case WorkflowExecution_Status.RUNNING:
-      return styles.info(statusText);
-    case WorkflowExecution_Status.SUCCESS:
-      return styles.success(statusText);
-    case WorkflowExecution_Status.FAILED:
-    case WorkflowExecution_Status.CANCELED:
-      return styles.error(statusText);
-    default:
-      return statusText;
-  }
 }
 
 function getActiveJobs(execution: WorkflowExecution): WorkflowJobExecution[] {
@@ -134,19 +124,19 @@ function createWorkflowWaitResult(options: CreateWorkflowWaitResultOptions): Wor
 }
 
 /**
- * Wait for a workflow execution to reach the requested state.
+ * Wait for a workflow execution to reach the requested state. Aborting the signal stops waiting; it
+ * does not cancel the execution.
  * @param options - Workflow waiter options
  * @returns Final or timed-out workflow wait result
  */
 export async function waitForWorkflowExecution(
   options: WorkflowWaitOptions,
 ): Promise<WorkflowWaitResult> {
+  const { signal } = options;
+  const onProgress = guardProgressListener(options.onProgress);
   const interval = options.interval ?? DEFAULT_WORKFLOW_WAIT_INTERVAL_MS;
   const until = options.until ?? "terminal";
   const startedAt = Date.now();
-  const sp = options.showProgress
-    ? spinner({ indent: 2 }).start("Waiting for workflow to complete...")
-    : null;
 
   let attempts = 0;
   let lastExecution: WorkflowExecution | undefined;
@@ -154,148 +144,122 @@ export async function waitForWorkflowExecution(
   let lastStatus: WorkflowExecution_Status | undefined;
   let lastActiveJobIds: string | undefined;
 
-  try {
-    while (true) {
-      const elapsedMs = Date.now() - startedAt;
-      const remainingMs = options.timeout === undefined ? undefined : options.timeout - elapsedMs;
-      if (remainingMs !== undefined && remainingMs <= 0) {
-        sp?.fail("Workflow wait timed out.");
-        return createWorkflowWaitResult({
-          executionId: options.executionId,
-          execution: lastExecution,
-          startedAt,
-          attempts,
-          timedOut: true,
-          lastError,
-        });
-      }
-
-      try {
-        attempts += 1;
-        const { execution } = await options.client.getWorkflowExecution({
-          workspaceId: options.workspaceId,
-          executionId: options.executionId,
-        });
-
-        if (!execution) {
-          sp?.fail(`Execution '${options.executionId}' not found.`);
-          throw CLIError({
-            code: "WORKFLOW_EXECUTION_NOT_FOUND",
-            message: `Execution '${options.executionId}' not found.`,
-          });
-        }
-
-        lastExecution = execution;
-        lastError = null;
-
-        const classification = classifyWorkflowExecutionStatus(execution);
-        const coloredStatus = colorizeStatus(execution.status);
-
-        if (execution.status !== lastStatus) {
-          if (options.showProgress) {
-            sp?.stop();
-            logger.info(`Status: ${coloredStatus}`, {
-              mode: "stream",
-              indent: 2,
-            });
-            sp?.start("Waiting for workflow to complete...");
-          }
-          lastStatus = execution.status;
-        }
-
-        if (options.trackJobs) {
-          const activeJobs = getActiveJobs(execution);
-          const activeJobIds = activeJobs.map((job) => job.id).join(",");
-          if (activeJobIds && activeJobIds !== lastActiveJobIds) {
-            if (options.showProgress) {
-              const names = activeJobs
-                .map((job) => workflowJobExecutionLabel(toWorkflowJobExecutionInfo(job)))
-                .join(", ");
-              sp?.stop();
-              logger.info(`Job | ${names}: ${coloredStatus}`, {
-                mode: "stream",
-                indent: 2,
-              });
-              sp?.start("Waiting for workflow to complete...");
-            }
-            lastActiveJobIds = activeJobIds;
-          }
-        }
-
-        if (sp) {
-          sp.text = `Waiting for workflow to complete... (${formatTime(new Date())})`;
-        }
-
-        if (
-          hasReachedWorkflowWaitTarget(classification, until) ||
-          classification.statusClass === "failure" ||
-          (until === "suspended" && classification.statusClass === "success")
-        ) {
-          if (execution.status === WorkflowExecution_Status.SUCCESS) {
-            sp?.succeed(`Completed: ${coloredStatus}`);
-          } else if (isWorkflowExecutionFailureStatus(execution.status)) {
-            sp?.fail(`Completed: ${coloredStatus}`);
-          } else if (isWorkflowExecutionSuspendedStatus(execution.status)) {
-            sp?.warn(`Completed: ${coloredStatus}`);
-          } else {
-            sp?.succeed(`Completed: ${coloredStatus}`);
-          }
-          return createWorkflowWaitResult({
-            executionId: options.executionId,
-            execution,
-            startedAt,
-            attempts,
-            timedOut: false,
-            lastError,
-          });
-        }
-      } catch (error) {
-        if (!isRetryableWaitError(error)) {
-          throw error;
-        }
-        lastError = formatWaitError(error);
-        if (options.showProgress) {
-          if (sp) {
-            sp.text = `Retrying workflow status poll... (${formatTime(new Date())})`;
-          }
-        }
-      }
-
-      const nextElapsedMs = Date.now() - startedAt;
-      const nextRemainingMs =
-        options.timeout === undefined ? undefined : options.timeout - nextElapsedMs;
-      if (nextRemainingMs !== undefined && nextRemainingMs <= 0) {
-        sp?.fail("Workflow wait timed out.");
-        return createWorkflowWaitResult({
-          executionId: options.executionId,
-          execution: lastExecution,
-          startedAt,
-          attempts,
-          timedOut: true,
-          lastError,
-        });
-      }
-
-      await setTimeout(
-        nextRemainingMs === undefined ? interval : Math.min(interval, nextRemainingMs),
-      );
+  while (true) {
+    signal?.throwIfAborted();
+    const elapsedMs = Date.now() - startedAt;
+    const remainingMs = options.timeout === undefined ? undefined : options.timeout - elapsedMs;
+    if (remainingMs !== undefined && remainingMs <= 0) {
+      return createWorkflowWaitResult({
+        executionId: options.executionId,
+        execution: lastExecution,
+        startedAt,
+        attempts,
+        timedOut: true,
+        lastError,
+      });
     }
-  } finally {
-    sp?.stop();
+
+    attempts += 1;
+    const request = { workspaceId: options.workspaceId, executionId: options.executionId };
+    const polled = await pollOnce(
+      () =>
+        signal
+          ? options.client.getWorkflowExecution(request, { signal })
+          : options.client.getWorkflowExecution(request),
+      signal,
+    );
+    if ("failure" in polled) {
+      lastError = polled.failure;
+      onProgress({ type: "pollFailed", error: lastError });
+    } else {
+      const { execution } = polled.response;
+      if (!execution) {
+        throw CLIError({
+          code: "WORKFLOW_EXECUTION_NOT_FOUND",
+          message: `Execution '${options.executionId}' not found.`,
+        });
+      }
+
+      lastExecution = execution;
+      lastError = null;
+
+      const classification = classifyWorkflowExecutionStatus(execution);
+      const info = toWorkflowExecutionInfo(execution);
+
+      if (execution.status !== lastStatus) {
+        onProgress({ type: "statusChanged", status: info.status });
+        lastStatus = execution.status;
+      }
+
+      if (options.trackJobs) {
+        const activeJobs = getActiveJobs(execution);
+        const activeJobIds = activeJobs.map((job) => job.id).join(",");
+        if (activeJobIds && activeJobIds !== lastActiveJobIds) {
+          onProgress({
+            type: "activeJobsChanged",
+            status: info.status,
+            jobs: activeJobs.map(toWorkflowJobExecutionInfo),
+          });
+          lastActiveJobIds = activeJobIds;
+        }
+      }
+
+      onProgress({ type: "polled" });
+
+      if (
+        hasReachedWorkflowWaitTarget(classification, until) ||
+        classification.statusClass === "failure" ||
+        (until === "suspended" && classification.statusClass === "success")
+      ) {
+        signal?.throwIfAborted();
+        return createWorkflowWaitResult({
+          executionId: options.executionId,
+          execution,
+          startedAt,
+          attempts,
+          timedOut: false,
+          lastError,
+        });
+      }
+    }
+
+    const nextElapsedMs = Date.now() - startedAt;
+    const nextRemainingMs =
+      options.timeout === undefined ? undefined : options.timeout - nextElapsedMs;
+    if (nextRemainingMs !== undefined && nextRemainingMs <= 0) {
+      signal?.throwIfAborted();
+      return createWorkflowWaitResult({
+        executionId: options.executionId,
+        execution: lastExecution,
+        startedAt,
+        attempts,
+        timedOut: true,
+        lastError,
+      });
+    }
+
+    await sleep(
+      nextRemainingMs === undefined ? interval : Math.min(interval, nextRemainingMs),
+      signal,
+    );
   }
 }
 
 /**
  * Wait for an existing workflow execution by ID.
+ * @param deps - Platform access
  * @param options - Workflow execution wait options
  * @returns Workflow wait result
  */
 export async function waitForWorkflowExecutionById(
+  deps: CliDeps,
   options: WaitWorkflowExecutionOptions,
 ): Promise<WorkflowWaitResult> {
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+  options.signal?.throwIfAborted();
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options.profile,
     workspaceId: options.workspaceId,
+    signal: options.signal,
   });
 
   return await waitForWorkflowExecution({
@@ -305,8 +269,9 @@ export async function waitForWorkflowExecutionById(
     interval: options.interval,
     timeout: options.timeout,
     until: options.until,
-    showProgress: options.showProgress,
     trackJobs: options.trackJobs,
+    signal: options.signal,
+    onProgress: options.onProgress,
   });
 }
 

@@ -297,7 +297,7 @@ test("runs a command in a sandbox", async () => {
   using sb = mockSandbox();
   sb.onExec((argv) => ({ stdout: `ran ${argv.join(" ")}\n`, exitCode: 0 }));
 
-  const box = await tailor.sandbox.create({ template: "guest" });
+  const box = await tailor.sandbox.create({ template: "universal" });
   await box.writeFile("/workspace/run.sh", "echo 1");
   const result = await box.exec(["sh", "/workspace/run.sh"]);
 

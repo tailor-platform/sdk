@@ -121,7 +121,7 @@ Add the `skip-changeset` label to your PR when:
 
 - Documentation no package publishes (repository `docs/`, root `README.md`, `AGENTS.md`)
 - CI/CD configuration changes (.github/workflows/)
-- Development tooling changes (eslint, lefthook, etc.)
+- Development tooling changes (oxlint, lefthook, etc.)
 - Test-only changes with no source code modifications
 
 The `skip-changeset` label does not apply to these changes; `changeset-check.yml` fails a PR that makes one without a changeset, even when it has the label:

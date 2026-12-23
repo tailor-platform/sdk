@@ -1,7 +1,13 @@
 import * as fs from "node:fs";
+import {
+  isProcessRunning,
+  killProcessInPidFile,
+  leaveProcessHoldingOutput,
+  waitForPidFile,
+} from "@tailor-platform/shared/test-helpers/child-process";
 import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { analyzeInChildProcess } from "./fresh-analysis";
 
 describe("analyzeInChildProcess", () => {
@@ -15,15 +21,6 @@ describe("analyzeInChildProcess", () => {
     const file = path.join(tempDir, name);
     fs.writeFileSync(file, source);
     return file;
-  }
-
-  function isRunning(pid: number): boolean {
-    try {
-      process.kill(pid, 0);
-      return true;
-    } catch {
-      return false;
-    }
   }
 
   const outputPrelude = [
@@ -104,25 +101,63 @@ describe("analyzeInChildProcess", () => {
     );
   });
 
-  test("stops the child when the signal aborts", async () => {
-    const pidFile = path.join(tempDir, "pid");
-    const cliEntry = script(
-      "slow.mjs",
-      `import * as fs from "node:fs";\nfs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));\nsetInterval(() => {}, 1000);\n`,
-    );
-    const abandoned = new AbortController();
-    const outcome = analyzeInChildProcess({ cliEntry, signal: abandoned.signal }).then(
-      () => undefined,
-      (error: unknown) => error,
-    );
-    await vi.waitFor(() => expect(fs.existsSync(pidFile)).toBe(true), { timeout: 5000 });
-    const pid = Number(fs.readFileSync(pidFile, "utf8"));
+  const timedOut = {
+    message:
+      "Analysis did not finish within 3 seconds. Check that the config file and every file it imports or lists finish loading.",
+  };
 
-    abandoned.abort();
+  test.each([
+    {
+      when: "the signal aborts",
+      timeoutMs: 60_000,
+      abort: true,
+      work: "setInterval(() => {}, 1000);",
+      error: { name: "AbortError" },
+    },
+    {
+      when: "the analysis does not finish in time",
+      timeoutMs: 3000,
+      abort: false,
+      work: "setInterval(() => {}, 1000);",
+      error: timedOut,
+    },
+    {
+      when: "the analysis does not finish in time and a synchronous loop keeps its SIGTERM listener from running",
+      timeoutMs: 3000,
+      abort: false,
+      work: `process.on("SIGTERM", () => {});\nfor (;;) {}`,
+      error: timedOut,
+    },
+  ])(
+    "stops the child when $when, and settles while a process the child left holds its stderr",
+    async ({ timeoutMs, abort, work, error }) => {
+      const pidFile = path.join(tempDir, "pid");
+      const holderPidFile = path.join(tempDir, "holder-pid");
+      onTestFinished(() => killProcessInPidFile(holderPidFile));
+      const cliEntry = script(
+        "slow.mjs",
+        `${leaveProcessHoldingOutput(holderPidFile)}import * as fs from "node:fs";\nfs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));\n${work}\n`,
+      );
+      const abandoned = new AbortController();
+      const outcome = analyzeInChildProcess({
+        cliEntry,
+        signal: abort ? abandoned.signal : undefined,
+        timeoutMs,
+      }).then(
+        () => undefined,
+        (reason: unknown) => reason,
+      );
+      const pid = await waitForPidFile(pidFile);
+      expect(isProcessRunning(pid)).toBe(true);
 
-    expect(await outcome).toMatchObject({ name: "AbortError" });
-    await vi.waitFor(() => expect(isRunning(pid)).toBe(false), { timeout: 5000 });
-  });
+      if (abort) abandoned.abort();
+
+      expect(await outcome).toMatchObject(error);
+      expect(isProcessRunning(await waitForPidFile(holderPidFile))).toBe(true);
+      await vi.waitFor(() => expect(isProcessRunning(pid)).toBe(false), { timeout: 5000 });
+    },
+    12_000,
+  );
 
   test("settles an aborted analysis only after the child has exited", async () => {
     const pidFile = path.join(tempDir, "pid");
@@ -141,13 +176,12 @@ describe("analyzeInChildProcess", () => {
       () => undefined,
       (error: unknown) => error,
     );
-    await vi.waitFor(() => expect(fs.existsSync(pidFile)).toBe(true), { timeout: 5000 });
-    const pid = Number(fs.readFileSync(pidFile, "utf8"));
+    const pid = await waitForPidFile(pidFile);
 
     abandoned.abort();
 
     expect(await outcome).toMatchObject({ name: "AbortError" });
     expect(fs.existsSync(exitedFile)).toBe(true);
-    expect(isRunning(pid)).toBe(false);
-  });
+    expect(isProcessRunning(pid)).toBe(false);
+  }, 8_000);
 });

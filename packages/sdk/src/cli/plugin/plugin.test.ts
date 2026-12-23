@@ -3,7 +3,15 @@ import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { getOAuth2ClientId, getPlatformBaseUrl } from "#/cli/platform/client";
+import { writePlatformConfig } from "#/cli/platform/context";
 import { cliPluginPackages } from "#/cli/test-helpers/cli-plugin-packages";
+import { tempPlatformConfigDirForTest } from "#/cli/test-helpers/platform-config-dir";
+import {
+  platformLoginForTest,
+  testAccessToken,
+  testProfileToken,
+  testWorkspaceId,
+} from "#/cli/test-helpers/platform-login";
 import { logger } from "#/cli/ui/logger";
 import {
   dispatchPlugin,
@@ -14,18 +22,40 @@ import {
 } from "./plugin";
 import type * as childProcess from "node:child_process";
 
-const contextMocks = vi.hoisted(() => ({
-  loadAccessToken: vi.fn(),
-  loadWorkspaceId: vi.fn(),
-  loadPlatformClientConfig: vi.fn(),
-  readEnvironmentToken: vi.fn(),
-  readPlatformConfig: vi.fn(),
-}));
+type StoredUsers = Record<string, { email?: string }>;
+type StoredProfiles = Parameters<typeof writePlatformConfig>[0]["profiles"];
 
-vi.mock("#/cli/platform/context", async (importOriginal) => ({
-  ...(await importOriginal()),
-  ...contextMocks,
-}));
+/**
+ * Store users with an email on record, and profiles, in a fresh config directory.
+ * @param config - Users keyed as the config stores them, profiles, and the current user
+ * @param config.users - Users, keyed by user ID or by `<platform URL>|<user ID>`
+ * @param config.profiles - Profiles
+ * @param config.currentUser - Current user
+ */
+function storeLogins(config: {
+  users: StoredUsers;
+  profiles: StoredProfiles;
+  currentUser: string;
+}) {
+  tempPlatformConfigDirForTest();
+  writePlatformConfig({
+    version: 3,
+    min_sdk_version: "2.0.0",
+    users: Object.fromEntries(
+      Object.entries(config.users).map(([key, user]) => [
+        key,
+        {
+          storage: "file" as const,
+          access_token: `token-of-${key}`,
+          token_expires_at: "2099-12-31T00:00:00Z",
+          ...user,
+        },
+      ]),
+    ),
+    profiles: config.profiles,
+    current_user: config.currentUser,
+  });
+}
 
 const spawnProbe = vi.hoisted(() => ({
   signalListenersAtSpawn: undefined as { term: number; int: number } | undefined,
@@ -203,6 +233,7 @@ const CONTEXT_ENV_KEYS = [
 ] as const;
 
 describe("dispatchPlugin", () => {
+  const otherWorkspaceId = "22222222-2222-4222-8222-222222222222";
   let tempDir: string;
   let originalCwd: string;
   let originalPath: string | undefined;
@@ -216,16 +247,6 @@ describe("dispatchPlugin", () => {
     originalContextEnv = Object.fromEntries(CONTEXT_ENV_KEYS.map((k) => [k, process.env[k]]));
     for (const k of CONTEXT_ENV_KEYS) delete process.env[k];
     outFile = path.join(tempDir, "capture.json");
-
-    contextMocks.loadAccessToken.mockResolvedValue("tok-123");
-    contextMocks.loadWorkspaceId.mockResolvedValue("ws-456");
-    contextMocks.loadPlatformClientConfig.mockResolvedValue(undefined);
-    contextMocks.readEnvironmentToken.mockImplementation(() => process.env.TAILOR_PLATFORM_TOKEN);
-    contextMocks.readPlatformConfig.mockResolvedValue({
-      users: { u1: { email: "me@example.com" } },
-      profiles: {},
-      current_user: "u1",
-    });
   });
 
   afterEach(() => {
@@ -247,6 +268,7 @@ describe("dispatchPlugin", () => {
   }
 
   test("forwards args and injects the resolved platform context", async () => {
+    platformLoginForTest({ workspaceId: testWorkspaceId });
     const project = path.join(tempDir, "project");
     writeCapturePlugin(path.join(project, "node_modules", ".bin"), `${CLI}-hello`, outFile);
     fs.writeFileSync(path.join(project, "tailor.config.ts"), "");
@@ -264,9 +286,9 @@ describe("dispatchPlugin", () => {
     expect(argv).toEqual(["world", "--loud"]);
     expect(env.TAILOR_PLATFORM_URL).toBe(getPlatformBaseUrl());
     expect(env.TAILOR_PLATFORM_OAUTH2_CLIENT_ID).toBe(getOAuth2ClientId());
-    expect(env.TAILOR_PLATFORM_TOKEN).toBe("tok-123");
-    expect(env.TAILOR_PLATFORM_WORKSPACE_ID).toBe("ws-456");
-    expect(env.TAILOR_PLATFORM_USER).toBe("me@example.com");
+    expect(env.TAILOR_PLATFORM_TOKEN).toBe(testAccessToken);
+    expect(env.TAILOR_PLATFORM_WORKSPACE_ID).toBe(testWorkspaceId);
+    expect(env.TAILOR_PLATFORM_USER).toBe("tester@example.com");
     expect(path.normalize(env.TAILOR_CONFIG_PATH ?? "")).toBe(
       path.join(process.cwd(), "tailor.config.ts"),
     );
@@ -275,19 +297,20 @@ describe("dispatchPlugin", () => {
   });
 
   test("injects the active profile's platform URL, OAuth client, and user", async () => {
-    contextMocks.loadPlatformClientConfig.mockResolvedValue({
-      platformUrl: "https://api.staging.example.com",
-      oauth2ClientId: "cpoc_staging",
-    });
-    contextMocks.readPlatformConfig.mockResolvedValue({
+    storeLogins({
       users: {
         u1: { email: "me@example.com" },
         "https://api.staging.example.com|sub-staging": { email: "staging@example.com" },
       },
       profiles: {
-        staging: { user: "sub-staging", platform_url: "https://api.staging.example.com" },
+        staging: {
+          user: "sub-staging",
+          workspace_id: testWorkspaceId,
+          platform_url: "https://api.staging.example.com",
+          oauth2_client_id: "cpoc_staging",
+        },
       },
-      current_user: "u1",
+      currentUser: "u1",
     });
     const project = path.join(tempDir, "project");
     writeCapturePlugin(path.join(project, "node_modules", ".bin"), `${CLI}-hello`, outFile);
@@ -309,12 +332,16 @@ describe("dispatchPlugin", () => {
   });
 
   test("injects the user ID when the profile's user has only an unscoped entry and its platform differs from TAILOR_PLATFORM_URL or the default", async () => {
-    contextMocks.readPlatformConfig.mockResolvedValue({
+    storeLogins({
       users: { u1: { email: "me@example.com" } },
       profiles: {
-        staging: { user: "u1", platform_url: "https://api.staging.example.com" },
+        staging: {
+          user: "u1",
+          workspace_id: testWorkspaceId,
+          platform_url: "https://api.staging.example.com",
+        },
       },
-      current_user: "u1",
+      currentUser: "u1",
     });
     const project = path.join(tempDir, "project");
     writeCapturePlugin(path.join(project, "node_modules", ".bin"), `${CLI}-hello`, outFile);
@@ -334,10 +361,10 @@ describe("dispatchPlugin", () => {
 
   test("injects the email of the current user on the platform TAILOR_PLATFORM_URL selects", async () => {
     process.env.TAILOR_PLATFORM_URL = "https://api.env.example.com";
-    contextMocks.readPlatformConfig.mockResolvedValue({
+    storeLogins({
       users: { "https://api.env.example.com|sub-env": { email: "env@example.com" } },
       profiles: {},
-      current_user: "sub-env",
+      currentUser: "sub-env",
     });
     const project = path.join(tempDir, "project");
     writeCapturePlugin(path.join(project, "node_modules", ".bin"), `${CLI}-hello`, outFile);
@@ -351,6 +378,12 @@ describe("dispatchPlugin", () => {
   });
 
   test("resolves injected context from an explicit --profile in forwarded args", async () => {
+    platformLoginForTest({
+      profiles: {
+        staging: { workspaceId: testWorkspaceId },
+        prod: { workspaceId: otherWorkspaceId },
+      },
+    });
     const project = path.join(tempDir, "project");
     writeCapturePlugin(path.join(project, "node_modules", ".bin"), `${CLI}-hello`, outFile);
     process.chdir(project);
@@ -364,11 +397,13 @@ describe("dispatchPlugin", () => {
     });
 
     expect(code).toBe(0);
-    expect(contextMocks.loadAccessToken).toHaveBeenCalledWith({ profile: "staging" });
-    expect(contextMocks.loadWorkspaceId).toHaveBeenCalledWith({ profile: "staging" });
+    const { env } = readCapture();
+    expect(env.TAILOR_PLATFORM_TOKEN).toBe(testProfileToken("staging"));
+    expect(env.TAILOR_PLATFORM_WORKSPACE_ID).toBe(testWorkspaceId);
   });
 
   test("injects platform context alongside a forwarded env file, resolved after loading it", async () => {
+    platformLoginForTest();
     const project = path.join(tempDir, "project");
     writeCapturePlugin(path.join(project, "node_modules", ".bin"), `${CLI}-hello`, outFile);
     process.chdir(project);
@@ -378,10 +413,7 @@ describe("dispatchPlugin", () => {
     // the capture plugin process to start.
     fs.writeFileSync(
       path.join(project, ".env.staging"),
-      "TAILOR_PLATFORM_WORKSPACE_ID=ws-env\nTAILOR_PLATFORM_URL=https://api.env.example.com",
-    );
-    contextMocks.loadWorkspaceId.mockImplementation(
-      async () => process.env.TAILOR_PLATFORM_WORKSPACE_ID ?? "ws-456",
+      `TAILOR_PLATFORM_WORKSPACE_ID=${testWorkspaceId}\nTAILOR_PLATFORM_URL=https://api.env.example.com`,
     );
 
     const code = await dispatchPlugin({
@@ -392,19 +424,15 @@ describe("dispatchPlugin", () => {
 
     expect(code).toBe(0);
     const { env } = readCapture();
-    expect(env.TAILOR_PLATFORM_WORKSPACE_ID).toBe("ws-env");
-    expect(env.TAILOR_PLATFORM_TOKEN).toBe("tok-123");
-    expect(env.TAILOR_PLATFORM_USER).toBe("me@example.com");
+    expect(env.TAILOR_PLATFORM_WORKSPACE_ID).toBe(testWorkspaceId);
+    expect(env.TAILOR_PLATFORM_TOKEN).toBe(testAccessToken);
+    expect(env.TAILOR_PLATFORM_USER).toBe("tester@example.com");
     expect(env.TAILOR_PLATFORM_URL).toBe("https://api.env.example.com");
     expect(env.TAILOR_PLATFORM_OAUTH2_CLIENT_ID).toBe(getOAuth2ClientId());
   });
 
   test("resolves the user from the profile a forwarded env file selects", async () => {
-    contextMocks.readPlatformConfig.mockResolvedValue({
-      users: { u1: { email: "me@example.com" }, u2: { email: "staging@example.com" } },
-      profiles: { staging: { user: "u2" } },
-      current_user: "u1",
-    });
+    platformLoginForTest({ profiles: { staging: { workspaceId: testWorkspaceId } } });
     const project = path.join(tempDir, "project");
     writeCapturePlugin(path.join(project, "node_modules", ".bin"), `${CLI}-hello`, outFile);
     process.chdir(project);
@@ -422,8 +450,7 @@ describe("dispatchPlugin", () => {
   });
 
   test("omits the user when the token comes from TAILOR_PLATFORM_TOKEN", async () => {
-    process.env.TAILOR_PLATFORM_TOKEN = "env-token";
-    contextMocks.loadAccessToken.mockImplementation(async () => process.env.TAILOR_PLATFORM_TOKEN);
+    platformLoginForTest({ envToken: "env-token" });
     const project = path.join(tempDir, "project");
     writeCapturePlugin(path.join(project, "node_modules", ".bin"), `${CLI}-hello`, outFile);
     process.chdir(project);
@@ -495,6 +522,12 @@ describe("dispatchPlugin", () => {
   });
 
   test("resolves the last profile when one was typed before the plugin name and one after", async () => {
+    platformLoginForTest({
+      profiles: {
+        first: { workspaceId: otherWorkspaceId },
+        second: { workspaceId: testWorkspaceId },
+      },
+    });
     const project = path.join(tempDir, "project");
     writeCapturePlugin(path.join(project, "node_modules", ".bin"), `${CLI}-hello`, outFile);
     process.chdir(project);
@@ -507,11 +540,13 @@ describe("dispatchPlugin", () => {
     });
 
     expect(code).toBe(0);
-    expect(contextMocks.loadAccessToken).toHaveBeenCalledWith({ profile: "second" });
-    expect(contextMocks.loadWorkspaceId).toHaveBeenCalledWith({ profile: "second" });
+    const { env } = readCapture();
+    expect(env.TAILOR_PLATFORM_TOKEN).toBe(testProfileToken("second"));
+    expect(env.TAILOR_PLATFORM_WORKSPACE_ID).toBe(testWorkspaceId);
   });
 
   test("injects platform context when the --env-file-if-exists file is missing", async () => {
+    platformLoginForTest({ workspaceId: testWorkspaceId });
     const project = path.join(tempDir, "project");
     writeCapturePlugin(path.join(project, "node_modules", ".bin"), `${CLI}-hello`, outFile);
     process.chdir(project);
@@ -525,20 +560,13 @@ describe("dispatchPlugin", () => {
 
     expect(code).toBe(0);
     const { env } = readCapture();
-    expect(env.TAILOR_PLATFORM_TOKEN).toBe("tok-123");
-    expect(env.TAILOR_PLATFORM_WORKSPACE_ID).toBe("ws-456");
+    expect(env.TAILOR_PLATFORM_TOKEN).toBe(testAccessToken);
+    expect(env.TAILOR_PLATFORM_WORKSPACE_ID).toBe(testWorkspaceId);
     expect(env.TAILOR_PLATFORM_URL).toBe(getPlatformBaseUrl());
   });
 
   test("omits best-effort context when it cannot be resolved but still dispatches", async () => {
-    contextMocks.loadAccessToken.mockRejectedValue(new Error("not logged in"));
-    contextMocks.loadWorkspaceId.mockRejectedValue(new Error("no workspace"));
-    contextMocks.readPlatformConfig.mockResolvedValue({
-      users: {},
-      profiles: {},
-      current_user: null,
-    });
-
+    tempPlatformConfigDirForTest();
     const project = path.join(tempDir, "project");
     writeCapturePlugin(path.join(project, "node_modules", ".bin"), `${CLI}-hello`, outFile);
     process.chdir(project);

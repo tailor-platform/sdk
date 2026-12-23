@@ -1,4 +1,13 @@
 // CLI API exports for programmatic usage
+import {
+  deploy,
+  type AppliedDeployResult,
+  type BuildOnlyDeployOptions,
+  type BuildOnlyDeployResult,
+  type DeployOptions,
+  type DeployResult,
+  type DryRunDeployResult,
+} from "./deploy/deploy";
 import { registerTsHook } from "./process/register-ts-hook";
 
 await registerTsHook(new URL("./ts-hook.mjs", import.meta.url));
@@ -13,7 +22,9 @@ export { arg, defineCommand, runCommand, runMain } from "@politty/zod";
 export { logger, styles, type LogMode, type LogOptions, type OutOptions } from "./ui/logger";
 export { definePublicAppCommand as defineAppCommand } from "./args/command";
 export { logBetaWarning } from "./ui/beta";
-export { prompt } from "./ui/prompt";
+export { canPrompt, prompt } from "./ui/prompt";
+export { printTypeDefinitions } from "./generate/type-definitions-output";
+export { printTruncateProgress } from "./commands/tailordb/truncate";
 export { WORKSPACE_NAME_MAX_LENGTH, workspaceNameSchema } from "./workspace/workspace-name";
 export {
   createCommonArgs,
@@ -24,11 +35,45 @@ export {
   loadEnvFiles,
   loadEnvFilesFromArgv,
   type CommonArgsType,
+  type CommonArgsOptions,
+  type EnvFileArg,
 } from "./args/args";
-export { deploy, deploy as apply } from "./deploy/deploy";
-export type { DeployOptions, DeployOptions as ApplyOptions } from "./deploy/deploy";
+export {
+  // oxlint-disable-next-line typescript/no-deprecated -- only a comma-separated configPath is deprecated
+  deploy,
+  type AppliedDeployResult,
+  type BuildOnlyDeployOptions,
+  type BuildOnlyDeployResult,
+  type DeployOptions,
+  type DeployResult,
+  type DryRunDeployResult,
+};
+/**
+ * @deprecated since 2.56.0 — use {@link deploy} instead. codemod: v3/cli-apply-to-deploy
+ */
+// oxlint-disable-next-line typescript/no-deprecated -- only a comma-separated configPath is deprecated
+export const apply: typeof deploy = deploy;
+/**
+ * @deprecated since 2.56.0 — use {@link DeployOptions} instead. codemod: v3/cli-apply-to-deploy
+ */
+export type ApplyOptions = DeployOptions;
+export type { DeployRunWarning } from "./deploy/deploy";
 export type { BundledScripts } from "./deploy/function-registry";
-export { ensureConfigId } from "./deploy/config-id-injector";
+export type { DeployPlan } from "./deploy/plan-report";
+export type { ConfirmDeployPlan } from "./deploy/review";
+export type {
+  DeployApplyProgressEvent,
+  DeployBuildProgressEvent,
+  DeployProgressEvent,
+  DeployWorkspaceProgressEvent,
+  DeployWorkspaceSelection,
+  DeployWorkspaceSummary,
+  TailorDBMaintenancePhase,
+  TailorDBMaintenanceReport,
+  TailorDBMigrationProgressEvent,
+  TailorDBMigrationScriptTiming,
+} from "./deploy/progress-events";
+export { ensureConfigId, type EnsureConfigIdResult } from "./deploy/config-id-injector";
 export {
   TAILOR_LOCK_FILENAME,
   TAILOR_LOCK_VERSION,
@@ -43,6 +88,8 @@ export {
   type AppIdEntry,
   type AppIdEntryInput,
   type AppIdLock,
+  type AppIdMove,
+  type AppIdMoveConfirmation,
   type AppIdPlan,
   type AppIdPlanMode,
   type AppIds,
@@ -51,8 +98,12 @@ export {
   type RemoveAdoptedConfigIdsResult,
   type ResolveAppIdParams,
 } from "./deploy/app-id-lock";
-export { generate } from "./commands/generate/service";
-export type { GenerateOptions } from "./commands/generate/options";
+export { generate, type GenerateResult } from "./commands/generate/service";
+export type {
+  GeneratedPluginFile,
+  GenerateOptions,
+  GenerateProgressEvent,
+} from "./commands/generate/options";
 export { listProfileInfos } from "./commands/profile/list";
 export { createProfile, type CreateProfileOptions } from "./commands/profile/create";
 export { listLoggedInUsers } from "./commands/user/list";
@@ -63,12 +114,27 @@ export {
   type LoadedConfig,
   type LoadedConfigFile,
   type LoadedWorkspaceConfig,
+  type LoadConfigOptions,
+  type LoadConfigResult,
 } from "./config/config-loader";
 export { extractOwnedNamespaces } from "./config/config";
-export { errorToJson, serializeError, type ErrorToJsonOptions } from "./errors/error-json";
+export {
+  errorToJson,
+  serializeError,
+  type ErrorEnvelope,
+  type ErrorToJsonOptions,
+} from "./errors/error-json";
 export { annotateTerminalError, withSourceLocation } from "./ui/github-actions";
 export type { ErrorSourceLocation } from "./errors/error-diagnostics";
-export { generateUserTypes, generateWorkspaceUserTypes } from "./generate/type-generator";
+export { collectWarnings, type CLIWarning, type CollectedWarnings } from "./errors/warnings";
+export type { CLIWarningType } from "./errors/warning-types";
+export {
+  generateUserTypes,
+  generateWorkspaceUserTypes,
+  type GenerateUserTypesOptions,
+  type GenerateUserTypesResult,
+  type GenerateWorkspaceUserTypesOptions,
+} from "./generate/type-generator";
 export {
   loadTailorDBNamespaces,
   type TailorDBNamespaceSelector,
@@ -76,10 +142,14 @@ export {
   type LoadedTailorDBNamespaces,
 } from "./tailordb/tailordb-namespaces";
 export {
+  // oxlint-disable-next-line typescript/no-deprecated -- only the boolean overload is deprecated
   deployStaticWebsite,
+  renderUploadProgress,
   type DeployResult as StaticWebsiteDeployResult,
+  type DeployStaticWebsiteOptions,
+  type StaticWebsiteDeployProgressEvent,
 } from "./staticwebsite/deploy";
-export { assertWritable } from "./args/readonly-guard";
+export { assertWritable, type AssertWritableOptions } from "./args/readonly-guard";
 export { isPluginGeneratedTable } from "#/parser/service/tailordb/type-source";
 export { relationKindByType } from "#/parser/service/tailordb/relation";
 export type {
@@ -108,7 +178,12 @@ export {
   type ShowOAuth2ClientInfo,
   type ShowSubgraphInfo,
 } from "./commands/show";
-export { remove, type RemoveOptions } from "./commands/remove";
+export {
+  remove,
+  type RemovedResource,
+  type RemoveOptions,
+  type RemoveResult,
+} from "./commands/remove";
 export { analyzeApplication, type AnalyzeApplicationOptions } from "./analysis/analyze";
 export type {
   AppGraph,
@@ -118,16 +193,49 @@ export type {
   Relation,
   SourceRef,
 } from "./analysis/graph";
-export { createWorkspace, type CreateWorkspaceOptions } from "./workspace/create";
-export { listWorkspaces, listWorkspacesOfUser, type ListWorkspacesOptions } from "./workspace/list";
-export { deleteWorkspace, type DeleteWorkspaceOptions } from "./commands/workspace/delete";
-export { getWorkspace, type GetWorkspaceOptions } from "./commands/workspace/get";
-export { restoreWorkspace, type RestoreWorkspaceOptions } from "./commands/workspace/restore";
+export {
+  createWorkspace,
+  type CreateWorkspaceOptions,
+  type CreatedWorkspaceInfo,
+} from "./workspace/create";
+export {
+  listWorkspaces,
+  listWorkspacesOfUser,
+  type ListWorkspacesOfUserOptions,
+  type ListWorkspacesOptions,
+} from "./workspace/list";
+export {
+  deleteWorkspace,
+  type DeleteWorkspaceOptions,
+  type DeleteWorkspaceResult,
+} from "./commands/workspace/delete";
+export {
+  getWorkspace,
+  type GetWorkspaceOptions,
+  type WorkspaceDetailsWithExpiry,
+} from "./commands/workspace/get";
+export {
+  restoreWorkspace,
+  type RestoreWorkspaceOptions,
+  type RestoreWorkspaceResult,
+} from "./commands/workspace/restore";
 export type { WorkspaceInfo, WorkspaceDetails } from "./workspace/transform";
 export { listUsers, type ListUsersOptions } from "./commands/workspace/user/list";
-export { inviteUser, type InviteUserOptions } from "./commands/workspace/user/invite";
-export { updateUser, type UpdateUserOptions } from "./commands/workspace/user/update";
-export { removeUser, type RemoveUserOptions } from "./commands/workspace/user/remove";
+export {
+  inviteUser,
+  type InviteUserOptions,
+  type InviteUserResult,
+} from "./commands/workspace/user/invite";
+export {
+  updateUser,
+  type UpdateUserOptions,
+  type UpdateUserResult,
+} from "./commands/workspace/user/update";
+export {
+  removeUser,
+  type RemoveUserOptions,
+  type RemoveUserResult,
+} from "./commands/workspace/user/remove";
 export type { UserInfo } from "./commands/workspace/user/transform";
 export { listApps, type ListAppsOptions } from "./commands/workspace/app/list";
 export {
@@ -137,7 +245,10 @@ export {
 export type { AppInfo, AppHealthInfo } from "./commands/workspace/app/transform";
 export { getFunctionRegistry, type GetFunctionRegistryOptions } from "./commands/function/get";
 export { runFunctionWatch, type RunFunctionWatchOptions } from "./commands/function/run-watch";
-export { settleCredentialRefreshes } from "./platform/context";
+export {
+  settleCredentialRefreshes,
+  type SettleCredentialRefreshesOptions,
+} from "./platform/context";
 export type { FunctionRunRecord, FunctionRunWatch, FunctionRunWatchEvent } from "./function/watch";
 export {
   listFunctionRegistries,
@@ -190,9 +301,14 @@ export {
   type GetWorkflowExecutionOptions,
   type GetWorkflowExecutionResult,
   type WorkflowExecutionWaitInfo,
+  type WorkflowExecutionWaitOptions,
 } from "./workflow/executions";
 export { waitWorkflowExecution, type WorkflowWaitOutput } from "./commands/workflow/wait";
-export type { WaitWorkflowExecutionOptions, WorkflowWaitResult } from "./workflow/waiter";
+export type {
+  WaitWorkflowExecutionOptions,
+  WorkflowWaitProgressEvent,
+  WorkflowWaitResult,
+} from "./workflow/waiter";
 export {
   resumeWorkflow,
   type ResumeWorkflowOptions,
@@ -223,6 +339,7 @@ export {
   type ExecutorJobDetailInfo,
   type WatchExecutorJobResult,
 } from "./commands/executor/jobs";
+export type { ExecutorJobWatchProgressEvent } from "./commands/executor/watch-events";
 export { listExecutors, type ListExecutorsOptions } from "./commands/executor/list";
 export { getExecutor, type GetExecutorTypedOptions } from "./commands/executor/get";
 export {
@@ -250,7 +367,12 @@ export type { SandboxRef } from "./commands/sandbox/resolve";
 export { listOrganizations, type ListOrganizationsOptions } from "./commands/organization/list";
 export { getOrganization, type GetOrganizationOptions } from "./commands/organization/get";
 export { updateOrganization, type UpdateOrganizationOptions } from "./commands/organization/update";
-export { organizationTree, type OrganizationTreeOptions } from "./commands/organization/tree";
+export {
+  organizationTree,
+  type OrganizationTreeOptions,
+  type OrganizationTreeInfo,
+  type FolderTreeInfo,
+} from "./commands/organization/tree";
 export type {
   UserOrganizationInfo,
   OrganizationInfo,
@@ -261,18 +383,45 @@ export { listFolders, type ListFoldersOptions } from "./commands/organization/fo
 export { getFolder, type GetFolderOptions } from "./commands/organization/folder/get";
 export { createFolder, type CreateFolderOptions } from "./commands/organization/folder/create";
 export { updateFolder, type UpdateFolderOptions } from "./commands/organization/folder/update";
-export { deleteFolder, type DeleteFolderOptions } from "./commands/organization/folder/delete";
-export { loadAccessToken, loadWorkspaceId } from "./platform/context";
+export {
+  deleteFolder,
+  type DeleteFolderOptions,
+  type DeleteFolderResult,
+} from "./commands/organization/folder/delete";
+export {
+  loadAccessToken,
+  loadWorkspaceId,
+  type LoadAccessTokenOptions,
+  type LoadWorkspaceIdOptions,
+} from "./platform/context";
 export { apiCall, type ApiCallOptions, type ApiCallResult } from "./commands/api";
-export { query } from "./query";
-export { truncate, type TruncateOptions } from "./commands/tailordb/truncate";
+export { query, type QueryOptions, type QueryDispatchResult as QueryResult } from "./query";
+export {
+  truncate,
+  type TruncateOptions,
+  type TruncateProgressEvent,
+  type TruncateResult,
+  type TruncatedTable,
+} from "./commands/tailordb/truncate";
 
 // Migration exports
 export {
   generate as migrateGenerate,
   type GenerateOptions as MigrateGenerateOptions,
   type GenerateResult as MigrateGenerateResult,
+  type GeneratedMigration,
+  type MigrateGenerateConfirmation,
+  type MigrateGenerateProgressEvent,
 } from "./commands/tailordb/migrate/generate";
+export type {
+  FieldDropSpec,
+  FieldExpandContractSpec,
+  FieldRenameSpec,
+  NestedMemberDropSpec,
+  NestedMemberRenameSpec,
+  TypeDropSpec,
+  TypeRenameSpec,
+} from "./tailordb/migrate/rename-detection";
 export {
   createSnapshotFromLocalTypes,
   reconstructSnapshotFromMigrations,
@@ -281,6 +430,8 @@ export {
   getLatestMigrationNumber,
   getMigrationFiles,
   compareLocalTypesWithSnapshot,
+  type CompareSnapshotsOptions,
+  type MigrationFileType,
 } from "./tailordb/migrate/snapshot";
 export {
   getNamespacesWithMigrations,
@@ -292,6 +443,7 @@ export {
   formatDiffSummary,
   type MigrationDiff,
   type BreakingChangeInfo,
+  type WarningChangeInfo,
 } from "./tailordb/migrate/diff-calculator";
 export {
   SCHEMA_FILE_NAME,
@@ -332,27 +484,33 @@ export {
   type SeedBundleResult,
   type SeedDumpBundleResult,
 } from "./generate/seed/bundler";
-export { buildOptionsOf } from "./bundler/build-options";
+export { buildOptionsOf, type BuildOptionsSource } from "./bundler/build-options";
+export type { BuildOptions } from "#/configure/config/types";
 export {
   bundleMigrationScriptOfAnyForm as bundleMigrationScript,
   type MigrationBundleResult,
 } from "./tailordb/migrate/bundler";
+export type { ColumnTypeOptions } from "#/utils/field-column-type";
+export type { EffectiveDateDefault } from "#/runtime/types";
 export {
   executeScript,
   waitForExecution,
   type ScriptExecutionOptions,
   type ScriptExecutionResult,
+  type WaitForExecutionOptions,
   type ScriptInvoker,
   type ExecutionWaitResult,
 } from "./function/script-executor";
 export {
   assertNoActiveScriptWorkflow,
   withScriptWorkflow,
+  type AssertNoActiveScriptWorkflowOptions,
   type RunScript,
   type ScriptWorkflowOptions,
 } from "./workflow/script-workflow";
 export {
   platformConfigFromEnv,
+  // eslint-disable-next-line no-restricted-imports -- public API for SDK users, outside the CLI's deps
   initOperatorClient,
   type OperatorClient,
   type OperatorClientOptions,

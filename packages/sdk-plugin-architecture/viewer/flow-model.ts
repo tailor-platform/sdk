@@ -3,15 +3,16 @@ import {
   count,
   edgesIn,
   edgesOut,
+  EXECUTORS_CARD,
   indexGraph,
   KIND_LABELS,
   nodesOfKind,
   untracedOf,
   where,
+  WORKFLOWS_CARD,
   type GraphIndex,
   type Untraced,
 } from "./graph";
-import { EXECUTORS_CARD, WORKFLOWS_CARD } from "./model";
 import type { AppGraph, GraphEdge, GraphNode, NodeKind } from "@tailor-platform/sdk/cli";
 
 /** What the Data flow screen keeps in the URL hash. */
@@ -421,6 +422,52 @@ export function parseFlowHash(hash: string): FlowHash {
   };
 }
 
+/** What a Data flow list showed last: its current row, and the card it was narrowed to. */
+export interface ListPosition {
+  row?: string;
+  scope?: string;
+}
+
+/**
+ * Whether the reader navigated in a Data flow list: to another row, into a card's list, or back
+ * from the other list. Widening a card's list to every row does not count, so a filter typed in
+ * it goes on to search every row.
+ * @param last - What the list showed last, or undefined when the other list, or an empty one, was
+ * shown since
+ * @param now - What the list shows now
+ * @returns True when a filter that hides the current row should be cleared
+ */
+export function navigatedSince(last: ListPosition | undefined, now: ListPosition): boolean {
+  return last?.row !== now.row || (now.scope !== undefined && last?.scope !== now.scope);
+}
+
+/** Hash of the Architecture screen in a page that shows both Architecture and Data flow. */
+export const ARCHITECTURE_HASH = "#architecture";
+
+/**
+ * Hash of Data flow's default state in a page that shows both Architecture and Data flow,
+ * where an empty hash shows Architecture. {@link parseFlowHash} reads it as the default state.
+ */
+export const DATA_FLOW_HASH = "#data-flow";
+
+/**
+ * The screen a page that shows both Architecture and Data flow shows for a URL hash.
+ * @param hash - `location.hash`
+ * @returns `architecture` for an empty hash or {@link ARCHITECTURE_HASH}, otherwise `dataFlow`
+ */
+export function screenOfHash(hash: string): "architecture" | "dataFlow" {
+  return hash === "" || hash === ARCHITECTURE_HASH ? "architecture" : "dataFlow";
+}
+
+/**
+ * Write the Data flow state as a URL hash in a page that shows both Architecture and Data flow.
+ * @param state - Selected table, scope and filter
+ * @returns {@link flowHash}, or {@link DATA_FLOW_HASH} for the default state
+ */
+export function inPageFlowHash(state: FlowHash): string {
+  return flowHash(state) || DATA_FLOW_HASH;
+}
+
 interface FunctionRow {
   key: string;
   name: string;
@@ -767,13 +814,6 @@ function selectedFunction(g: GraphIndex, fn: GraphNode): SelectedFunction {
 }
 
 /**
- * The workflows that can run a job: those whose main job reaches it through the jobs it starts.
- * A job's `parent` names only the first workflow that reaches it.
- * @param g - Graph index
- * @param job - Workflow job, or any other function, which no workflow runs
- * @returns The workflows, in graph order
- */
-/**
  * The jobs a workflow runs: its main job and every job reached from it by start edges, so a job
  * that several workflows share is listed under each of them, not only under its parent.
  * @param g - Graph index
@@ -796,6 +836,13 @@ function jobsOf(g: GraphIndex, workflow: GraphNode): GraphNode[] {
   return jobs;
 }
 
+/**
+ * The workflows that can run a job: those whose main job reaches it through the jobs it starts.
+ * A job's `parent` names only the first workflow that reaches it.
+ * @param g - Graph index
+ * @param job - Workflow job, or any other function, which no workflow runs
+ * @returns The workflows, in graph order
+ */
 function workflowsRunning(g: GraphIndex, job: GraphNode): GraphNode[] {
   if (job.kind !== "workflowJob") return [];
   return nodesOfKind(g, "workflow").filter((workflow) =>

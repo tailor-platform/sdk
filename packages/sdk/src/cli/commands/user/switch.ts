@@ -2,11 +2,10 @@ import { arg } from "@politty/zod";
 import { z } from "zod";
 import { recoveryContextArgs, workspaceArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
-import { resolveProfileName } from "#/cli/args/env-vars";
-import { CLIError, profileNotFoundError } from "#/cli/errors/errors";
+import { CLIError } from "#/cli/errors/errors";
 import {
-  platformConfigFromProfile,
   readPlatformConfig,
+  requireSelectedProfile,
   resolveConfigUser,
   writePlatformConfig,
 } from "#/cli/platform/context";
@@ -25,14 +24,12 @@ export const switchCommand = defineAppCommand({
   }),
   run: async (args) => {
     const config = await readPlatformConfig();
-    const activeProfileName = resolveProfileName(args.profile);
-    const activeProfileEntry = activeProfileName ? config.profiles[activeProfileName] : undefined;
-    if (activeProfileName && !activeProfileEntry) {
-      throw profileNotFoundError(activeProfileName);
-    }
-    const platformConfig = activeProfileEntry
-      ? platformConfigFromProfile(activeProfileEntry)
-      : undefined;
+    const {
+      profile,
+      profileEntry,
+      user: previousUser,
+      platformConfig,
+    } = requireSelectedProfile(config, args.profile);
 
     if (args.user.includes("|")) {
       throw CLIError({
@@ -50,14 +47,13 @@ export const switchCommand = defineAppCommand({
         suggestion: "Log in first to register this user.",
         next: {
           command: "tailor",
-          args: ["login", ...recoveryContextArgs({ profile: activeProfileName })],
+          args: ["login", ...recoveryContextArgs({ profile })],
         },
       });
     }
 
-    const previousUser = activeProfileEntry ? activeProfileEntry.user : config.current_user;
-    if (activeProfileEntry) {
-      activeProfileEntry.user = user;
+    if (profileEntry) {
+      profileEntry.user = user;
     } else {
       config.current_user = user;
     }
@@ -67,7 +63,7 @@ export const switchCommand = defineAppCommand({
     printMutationResult({
       changed: previousUser !== user,
       user,
-      profile: activeProfileName || null,
+      profile: profile || null,
     });
   },
 });

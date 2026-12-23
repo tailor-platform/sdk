@@ -1,8 +1,8 @@
-import { defineCommand } from "@politty/zod";
+import { defineAppCommand } from "#/cli/args/command";
 import { getCommand } from "./get";
 import { listCommand } from "./list";
 
-export const oauth2clientCommand = defineCommand({
+export const oauth2clientCommand = defineAppCommand({
   name: "oauth2client",
   description: "Manage OAuth2 clients in your Tailor Platform application.",
   subCommands: {

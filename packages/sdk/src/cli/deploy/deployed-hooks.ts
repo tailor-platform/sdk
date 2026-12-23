@@ -11,6 +11,8 @@ import { assertDefined } from "#/utils/assert";
 import { deployStaticWebsite, staticWebsiteDeployTimeoutError } from "../staticwebsite/deploy";
 import { sourceApplicationName, type BuiltDeploymentTarget } from "./deployment-target";
 import { execPluginCommand } from "./plugin-exec";
+import { reportDeployProgress } from "./progress";
+import { deploySignal } from "./signal";
 import type {
   DeployedApplication,
   DeployedContext,
@@ -182,20 +184,28 @@ async function publishStaticWebsite(
       message: `Static website publish directory does not exist or is not a directory: ${resolved}`,
     });
   return withTimeout(
-    deployStaticWebsite(client, workspaceId, name, resolved, !logger.jsonMode),
+    deployStaticWebsite(client, workspaceId, name, resolved, {
+      onProgress: (upload) =>
+        reportDeployProgress({ type: "staticWebsiteUploadProgress", staticWebsite: name, upload }),
+      signal: deploySignal(),
+    }),
     10 * 60_000,
     staticWebsiteDeployTimeoutError,
   );
 }
 
-function deployedHookFailure(what: string, error: unknown, notRun: readonly string[]) {
+function deployedHookFailure(
+  what: string,
+  error: unknown,
+  notRun: readonly string[],
+  remedy = "Fix the error and deploy again.",
+) {
   const reason = error instanceof Error ? error.message : String(error);
   return CLIError({
     code: "DEPLOYED_HOOK_FAILED",
     message: `Platform resources were applied successfully, but ${what}: ${reason}`,
     details: notRun.length ? `Hooks not run: ${notRun.join(", ")}` : undefined,
-    suggestion:
-      "Fix the error and run `tailor deploy` again. Unchanged resources are not re-applied.",
+    suggestion: `${remedy} Unchanged resources are not re-applied.`,
     cause: error,
   });
 }
@@ -330,6 +340,15 @@ export async function runDeployedHooks(
   const applications = deployed.flatMap((entry) => entry.applications);
   const outputs: DeployedHookOutput[] = [];
   for (const [position, entry] of hooks.entries()) {
+    const signal = deploySignal();
+    if (signal?.aborted) {
+      throw deployedHookFailure(
+        "the deploy stopped before the remaining onDeployed hooks ran",
+        signal.reason,
+        hooks.slice(position).map((next) => deployedHookLabel(next.ref)),
+        "Deploy again to run the onDeployed hooks that did not run.",
+      );
+    }
     const { target, index, plugin, hook, ref } = entry;
     const deployedTarget = assertDefined(deployed[index], "Deployed target missing");
     try {
@@ -372,6 +391,9 @@ export async function runDeployedHooks(
         `the onDeployed hook of plugin "${plugin.id}" failed for ${ref.application === undefined ? "the workspace config" : `app "${ref.application}"`}`,
         error,
         hooks.slice(position + 1).map((next) => deployedHookLabel(next.ref)),
+        deploySignal()?.aborted
+          ? "Deploy again to run this hook and the onDeployed hooks after it."
+          : undefined,
       );
     }
   }

@@ -14,6 +14,7 @@ import {
   indentContinuation,
   isCLIError,
 } from "#/cli/errors/errors";
+import { cliDeps, type CliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import {
   getNamespacesWithMigrations,
@@ -140,7 +141,10 @@ function resettingDeployRelease(
   return deployMaintenanceModeRelease(context);
 }
 
-async function collectMigrationStatuses(options: StatusOptions): Promise<MigrationStatusRow[]> {
+async function collectMigrationStatuses(
+  deps: CliDeps,
+  options: StatusOptions,
+): Promise<MigrationStatusRow[]> {
   const config = configOf(await loadConfigFile(options.configPath));
   const configDir = path.dirname(config.path);
 
@@ -207,7 +211,7 @@ async function collectMigrationStatuses(options: StatusOptions): Promise<Migrati
     }));
   }
 
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options.profile,
     workspaceId: options.workspaceId,
   });
@@ -417,12 +421,13 @@ function printMigrationStatuses(rows: MigrationStatusRow[]): void {
 
 /**
  * Show migration status for TailorDB namespaces
+ * @param {CliDeps} deps - Platform access
  * @param {StatusOptions} options - Command options
  */
-async function status(options: StatusOptions): Promise<void> {
+async function status(deps: CliDeps, options: StatusOptions): Promise<void> {
   logBetaWarning("tailordb migration");
 
-  const rows = await collectMigrationStatuses(options);
+  const rows = await collectMigrationStatuses(deps, options);
   if (logger.jsonMode) {
     logger.out(rows);
   } else {
@@ -453,7 +458,7 @@ export const statusCommand = defineAppCommand({
     }),
   }),
   run: async (args) => {
-    await status({
+    await status(cliDeps(args), {
       configPath: args.config,
       namespace: args.namespace,
       workspaceId: args["workspace-id"],

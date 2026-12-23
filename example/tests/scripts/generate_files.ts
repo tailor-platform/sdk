@@ -115,20 +115,18 @@ export async function generateCompatFiles(): Promise<void> {
   });
 
   // Write in-memory bundled scripts to disk for test consumption
-  if (result?.bundledScripts) {
-    const kindDirMap: Record<string, string> = {
-      resolvers: path.join(pluginsCompatDir, "resolvers"),
-      executors: path.join(pluginsCompatDir, "executors"),
-      workflowJobs: path.join(pluginsCompatDir, "workflow-jobs"),
-      authHooks: path.join(pluginsCompatDir, "auth-hooks"),
-    };
-    for (const [kind, dirPath] of Object.entries(kindDirMap)) {
-      const scripts = result.bundledScripts[kind as keyof typeof result.bundledScripts];
-      if (scripts.size === 0) continue;
-      fs.mkdirSync(dirPath, { recursive: true });
-      for (const [name, code] of scripts) {
-        fs.writeFileSync(path.join(dirPath, `${bundledScriptFileName(kind, name)}.js`), code);
-      }
+  const kindDirMap: Record<string, string> = {
+    resolvers: path.join(pluginsCompatDir, "resolvers"),
+    executors: path.join(pluginsCompatDir, "executors"),
+    workflowJobs: path.join(pluginsCompatDir, "workflow-jobs"),
+    authHooks: path.join(pluginsCompatDir, "auth-hooks"),
+  };
+  for (const [kind, dirPath] of Object.entries(kindDirMap)) {
+    const scripts = result.bundledScripts[kind as keyof typeof result.bundledScripts];
+    if (scripts.size === 0) continue;
+    fs.mkdirSync(dirPath, { recursive: true });
+    for (const [name, code] of scripts) {
+      fs.writeFileSync(path.join(dirPath, `${bundledScriptFileName(kind, name)}.js`), code);
     }
   }
   replaceAbsolutePaths(pluginsCompatDir);

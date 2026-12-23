@@ -4,7 +4,9 @@ import { z } from "zod";
 import { type Order, pagedLogArgs, toPageDirection, workspaceArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { CLIError } from "#/cli/errors/errors";
+import { withCallSignal } from "#/cli/platform/call-signal";
 import { fetchPaged } from "#/cli/platform/client";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { fetchWithinLimit, reportTruncation } from "#/cli/platform/limit";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { logBetaWarning } from "#/cli/ui/beta";
@@ -27,12 +29,16 @@ export type ListSandboxExecutionsOptions = SandboxRef & {
   status?: string | undefined;
   order?: Order | undefined;
   limit?: number | undefined;
+  /** Stops the call, rejecting with the signal's reason. */
+  signal?: AbortSignal | undefined;
 };
 
 export interface GetSandboxExecutionOptions {
   executionId: string;
   workspaceId?: string | undefined;
   profile?: string | undefined;
+  /** Stops the call, rejecting with the signal's reason. */
+  signal?: AbortSignal | undefined;
 }
 
 /**
@@ -45,35 +51,51 @@ export interface GetSandboxExecutionOptions {
 export async function listSandboxExecutions(
   options: ListSandboxExecutionsOptions,
 ): Promise<SandboxExecutionInfo[]> {
+  return listSandboxExecutionsWith(defaultCliDeps, options);
+}
+
+/**
+ * {@link listSandboxExecutions} with the given Platform access.
+ * @param deps - Platform access
+ * @param options - Execution listing options
+ * @returns List of executions
+ */
+export async function listSandboxExecutionsWith(
+  deps: CliDeps,
+  options: ListSandboxExecutionsOptions,
+): Promise<SandboxExecutionInfo[]> {
   // Parsed before any call, so an invalid status, an empty one included, is reported before a
   // missing sandbox.
   const filter =
     options.status === undefined
       ? undefined
       : statusFilter(parseSandboxExecutionStatus(options.status));
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
-    profile: options.profile,
-    workspaceId: options.workspaceId,
+  return await withCallSignal(options.signal, async (call) => {
+    const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
+      profile: options.profile,
+      workspaceId: options.workspaceId,
+      call,
+    });
+    const sandbox = await resolveSandbox(client, workspaceId, options);
+    const pageDirection = toPageDirection(options.order ?? "desc");
+    const executions = await fetchPaged(
+      async (pageToken, pageSize) => {
+        const { executions, nextPageToken } = await client.listSandboxExecutions(
+          omitUndefined({
+            workspaceId,
+            sandboxId: sandbox.id,
+            pageToken,
+            pageSize,
+            pageDirection,
+            filter,
+          }),
+        );
+        return [executions, nextPageToken];
+      },
+      { limit: options.limit },
+    );
+    return executions.map(toSandboxExecutionInfo);
   });
-  const sandbox = await resolveSandbox(client, workspaceId, options);
-  const pageDirection = toPageDirection(options.order ?? "desc");
-  const executions = await fetchPaged(
-    async (pageToken, pageSize) => {
-      const { executions, nextPageToken } = await client.listSandboxExecutions(
-        omitUndefined({
-          workspaceId,
-          sandboxId: sandbox.id,
-          pageToken,
-          pageSize,
-          pageDirection,
-          filter,
-        }),
-      );
-      return [executions, nextPageToken];
-    },
-    { limit: options.limit },
-  );
-  return executions.map(toSandboxExecutionInfo);
 }
 
 /**
@@ -86,27 +108,43 @@ export async function listSandboxExecutions(
 export async function getSandboxExecution(
   options: GetSandboxExecutionOptions,
 ): Promise<SandboxExecutionInfo> {
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
-    profile: options.profile,
-    workspaceId: options.workspaceId,
+  return getSandboxExecutionWith(defaultCliDeps, options);
+}
+
+/**
+ * {@link getSandboxExecution} with the given Platform access.
+ * @param deps - Platform access
+ * @param options - Execution lookup options
+ * @returns Execution information
+ */
+export async function getSandboxExecutionWith(
+  deps: CliDeps,
+  options: GetSandboxExecutionOptions,
+): Promise<SandboxExecutionInfo> {
+  return await withCallSignal(options.signal, async (call) => {
+    const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
+      profile: options.profile,
+      workspaceId: options.workspaceId,
+      call,
+    });
+    const notFound = (cause?: unknown) =>
+      CLIError({
+        code: "SANDBOX_EXECUTION_NOT_FOUND",
+        message: `Sandbox execution '${options.executionId}' not found.`,
+        ...(cause === undefined ? {} : { cause }),
+      });
+    try {
+      const { execution } = await client.getSandboxExecution({
+        workspaceId,
+        executionId: options.executionId,
+      });
+      if (!execution) throw notFound();
+      return toSandboxExecutionInfo(execution);
+    } catch (error) {
+      if (error instanceof ConnectError && error.code === Code.NotFound) throw notFound(error);
+      throw error;
+    }
   });
-  const notFound = (cause?: unknown) =>
-    CLIError({
-      code: "SANDBOX_EXECUTION_NOT_FOUND",
-      message: `Sandbox execution '${options.executionId}' not found.`,
-      ...(cause === undefined ? {} : { cause }),
-    });
-  try {
-    const { execution } = await client.getSandboxExecution({
-      workspaceId,
-      executionId: options.executionId,
-    });
-    if (!execution) throw notFound();
-    return toSandboxExecutionInfo(execution);
-  } catch (error) {
-    if (error instanceof ConnectError && error.code === Code.NotFound) throw notFound(error);
-    throw error;
-  }
 }
 
 export const executionsCommand = defineAppCommand({
@@ -158,9 +196,10 @@ export const executionsCommand = defineAppCommand({
     }),
   run: async (args) => {
     logBetaWarning("sandbox");
+    const deps = cliDeps(args);
     const executionId = args["execution-id"];
     if (executionId !== undefined) {
-      const execution = await getSandboxExecution({
+      const execution = await getSandboxExecutionWith(deps, {
         executionId,
         workspaceId: args["workspace-id"],
         profile: args.profile,
@@ -173,7 +212,7 @@ export const executionsCommand = defineAppCommand({
         ? { name: args["sandbox-name"] ?? "" }
         : { sandboxId: args["sandbox-id"] };
     const listed = await fetchWithinLimit(args.limit, (limit) =>
-      listSandboxExecutions({
+      listSandboxExecutionsWith(deps, {
         ...ref,
         workspaceId: args["workspace-id"],
         profile: args.profile,

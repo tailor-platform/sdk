@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { configIssuesError } from "#/cli/errors/validation-errors";
-import { logger, styles } from "#/cli/ui/logger";
+import { reportWarning } from "#/cli/errors/warnings";
+import { styles } from "#/cli/ui/logger";
 import type { EnvEntry, EnvValue } from "#/configure/config/types";
 
 const AWS_RULE_ID = "@secretlint/secretlint-rule-aws";
@@ -35,14 +36,14 @@ const TOKEN_LIKE_VALUE = /^[A-Za-z0-9+/=_.-]+$/;
 
 /**
  * A single command can load the same config repeatedly — `setup generate`
- * derives five separate answers, each through its own `loadConfig` — so results
- * are memoized on the entries scanned. Without this the scanner would run, and
- * warnings would print, once per load.
+ * derives five separate answers, each through its own `loadConfig` — so scans
+ * are memoized on the entries scanned. Without this the scanner would run once
+ * per load.
  *
  * Keys are digests rather than the serialized entries, so the cache does not
  * hold the values it was asked to judge for the life of the process.
  */
-const scans = new Map<string, Promise<void>>();
+const scans = new Map<string, Promise<EnvSecretFinding[]>>();
 
 interface ProviderFinding {
   /** `env` key holding the value. */
@@ -184,29 +185,38 @@ export async function assertEnvHasNoSecrets(input: EnvSecretAssertInput): Promis
   const key = createHash("sha256")
     .update(JSON.stringify([input.configPath, input.env ?? {}, input.overrides ?? []]))
     .digest("hex");
-  const pending = scans.get(key);
-  if (pending) {
-    return pending;
+  let scan = scans.get(key);
+  if (!scan) {
+    scan = scanEnvForSecrets(input);
+    scans.set(key, scan);
   }
-
-  const scan = reportEnvSecrets(input);
-  scans.set(key, scan);
-  return scan;
+  reportEnvSecrets(input, await scan, key);
 }
 
 /**
- * Log warnings and throw on credentials found in `env`.
+ * Warn about and throw on credentials found in `env`.
  * @param input - `env` entries as written in the config, and the config they came from
+ * @param findings - What the scan found
+ * @param scanKey - The digest of the entries, so a repeated load warns once
  * @throws CLIError coded `CONFIG_INVALID` when a value is identified as a credential
  */
-async function reportEnvSecrets(input: EnvSecretAssertInput): Promise<void> {
-  const findings = await scanEnvForSecrets(input);
-
+function reportEnvSecrets(
+  input: EnvSecretAssertInput,
+  findings: readonly EnvSecretFinding[],
+  scanKey: string,
+): void {
   for (const finding of findings) {
     if (finding.severity !== "warning") continue;
-    logger.warn(
-      `${formatFindingPath(finding)} looks like a randomly generated credential. ` +
-        `If it is one, move it to Secret Manager; otherwise allow it with ${styles.bold("allowSecretReason")}.`,
+    const path = formatFindingPath(finding);
+    reportWarning(
+      {
+        type: "envValueLooksLikeCredential",
+        message:
+          `${path} looks like a randomly generated credential. ` +
+          `If it is one, move it to Secret Manager; otherwise allow it with ${styles.bold("allowSecretReason")}.`,
+        context: { path, configPath: input.configPath },
+      },
+      { onceKey: `envValueLooksLikeCredential:${scanKey}:${path}` },
     );
   }
 

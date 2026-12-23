@@ -783,6 +783,7 @@ export async function verifyRemoteSchema(
  * validation report's subset of it.
  */
 interface DriftGuidanceInput {
+  namespace: string;
   hasDrift: boolean;
   drifts: readonly SchemaDrift[];
   checkpointUnset?: true | undefined;
@@ -811,48 +812,70 @@ function isLikelyPreV2ScriptHashDrift(driftResults: readonly DriftGuidanceInput[
   );
 }
 
+/** The likely causes of a remote schema drift and how to resolve it. */
+export interface RemoteDriftGuidance {
+  causes: string[];
+  remedies: string[];
+}
+
 /**
- * Log common causes of remote schema drift and how to resolve them, unless only namespaces
- * without a checkpoint drifted, whose recovery {@link unsetCheckpointDriftHints} describes
- * @param {MigrationCommandContext} context - Config and workspace selection to preserve in the suggested command
- * @param {readonly DriftGuidanceInput[]} [driftResults] - Per-namespace verification results, used to add a targeted hint for the v1-origin missing-hash pattern
- * @returns {void}
+ * The likely causes of a remote schema drift and how to resolve it, unless only namespaces
+ * without a checkpoint drifted, whose recovery {@link unsetCheckpointDriftHints} describes.
+ * @param context - Config and workspace selection to preserve in the suggested commands
+ * @param driftResults - Per-namespace verification results
+ * @returns The causes and remedies, or undefined when only namespaces without a checkpoint drifted
  */
-export function logRemoteDriftGuidance(
+export function remoteDriftGuidance(
   context: MigrationCommandContext,
-  driftResults?: readonly DriftGuidanceInput[],
-): void {
-  const drifted = driftResults?.filter((result) => result.hasDrift) ?? [];
-  if (drifted.length > 0 && drifted.every((result) => result.checkpointUnset)) return;
+  driftResults: readonly DriftGuidanceInput[],
+): RemoteDriftGuidance | undefined {
+  const drifted = driftResults.filter((result) => result.hasDrift && !result.checkpointUnset);
+  if (drifted.length === 0) return undefined;
   const statusCommand = formatCommandHint({
     command: "tailor",
     args: migrationCommandArgs(["status"], context),
   });
+  const syncCommand = formatNamespaceMigrationHint({
+    ...context,
+    subcommand: ["sync", "<N>"],
+    namespace: drifted.length === 1 ? (drifted[0]?.namespace ?? "<namespace>") : "<namespace>",
+  });
+  return {
+    causes: [
+      "Another developer applied different migrations",
+      "Manual schema changes were made directly",
+      "Migration history is out of sync",
+    ],
+    remedies: [
+      `Run ${statusCommand} to compare local vs remote.`,
+      `If remote is correct, update local tables and run ${formatMigrationGenerateHint(context.configPath)}.`,
+      `If local migration history is correct, run ${syncCommand} to overwrite remote.`,
+      `If remote already matches another migration, run ${syncCommand} with that migration to move only the checkpoint.`,
+      ...(isLikelyPreV2ScriptHashDrift(driftResults)
+        ? [
+            `Every listed drift is '${MISSING_REMOTE_SCRIPT_HASH_SUFFIX}'. Run the sync command above to add the missing hashes.`,
+          ]
+        : []),
+    ],
+  };
+}
+
+/**
+ * Log {@link remoteDriftGuidance} under its headings.
+ * @param context - Config and workspace selection to preserve in the suggested commands
+ * @param driftResults - Per-namespace verification results
+ */
+export function logRemoteDriftGuidance(
+  context: MigrationCommandContext,
+  driftResults: readonly DriftGuidanceInput[],
+): void {
+  const guidance = remoteDriftGuidance(context, driftResults);
+  if (!guidance) return;
   logger.info("This may indicate:");
-  logger.info("  - Another developer applied different migrations", { mode: "plain" });
-  logger.info("  - Manual schema changes were made directly", { mode: "plain" });
-  logger.info("  - Migration history is out of sync", { mode: "plain" });
+  for (const cause of guidance.causes) logger.info(`  - ${cause}`, { mode: "plain" });
   logger.newline();
   logger.info("To resolve:");
-  logger.info(`  - Run ${statusCommand} to compare local vs remote.`, { mode: "plain" });
-  logger.info(
-    `  - If remote is correct, update local tables and run ${formatMigrationGenerateHint(context.configPath)}.`,
-    { mode: "plain" },
-  );
-  logger.info(
-    "  - If local migration history is correct, run 'migration sync <N>' to overwrite remote.",
-    { mode: "plain" },
-  );
-  logger.info(
-    "  - If remote already matches another migration, run 'migration sync <N>' with that migration to move only the checkpoint.",
-    { mode: "plain" },
-  );
-  if (driftResults && isLikelyPreV2ScriptHashDrift(driftResults)) {
-    logger.newline();
-    logger.info(
-      `Every listed drift is '${MISSING_REMOTE_SCRIPT_HASH_SUFFIX}'. Run 'migration sync <N>' above to add the missing hashes.`,
-    );
-  }
+  for (const remedy of guidance.remedies) logger.info(`  - ${remedy}`, { mode: "plain" });
 }
 
 /**

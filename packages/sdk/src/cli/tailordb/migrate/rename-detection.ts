@@ -13,6 +13,7 @@ import { CLIError } from "#/cli/errors/errors";
 import { collectForeignKeyReferences } from "#/utils/foreign-key-targets";
 import { collectNestedMemberChanges, getNestedMember } from "./nested-members";
 import {
+  indexDifferences,
   SNAPSHOT_FIELD_BOOLEAN_PROPS,
   type NormalizedSchemaSnapshot,
   type SchemaSnapshot,
@@ -28,15 +29,54 @@ import type {
   TableRemovedChange,
 } from "./diff-calculator";
 
+/** How a `migrateGenerate()` call and `tailor tailordb migration generate` take a rename. */
+export const RENAMES_OPTION = "`renames` / `--rename`";
+
 /**
- * A confirmed field rename to record in the migration diff.
+ * A field rename, recorded in the migration instead of a removal and an addition
+ * (`Table.oldField:newField` in `--rename`).
+ *
+ * **Beta:** This API may change in future releases.
  */
 export interface FieldRenameSpec {
+  /** Table of the field */
   tableName: string;
-  /** Field name before the rename. */
+  /** Field name before the rename */
   previousFieldName: string;
-  /** Field name after the rename. */
+  /** Field name after the rename */
   fieldName: string;
+}
+
+/** A rename that `migrateGenerate()` takes in `renames`. */
+export type RenameSpec = FieldRenameSpec | TypeRenameSpec | NestedMemberRenameSpec;
+
+/** A removal that `migrateGenerate()` takes in `drops`. */
+export type DropSpec = FieldDropSpec | TypeDropSpec | NestedMemberDropSpec;
+
+/**
+ * A rename in the notation of `--rename`, such as `Table.oldField:newField`.
+ * @param spec - Rename to write
+ * @returns The rename as a `--rename` value
+ */
+export function formatRenameSpec(spec: RenameSpec): string {
+  if ("previousTableName" in spec) return `${spec.previousTableName}:${spec.tableName}`;
+  if ("previousPath" in spec) {
+    return `${spec.tableName}.${spec.fieldName}.${spec.previousPath.join(".")}:${spec.path.at(-1) ?? ""}`;
+  }
+  return `${spec.tableName}.${spec.previousFieldName}:${spec.fieldName}`;
+}
+
+/**
+ * A removal in the notation of `--drop`, such as `Table.field`.
+ * @param spec - Removal to write
+ * @returns The removal as a `--drop` value
+ */
+export function formatDropSpec(spec: DropSpec): string {
+  return [
+    spec.tableName,
+    ...("fieldName" in spec ? [spec.fieldName] : []),
+    ...("path" in spec ? spec.path : []),
+  ].join(".");
 }
 
 /**
@@ -57,6 +97,38 @@ const RENAME_TOLERATED_BOOLEAN_PROPS = new Set<SnapshotFieldBooleanProp>([
 ]);
 
 /**
+ * Attributes that must match wherever a value is copied with nothing relaxed
+ * or converted: the members of a nested field and the fields of a renamed
+ * table. Every rename comparator over such values reads this single list.
+ */
+const EXACT_COPY_PROPS = [
+  "required",
+  "scale",
+] as const satisfies readonly (keyof SnapshotFieldConfig)[];
+
+function hasSameExactCopyProps(before: SnapshotFieldConfig, after: SnapshotFieldConfig): boolean {
+  return EXACT_COPY_PROPS.every((prop) => (before[prop] ?? null) === (after[prop] ?? null));
+}
+
+/**
+ * For each table a change renames, the names it may have afterwards. A foreign
+ * key that pointed at one of these tables keeps its target when it points at
+ * one of those names; a foreign key to any other table must not change.
+ */
+export type RenamedTables = ReadonlyMap<string, ReadonlySet<string>>;
+
+function keepsForeignKeyTarget(
+  before: SnapshotFieldConfig,
+  after: SnapshotFieldConfig,
+  renamedTables: RenamedTables | undefined,
+): boolean {
+  const previousTarget = before.foreignKeyType ?? "";
+  const target = after.foreignKeyType ?? "";
+  const renamedTo = renamedTables?.get(previousTarget);
+  return renamedTo ? renamedTo.has(target) : previousTarget === target;
+}
+
+/**
  * Whether copying values from `before` into `after` preserves their meaning,
  * i.e. the removed + added pair can be treated as a rename.
  *
@@ -64,18 +136,20 @@ const RENAME_TOLERATED_BOOLEAN_PROPS = new Set<SnapshotFieldBooleanProp>([
  * cannot be written by a migration script.
  * @param {SnapshotFieldConfig} before - Removed field's configuration
  * @param {SnapshotFieldConfig} after - Added field's configuration
+ * @param {RenamedTables} [renamedTables] - Table renames a foreign key target may follow
  * @returns {boolean} True if the pair is rename-compatible
  */
 export function isRenameCompatible(
   before: SnapshotFieldConfig,
   after: SnapshotFieldConfig,
+  renamedTables?: RenamedTables,
 ): boolean {
   if (before.type !== after.type) return false;
   for (const prop of SNAPSHOT_FIELD_BOOLEAN_PROPS) {
     if (RENAME_TOLERATED_BOOLEAN_PROPS.has(prop)) continue;
     if ((before[prop] ?? false) !== (after[prop] ?? false)) return false;
   }
-  if ((before.foreignKeyType ?? "") !== (after.foreignKeyType ?? "")) return false;
+  if (!keepsForeignKeyTarget(before, after, renamedTables)) return false;
   if ((before.foreignKeyField ?? "") !== (after.foreignKeyField ?? "")) return false;
   if (before.serial || after.serial) return false;
   if (before.type === "enum") {
@@ -86,7 +160,7 @@ export function isRenameCompatible(
   // scaffolded copy script carries a TODO to resolve nulls before the
   // Post-phase enforces it. Nested member constraints are never relaxed, so
   // the wholesale-copied nested structures must match exactly: same member
-  // names, same requiredness, recursively compatible members.
+  // names, same requiredness and scale, recursively compatible members.
   const beforeNested = before.fields ?? {};
   const afterNested = after.fields ?? {};
   const beforeNames = Object.keys(beforeNested);
@@ -96,8 +170,8 @@ export function isRenameCompatible(
     const beforeMember = beforeNested[name];
     const afterMember = afterNested[name];
     if (!beforeMember || !afterMember) return false;
-    if (beforeMember.required !== afterMember.required) return false;
-    if (!isRenameCompatible(beforeMember, afterMember)) return false;
+    if (!hasSameExactCopyProps(beforeMember, afterMember)) return false;
+    if (!isRenameCompatible(beforeMember, afterMember, renamedTables)) return false;
   }
   return true;
 }
@@ -105,9 +179,13 @@ export function isRenameCompatible(
 /**
  * Find removed + added field pairs in a diff that could be renames.
  * @param {MigrationDiff} diff - Migration diff to scan
+ * @param {SettledTableChanges} [settled] - Table renames and removals already decided
  * @returns {FieldRenameCandidate[]} Candidates in diff order (may be empty)
  */
-export function findRenameCandidates(diff: MigrationDiff): FieldRenameCandidate[] {
+export function findRenameCandidates(
+  diff: MigrationDiff,
+  settled?: SettledTableChanges,
+): FieldRenameCandidate[] {
   const removedByType = new Map<string, FieldRemovedChange[]>();
   const addedByType = new Map<string, FieldAddedChange[]>();
   for (const change of diff.changes) {
@@ -122,12 +200,15 @@ export function findRenameCandidates(diff: MigrationDiff): FieldRenameCandidate[
     }
   }
 
+  const { renamedTables } = findTableRenames(diff, settled);
   const candidates: FieldRenameCandidate[] = [];
   for (const [tableName, removedChanges] of removedByType) {
     const addedChanges = addedByType.get(tableName);
     if (!addedChanges) continue;
     for (const removed of removedChanges) {
-      const added = addedChanges.filter((a) => isRenameCompatible(removed.before, a.after));
+      const added = addedChanges.filter((a) =>
+        isRenameCompatible(removed.before, a.after, renamedTables),
+      );
       if (added.length > 0) {
         candidates.push({ tableName, removed, added });
       }
@@ -167,12 +248,15 @@ export function renameSpecApplies(
  * @param {NormalizedSchemaSnapshot} previous - Previous normalized snapshot
  * @param {NormalizedSchemaSnapshot} current - Current normalized snapshot
  * @param {readonly FieldRenameSpec[]} fieldRenames - Rename specs to validate
+ * @param {readonly TypeRenameSpec[]} [typeRenames] - Confirmed table renames a foreign key target may follow
  */
 export function assertValidFieldRenames(
   previous: NormalizedSchemaSnapshot,
   current: NormalizedSchemaSnapshot,
   fieldRenames: readonly FieldRenameSpec[],
+  typeRenames: readonly TypeRenameSpec[] = [],
 ): void {
+  const renamedTables = confirmedRenamedTables(typeRenames);
   const seen = new Set<string>();
   for (const rename of fieldRenames) {
     const { tableName, previousFieldName, fieldName } = rename;
@@ -221,14 +305,14 @@ export function assertValidFieldRenames(
         message: `Cannot rename ${label}: field "${fieldName}" already exists in the previous schema.`,
       });
     }
-    if (!isRenameCompatible(prevField, currField)) {
+    if (!isRenameCompatible(prevField, currField, renamedTables)) {
       throw CLIError({
         code: "MIGRATION_RENAME_INVALID",
         message:
           `Cannot rename ${label}: the fields are not rename-compatible ` +
           `(the field type, array-ness, and foreign key target must match, ` +
-          `enum values must not be removed, nested member names, requiredness, and types must ` +
-          `match recursively, and serial fields cannot be renamed).`,
+          `enum values must not be removed, nested member names, requiredness, decimal scale, ` +
+          `and types must match recursively, and serial fields cannot be renamed).`,
       });
     }
   }
@@ -262,11 +346,15 @@ export function parseRenameOption(value: string): FieldRenameSpec {
 }
 
 /**
- * A field removal confirmed as intentional (`--drop Table.field`), so its
- * rename candidates need no interactive confirmation.
+ * A field removal that is not a rename, so the field's rename candidates need no answer
+ * (`Table.field` in `--drop`).
+ *
+ * **Beta:** This API may change in future releases.
  */
 export interface FieldDropSpec {
+  /** Table of the field */
   tableName: string;
+  /** Removed field */
   fieldName: string;
 }
 
@@ -308,9 +396,16 @@ export function dropSpecApplies(
   return Boolean(prevFields?.[spec.fieldName] && !currFields?.[spec.fieldName]);
 }
 
-/** A field the user approved for conversion through a temporary field. */
+/**
+ * A field whose type or array-ness change is converted through a temporary field in two
+ * migrations (`Table.field` in `--expand-contract`).
+ *
+ * **Beta:** This API may change in future releases.
+ */
 export interface FieldExpandContractSpec {
+  /** Table of the field */
   tableName: string;
+  /** Field to convert */
   fieldName: string;
 }
 
@@ -337,16 +432,19 @@ export function parseExpandContractOption(value: string): FieldExpandContractSpe
 // ============================================================================
 
 /**
- * A confirmed rename of a member inside a nested field. Paths are relative to
- * the top-level field and share the same parent.
+ * A rename of a member inside a nested field (`Table.field.oldMember:newMember` in `--rename`).
+ * Both paths start below the top-level field and share the same parent.
+ *
+ * **Beta:** This API may change in future releases.
  */
 export interface NestedMemberRenameSpec {
+  /** Table of the nested field */
   tableName: string;
-  /** Top-level nested field containing the member. */
+  /** Top-level nested field containing the member */
   fieldName: string;
-  /** Member path before the rename. */
+  /** Member path before the rename */
   previousPath: string[];
-  /** Member path after the rename. */
+  /** Member path after the rename */
   path: string[];
 }
 
@@ -381,7 +479,7 @@ export function isNestedMemberRenameCompatible(
   after: SnapshotFieldConfig,
 ): boolean {
   if (before.type !== after.type) return false;
-  if (before.required !== after.required) return false;
+  if (!hasSameExactCopyProps(before, after)) return false;
   for (const prop of SNAPSHOT_FIELD_BOOLEAN_PROPS) {
     if (RENAME_TOLERATED_BOOLEAN_PROPS.has(prop)) continue;
     if ((before[prop] ?? false) !== (after[prop] ?? false)) return false;
@@ -389,7 +487,6 @@ export function isNestedMemberRenameCompatible(
   if ((before.foreignKeyType ?? "") !== (after.foreignKeyType ?? "")) return false;
   if ((before.foreignKeyField ?? "") !== (after.foreignKeyField ?? "")) return false;
   if (before.serial || after.serial) return false;
-  if ((before.scale ?? null) !== (after.scale ?? null)) return false;
   if ((before.hooks?.create?.expr ?? "") !== (after.hooks?.create?.expr ?? "")) return false;
   if ((before.hooks?.update?.expr ?? "") !== (after.hooks?.update?.expr ?? "")) return false;
   const beforeValidate = before.validate ?? [];
@@ -613,12 +710,17 @@ export function parseNestedMemberRenameOption(value: string): NestedMemberRename
 }
 
 /**
- * A nested member removal confirmed as intentional (`--drop Table.field.member`),
- * so its rename candidates need no interactive confirmation.
+ * A removal of a member inside a nested field that is not a rename, so the member's rename
+ * candidates need no answer (`Table.field.member` in `--drop`).
+ *
+ * **Beta:** This API may change in future releases.
  */
 export interface NestedMemberDropSpec {
+  /** Table of the nested field */
   tableName: string;
+  /** Top-level nested field containing the member */
   fieldName: string;
+  /** Path of the removed member below the top-level field */
   path: string[];
 }
 
@@ -671,12 +773,15 @@ export function nestedMemberDropSpecApplies(
 // ============================================================================
 
 /**
- * A confirmed table rename to record in the migration diff.
+ * A table rename, recorded in the migration instead of a removal and an addition
+ * (`OldTable:NewTable` in `--rename`).
+ *
+ * **Beta:** This API may change in future releases.
  */
 export interface TypeRenameSpec {
-  /** Type name before the rename. */
+  /** Table name before the rename */
   previousTableName: string;
-  /** Type name after the rename. */
+  /** Table name after the rename */
   tableName: string;
 }
 
@@ -689,59 +794,49 @@ export interface TypeRenameCandidate {
   added: TableAddedChange[];
 }
 
-/**
- * Return a copy of a field config with foreign key references to the old table
- * name retargeted at the new name, so a self-referential table compares equal
- * to its renamed shape.
- * @param {SnapshotFieldConfig} field - Field configuration to retarget
- * @param {string} previousTableName - Type name before the rename
- * @param {string} tableName - Type name after the rename
- * @returns {SnapshotFieldConfig} Retargeted copy of the field
- */
-function retargetSelfReferences(
-  field: SnapshotFieldConfig,
-  previousTableName: string,
-  tableName: string,
-): SnapshotFieldConfig {
-  const nested = field.fields
-    ? Object.fromEntries(
-        Object.entries(field.fields).map(([name, member]) => [
-          name,
-          retargetSelfReferences(member, previousTableName, tableName),
-        ]),
-      )
-    : undefined;
-  return {
-    ...field,
-    ...(field.foreignKeyType === previousTableName && { foreignKeyType: tableName }),
-    ...(nested && { fields: nested }),
-  };
-}
-
-/**
- * JSON serialization with recursively sorted object keys, for deep equality.
- * @param {unknown} value - Value to serialize
- * @returns {string} Canonical JSON representation
- */
-function stableStringify(value: unknown): string {
-  if (Array.isArray(value)) {
-    return `[${value.map(stableStringify).join(",")}]`;
-  }
-  if (typeof value === "object" && value !== null) {
-    const entries = Object.entries(value as Record<string, unknown>)
-      .filter(([, v]) => v !== undefined)
-      .toSorted(([a], [b]) => a.localeCompare(b))
-      .map(([k, v]) => `${JSON.stringify(k)}:${stableStringify(v)}`);
-    return `{${entries.join(",")}}`;
-  }
-  return JSON.stringify(value);
-}
-
 function hasRequiredReferenceTo(field: SnapshotFieldConfig, tableName: string): boolean {
   if (field.foreignKeyType === tableName && field.required) return true;
   return Object.values(field.fields ?? {}).some((member) =>
     hasRequiredReferenceTo(member, tableName),
   );
+}
+
+/**
+ * Find renamed tables that require each other: each of them has a required foreign key to the
+ * next one, so no copy order finds the parent rows and none of them can be copied as null first.
+ * @param tables - The tables as they were before the change, by name
+ * @param renamed - Names of the tables renamed in the same change
+ * @returns The tables of one such cycle, or undefined when there is none
+ */
+function findRequiredReferenceCycle(
+  tables: ReadonlyMap<string, TailorDBSnapshotType>,
+  renamed: ReadonlySet<string>,
+): string[] | undefined {
+  const requiredParents = (name: string): string[] => {
+    const table = tables.get(name);
+    if (!table) return [];
+    return [
+      ...new Set(
+        collectForeignKeyReferences(table.fields)
+          .filter((reference) => reference.required && renamed.has(reference.table))
+          .map((reference) => reference.table),
+      ),
+    ].filter((parent) => parent !== name);
+  };
+  const visit = (name: string, path: string[]): string[] | undefined => {
+    const at = path.indexOf(name);
+    if (at >= 0) return path.slice(at);
+    for (const parent of requiredParents(name)) {
+      const cycle = visit(parent, [...path, name]);
+      if (cycle) return cycle;
+    }
+    return undefined;
+  };
+  for (const name of renamed) {
+    const cycle = visit(name, []);
+    if (cycle) return cycle;
+  }
+  return undefined;
 }
 
 // The copy restores references one row at a time in id order, so a reference
@@ -774,17 +869,35 @@ function hasUniqueNestedSelfReference(table: TailorDBSnapshotType): boolean {
 function isTypeRenameFieldCompatible(
   before: SnapshotFieldConfig,
   after: SnapshotFieldConfig,
+  renamedTables: RenamedTables,
 ): boolean {
-  if (!isRenameCompatible(before, after)) return false;
-  if (before.required !== after.required) return false;
+  if (!isRenameCompatible(before, after, renamedTables)) return false;
+  if (!hasSameExactCopyProps(before, after)) return false;
   if ((before.unique ?? false) !== (after.unique ?? false)) return false;
-  if ((before.scale ?? null) !== (after.scale ?? null)) return false;
 
   for (const [name, beforeMember] of Object.entries(before.fields ?? {})) {
     const afterMember = after.fields?.[name];
-    if (!afterMember || !isTypeRenameFieldCompatible(beforeMember, afterMember)) return false;
+    if (!afterMember || !isTypeRenameFieldCompatible(beforeMember, afterMember, renamedTables)) {
+      return false;
+    }
   }
   return true;
+}
+
+function sameIndexes(before: TailorDBSnapshotType, after: TailorDBSnapshotType): boolean {
+  const beforeIndexes = before.indexes ?? {};
+  const afterIndexes = after.indexes ?? {};
+  const names = Object.keys(beforeIndexes);
+  if (names.length !== Object.keys(afterIndexes).length) return false;
+  return names.every((name) => {
+    const beforeIndex = beforeIndexes[name];
+    const afterIndex = Object.hasOwn(afterIndexes, name) ? afterIndexes[name] : undefined;
+    return (
+      beforeIndex !== undefined &&
+      afterIndex !== undefined &&
+      indexDifferences(beforeIndex, afterIndex).length === 0
+    );
+  });
 }
 
 /**
@@ -794,19 +907,22 @@ function isTypeRenameFieldCompatible(
  * A renamed table is created with its full constraints in the Pre-phase (there
  * is no relaxation machinery for a fresh table), so the shape must match
  * strictly: same field names with the same type, array-ness, required/unique
- * constraints, foreign key target (self references compare against the new
- * name), and scale; enum values must not be removed; indexes must match.
+ * constraints, foreign key target (references to the table itself and to
+ * `renamedTables` compare against the new name), and scale; enum values must
+ * not be removed; indexes must match.
  * Serial values cannot be written by a script and file contents are not
  * copied by SQL, so tables with serial or file fields are never candidates.
  * Name-derived and data-independent surfaces (pluralForm, description,
  * settings, permissions, hooks, validations, relationships) may differ.
  * @param {TailorDBSnapshotType} before - Removed table's snapshot
  * @param {TailorDBSnapshotType} after - Added table's snapshot
+ * @param {RenamedTables} [renamedTables] - Other table renames a foreign key target may follow
  * @returns {boolean} True if the pair is rename-compatible
  */
 export function isTypeRenameCompatible(
   before: TailorDBSnapshotType,
   after: TailorDBSnapshotType,
+  renamedTables?: RenamedTables,
 ): boolean {
   if (Object.keys(before.files ?? {}).length > 0 || Object.keys(after.files ?? {}).length > 0) {
     return false;
@@ -816,9 +932,11 @@ export function isTypeRenameCompatible(
     return false;
   }
 
+  const withSelf = new Map(renamedTables).set(before.name, new Set([after.name]));
   const beforeFieldNames = Object.keys(before.fields);
   const afterFieldNames = Object.keys(after.fields);
   if (beforeFieldNames.length !== afterFieldNames.length) return false;
+  const targetRenames = new Map<string, Set<string>>();
   for (const fieldName of beforeFieldNames) {
     const beforeField = before.fields[fieldName];
     const afterField = after.fields[fieldName];
@@ -827,34 +945,147 @@ export function isTypeRenameCompatible(
     // batched insert cannot order rows parent-first and the two-phase
     // backfill needs the column to accept null first.
     if (hasRequiredReferenceTo(beforeField, before.name)) return false;
-    const retargeted = retargetSelfReferences(beforeField, before.name, after.name);
-    if (!isTypeRenameFieldCompatible(retargeted, afterField)) return false;
+    if (!isTypeRenameFieldCompatible(beforeField, afterField, withSelf)) return false;
+    collectForeignKeyTargetRenames(beforeField, afterField, targetRenames);
+  }
+  if ([...targetRenames.values()].some((names) => names.size > 1)) return false;
+
+  return sameIndexes(before, after);
+}
+
+function collectForeignKeyTargetRenames(
+  before: SnapshotFieldConfig,
+  after: SnapshotFieldConfig,
+  targetRenames: Map<string, Set<string>>,
+): void {
+  if (before.foreignKeyType && after.foreignKeyType) {
+    const names = targetRenames.get(before.foreignKeyType) ?? new Set();
+    targetRenames.set(before.foreignKeyType, names.add(after.foreignKeyType));
+  }
+  for (const [name, beforeMember] of Object.entries(before.fields ?? {})) {
+    const afterMember = after.fields?.[name];
+    if (afterMember) collectForeignKeyTargetRenames(beforeMember, afterMember, targetRenames);
+  }
+}
+
+function confirmedRenamedTables(typeRenames: readonly TypeRenameSpec[]): Map<string, Set<string>> {
+  const renamedTables = new Map<string, Set<string>>();
+  for (const { previousTableName, tableName } of typeRenames) {
+    const names = renamedTables.get(previousTableName) ?? new Set();
+    renamedTables.set(previousTableName, names.add(tableName));
+  }
+  return renamedTables;
+}
+
+/**
+ * Table renames and removals decided before the diff records them, by
+ * `renames` / `drops`.
+ */
+export interface SettledTableChanges {
+  typeRenames: readonly TypeRenameSpec[];
+  typeDrops: readonly TypeDropSpec[];
+}
+
+/** The table renames of a diff: those decided, and the removed tables that could still be one. */
+interface TableRenames {
+  renamedTables: RenamedTables;
+  candidates: TypeRenameCandidate[];
+}
+
+function withRenames(renamedTables: RenamedTables): Set<string> {
+  return new Set([...renamedTables].filter(([, names]) => names.size > 0).map(([name]) => name));
+}
+
+/**
+ * The table renames a diff records or `settled` confirms, and those the other
+ * removed + added tables could still be confirmed as. Two removed tables that
+ * reference each other are each a candidate only while the other one is.
+ * @param {MigrationDiff} diff - Migration diff to scan
+ * @param {SettledTableChanges} [settled] - Table renames and removals already decided
+ * @returns {TableRenames} Confirmed and candidate table renames
+ */
+function findTableRenames(
+  diff: MigrationDiff,
+  settled: SettledTableChanges | undefined,
+): TableRenames {
+  const renamedTables = confirmedRenamedTables(settled?.typeRenames ?? []);
+  const settledNames = new Set([
+    ...renamedTables.keys(),
+    ...[...renamedTables.values()].flatMap((names) => [...names]),
+    ...(settled?.typeDrops ?? []).map((drop) => drop.tableName),
+  ]);
+  const removedChanges: TableRemovedChange[] = [];
+  const addedChanges: TableAddedChange[] = [];
+  for (const change of diff.changes) {
+    if (change.kind === "table_renamed") {
+      renamedTables.set(change.previousTableName, new Set([change.tableName]));
+    } else if (change.kind === "table_removed" && !settledNames.has(change.tableName)) {
+      removedChanges.push(change);
+    } else if (change.kind === "table_added" && !settledNames.has(change.tableName)) {
+      addedChanges.push(change);
+    }
   }
 
-  return stableStringify(before.indexes ?? {}) === stableStringify(after.indexes ?? {});
+  for (const removed of removedChanges) {
+    renamedTables.set(removed.tableName, new Set(addedChanges.map((a) => a.tableName)));
+  }
+  let narrowed = true;
+  while (narrowed) {
+    narrowed = false;
+    for (const removed of removedChanges) {
+      const names = renamedTables.get(removed.tableName);
+      for (const added of addedChanges) {
+        if (
+          names?.has(added.tableName) &&
+          !isTypeRenameCompatible(removed.before, added.after, renamedTables)
+        ) {
+          names.delete(added.tableName);
+          narrowed = true;
+        }
+      }
+    }
+  }
+
+  const befores = new Map<string, TailorDBSnapshotType>();
+  for (const change of diff.changes) {
+    if (change.kind === "table_removed") befores.set(change.tableName, change.before);
+    else if (change.kind === "table_renamed") befores.set(change.previousTableName, change.before);
+  }
+  const candidateNames = new Set(removedChanges.map((removed) => removed.tableName));
+  for (
+    let cycle = findRequiredReferenceCycle(befores, withRenames(renamedTables));
+    cycle;
+    cycle = findRequiredReferenceCycle(befores, withRenames(renamedTables))
+  ) {
+    const members = cycle.filter((name) => candidateNames.has(name));
+    if (members.length === 0) break;
+    for (const name of members) renamedTables.delete(name);
+  }
+
+  const candidates: TypeRenameCandidate[] = [];
+  for (const removed of removedChanges) {
+    const names = renamedTables.get(removed.tableName);
+    const added = addedChanges.filter((a) => names?.has(a.tableName));
+    if (added.length > 0) {
+      candidates.push({ removed, added });
+    } else {
+      renamedTables.delete(removed.tableName);
+    }
+  }
+  return { renamedTables, candidates };
 }
 
 /**
  * Find removed + added table pairs in a diff that could be renames.
  * @param {MigrationDiff} diff - Migration diff to scan
+ * @param {SettledTableChanges} [settled] - Table renames and removals already decided
  * @returns {TypeRenameCandidate[]} Candidates in diff order (may be empty)
  */
-export function findTypeRenameCandidates(diff: MigrationDiff): TypeRenameCandidate[] {
-  const removedChanges = diff.changes.filter(
-    (change): change is TableRemovedChange => change.kind === "table_removed",
-  );
-  const addedChanges = diff.changes.filter(
-    (change): change is TableAddedChange => change.kind === "table_added",
-  );
-
-  const candidates: TypeRenameCandidate[] = [];
-  for (const removed of removedChanges) {
-    const added = addedChanges.filter((a) => isTypeRenameCompatible(removed.before, a.after));
-    if (added.length > 0) {
-      candidates.push({ removed, added });
-    }
-  }
-  return candidates;
+export function findTypeRenameCandidates(
+  diff: MigrationDiff,
+  settled?: SettledTableChanges,
+): TypeRenameCandidate[] {
+  return findTableRenames(diff, settled).candidates;
 }
 
 /**
@@ -892,6 +1123,7 @@ export function assertValidTypeRenames(
   current: NormalizedSchemaSnapshot,
   typeRenames: readonly TypeRenameSpec[],
 ): void {
+  const renamedTables = confirmedRenamedTables(typeRenames);
   const seen = new Set<string>();
   for (const rename of typeRenames) {
     const { previousTableName, tableName } = rename;
@@ -932,7 +1164,7 @@ export function assertValidTypeRenames(
         message: `Cannot rename ${label}: table "${tableName}" already exists in the previous schema.`,
       });
     }
-    if (!isTypeRenameCompatible(prevType, currType)) {
+    if (!isTypeRenameCompatible(prevType, currType, renamedTables)) {
       throw CLIError({
         code: "MIGRATION_RENAME_INVALID",
         message:
@@ -943,6 +1175,19 @@ export function assertValidTypeRenames(
           `and tables with serial or file fields cannot be renamed).`,
       });
     }
+  }
+  const cycle = findRequiredReferenceCycle(
+    new Map(Object.entries(previous.tables)),
+    new Set(typeRenames.map((rename) => rename.previousTableName)),
+  );
+  if (cycle) {
+    throw CLIError({
+      code: "MIGRATION_RENAME_INVALID",
+      message:
+        `Cannot rename ${cycle.join(", ")}: the tables require each other through required ` +
+        `foreign keys, so no copy can find the rows its foreign key points to. ` +
+        `Make one of the foreign keys optional in a separate migration first.`,
+    });
   }
 }
 
@@ -974,10 +1219,13 @@ export function parseTypeRenameOption(value: string): TypeRenameSpec {
 }
 
 /**
- * A table removal confirmed as intentional (`--drop Table`), so its rename
- * candidates need no interactive confirmation.
+ * A table removal that is not a rename, so the table's rename candidates need no answer
+ * (`Table` in `--drop`).
+ *
+ * **Beta:** This API may change in future releases.
  */
 export interface TypeDropSpec {
+  /** Removed table */
   tableName: string;
 }
 

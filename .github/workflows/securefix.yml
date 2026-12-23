@@ -46,7 +46,7 @@ jobs:
         id: filter_generate
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
-          filters: .github/path-filters/generate.yml
+          filters: .github/path-filters/workflows.yml
 
       - name: Detect skills and aqua changes
         id: others
@@ -85,7 +85,6 @@ jobs:
       contents: read # checkout the PR head
     outputs:
       changed: ${{ steps.patch.outputs.changed }}
-      skip-changeset: ${{ steps.existing.outputs.found == 'false' && steps.changeset_check.outputs.has-runtime-changes != 'true' && steps.template.outputs.changed != 'true' }}
     steps:
       - name: Checkout PR head
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -272,24 +271,6 @@ jobs:
           path: ${{ runner.temp }}/regenerated.patch
           if-no-files-found: error
           retention-days: 1
-
-  # A Renovate pull request whose dependency change reaches no published
-  # package needs no changeset; the label tells Changeset Check to skip it.
-  label:
-    name: Add skip-changeset label
-    needs: regenerate
-    if: needs.regenerate.outputs.skip-changeset == 'true'
-    runs-on: ubuntu-slim
-    timeout-minutes: 5
-    permissions:
-      pull-requests: write # add the skip-changeset label
-    steps:
-      - name: Add skip-changeset label
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: gh pr edit "$PR_NUMBER" --add-label skip-changeset
 
   push:
     name: Push fixed files

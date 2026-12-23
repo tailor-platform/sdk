@@ -1,16 +1,19 @@
 import { z } from "zod";
 import { organizationArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
-import { parseOptions } from "#/cli/args/parse-options";
+import { parseOptions, signalOption, uuidOption } from "#/cli/args/parse-options";
 import { CLIError } from "#/cli/errors/errors";
-import { initOperatorClient } from "#/cli/platform/client";
-import { loadAccessToken } from "#/cli/platform/context";
+import { withCallSignal } from "#/cli/platform/call-signal";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
+import { loadOperatorClient } from "#/cli/platform/operator-context";
 import { logger } from "#/cli/ui/logger";
 import { organizationInfo, type OrganizationInfo } from "./transform";
 
 // strip unknown keys
 const getOrganizationOptionsSchema = z.object({
-  organizationId: z.uuid({ message: "organization-id must be a valid UUID" }),
+  organizationId: uuidOption("organizationId", "organization-id"),
+  /** Stops the call, rejecting with the signal's reason. */
+  signal: signalOption(),
 });
 
 export type GetOrganizationOptions = z.input<typeof getOrganizationOptionsSchema>;
@@ -21,23 +24,31 @@ export type GetOrganizationOptions = z.input<typeof getOrganizationOptionsSchema
  * @returns Organization details
  */
 export async function getOrganization(options: GetOrganizationOptions): Promise<OrganizationInfo> {
+  return await getOrganizationWith(defaultCliDeps, options);
+}
+
+async function getOrganizationWith(
+  deps: CliDeps,
+  options: GetOrganizationOptions,
+): Promise<OrganizationInfo> {
   const validated = parseOptions(getOrganizationOptionsSchema, options);
 
-  const accessToken = await loadAccessToken();
-  const client = await initOperatorClient(accessToken);
+  return await withCallSignal(validated.signal, async (call) => {
+    const client = await loadOperatorClient(deps, { call });
 
-  const response = await client.getOrganization({
-    organizationId: validated.organizationId,
-  });
-
-  if (!response.organization) {
-    throw CLIError({
-      code: "ORGANIZATION_NOT_FOUND",
-      message: `Organization "${validated.organizationId}" not found.`,
+    const response = await client.getOrganization({
+      organizationId: validated.organizationId,
     });
-  }
 
-  return organizationInfo(response.organization);
+    if (!response.organization) {
+      throw CLIError({
+        code: "ORGANIZATION_NOT_FOUND",
+        message: `Organization "${validated.organizationId}" not found.`,
+      });
+    }
+
+    return organizationInfo(response.organization);
+  });
 }
 
 export const getCommand = defineAppCommand({
@@ -47,7 +58,7 @@ export const getCommand = defineAppCommand({
     ...organizationArgs,
   }),
   run: async (args) => {
-    const organization = await getOrganization({
+    const organization = await getOrganizationWith(cliDeps(args), {
       organizationId: args["organization-id"],
     });
 

@@ -12,12 +12,14 @@ import {
 import { decodeExpiresAt, expiresAtLabelKey } from "../src/cli/workspace/expiry";
 import { createTrackedWorkspace, resolveE2EWorkspaceLocation, trackWorkspace } from "./globalSetup";
 
+// oxlint-disable-next-line local/no-platform-module-mock -- globalSetup.ts creates its client without CLI deps
 vi.mock("../src/cli/platform/context", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/cli/platform/context")>()),
   loadUserWorkspaceDefaults: vi.fn(),
   loadAccessToken: vi.fn(),
 }));
 
+// oxlint-disable-next-line local/no-platform-module-mock -- globalSetup.ts creates its client without CLI deps
 vi.mock("../src/cli/platform/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/cli/platform/client")>()),
   initOperatorClient: vi.fn(),

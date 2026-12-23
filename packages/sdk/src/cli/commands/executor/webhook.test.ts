@@ -1,39 +1,36 @@
 import { runCommand } from "@politty/zod";
 import { aroundEach, describe, expect, test, vi } from "vitest";
-import { fetchPaged, initOperatorClient } from "#/cli/platform/client";
-import { loadAccessToken, loadWorkspaceId } from "#/cli/platform/context";
 import { captureStdout } from "#/cli/test-helpers/capture-output";
+import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { logger } from "#/cli/ui/logger";
 import { webhookCommand } from "./webhook";
 
-vi.mock("#/cli/platform/client", () => ({
-  fetchPaged: vi.fn(),
-  initOperatorClient: vi.fn(),
-}));
-
-vi.mock("#/cli/platform/context", () => ({
-  loadAccessToken: vi.fn(),
-  loadWorkspaceId: vi.fn(),
-}));
-
 describe("executor webhook list", () => {
+  let deps: FakeCliDeps;
+
   aroundEach(async (runTest) => {
-    vi.mocked(loadAccessToken).mockResolvedValue("mock-token");
-    vi.mocked(loadWorkspaceId).mockResolvedValue("12345678-1234-4abc-8def-123456789012");
-    vi.mocked(initOperatorClient).mockResolvedValue(mockOperatorClient({}));
-    vi.mocked(fetchPaged).mockResolvedValue([
-      { executorName: "on-webhook", url: "https://example.com/hook", disabled: false },
-    ]);
+    deps = fakeCliDeps({
+      client: mockOperatorClient({
+        listExecutorIncomingWebhooks: {
+          webhooks: [
+            { executorName: "on-webhook", url: "https://example.com/hook", disabled: false },
+          ],
+          nextPageToken: "",
+        },
+      }),
+    });
     await runTest();
   });
 
   test("keeps the run's profile on the trigger hint", async () => {
+    platformLoginForTest({ profiles: { dev: { workspaceId: testWorkspaceId } } });
     using _platform = vi.spyOn(process, "platform", "get").mockReturnValue("linux");
     using _stdout = captureStdout();
     using info = vi.spyOn(logger, "info").mockImplementation(() => undefined);
 
-    const result = await runCommand(webhookCommand, ["list", "--profile", "dev"]);
+    const result = await runCommand(webhookCommand, ["list", "--profile", "dev"], { deps });
 
     expect(result.success).toBe(true);
     expect(info).toHaveBeenCalledWith(
@@ -42,24 +39,26 @@ describe("executor webhook list", () => {
   });
 
   test("leaves the trigger hint without a profile when the run selected none", async () => {
+    platformLoginForTest({ workspaceId: testWorkspaceId });
     using _platform = vi.spyOn(process, "platform", "get").mockReturnValue("linux");
     using _stdout = captureStdout();
     using info = vi.spyOn(logger, "info").mockImplementation(() => undefined);
 
-    const result = await runCommand(webhookCommand, ["list"]);
+    const result = await runCommand(webhookCommand, ["list"], { deps });
 
     expect(result.success).toBe(true);
     expect(info).toHaveBeenCalledWith(
-      `To test a webhook, run \`tailor executor trigger '<name>' -d '{"key":"value"}'\``,
+      `To test a webhook, run \`tailor executor trigger '<name>' -d '{"key":"value"}' --workspace-id=${testWorkspaceId}\``,
     );
   });
 
   test("names a PowerShell and a cmd.exe trigger command when the Windows shells quote the profile differently", async () => {
+    platformLoginForTest({ profiles: { dev$1: { workspaceId: testWorkspaceId } } });
     using _platform = vi.spyOn(process, "platform", "get").mockReturnValue("win32");
     using _stdout = captureStdout();
     using info = vi.spyOn(logger, "info").mockImplementation(() => undefined);
 
-    const result = await runCommand(webhookCommand, ["list", "--profile", "dev$1"]);
+    const result = await runCommand(webhookCommand, ["list", "--profile", "dev$1"], { deps });
 
     expect(result.success).toBe(true);
     expect(info).toHaveBeenCalledWith(

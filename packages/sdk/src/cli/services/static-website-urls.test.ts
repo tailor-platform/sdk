@@ -1,12 +1,13 @@
 import { Code, ConnectError } from "@connectrpc/connect";
-import { describe, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import { collectWarnings, resetPrintedWarnings } from "#/cli/errors/warnings";
 import { type OperatorClient } from "#/cli/platform/client";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { logger } from "#/cli/ui/logger";
 import {
+  parseStaticWebsiteUrlPlaceholder,
   resolveStaticWebsiteUrls,
   resolveStaticWebsiteUrlsInEnv,
-  staticWebsiteNameFromPlaceholder,
 } from "./static-website-urls";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { GetStaticWebsiteResponseSchema } from "@tailor-platform/tailor-proto/staticwebsite_pb";
@@ -17,17 +18,17 @@ function makeClient(
   return mockOperatorClient({ getStaticWebsite: (request) => impl(request.name ?? "") });
 }
 
-describe("staticWebsiteNameFromPlaceholder", () => {
-  test("extracts the name from a bare :url placeholder", () => {
-    expect(staticWebsiteNameFromPlaceholder("my-site:url")).toBe("my-site");
-  });
+beforeEach(() => {
+  resetPrintedWarnings();
+});
 
-  test("extracts the name from a :url placeholder with a path suffix", () => {
-    expect(staticWebsiteNameFromPlaceholder("my-site:url/callback")).toBe("my-site");
-  });
-
-  test("returns the value unchanged when it is not actually a placeholder", () => {
-    expect(staticWebsiteNameFromPlaceholder("https://example.com")).toBe("https://example.com");
+describe("parseStaticWebsiteUrlPlaceholder", () => {
+  test.each([
+    ["my-site:url", { siteName: "my-site", pathSuffix: "" }],
+    ["my-site:url/callback", { siteName: "my-site", pathSuffix: "/callback" }],
+    ["https://example.com", undefined],
+  ])("parses %j", (value, expected) => {
+    expect(parseStaticWebsiteUrlPlaceholder(value)).toEqual(expected);
   });
 });
 
@@ -56,12 +57,21 @@ describe("resolveStaticWebsiteUrls", () => {
       throw new ConnectError("not found", Code.NotFound);
     });
 
-    const resolved = await resolveStaticWebsiteUrls(client, "ws-1", ["unknown:url"], "CORS");
+    const { value: resolved, warnings } = await collectWarnings(() =>
+      resolveStaticWebsiteUrls(client, "ws-1", ["unknown:url"], "CORS"),
+    );
 
     expect(resolved).toEqual([]);
     expect(warnSpy).toHaveBeenCalledWith(
       'Static website "unknown" not found for CORS configuration. Excluding from CORS.',
     );
+    expect(warnings).toEqual([
+      {
+        type: "staticWebsiteNotFound",
+        message: 'Static website "unknown" not found for CORS configuration. Excluding from CORS.',
+        context: { staticWebsite: "unknown", value: "unknown:url" },
+      },
+    ]);
   });
 
   test("suppresses warning and keeps original pattern when site is expected locally", async () => {
@@ -86,14 +96,23 @@ describe("resolveStaticWebsiteUrls", () => {
     using warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
     const client = makeClient(async () => ({ staticwebsite: { url: "" } }));
 
-    const resolved = await resolveStaticWebsiteUrls(client, "ws-1", ["my-site:url"], "CORS", {
-      expectedLocalNames: new Set(["my-site"]),
-    });
+    const { value: resolved, warnings } = await collectWarnings(() =>
+      resolveStaticWebsiteUrls(client, "ws-1", ["my-site:url"], "CORS", {
+        expectedLocalNames: new Set(["my-site"]),
+      }),
+    );
 
     expect(resolved).toEqual([]);
     expect(warnSpy).toHaveBeenCalledWith(
       'Static website "my-site" has no URL assigned yet. Excluding from CORS.',
     );
+    expect(warnings).toEqual([
+      {
+        type: "staticWebsiteUrlNotAssigned",
+        message: 'Static website "my-site" has no URL assigned yet. Excluding from CORS.',
+        context: { staticWebsite: "my-site", value: "my-site:url" },
+      },
+    ]);
   });
 
   test("does not suppress non-NotFound errors even when site is expected locally", async () => {
@@ -102,14 +121,27 @@ describe("resolveStaticWebsiteUrls", () => {
       throw new ConnectError("service unavailable", Code.Unavailable);
     });
 
-    const resolved = await resolveStaticWebsiteUrls(client, "ws-1", ["my-site:url"], "CORS", {
-      expectedLocalNames: new Set(["my-site"]),
-    });
+    const { value: resolved, warnings } = await collectWarnings(() =>
+      resolveStaticWebsiteUrls(client, "ws-1", ["my-site:url"], "CORS", {
+        expectedLocalNames: new Set(["my-site"]),
+      }),
+    );
 
     expect(resolved).toEqual([]);
     expect(warnSpy).toHaveBeenCalledWith(
       'Static website "my-site" not found for CORS configuration. Excluding from CORS.',
     );
+    expect(warnings).toEqual([
+      {
+        type: "staticWebsiteLookupFailed",
+        message: 'Static website "my-site" not found for CORS configuration. Excluding from CORS.',
+        context: {
+          staticWebsite: "my-site",
+          value: "my-site:url",
+          error: "[unavailable] service unavailable",
+        },
+      },
+    ]);
   });
 
   test("re-throws a non-NotFound error instead of falling back when failOnUnexpectedError is set", async () => {
@@ -244,16 +276,32 @@ describe("resolveStaticWebsiteUrlsInEnv", () => {
       throw new ConnectError("not found", Code.NotFound);
     });
 
-    await resolveStaticWebsiteUrlsInEnv(
-      client,
-      "ws-1",
-      { SITE_URL: "unknown:url" },
-      { service: 'resolver namespace "shop-api"' },
+    const { warnings } = await collectWarnings(() =>
+      resolveStaticWebsiteUrlsInEnv(
+        client,
+        "ws-1",
+        { SITE_URL: "unknown:url" },
+        { service: 'resolver namespace "shop-api"' },
+      ),
     );
 
     expect(warnSpy.mock.calls.map(([message]) => message)).toEqual([
       'Static website "unknown" not found for resolver namespace "shop-api" env "SITE_URL" configuration. Leaving the resolver namespace "shop-api" env "SITE_URL" value unresolved.',
       'resolver namespace "shop-api" env "SITE_URL" keeps the unresolved value "unknown:url". The literal pattern is passed to your code at runtime.',
+    ]);
+    expect(warnings).toEqual([
+      {
+        type: "staticWebsiteNotFound",
+        message:
+          'Static website "unknown" not found for resolver namespace "shop-api" env "SITE_URL" configuration. Leaving the resolver namespace "shop-api" env "SITE_URL" value unresolved.',
+        context: { staticWebsite: "unknown", value: "unknown:url" },
+      },
+      {
+        type: "envStaticWebsiteUrlUnresolved",
+        message:
+          'resolver namespace "shop-api" env "SITE_URL" keeps the unresolved value "unknown:url". The literal pattern is passed to your code at runtime.',
+        context: { envKey: "SITE_URL", value: "unknown:url", staticWebsite: "unknown" },
+      },
     ]);
   });
 
@@ -286,23 +334,36 @@ describe("resolveStaticWebsiteUrlsInEnv", () => {
     );
   });
 
-  test("keeps the placeholder and points at the next deploy when the site is created later in this run", async () => {
+  test("keeps the placeholder and points at the next deploy when the site is created later in this run, printing it once and returning it once to each call that collects warnings", async () => {
     using warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
     const client = makeClient(async () => {
       throw new ConnectError("not found", Code.NotFound);
     });
+    const resolveEnv = () =>
+      resolveStaticWebsiteUrlsInEnv(
+        client,
+        "ws-1",
+        { SITE_URL: "my-site:url" },
+        { expectedLocalNames: new Set(["my-site"]) },
+      );
 
-    const resolved = await resolveStaticWebsiteUrlsInEnv(
-      client,
-      "ws-1",
-      { SITE_URL: "my-site:url" },
-      { expectedLocalNames: new Set(["my-site"]) },
-    );
+    const first = await collectWarnings(async () => {
+      await resolveEnv();
+      return resolveEnv();
+    });
+    const second = await collectWarnings(resolveEnv);
 
-    expect(resolved).toEqual({ SITE_URL: "my-site:url" });
-    expect(warnSpy).toHaveBeenCalledExactlyOnceWith(
-      'env "SITE_URL" keeps the unresolved value "my-site:url" for now because static website "my-site" isn\'t available yet; this deploy rebuilds automatically once it is, to inject the real URL.',
-    );
+    const message =
+      'env "SITE_URL" keeps the unresolved value "my-site:url" for now because static website "my-site" isn\'t available yet; this deploy rebuilds automatically once it is, to inject the real URL.';
+    const warning = {
+      type: "envStaticWebsiteUrlPending",
+      message,
+      context: { envKey: "SITE_URL", value: "my-site:url", staticWebsite: "my-site" },
+    };
+    expect(first.value).toEqual({ SITE_URL: "my-site:url" });
+    expect(warnSpy).toHaveBeenCalledExactlyOnceWith(message);
+    expect(first.warnings).toEqual([warning]);
+    expect(second.warnings).toEqual([warning]);
   });
 
   test("keeps the placeholder when the site exists but has no URL yet, for a name in expectedLocalNames", async () => {

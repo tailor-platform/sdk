@@ -1,7 +1,11 @@
 import { CLIError } from "#/cli/errors/errors";
 import { assertSkippableSteps } from "./migration-workflow";
 import type { OperatorClient } from "#/cli/platform/client";
+import type { MigrationCommandContext } from "#/cli/tailordb/migrate/hints";
 import type { MigrationInProgress, PendingMigration } from "#/cli/tailordb/migrate/types";
+
+/** The deploy option that skips steps, named for `deploy()` and the CLI alike. */
+export const MIGRATION_SKIP_STEPS_OPTION = "`migrationSkipSteps` / `--migration-skip-steps`";
 
 /**
  * Parse the `--migration-skip-steps` value into steps keyed by namespace.
@@ -67,6 +71,8 @@ export interface MigrationSkipStepsCheck {
   pendingMigrations: readonly Pick<PendingMigration, "namespace" | "number" | "scriptForm">[];
   /** Migrations an earlier deploy left in progress, by namespace. */
   inProgressByNamespace: Readonly<Record<string, MigrationInProgress>>;
+  /** Config and workspace selection of the run, kept in the commands its errors suggest. */
+  commandContext: MigrationCommandContext;
 }
 
 /**
@@ -79,8 +85,7 @@ export function noStepsToSkipError(namespace: string, steps: readonly string[]):
   return CLIError({
     code: "MIGRATION_SKIP_STEPS_INVALID",
     message: `Cannot skip steps in namespace '${namespace}': no multi-step migration of it is partially applied by an earlier deploy.`,
-    suggestion:
-      "Skipping applies only to a multi-step migration that an earlier deploy left partially applied. Remove these entries from --migration-skip-steps.",
+    suggestion: `Skipping applies only to a multi-step migration that an earlier deploy left partially applied. Remove these entries from ${MIGRATION_SKIP_STEPS_OPTION}.`,
     context: { namespace, requested: [...steps] },
   });
 }
@@ -110,6 +115,7 @@ export async function assertMigrationSkipSteps(check: MigrationSkipStepsCheck): 
       order: migration.scriptForm.order,
       inProgress,
       requested: steps,
+      commandContext: check.commandContext,
     });
   }
 }
@@ -132,7 +138,7 @@ export function assertSkipNamespacesKnown(
       suggestion:
         namespaces.length > 0
           ? `Use one of the TailorDB namespaces: ${namespaces.join(", ")}.`
-          : "The deployed config defines no TailorDB namespace. Remove --migration-skip-steps.",
+          : `The deployed config defines no TailorDB namespace. Remove ${MIGRATION_SKIP_STEPS_OPTION}.`,
       context: { namespace, requested: [...steps], namespaces },
     });
   }

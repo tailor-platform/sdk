@@ -2,13 +2,15 @@ import { arg } from "@politty/zod";
 import { z } from "zod";
 import { defineAppCommand } from "#/cli/args/command";
 import { CLIError } from "#/cli/errors/errors";
-import { fetchAll, initOperatorClient, platformConfigFromEnv } from "#/cli/platform/client";
+import { fetchAll, platformConfigFromEnv } from "#/cli/platform/client";
 import {
   fetchLatestToken,
   readPlatformConfig,
   withPlatformConfigLock,
   writePlatformConfig,
 } from "#/cli/platform/context";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
+import { sendUntilAborted } from "#/cli/platform/wait-error";
 import { logger } from "#/cli/ui/logger";
 import type { ProfileInfo } from "#/cli/profile/types";
 
@@ -31,6 +33,11 @@ export interface CreateProfileOptions {
   platformUrl?: string;
   oauth2ClientId?: string;
   consoleUrl?: string;
+  /**
+   * Stops the call, rejecting with the signal's reason, while it waits for the CLI's config file
+   * that another `tailor` command holds, for a login token's refresh, or for the workspace list.
+   */
+  signal?: AbortSignal | undefined;
 }
 
 function assertOptionsValid(options: CreateProfileOptions) {
@@ -62,6 +69,19 @@ function assertOptionsValid(options: CreateProfileOptions) {
  * @returns The created profile
  */
 export async function createProfile(input: CreateProfileOptions): Promise<ProfileInfo> {
+  return await createProfileWith(defaultCliDeps, input);
+}
+
+/**
+ * {@link createProfile} with the given Platform access.
+ * @param deps - Platform access
+ * @param input - Profile to create
+ * @returns The created profile
+ */
+export async function createProfileWith(
+  deps: CliDeps,
+  input: CreateProfileOptions,
+): Promise<ProfileInfo> {
   const fromEnv = platformConfigFromEnv();
   const options: CreateProfileOptions = {
     ...input,
@@ -80,7 +100,8 @@ export async function createProfile(input: CreateProfileOptions): Promise<Profil
   if (options.machineUserOverride === "deny" && !options.machineUser) {
     throw CLIError({
       code: "PROFILE_OPTIONS_INVALID",
-      message: "--machine-user-override deny requires --machine-user.",
+      message:
+        '`machineUserOverride: "deny"` / `--machine-user-override deny` requires `machineUser` / `--machine-user`.',
       command: "profile create",
     });
   }
@@ -95,19 +116,19 @@ export async function createProfile(input: CreateProfileOptions): Promise<Profil
   };
   const platformConfig =
     Object.keys(platformConfigInput).length > 0 ? platformConfigInput : undefined;
-  const { accessToken: token, user: resolvedUser } = await fetchLatestToken(
-    config,
-    options.user,
+  const { signal } = options;
+  const { accessToken: token, user: resolvedUser } = await fetchLatestToken(config, options.user, {
     platformConfig,
-  );
+    signal,
+  });
   assertProfileAvailable(config, options.name);
 
-  const client = await initOperatorClient(token, platformConfig);
+  const client = await deps.initOperatorClient(token, platformConfig);
   const workspaces = await fetchAll(async (pageToken, maxPageSize) => {
-    const { workspaces, nextPageToken } = await client.listWorkspaces({
-      pageToken,
-      pageSize: maxPageSize,
-    });
+    const { workspaces, nextPageToken } = await sendUntilAborted(
+      () => client.listWorkspaces({ pageToken, pageSize: maxPageSize }, { signal }),
+      signal,
+    );
     return [workspaces, nextPageToken];
   });
 
@@ -119,21 +140,26 @@ export async function createProfile(input: CreateProfileOptions): Promise<Profil
     });
   }
 
-  await withPlatformConfigLock(async () => {
-    const latest = await readPlatformConfig();
-    assertProfileAvailable(latest, options.name);
-    latest.profiles[options.name] = {
-      user: resolvedUser,
-      workspace_id: options.workspaceId,
-      ...(permission === "read" ? { readonly: true } : {}),
-      ...(options.machineUser ? { machine_user: options.machineUser } : {}),
-      ...(options.machineUserOverride === "deny" ? { machine_user_override: "deny" as const } : {}),
-      ...(options.platformUrl ? { platform_url: options.platformUrl } : {}),
-      ...(options.oauth2ClientId ? { oauth2_client_id: options.oauth2ClientId } : {}),
-      ...(options.consoleUrl ? { console_url: options.consoleUrl } : {}),
-    };
-    writePlatformConfig(latest);
-  });
+  await withPlatformConfigLock(
+    async () => {
+      const latest = await readPlatformConfig();
+      assertProfileAvailable(latest, options.name);
+      latest.profiles[options.name] = {
+        user: resolvedUser,
+        workspace_id: options.workspaceId,
+        ...(permission === "read" ? { readonly: true } : {}),
+        ...(options.machineUser ? { machine_user: options.machineUser } : {}),
+        ...(options.machineUserOverride === "deny"
+          ? { machine_user_override: "deny" as const }
+          : {}),
+        ...(options.platformUrl ? { platform_url: options.platformUrl } : {}),
+        ...(options.oauth2ClientId ? { oauth2_client_id: options.oauth2ClientId } : {}),
+        ...(options.consoleUrl ? { console_url: options.consoleUrl } : {}),
+      };
+      writePlatformConfig(latest);
+    },
+    { signal },
+  );
 
   return {
     name: options.name,
@@ -195,7 +221,7 @@ export const createCommand = defineAppCommand({
     }),
   }),
   run: async (args) => {
-    const profileInfo = await createProfile({
+    const profileInfo = await createProfileWith(cliDeps(args), {
       name: args.name,
       user: args.user,
       workspaceId: args["workspace-id"],

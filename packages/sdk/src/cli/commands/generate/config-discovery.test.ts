@@ -2,8 +2,10 @@ import * as fs from "node:fs";
 import * as path from "pathe";
 import { describe, expect, test, vi } from "vitest";
 import { generateCommand } from "#/cli/commands/generate/index";
+import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { runCliCommand } from "#/cli/test-helpers/run-cli-command";
 import { tempCwd } from "#/cli/test-helpers/temp-cwd";
+import { logger } from "#/cli/ui/logger";
 
 const CONFIG_SOURCE = `export default { name: "app" };\n`;
 
@@ -97,7 +99,7 @@ describe("generate config discovery", () => {
       args: ["--config", "../app/tailor.config.ts"],
     },
   ])(
-    "resolves plugin output paths without changing the working directory when the config is $name",
+    "resolves plugin output paths without changing the working directory when the config is $name, and prints them under JSON output",
     async ({ cwd, args }) => {
       using tmp = tempCwd("tailor-config-discovery-");
       const appDir = path.join(tmp.dir, "app");
@@ -111,15 +113,41 @@ describe("generate config discovery", () => {
       vi.stubEnv("TAILOR_CONFIG_PATH", undefined);
       vi.stubEnv("TAILOR_DTS_PATH", undefined);
       vi.stubEnv("TAILOR_BUILD_OUTPUT_DIR", ".tailor");
+      using _json = jsonMode();
+      using out = vi.spyOn(logger, "out").mockImplementation(() => {});
 
       try {
-        const result = await runCliCommand(generateCommand, args);
+        const result = await runCliCommand(generateCommand, [...args, "--json"]);
         expect(result.error).toBeUndefined();
       } finally {
         vi.unstubAllEnvs();
       }
 
       const baseFile = path.join(".tailor", "generated", "test-output", "base.txt");
+      expect(out.mock.calls).toEqual([
+        [
+          {
+            typeDefinitions: { written: true, path: path.join(appDir, "tailor.d.ts") },
+            files: [
+              {
+                plugin: "test-output",
+                path: path.join(invocationDir, baseFile),
+                written: true,
+              },
+              {
+                plugin: "test-output",
+                path: path.join(appDir, "generated", "cwd.txt"),
+                written: true,
+              },
+              {
+                plugin: "test-output",
+                path: path.join(appDir, "generated", "kept.txt"),
+                written: false,
+              },
+            ],
+          },
+        ],
+      ]);
       expect(fs.readFileSync(path.join(invocationDir, baseFile), "utf-8")).toBe("base");
       expect(fs.existsSync(path.join(appDir, baseFile))).toBe(false);
       expect(fs.readFileSync(path.join(appDir, "generated", "cwd.txt"), "utf-8")).toBe(

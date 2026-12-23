@@ -1,7 +1,9 @@
+import { flowHash, type FlowHash } from "./flow-model";
 import {
   childrenOf,
   count,
   edgesOut,
+  EXECUTORS_CARD,
   indexGraph,
   undeclaredOf,
   untracedOf,
@@ -9,6 +11,7 @@ import {
   KIND_LABELS,
   nodesOfKind,
   runsOnTableChange,
+  WORKFLOWS_CARD,
   type GraphIndex,
   type Untraced,
 } from "./graph";
@@ -37,8 +40,10 @@ export interface CardView {
   undeclared: string[];
   /** Lines in the card's code whose reference the analysis could not follow. */
   untraced: Untraced[];
-  /** Data flow of the tables the card's functions use, when the host has a Data flow tab. */
+  /** Data flow listing the card's functions, or a TailorDB's tables, when the page can show it. */
   href?: string;
+  /** Set when `href` opens another tab of the host rather than a screen of this page. */
+  target?: "_top";
 }
 /** One relation behind a line: who uses what, and where that was found. */
 export interface EdgeLine {
@@ -71,23 +76,18 @@ const COLUMNS: { title: string; kinds: CardKind[] }[] = [
   { title: "Data & secrets", kinds: ["tailordb", "secretVault"] },
 ];
 
-/** The one card that stands for all executors. */
-export const EXECUTORS_CARD = "executors";
-/** The one card that stands for all workflows and their jobs. */
-export const WORKFLOWS_CARD = "workflows";
-
 const GROUP_CARD: Partial<Record<NodeKind, string>> = {
   executor: EXECUTORS_CARD,
   workflow: WORKFLOWS_CARD,
   workflowJob: WORKFLOWS_CARD,
 };
 
-const FLOW_CARD_KINDS = new Set<CardKind>([
-  "resolverNamespace",
-  "executor",
-  "workflow",
-  "tailordb",
-]);
+const FLOW_LINK_STATES: Partial<Record<CardKind, Omit<FlowHash, "scope">>> = {
+  resolverNamespace: { byFunction: true, showAll: false },
+  executor: { byFunction: true, showAll: false },
+  workflow: { byFunction: true, showAll: false },
+  tailordb: { showAll: true },
+};
 
 const SERVICE_KINDS = new Set<NodeKind>(
   COLUMNS.flatMap((column) => column.kinds).filter((kind) => GROUP_CARD[kind] === undefined),
@@ -285,16 +285,24 @@ function edgeViews(g: GraphIndex, cards: ReadonlySet<string>): EdgeView[] {
   }));
 }
 
-function withFlowLink(card: CardView, dataFlowHref: string | undefined): CardView {
-  if (dataFlowHref === undefined || !FLOW_CARD_KINDS.has(card.kind)) return card;
-  return { ...card, href: `${dataFlowHref}#${new URLSearchParams({ scope: card.id }).toString()}` };
+function withFlowLink(g: GraphIndex, card: CardView, dataFlowHref: string | undefined): CardView {
+  const state = FLOW_LINK_STATES[card.kind];
+  if (dataFlowHref === undefined || !state || g.nodes.get(card.id)?.attrs?.external === true) {
+    return card;
+  }
+  return {
+    ...card,
+    href: `${dataFlowHref}${flowHash({ ...state, scope: card.id })}`,
+    ...(dataFlowHref !== "" && { target: "_top" }),
+  };
 }
 
 /**
  * Derive the architecture overview from a graph: one card per service, executors and
  * workflows as one card each, and the lines between them.
  * @param graph - Application graph
- * @param dataFlowHref - Data flow tab that resolver, executor, workflow and TailorDB cards link to
+ * @param dataFlowHref - Data flow tab that this project's resolver, executor, workflow and TailorDB
+ * cards link to; an empty string links to the Data flow screen of the same page
  * @returns The view to render
  */
 export function buildView(graph: AppGraph, dataFlowHref?: string): View {
@@ -303,7 +311,7 @@ export function buildView(graph: AppGraph, dataFlowHref?: string): View {
     title,
     cards: kinds
       .flatMap((kind) => cardsOf(g, kind))
-      .map((card) => withFlowLink(card, dataFlowHref)),
+      .map((card) => withFlowLink(g, card, dataFlowHref)),
   }));
   const cards = columns.flatMap((column) => column.cards);
   return {

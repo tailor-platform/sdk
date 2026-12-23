@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import { pathToFileURL } from "node:url";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
-import ts from "typescript";
+import { flattenDiagnosticMessage } from "typescript/sync";
 import { expect } from "vitest";
 import { typeCheckDiagnostics } from "#/utils/test-helpers/type-check";
 
@@ -67,15 +67,15 @@ export function builtSdkDiagnostics(files: Record<string, string>): string[] {
     return filePath;
   });
   return typeCheckDiagnostics(rootNames)
-    .filter((diagnostic) => diagnostic.file?.fileName.startsWith(dir))
+    .filter((diagnostic) => diagnostic.fileName?.startsWith(dir))
     .map(
       (diagnostic) =>
-        `${diagnostic.file?.fileName.slice(dir.length + 1)}: TS${diagnostic.code} ${ts.flattenDiagnosticMessageText(diagnostic.messageText, " ")}`,
+        `${diagnostic.fileName?.slice(dir.length + 1)}: TS${diagnostic.code} ${flattenDiagnosticMessage(diagnostic, " ")}`,
     );
 }
 
 interface ImportBundleMainOptions {
-  /** Directory to write the bundle to; its imports resolve from there */
+  /** Directory whose `node_modules` receives the bundle; its imports resolve from there */
   dir: string;
   /** Bundled code exporting `main` */
   code: string;
@@ -84,14 +84,17 @@ interface ImportBundleMainOptions {
 /**
  * Writes bundled code to a new `.mjs` file and imports its `main`. Each call
  * writes a new file, so loading different code never returns an earlier
- * module from the ESM cache.
+ * module from the ESM cache. The file goes under `node_modules`, which Vitest
+ * leaves to Node: its transform would keep every one-off bundle in its disk cache.
  * @param options - Where to write the bundle and its code
  * @returns The bundle's `main` export
  */
 export async function importBundleMain(
   options: ImportBundleMainOptions,
 ): Promise<(args: unknown) => Promise<unknown>> {
-  const file = path.join(options.dir, `bundle-${randomUUID()}.mjs`);
+  const moduleDir = path.join(options.dir, "node_modules");
+  fs.mkdirSync(moduleDir, { recursive: true });
+  const file = path.join(moduleDir, `bundle-${randomUUID()}.mjs`);
   fs.writeFileSync(file, options.code);
   const { main } = await import(pathToFileURL(file).href);
   return main;

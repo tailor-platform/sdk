@@ -177,7 +177,7 @@ export const plugins = definePlugins(kyselyTypePlugin({ contentMapper: true }));
       })) as { diagnostics: { messageText: string }[] };
 
       expect(result.diagnostics.map((d) => d.messageText)).toEqual([
-        "bad.ts:1: Invalid syntax: Expression expected",
+        "bad.ts:1: Invalid syntax: Unexpected token",
       ]);
     },
     TIMEOUT_MS,

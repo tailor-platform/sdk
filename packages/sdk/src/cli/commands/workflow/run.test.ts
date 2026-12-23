@@ -9,11 +9,11 @@ import { loadConfigFile } from "#/cli/config/config-loader";
 import { CLIError } from "#/cli/errors/errors";
 import { bundleForRun } from "#/cli/function/bundle";
 import { detectFunctionType } from "#/cli/function/detect";
-import { initOperatorClient } from "#/cli/platform/client";
-import { loadMachineUserName } from "#/cli/platform/context";
 import { captureStderr, captureStdout } from "#/cli/test-helpers/capture-output";
+import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest } from "#/cli/test-helpers/platform-login";
 import {
   awaitWorkflowRun,
   reclaimFinishedWorkflowRuns,
@@ -25,17 +25,6 @@ import { bundleWorkflowRunJobs } from "./run-jobs";
 vi.mock("#/cli/config/config-loader", async (importOriginal) => ({
   ...(await importOriginal()),
   loadConfigFile: vi.fn(),
-}));
-
-vi.mock("#/cli/platform/context", () => ({
-  loadAccessToken: vi.fn().mockResolvedValue("mock-token"),
-  loadWorkspaceId: vi.fn().mockResolvedValue("12345678-1234-4abc-8def-123456789012"),
-  loadMachineUserName: vi.fn().mockResolvedValue(undefined),
-}));
-
-vi.mock("#/cli/platform/client", async (importActual) => ({
-  ...(await importActual<object>()),
-  initOperatorClient: vi.fn(),
 }));
 
 vi.mock("#/cli/workflow/workflow-run", async (importActual) => ({
@@ -93,6 +82,7 @@ describe("runCommand options", () => {
 describe("workflow run", () => {
   let scriptPath: string;
   let exit: ReturnType<typeof vi.spyOn>;
+  let deps: FakeCliDeps;
 
   aroundEach(async (runTest) => {
     using tmp = tempDir("workflow-run-test-");
@@ -108,10 +98,10 @@ describe("workflow run", () => {
       },
       plugins: [],
     } as unknown as Awaited<ReturnType<typeof loadConfigFile>>);
-    vi.mocked(loadMachineUserName).mockResolvedValue(undefined);
-    vi.mocked(initOperatorClient).mockResolvedValue(
-      mockOperatorClient({ getAuthMachineUser: { machineUser: { id: "mu-1" } } }),
-    );
+    platformLoginForTest({ workspaceId: WORKSPACE_ID });
+    deps = fakeCliDeps({
+      client: mockOperatorClient({ getAuthMachineUser: { machineUser: { id: "mu-1" } } }),
+    });
     vi.mocked(detectFunctionType).mockResolvedValue({
       type: "workflow-job",
       name: "greet",
@@ -163,7 +153,7 @@ describe("workflow run", () => {
     using _stdout = captureStdout();
     using stderr = captureStderr();
 
-    await invoke(runCommand, [scriptPath, "-m", "admin"]);
+    await invoke(runCommand, [scriptPath, "-m", "admin"], { deps });
 
     expect(stderr.output).toContain("tailor workflow prune --include-unlabeled");
   });
@@ -173,7 +163,9 @@ describe("workflow run", () => {
     using _stderr = captureStderr();
     using _json = jsonMode();
 
-    await invoke(runCommand, [scriptPath, "--arg", '{"from":"2026-01-01"}', "-m", "admin"]);
+    await invoke(runCommand, [scriptPath, "--arg", '{"from":"2026-01-01"}', "-m", "admin"], {
+      deps,
+    });
 
     expect(startWorkflowRun).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -203,7 +195,7 @@ describe("workflow run", () => {
     using _stderr = captureStderr();
     using _json = jsonMode();
 
-    await invoke(runCommand, [scriptPath, "--job", "greet", "-m", "admin"]);
+    await invoke(runCommand, [scriptPath, "--job", "greet", "-m", "admin"], { deps });
 
     expect(detectFunctionType).toHaveBeenCalledWith(
       expect.objectContaining({ jobName: "greet", jobFlag: "--job" }),
@@ -225,7 +217,7 @@ describe("workflow run", () => {
     using _stderr = captureStderr();
     using _json = jsonMode();
 
-    await invoke(runCommand, [scriptPath, "-m", "admin"]);
+    await invoke(runCommand, [scriptPath, "-m", "admin"], { deps });
 
     expect(detectFunctionType).toHaveBeenCalledWith(
       expect.objectContaining({ useWorkflowMainJob: true }),
@@ -237,7 +229,7 @@ describe("workflow run", () => {
     using _stderr = captureStderr();
     using _json = jsonMode();
 
-    await invoke(runCommand, [scriptPath, "-m", "admin"]);
+    await invoke(runCommand, [scriptPath, "-m", "admin"], { deps });
 
     expect(awaitWorkflowRun).toHaveBeenCalledWith(
       expect.objectContaining({ timeoutMs: Number.POSITIVE_INFINITY }),
@@ -249,7 +241,7 @@ describe("workflow run", () => {
     using _stderr = captureStderr();
     using _json = jsonMode();
 
-    await invoke(runCommand, [scriptPath, "--timeout", "30s", "-m", "admin"]);
+    await invoke(runCommand, [scriptPath, "--timeout", "30s", "-m", "admin"], { deps });
 
     expect(awaitWorkflowRun).toHaveBeenCalledWith(expect.objectContaining({ timeoutMs: 30_000 }));
   });
@@ -266,7 +258,7 @@ describe("workflow run", () => {
       using _stderr = captureStderr();
       using _json = jsonMode();
 
-      const result = await invoke(runCommand, [scriptPath, "-m", "admin"]);
+      const result = await invoke(runCommand, [scriptPath, "-m", "admin"], { deps });
 
       expect(result.error).toMatchObject({ code: "WORKFLOW_RUN_WORKFLOW_REQUIRED" });
       expect(bundleWorkflowRunJobs).not.toHaveBeenCalled();
@@ -283,7 +275,7 @@ describe("workflow run", () => {
     using _stderr = captureStderr();
     using _json = jsonMode();
 
-    await invoke(runCommand, [scriptPath, "-m", "admin"]);
+    await invoke(runCommand, [scriptPath, "-m", "admin"], { deps });
 
     expect(JSON.parse(stdout.output)).toMatchObject({ success: false, error: "boom" });
     expect(exit).toHaveBeenCalledWith(1);
@@ -295,7 +287,7 @@ describe("workflow run", () => {
     using _stderr = captureStderr();
     using _json = jsonMode();
 
-    const result = await invoke(runCommand, [scriptPath, "-m", "admin"]);
+    const result = await invoke(runCommand, [scriptPath, "-m", "admin"], { deps });
 
     expect(result.error).toMatchObject({
       code: "WORKFLOW_RUN_WAIT_TIMEOUT",
@@ -317,7 +309,7 @@ describe("workflow run", () => {
     using _stderr = captureStderr();
     using _json = jsonMode();
 
-    const result = await invoke(runCommand, [scriptPath, "-m", "admin"]);
+    const result = await invoke(runCommand, [scriptPath, "-m", "admin"], { deps });
 
     expect(result.error).toMatchObject({
       code: "WORKFLOW_RUN_OUTCOME_UNAVAILABLE",
@@ -338,7 +330,7 @@ describe("workflow run", () => {
     using _stderr = captureStderr();
     using _json = jsonMode();
 
-    const result = await invoke(runCommand, [scriptPath, "-m", "admin"]);
+    const result = await invoke(runCommand, [scriptPath, "-m", "admin"], { deps });
 
     expect(result.error).toMatchObject({
       code: "WORKFLOW_RUN_OUTCOME_UNAVAILABLE",
@@ -360,7 +352,7 @@ describe("workflow run", () => {
       using _stderr = captureStderr();
       using _json = jsonMode();
 
-      const result = await invoke(runCommand, [scriptPath, "--arg", arg, "-m", "admin"]);
+      const result = await invoke(runCommand, [scriptPath, "--arg", arg, "-m", "admin"], { deps });
 
       expect(result.error).toMatchObject({ code: "WORKFLOW_RUN_ARG_NOT_OBJECT" });
       expect(bundleForRun).not.toHaveBeenCalled();
@@ -384,7 +376,7 @@ describe("workflow run", () => {
     using _stderr = captureStderr();
     using _json = jsonMode();
 
-    await invoke(runCommand, [scriptPath, "-m", "admin"]);
+    await invoke(runCommand, [scriptPath, "-m", "admin"], { deps });
 
     expect(detectFunctionType).toHaveBeenCalledWith(expect.objectContaining({ jobFlag: "--job" }));
   });
@@ -397,7 +389,9 @@ describe("workflow run", () => {
     using _stderr = captureStderr();
     using _json = jsonMode();
 
-    const result = await invoke(runCommand, [scriptPath, "--job", "missing", "-m", "admin"]);
+    const result = await invoke(runCommand, [scriptPath, "--job", "missing", "-m", "admin"], {
+      deps,
+    });
 
     expect(result.error).toMatchObject({ code: "WORKFLOW_JOB_NOT_FOUND" });
     expect(startWorkflowRun).not.toHaveBeenCalled();
@@ -422,7 +416,7 @@ describe("workflow run", () => {
     using _stderr = captureStderr();
     using _json = jsonMode();
 
-    const result = await invoke(runCommand, [scriptPath, "-m", "admin"]);
+    const result = await invoke(runCommand, [scriptPath, "-m", "admin"], { deps });
 
     expect(result.error).toMatchObject({ code: "WORKFLOW_RUN_WORKFLOW_REQUIRED" });
     expect(startWorkflowRun).not.toHaveBeenCalled();
@@ -433,7 +427,9 @@ describe("workflow run", () => {
     using _stderr = captureStderr();
     using _json = jsonMode();
 
-    const result = await invoke(runCommand, [scriptPath, "--arg", "not json", "-m", "admin"]);
+    const result = await invoke(runCommand, [scriptPath, "--arg", "not json", "-m", "admin"], {
+      deps,
+    });
 
     expect(result.error).toMatchObject({
       code: "WORKFLOW_RUN_ARG_INVALID",
@@ -447,7 +443,9 @@ describe("workflow run", () => {
     using _stderr = captureStderr();
     using _json = jsonMode();
 
-    const result = await invoke(runCommand, [scriptPath, "--arg-file", dir, "-m", "admin"]);
+    const result = await invoke(runCommand, [scriptPath, "--arg-file", dir, "-m", "admin"], {
+      deps,
+    });
 
     expect(result.error).toMatchObject({
       code: "WORKFLOW_RUN_ARG_FILE_UNREADABLE",

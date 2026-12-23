@@ -460,7 +460,7 @@ export default function(input) {
 
       expect(outcome).toEqual({
         code: "SYNTAX_INVALID",
-        message: "Invalid syntax: Expression expected",
+        message: "Invalid syntax: Unexpected token",
       });
     });
   });

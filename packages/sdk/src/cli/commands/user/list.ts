@@ -1,13 +1,11 @@
 import { z } from "zod";
 import { workspaceArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
-import { resolveProfileName } from "#/cli/args/env-vars";
-import { profileNotFoundError } from "#/cli/errors/errors";
 import { type PlatformClientConfig } from "#/cli/platform/client";
 import {
   listUsersOnPlatform,
-  platformConfigFromProfile,
   readPlatformConfig,
+  requireSelectedProfile,
   resolveUserTokenKey,
 } from "#/cli/platform/context";
 import { logger } from "#/cli/ui/logger";
@@ -30,16 +28,9 @@ export async function listLoggedInUsers(platformConfig?: PlatformClientConfig): 
   return listUsersOnPlatform((await readPlatformConfig()).users, platformConfig);
 }
 
-function activeCurrentUserKey(config: PlatformConfig, activeProfile?: string): string | null {
-  if (!activeProfile) {
-    if (!config.current_user) return null;
-    return resolveUserTokenKey(config, config.current_user);
-  }
-  const profile = config.profiles[activeProfile];
-  if (!profile) {
-    throw profileNotFoundError(activeProfile);
-  }
-  return resolveUserTokenKey(config, profile.user, platformConfigFromProfile(profile));
+function activeCurrentUserKey(config: PlatformConfig, profileOption?: string): string | null {
+  const { user, platformConfig } = requireSelectedProfile(config, profileOption);
+  return user ? resolveUserTokenKey(config, user, platformConfig) : null;
 }
 
 function toUserListInfo(userKey: string, currentUserKey: string | null): UserListInfo {
@@ -66,8 +57,7 @@ export const listCommand = defineAppCommand({
   run: async (args) => {
     const config = await readPlatformConfig();
     const jsonOutput = logger.jsonMode;
-    const activeProfile = resolveProfileName(args.profile);
-    const currentUserKey = activeCurrentUserKey(config, activeProfile);
+    const currentUserKey = activeCurrentUserKey(config, args.profile);
 
     const users = Object.keys(config.users);
     if (users.length === 0) {

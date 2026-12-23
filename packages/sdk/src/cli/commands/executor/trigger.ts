@@ -6,10 +6,13 @@ import { durationArg, parseDuration, workspaceArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { assertWritable } from "#/cli/args/readonly-guard";
 import { CLIError } from "#/cli/errors/errors";
+import { withCallSignal } from "#/cli/platform/call-signal";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { logger, styles } from "#/cli/ui/logger";
-import { getExecutorWaitFailure, printDownstreamExecution, watchExecutorJob } from "./jobs";
+import { getExecutorWaitFailure, printDownstreamExecution, watchExecutorJobWith } from "./jobs";
 import { executorTriggerTypeToString } from "./status";
+import { renderExecutorJobWatch } from "./watch-progress";
 import type { IncomingWebhookTrigger, ScheduleTriggerInput } from "#/types/executor.generated";
 import type { JsonObject } from "@bufbuild/protobuf";
 
@@ -31,7 +34,7 @@ const jsonDataArg = z
     }
   })
   .refine((v): v is JsonObject => typeof v === "object" && v !== null && !Array.isArray(v), {
-    message: "JSON data must be an object, not an array or primitive value",
+    error: "JSON data must be an object, not an array or primitive value",
   });
 
 /**
@@ -56,7 +59,7 @@ const headerArg = z
     };
   })
   .refine((h) => h.key.length > 0, {
-    message: "Header name cannot be empty",
+    error: "Header name cannot be empty",
   });
 
 type HeaderEntry = z.output<typeof headerArg>;
@@ -86,6 +89,11 @@ type TriggerExecutorBaseOptions<E extends ManualTriggerExecutor> = {
   executor: E;
   workspaceId?: string | undefined;
   profile?: string | undefined;
+  /**
+   * Stops the call before it triggers the executor, rejecting with the signal's reason; once that
+   * request is sent, the call finishes.
+   */
+  signal?: AbortSignal | undefined;
 };
 
 interface TriggerExecutorByNameOptions {
@@ -94,6 +102,7 @@ interface TriggerExecutorByNameOptions {
   headers?: TriggerHeaders | undefined;
   workspaceId?: string | undefined;
   profile?: string | undefined;
+  signal?: AbortSignal | undefined;
 }
 
 export type TriggerExecutorTypedOptions<E extends ManualTriggerExecutor = ManualTriggerExecutor> =
@@ -115,39 +124,43 @@ export interface TriggerExecutorResult {
 }
 
 async function triggerExecutorByName(
+  deps: CliDeps,
   options: TriggerExecutorByNameOptions,
 ): Promise<TriggerExecutorResult> {
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
-    profile: options.profile,
-    workspaceId: options.workspaceId,
-  });
-
-  try {
-    const response = await client.triggerExecutor({
-      workspaceId,
-      executorName: options.executorName,
-      ...(options.payload !== undefined && { payload: options.payload }),
-      ...(options.headers !== undefined && { headers: options.headers }),
+  return await withCallSignal(options.signal, async (call) => {
+    const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
+      profile: options.profile,
+      workspaceId: options.workspaceId,
+      call,
     });
 
-    return { jobId: response.jobId };
-  } catch (error) {
-    if (error instanceof ConnectError && error.code === Code.NotFound) {
-      throw CLIError({
-        code: "EXECUTOR_NOT_FOUND",
-        message: `Executor '${options.executorName}' not found.`,
-        cause: error,
+    try {
+      const response = await client.triggerExecutor({
+        workspaceId,
+        executorName: options.executorName,
+        ...(options.payload !== undefined && { payload: options.payload }),
+        ...(options.headers !== undefined && { headers: options.headers }),
       });
+
+      return { jobId: response.jobId };
+    } catch (error) {
+      if (error instanceof ConnectError && error.code === Code.NotFound) {
+        throw CLIError({
+          code: "EXECUTOR_NOT_FOUND",
+          message: `Executor '${options.executorName}' not found.`,
+          cause: error,
+        });
+      }
+      if (error instanceof ConnectError && error.code === Code.InvalidArgument) {
+        throw CLIError({
+          code: "EXECUTOR_ARGUMENT_INVALID",
+          message: `Invalid argument: ${error.message}`,
+          cause: error,
+        });
+      }
+      throw error;
     }
-    if (error instanceof ConnectError && error.code === Code.InvalidArgument) {
-      throw CLIError({
-        code: "EXECUTOR_ARGUMENT_INVALID",
-        message: `Invalid argument: ${error.message}`,
-        cause: error,
-      });
-    }
-    throw error;
-  }
+  });
 }
 
 /**
@@ -156,6 +169,19 @@ async function triggerExecutorByName(
  * @returns Result containing the job ID if available
  */
 export async function triggerExecutor<E extends ManualTriggerExecutor>(
+  options: TriggerExecutorTypedOptions<E>,
+): Promise<TriggerExecutorResult> {
+  return await triggerExecutorWith(defaultCliDeps, options);
+}
+
+/**
+ * {@link triggerExecutor} with the given Platform access.
+ * @param deps - Platform access
+ * @param options - Options for triggering executor
+ * @returns Result containing the job ID if available
+ */
+export async function triggerExecutorWith<E extends ManualTriggerExecutor>(
+  deps: CliDeps,
   options: TriggerExecutorTypedOptions<E>,
 ): Promise<TriggerExecutorResult> {
   const webhookOnlyOptions = [
@@ -171,12 +197,13 @@ export async function triggerExecutor<E extends ManualTriggerExecutor>(
     });
   }
 
-  return await triggerExecutorByName({
+  return await triggerExecutorByName(deps, {
     executorName: options.executor.name,
     payload: options.payload,
     headers: options.headers,
     workspaceId: options.workspaceId,
     profile: options.profile,
+    signal: options.signal,
   });
 }
 
@@ -194,7 +221,7 @@ The executor receives the \`--data\` JSON as \`body\` and the \`--header\` value
 
 When using \`--wait\`, the CLI tracks not only the executor job but also any downstream executions:
 
-- **Workflow targets**: Waits for the workflow execution to complete (SUCCESS, FAILED, or PENDING_RESUME). Shows real-time status changes and currently running job names during execution (same output as \`workflow start --wait\`).
+- **Workflow targets**: Waits until the workflow execution succeeds, fails, is canceled, or one of its jobs reaches a wait point (WAITING). A job can reach one while the workflow status is another one, such as RUNNING while other parallel jobs still run. Shows real-time status changes and currently running job names during execution (same output as \`workflow start --wait\`).
 - **Function targets**: Waits for the function execution to complete
 - **Webhook/GraphQL targets**: Only waits for the executor job itself
 
@@ -249,8 +276,9 @@ The \`--logs\` option displays logs from the downstream execution when available
   run: async (args) => {
     const jsonOutput = logger.jsonMode;
     await assertWritable({ profile: args.profile });
+    const deps = cliDeps(args);
     // Validate trigger type before processing
-    const { client, workspaceId } = await loadOperatorWorkspaceContext({
+    const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
       profile: args.profile,
       workspaceId: args["workspace-id"],
     });
@@ -288,7 +316,7 @@ The \`--logs\` option displays logs from the downstream execution when available
       });
     }
 
-    const result = await triggerExecutorByName({
+    const result = await triggerExecutorByName(deps, {
       executorName: args.executorName,
       payload: args.data,
       headers: args.header ? groupHeaders(args.header) : undefined,
@@ -309,16 +337,19 @@ The \`--logs\` option displays logs from the downstream execution when available
     );
 
     if (args.wait) {
-      const watchResult = await watchExecutorJob({
-        executor: { name: args.executorName },
-        jobId: result.jobId,
-        workspaceId: args["workspace-id"],
-        profile: args.profile,
-        interval: parseDuration(args.interval),
-        timeout: parseDuration(args.timeout),
-        logs: args.logs,
-        showProgress: !jsonOutput,
-      });
+      const jobId = result.jobId;
+      const watchResult = await renderExecutorJobWatch((onProgress) =>
+        watchExecutorJobWith(deps, {
+          executor: { name: args.executorName },
+          jobId,
+          workspaceId: args["workspace-id"],
+          profile: args.profile,
+          interval: parseDuration(args.interval),
+          timeout: parseDuration(args.timeout),
+          logs: args.logs,
+          onProgress,
+        }),
+      );
 
       // Print result
       if (!jsonOutput) {

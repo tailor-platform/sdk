@@ -2,7 +2,7 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
     "github>tailor-inc/renovate-config",
-    "github>aquaproj/aqua-renovate-config#2.15.0",
+    "github>aquaproj/aqua-renovate-config#2.16.0",
     ":pinAllExceptPeerDependencies",
     ":disableDependencyDashboard"
   ],
@@ -75,19 +75,13 @@
     {
       "description": "Group ESLint ecosystem (core + plugins need compatible versions)",
       "matchManagers": ["npm"],
-      "matchPackageNames": ["eslint", "eslint-*", "@eslint/*", "typescript-eslint"],
+      "matchPackageNames": ["eslint", "eslint-*"],
       "groupName": "eslint"
     },
     {
-      "description": "Group oxc-project packages (parser + types must stay in sync, overrides eslint group for eslint-plugin-oxlint)",
+      "description": "Group oxc-project packages (parser + types must stay in sync)",
       "matchManagers": ["npm"],
-      "matchPackageNames": [
-        "@oxc-project/*",
-        "oxc-parser",
-        "oxlint",
-        "oxfmt",
-        "eslint-plugin-oxlint"
-      ],
+      "matchPackageNames": ["@oxc-project/*", "oxc-parser", "oxlint", "oxfmt"],
       "groupName": "oxc"
     },
     {

@@ -23,5 +23,5 @@ export async function prepareFixtures(outputDir: string): Promise<BundledScripts
 
   // Build resolver/executor/workflow bundles (in-memory)
   const result = await deploy({ configPath, buildOnly: true });
-  return result!.bundledScripts;
+  return result.bundledScripts;
 }

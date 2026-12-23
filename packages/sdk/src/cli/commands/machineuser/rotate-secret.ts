@@ -7,7 +7,10 @@ import { assertWritable } from "#/cli/args/readonly-guard";
 import { loadConfigForBareName } from "#/cli/config/bare-name-config";
 import { machineUserAuths } from "#/cli/config/config-file";
 import { CLIError } from "#/cli/errors/errors";
+import { type CLIWarning, withCollectedWarnings } from "#/cli/errors/warnings";
+import { withCallSignal } from "#/cli/platform/call-signal";
 import { type OperatorClient } from "#/cli/platform/client";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { parseMachineUserRef, resolveMachineUser } from "#/cli/platform/machine-user";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { isRotationRefused } from "#/cli/platform/rotation";
@@ -20,6 +23,8 @@ export interface RotatedMachineUserSecret {
   name: string;
   clientId: string;
   clientSecret: string;
+  /** What the rotation warned about, in the order it warned; left out when there is nothing */
+  warnings?: CLIWarning[];
 }
 
 interface MachineUserTarget {
@@ -48,6 +53,11 @@ export interface RotateMachineUserSecretOptions {
   workspaceId?: string | undefined;
   profile?: string | undefined;
   configPath?: string | undefined;
+  /**
+   * Stops the call before it rotates the secret, rejecting with the signal's reason; once the
+   * rotation is sent, the call finishes.
+   */
+  signal?: AbortSignal | undefined;
 }
 
 interface RotateMachineUserSecretParams {
@@ -107,12 +117,45 @@ async function rotateResolvedMachineUserSecret(
 export async function rotateMachineUserSecret(
   options: RotateMachineUserSecretOptions,
 ): Promise<RotatedMachineUserSecret> {
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
-    profile: options.profile,
-    workspaceId: options.workspaceId,
-  });
-  const target = await resolveTarget(options.name, options.configPath);
-  return await rotateResolvedMachineUserSecret({ client, workspaceId, target });
+  return await rotateMachineUserSecretWith(defaultCliDeps, options);
+}
+
+/**
+ * {@link rotateMachineUserSecret} with the given Platform access.
+ * @param deps - Platform access
+ * @param options - Machine user and workspace to rotate in
+ * @returns The machine user with its new client secret
+ */
+export async function rotateMachineUserSecretWith(
+  deps: CliDeps,
+  options: RotateMachineUserSecretOptions,
+): Promise<RotatedMachineUserSecret> {
+  return await runRotation(deps, options);
+}
+
+/** What only the `tailor machineuser rotate-secret` command adds to a rotation: its confirmation. */
+interface RotationAdapter {
+  /** Called once the machine user is resolved, before its secret is rotated. */
+  confirm?: (() => Promise<void>) | undefined;
+}
+
+async function runRotation(
+  deps: CliDeps,
+  options: RotateMachineUserSecretOptions,
+  adapter: RotationAdapter = {},
+): Promise<RotatedMachineUserSecret> {
+  return withCollectedWarnings(() =>
+    withCallSignal(options.signal, async (call) => {
+      const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
+        profile: options.profile,
+        workspaceId: options.workspaceId,
+        call,
+      });
+      const target = await resolveTarget(options.name, options.configPath);
+      await adapter.confirm?.();
+      return await rotateResolvedMachineUserSecret({ client, workspaceId, target });
+    }),
+  );
 }
 
 export const rotateSecretCommand = defineAppCommand({
@@ -131,32 +174,37 @@ export const rotateSecretCommand = defineAppCommand({
   }),
   run: async (args) => {
     await assertWritable({ profile: args.profile });
-    const { client, workspaceId } = await loadOperatorWorkspaceContext({
-      profile: args.profile,
-      workspaceId: args["workspace-id"],
-    });
-    const target = await resolveTarget(args.name, args.config);
-
-    if (!args.yes) {
-      const confirmation = await prompt.text({
-        message: `Enter the machine user name to confirm the secret rotation ("${args.name}"):`,
-        suggestion: SKIP_CONFIRMATION_SUGGESTION,
-      });
-      if (confirmation !== args.name) {
-        throw CLIError({
-          code: "MACHINE_USER_SECRET_ROTATION_CANCELLED",
-          message: "Secret rotation cancelled: the entered name did not match.",
-          suggestion:
-            "Run the command again and enter the name exactly as shown, or pass --yes to skip the confirmation.",
-        });
-      }
-    }
-
-    const rotated = await rotateResolvedMachineUserSecret({ client, workspaceId, target });
+    const rotated = await runRotation(
+      cliDeps(args),
+      {
+        name: args.name,
+        workspaceId: args["workspace-id"],
+        profile: args.profile,
+        configPath: args.config,
+      },
+      {
+        confirm: args.yes
+          ? undefined
+          : async () => {
+              const confirmation = await prompt.text({
+                message: `Enter the machine user name to confirm the secret rotation ("${args.name}"):`,
+                suggestion: SKIP_CONFIRMATION_SUGGESTION,
+              });
+              if (confirmation !== args.name) {
+                throw CLIError({
+                  code: "MACHINE_USER_SECRET_ROTATION_CANCELLED",
+                  message: "Secret rotation cancelled: the entered name did not match.",
+                  suggestion:
+                    "Run the command again and enter the name exactly as shown, or pass --yes to skip the confirmation.",
+                });
+              }
+            },
+      },
+    );
 
     logger.success(
       `Client secret of machine user "${rotated.authNamespace}/${rotated.name}" rotated.`,
     );
-    logger.out(rotated);
+    logger.out(rotated, { display: { warnings: null } });
   },
 });

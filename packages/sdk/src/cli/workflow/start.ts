@@ -5,14 +5,21 @@ import { type MachineUserInputSource } from "#/cli/args/args";
 import { machineUserAuths } from "#/cli/config/config-file";
 import { loadConfigFile } from "#/cli/config/config-loader";
 import { CLIError } from "#/cli/errors/errors";
+import { withCallSignal } from "#/cli/platform/call-signal";
 import { type initOperatorClient } from "#/cli/platform/client";
 import { loadMachineUserName } from "#/cli/platform/context";
+import { type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { resolveMachineUser } from "#/cli/platform/machine-user";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { resolveWorkflow } from "./get";
 import { type WorkflowWaitUntil } from "./status";
-import { waitForWorkflowExecution, type WorkflowWaitResult } from "./waiter";
+import { renderWorkflowWaitOnRequest } from "./wait-output";
+import {
+  waitForWorkflowExecution,
+  type WorkflowWaitProgressEvent,
+  type WorkflowWaitResult,
+} from "./waiter";
 // Import from the public entry (not `#/configure/services/auth/types`) so the `./cli` d.ts references
 // `@tailor-platform/sdk` externally instead of inlining the registry — a single
 // generated `declare module "@tailor-platform/sdk"` then narrows both entries.
@@ -67,6 +74,11 @@ type StartWorkflowTypedBaseOptions<W extends WorkflowLike> = {
   profile?: string | undefined;
   configPath?: string | undefined;
   interval?: number | undefined;
+  /**
+   * Stops the call before it starts the workflow, rejecting with the signal's reason; once the
+   * start is sent, the call finishes. The returned `wait()` takes its own.
+   */
+  signal?: AbortSignal | undefined;
 };
 
 export type StartWorkflowTypedOptions<W extends WorkflowLike = WorkflowLike> =
@@ -75,9 +87,16 @@ export type StartWorkflowTypedOptions<W extends WorkflowLike = WorkflowLike> =
 export { waitForWorkflowExecution as waitForExecution };
 
 export interface WaitOptions {
+  /**
+   * @deprecated since 2.58.0 — pass `onProgress` and print the events instead; until v3 removes it, `true` still prints the progress to stderr. codemod: v3/cli-wait-show-progress
+   */
   showProgress?: boolean | undefined;
   timeout?: number | undefined;
   until?: WorkflowWaitUntil | undefined;
+  /** Stops waiting when it aborts; the call then rejects with its reason. The execution keeps running. */
+  signal?: AbortSignal | undefined;
+  /** Called with each change the wait observes; see {@link WorkflowWaitProgressEvent}. An error it throws, or a rejection of a promise it returns, is logged as a warning, once per call, and does not end the wait; the promise is not awaited. */
+  onProgress?: ((event: WorkflowWaitProgressEvent) => void) | undefined;
 }
 
 export interface StartWorkflowResultWithWait {
@@ -121,16 +140,19 @@ async function startWorkflowCore(
     return {
       executionId,
       wait: (waitOptions?: WaitOptions) =>
-        waitForWorkflowExecution({
-          client,
-          workspaceId,
-          executionId,
-          interval: options.interval ?? 3000,
-          timeout: waitOptions?.timeout,
-          until: waitOptions?.until,
-          showProgress: waitOptions?.showProgress,
-          trackJobs: true,
-        }),
+        renderWorkflowWaitOnRequest(waitOptions ?? {}, (onProgress) =>
+          waitForWorkflowExecution({
+            client,
+            workspaceId,
+            executionId,
+            interval: options.interval ?? 3000,
+            timeout: waitOptions?.timeout,
+            until: waitOptions?.until,
+            trackJobs: true,
+            signal: waitOptions?.signal,
+            onProgress,
+          }),
+        ),
     };
   } catch (error) {
     if (error instanceof ConnectError && error.code === Code.NotFound) {
@@ -182,10 +204,12 @@ async function resolveStartInvoker(
  * Start a workflow looked up by name, resolving the machine user from the
  * flag, environment, or profile default. Backs the `workflow start` command;
  * programmatic callers use {@link startWorkflow} with a workflow definition.
+ * @param deps - Platform access
  * @param options - Start options keyed by workflow name
  * @returns Start result with wait helper
  */
 export async function startWorkflowByName(
+  deps: CliDeps,
   options: StartWorkflowByNameOptions,
 ): Promise<StartWorkflowResultWithWait> {
   const machineUser = await loadMachineUserName({
@@ -202,7 +226,7 @@ export async function startWorkflowByName(
     });
   }
 
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options.profile,
     workspaceId: options.workspaceId,
   });
@@ -230,21 +254,37 @@ export async function startWorkflowByName(
 export async function startWorkflow<W extends WorkflowLike>(
   options: StartWorkflowTypedOptions<W>,
 ): Promise<StartWorkflowResultWithWait> {
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
-    profile: options.profile,
-    workspaceId: options.workspaceId,
-  });
-  return await startWorkflowCore({
-    client,
-    workspaceId,
-    workflowName: options.workflow.name,
-    invoker: await resolveStartInvoker({
+  return await startWorkflowWith(defaultCliDeps, options);
+}
+
+/**
+ * {@link startWorkflow} with the given Platform access.
+ * @param deps - Platform access
+ * @param options - Start options
+ * @returns Start result with wait helper
+ */
+export async function startWorkflowWith<W extends WorkflowLike>(
+  deps: CliDeps,
+  options: StartWorkflowTypedOptions<W>,
+): Promise<StartWorkflowResultWithWait> {
+  return await withCallSignal(options.signal, async (call) => {
+    const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
+      profile: options.profile,
+      workspaceId: options.workspaceId,
+      call,
+    });
+    return await startWorkflowCore({
       client,
       workspaceId,
-      configPath: options.configPath,
-      invoker: options.invoker,
-    }),
-    arg: options.arg,
-    interval: options.interval,
+      workflowName: options.workflow.name,
+      invoker: await resolveStartInvoker({
+        client,
+        workspaceId,
+        configPath: options.configPath,
+        invoker: options.invoker,
+      }),
+      arg: options.arg,
+      interval: options.interval,
+    });
   });
 }

@@ -1,14 +1,16 @@
-import * as fs from "fs";
 import { arg } from "@politty/zod";
 import * as path from "pathe";
 import { z } from "zod";
 import { workspaceArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { assertWritable } from "#/cli/args/readonly-guard";
-import { CLIError } from "#/cli/errors/errors";
-import { initOperatorClient } from "#/cli/platform/client";
 import { loadAccessToken, loadWorkspaceId } from "#/cli/platform/context";
-import { deployStaticWebsite, staticWebsiteDeployTimeoutError } from "#/cli/staticwebsite/deploy";
+import { cliDeps } from "#/cli/platform/deps";
+import {
+  deployStaticWebsite,
+  renderUploadProgress,
+  staticWebsiteDeployTimeoutError,
+} from "#/cli/staticwebsite/deploy";
 import { logger } from "#/cli/ui/logger";
 import { withTimeout } from "#/cli/ui/progress";
 
@@ -46,10 +48,11 @@ export const deployCommand = defineAppCommand({
   run: async (args) => {
     await assertWritable({ profile: args.profile });
     logger.info(`Deploying static website "${args.name}" from directory: ${args.dir}`);
+    const deps = cliDeps(args);
     const accessToken = await loadAccessToken({
       profile: args.profile,
     });
-    const client = await initOperatorClient(accessToken);
+    const client = await deps.initOperatorClient(accessToken);
 
     const name = args.name;
     const dir = path.resolve(process.cwd(), args.dir);
@@ -58,22 +61,17 @@ export const deployCommand = defineAppCommand({
       profile: args.profile,
     });
 
-    if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) {
-      throw CLIError({
-        code: "DIRECTORY_NOT_FOUND",
-        message: `Directory not found or not a directory: ${dir}`,
-      });
-    }
-
-    const { url, skippedFiles } = await withTimeout(
-      deployStaticWebsite(client, workspaceId, name, dir, !logger.jsonMode),
+    const { url, skippedFiles, warnings } = await withTimeout(
+      deployStaticWebsite(client, workspaceId, name, dir, {
+        onProgress: logger.jsonMode ? undefined : renderUploadProgress(),
+      }),
       // 10 minutes
       10 * 60_000,
       staticWebsiteDeployTimeoutError,
     );
 
     if (logger.jsonMode) {
-      logger.out({ name, workspaceId, url, skippedFiles });
+      logger.out({ name, workspaceId, url, skippedFiles, warnings });
     } else {
       logger.success(`Static website "${name}" deployed successfully. URL: ${url}`);
       logSkippedFiles(skippedFiles);

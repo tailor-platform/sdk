@@ -21,6 +21,7 @@ When editing files matching these globs, read and follow the linked rule documen
 - `packages/sdk/src/**/*.ts`: [JSDoc Parameter Rules (SDK)](.agents/rules/jsdoc.md)
 - `packages/sdk/src/**/*.qnt`, `packages/sdk/src/**/*-model.test.ts`, `packages/sdk/src/**/test-helpers/*-model.ts`: [Model-Based Tests (Quint)](.agents/rules/model-based-tests.md)
 - `**/*.test.ts`, `**/*.test-d.ts`, `**/*.test.js`, `packages/**/test-helpers/**/*.ts`, `packages/**/test-helpers.ts`, `packages/*/vitest.*.ts`, `packages/sdk/e2e/**/*.ts`, `**/.oxlintrc.json`, `oxlint*.json`: [Oxlint Exceptions and Options](.agents/rules/oxlint.md)
+- `packages/sdk/src/cli/lib.ts`: [Programmatic API](.agents/rules/programmatic-api.md)
 - `packages/sdk/src/types/**/*.ts`, `packages/sdk/src/parser/**/types.ts`, `packages/sdk/src/configure/**/types.ts`, `packages/sdk/src/configure/**/*.types.ts`, `packages/sdk/src/plugin/types.ts`, `packages/sdk/src/runtime/types.ts`, `packages/sdk/src/parser/**/schema.ts`, `packages/sdk/zinfer.config.ts`: [Schema Types](.agents/rules/schema-types.md)
 - `packages/sdk/src/configure/**/*.ts`, `packages/sdk/src/parser/**/*.ts`, `packages/sdk/src/cli/**/*.ts`, `packages/sdk/src/plugin/**/*.ts`, `packages/sdk/src/types/**/*.ts`: [SDK Internals](.agents/rules/sdk-internals.md)
 - `packages/sdk/docs/configuration.md`, `packages/sdk/docs/services/tailordb/sql.md`, `packages/sdk/docs/testing.md`, `packages/sdk/e2e/sql-parity.test.ts`, `packages/sdk/e2e/fixtures/sql-parity/**`: [SQL Parity Suite](.agents/rules/sql-parity.md)
@@ -45,4 +46,5 @@ When editing files matching these globs, read and follow the linked rule documen
 - [Testing](docs/testing.md) - Test strategy and conventions
 - [Changeset Conventions](docs/changeset.md) - Whether a PR needs a changeset or the `skip-changeset` label, and the bump level
 - [Deprecating a Public API](docs/deprecation.md) - Removing, renaming, or deprecating a public API
+- [Programmatic API](docs/programmatic-api.md) - What a programmatic API function exported from `@tailor-platform/sdk/cli` may do
 - [Telemetry / Performance Profiling](docs/telemetry.md) - OTLP tracing for CLI performance analysis

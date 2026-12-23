@@ -6,7 +6,7 @@ import {
   type LoadedWorkspaceConfig,
 } from "#/cli/config/config-loader";
 import { CLIError } from "#/cli/errors/errors";
-import { generateUserTypes } from "#/cli/generate/type-generator";
+import { generateUserTypes, type GenerateUserTypesResult } from "#/cli/generate/type-generator";
 import {
   defineApplication,
   defineWorkspaceServices,
@@ -62,6 +62,8 @@ export interface LoadedTailorDBNamespaces {
   plugins: Plugin[];
   /** Loaded TailorDB namespace data, in config order. */
   namespaces: TailorDBNamespaceData[];
+  /** What generating the user type definitions before loading did. */
+  typeDefinitions?: GenerateUserTypesResult;
 }
 
 /**
@@ -84,9 +86,12 @@ async function loadApplicationNamespaces(
 ): Promise<LoadedApplicationNamespaces> {
   const { config, plugins } = await loadConfig(options.configPath);
 
-  await generateUserTypes({ config, configPath: config.path });
+  const typeDefinitions = await generateUserTypes({ config, configPath: config.path });
 
-  return loadConfigNamespaces(config, plugins, options.namespaces);
+  return {
+    ...(await loadConfigNamespaces(config, plugins, options.namespaces)),
+    typeDefinitions,
+  };
 }
 
 /**
@@ -186,8 +191,8 @@ async function loadNamespaceData(
 export async function loadTailorDBNamespaces(
   options: LoadTailorDBNamespacesOptions = {},
 ): Promise<LoadedTailorDBNamespaces> {
-  const { config, plugins, namespaces } = await loadApplicationNamespaces(options);
-  return { config, plugins, namespaces };
+  const { config, plugins, namespaces, typeDefinitions } = await loadApplicationNamespaces(options);
+  return { config, plugins, namespaces, typeDefinitions };
 }
 
 /**
@@ -200,6 +205,8 @@ export interface LoadedConfigFileNamespaces {
   services: ConfigServices;
   /** Every TailorDB namespace the config owns, loaded, in config order. */
   namespaces: TailorDBNamespaceData[];
+  /** What generating the user type definitions of a `defineConfig()` config before loading did. */
+  typeDefinitions?: GenerateUserTypesResult;
 }
 
 /**
@@ -214,9 +221,9 @@ export async function loadConfigFileNamespaces(
   const loaded = await loadConfigFile(options.configPath);
   if (loaded.kind === "config") {
     const { config, plugins } = loaded;
-    await generateUserTypes({ config, configPath: config.path });
+    const typeDefinitions = await generateUserTypes({ config, configPath: config.path });
     const { application, namespaces } = await loadConfigNamespaces(config, plugins);
-    return { loaded, services: application, namespaces };
+    return { loaded, services: application, namespaces, typeDefinitions };
   }
   const services = defineWorkspaceServices({
     workspace: loaded.workspace,

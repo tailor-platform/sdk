@@ -131,6 +131,16 @@ function objectLiteralType(annotation) {
   return rest.length === 1 && rest[0].type === "TSTypeLiteral" ? rest[0] : undefined;
 }
 
+const functionTypes = new Set([
+  "ArrowFunctionExpression",
+  "FunctionExpression",
+  "FunctionDeclaration",
+]);
+
+function propertyName(member) {
+  return member.computed ? member.property.value : member.property.name;
+}
+
 function memberKeyName(member) {
   if (member.computed) return undefined;
   if (member.key?.type === "Identifier") return member.key.name;
@@ -154,6 +164,30 @@ function importedPath(context, spec) {
   else if (spec.startsWith(".")) resolved = path.resolve(path.dirname(context.filename), spec);
   else return undefined;
   return resolved.replaceAll("\\", "/").replace(/\.[cm]?[jt]s$/, "");
+}
+
+function importsModule(context, spec, module) {
+  const imported = importedPath(context, spec);
+  return imported !== undefined && (imported === module || imported.endsWith(`/${module}`));
+}
+
+function isViCall(node, names) {
+  const callee = node?.type === "CallExpression" ? node.callee : undefined;
+  return (
+    callee?.type === "MemberExpression" &&
+    !callee.computed &&
+    callee.object.type === "Identifier" &&
+    callee.object.name === "vi" &&
+    names.includes(callee.property.name)
+  );
+}
+
+// The string a `vi.mock` target names, given as a literal or as `import("...")`.
+function specifier(node) {
+  const literal = node?.type === "ImportExpression" ? node.source : node;
+  return literal?.type === "Literal" && typeof literal.value === "string"
+    ? literal.value
+    : undefined;
 }
 
 export default {
@@ -502,11 +536,6 @@ export default {
           ["mockOperatorClient", 0],
           ["withOperatorClientMocks", 1],
         ]);
-        const functionTypes = new Set([
-          "FunctionDeclaration",
-          "FunctionExpression",
-          "ArrowFunctionExpression",
-        ]);
         function calledMember(callee) {
           return callee?.type === "MemberExpression" && !callee.computed
             ? callee.property.name
@@ -520,17 +549,25 @@ export default {
           ) {
             mocked = mocked.callee.object;
           }
-          const viMocked =
-            mocked?.type === "CallExpression" &&
-            mocked.callee.type === "MemberExpression" &&
-            mocked.callee.object.name === "vi" &&
-            mocked.callee.property.name === "mocked";
+          const viMocked = isViCall(mocked, ["mocked"]);
           return { target: viMocked ? mocked.arguments[0] : mocked, viMocked };
         }
         function isMockedClientFactory(callee) {
           if (callee?.type !== "MemberExpression") return false;
           const { target, viMocked } = mockedTarget(callee.object);
-          return viMocked && clientFactories.has(exportedName(target));
+          const injected =
+            target?.type === "MemberExpression" && /^mock[A-Z]/.test(calledMember(callee));
+          return (viMocked || injected) && clientFactories.has(exportedName(target));
+        }
+        function isFakeDepsClient(property) {
+          const call = property.parent?.parent;
+          return (
+            !property.computed &&
+            property.key.name === "client" &&
+            call?.type === "CallExpression" &&
+            call.arguments[0] === property.parent &&
+            exportedName(call.callee) === "fakeCliDeps"
+          );
         }
         function isClientMethod(node) {
           const { target } = mockedTarget(node);
@@ -613,6 +650,9 @@ export default {
           },
           Property(node) {
             if (isMethodMocks(node.parent)) checkResponse(node.value);
+            else if (isFakeDepsClient(node) && isUncheckedCast(node.value)) {
+              context.report({ node: node.value, messageId: "cast" });
+            }
           },
           ArrowFunctionExpression: checkImplementation,
           FunctionExpression: checkImplementation,
@@ -641,11 +681,6 @@ export default {
         const loggerModule = "src/cli/ui/logger";
         const pluginLoggerModule = "@tailor-platform/sdk/cli";
         const helper = "mockCliLogger";
-        const functionTypes = new Set([
-          "ArrowFunctionExpression",
-          "FunctionExpression",
-          "FunctionDeclaration",
-        ]);
         function unwrap(node) {
           let current = node;
           while (
@@ -659,16 +694,6 @@ export default {
             current = current.type === "AwaitExpression" ? current.argument : current.expression;
           }
           return current;
-        }
-        function isViCall(node, names) {
-          const callee = node?.type === "CallExpression" ? node.callee : undefined;
-          return (
-            callee?.type === "MemberExpression" &&
-            !callee.computed &&
-            callee.object.type === "Identifier" &&
-            callee.object.name === "vi" &&
-            names.includes(callee.property.name)
-          );
         }
         function isHelperCall(node) {
           return (
@@ -720,26 +745,13 @@ export default {
           const init = unwrap(declarator.init);
           return isViCall(init, ["hoisted"]) && containsHelperCall(init.arguments[0]);
         }
-        function specifier(node) {
-          const literal = node?.type === "ImportExpression" ? node.source : node;
-          return literal?.type === "Literal" && typeof literal.value === "string"
-            ? literal.value
-            : undefined;
-        }
-        function isLoggerModule(spec) {
-          const imported = importedPath(context, spec);
-          return (
-            imported !== undefined &&
-            (imported === loggerModule || imported.endsWith(`/${loggerModule}`))
-          );
-        }
         return {
           CallExpression(node) {
             if (!isViCall(node, ["mock", "doMock"])) return;
             const [target, factory] = node.arguments;
             const spec = specifier(target);
             if (spec === undefined) return;
-            const sdkLogger = isLoggerModule(spec);
+            const sdkLogger = importsModule(context, spec, loggerModule);
             if (!sdkLogger && spec !== pluginLoggerModule) return;
             if (
               factory?.type !== "ArrowFunctionExpression" &&
@@ -754,6 +766,39 @@ export default {
               if (!isHelperLogger(property.value)) {
                 context.report({ node: property, messageId: "handBuilt" });
               }
+            }
+          },
+        };
+      },
+    },
+
+    "no-platform-module-mock": {
+      meta: {
+        type: "problem",
+        docs: {
+          description:
+            "Reject module mocks of the CLI's Platform access modules in tests, which pass a fake client through CLI deps and seed the login instead.",
+        },
+        messages: {
+          mock: "Pass a fake client with fakeCliDeps and seed the login with platformLoginForTest instead of mocking a Platform access module, as docs/testing.md describes.",
+        },
+        schema: [],
+      },
+      create(context) {
+        const platformModules = [
+          "src/cli/platform/client",
+          "src/cli/platform/context",
+          "src/cli/platform/operator-context",
+          "src/cli/platform/deps",
+          "src/cli/args/readonly-guard",
+        ];
+        return {
+          CallExpression(node) {
+            if (!isViCall(node, ["mock", "doMock"])) return;
+            const spec = specifier(node.arguments[0]);
+            if (spec === undefined) return;
+            if (platformModules.some((module) => importsModule(context, spec, module))) {
+              context.report({ node: node.arguments[0], messageId: "mock" });
             }
           },
         };
@@ -813,7 +858,7 @@ export default {
         },
         messages: {
           mkdtemp:
-            "Create the directory with tempDir() or tempDirForTest() from @tailor-platform/shared/test-helpers/temp-dir, which give its real path and remove it; pass { parent } for a directory inside the package, and use makeTempDir() only for a directory that outlives the test or sits inside one these helpers remove.",
+            "Create the directory with tempDir() or tempDirForTest() from @tailor-platform/shared/test-helpers/temp-dir, which give its real path and remove it; pass { parent } for a directory inside the package, and use makeTempDir() only for a directory that outlives the test or sits inside one of the directories these helpers remove.",
         },
         schema: [],
       },
@@ -928,6 +973,62 @@ export default {
       },
     },
 
+    "no-await-in-abort-guarded-call": {
+      meta: {
+        type: "problem",
+        docs: {
+          description:
+            "Ban an await nested in a call, `new`, or tagged template of the statement right after `<signal>.throwIfAborted()` in CLI modules, so the call it guards starts as soon as the check passes. Left to review: a call in a later statement than the one right after the check, a check that is not itself a statement of its block (`if (x) signal.throwIfAborted()`), a check written as `if (signal.aborted)`, and an await inside a callback.",
+        },
+        messages: {
+          nested:
+            "Await this before the abort check: it runs after the check passed, so the call goes ahead even when the signal aborts while it waits. When the awaited call is the request itself, assign its result to a variable first.",
+        },
+        schema: [],
+      },
+      create(context) {
+        const callTypes = new Set(["CallExpression", "NewExpression", "TaggedTemplateExpression"]);
+        const reported = new WeakSet();
+        function isAbortCheck(statement) {
+          if (statement.type !== "ExpressionStatement") return false;
+          let call = statement.expression;
+          if (call.type === "ChainExpression") call = call.expression;
+          if (call.type !== "CallExpression" || call.arguments.length > 0) return false;
+          return (
+            call.callee.type === "MemberExpression" &&
+            propertyName(call.callee) === "throwIfAborted"
+          );
+        }
+        function reportNestedAwaits(node, insideCall) {
+          if (Array.isArray(node)) {
+            for (const child of node) reportNestedAwaits(child, insideCall);
+            return;
+          }
+          if (!node || typeof node.type !== "string" || functionTypes.has(node.type)) return;
+          if (node.type === "AwaitExpression" && insideCall && !reported.has(node)) {
+            reported.add(node);
+            context.report({ node, messageId: "nested" });
+          }
+          const childInsideCall = insideCall || callTypes.has(node.type);
+          for (const [key, value] of Object.entries(node)) {
+            if (key !== "parent" && value && typeof value === "object") {
+              reportNestedAwaits(value, childInsideCall);
+            }
+          }
+        }
+        function checkStatements(statements) {
+          statements.forEach((statement, index) => {
+            if (isAbortCheck(statement)) reportNestedAwaits(statements[index + 1], false);
+          });
+        }
+        return {
+          Program: (node) => checkStatements(node.body),
+          BlockStatement: (node) => checkStatements(node.body),
+          SwitchCase: (node) => checkStatements(node.consequent),
+        };
+      },
+    },
+
     "no-computed-abort-timeout": {
       meta: {
         type: "problem",
@@ -946,9 +1047,6 @@ export default {
           let target = node;
           while (target?.type === "TSAsExpression") target = target.expression;
           return target;
-        }
-        function propertyName(member) {
-          return member.computed ? member.property.value : member.property.name;
         }
         function isAbortSignal(node) {
           const target = unwrap(node);
@@ -973,6 +1071,51 @@ export default {
             if (callee.type !== "MemberExpression" || propertyName(callee) !== "timeout") return;
             if (isAbortSignal(callee.object) && !isConstant(node.arguments[0])) {
               context.report({ node, messageId: "computed" });
+            }
+          },
+        };
+      },
+    },
+
+    // Matched by name, so an internal callback is not named `onProgress` or `onEvent`. A listener
+    // passed on under another name, or reached through `.call`/`.apply`, a computed key, or a
+    // wrapper around the callee such as `as`, is left to review.
+    "guard-progress-listener": {
+      meta: {
+        type: "problem",
+        docs: {
+          description:
+            "Require a caller's `onProgress` / `onEvent` listener in CLI modules to be called through a local bound by `const <name> = guardProgressListener(...)`, so what the listener throws or changes cannot reach the operation.",
+        },
+        messages: {
+          unguarded:
+            "Call `{{name}}` through a local bound by `const {{name}} = guardProgressListener(...)` (#/cli/ui/progress-listener) in this function or one enclosing it; rename a callback that is not a caller's listener.",
+        },
+        schema: [],
+      },
+      create(context) {
+        const listenerNames = new Set(["onProgress", "onEvent"]);
+        const definitionOf = (node) => resolveVariable(context, node, node.name)?.defs[0];
+        function isGuarded(callee) {
+          const definition = definitionOf(callee);
+          const init = definition?.node.init;
+          if (definition?.parent?.kind !== "const" || init?.type !== "CallExpression") return false;
+          const guard = definitionOf(init.callee);
+          return (
+            guard?.node.imported?.name === "guardProgressListener" &&
+            importsModule(context, guard.parent.source.value, "src/cli/ui/progress-listener")
+          );
+        }
+        return {
+          CallExpression(node) {
+            let callee = node.callee;
+            while (callee.type === "TSNonNullExpression") callee = callee.expression;
+            const name =
+              callee.type === "MemberExpression" && !callee.computed
+                ? callee.property.name
+                : callee.name;
+            if (listenerNames.has(name) && !isGuarded(callee)) {
+              context.report({ node, messageId: "unguarded", data: { name } });
             }
           },
         };

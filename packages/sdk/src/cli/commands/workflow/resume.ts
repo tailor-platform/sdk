@@ -4,11 +4,17 @@ import { z } from "zod";
 import { parseDuration, workspaceArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { CLIError } from "#/cli/errors/errors";
+import { withCallSignal } from "#/cli/platform/call-signal";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { logger } from "#/cli/ui/logger";
 import { waitArgs } from "#/cli/workflow/args";
 import { waitForExecution, type WaitOptions } from "#/cli/workflow/start";
-import { printWorkflowWaitResult } from "#/cli/workflow/wait-output";
+import {
+  printWorkflowWaitResult,
+  renderWorkflowWait,
+  renderWorkflowWaitOnRequest,
+} from "#/cli/workflow/wait-output";
 import { type WorkflowWaitResult } from "#/cli/workflow/waiter";
 
 export interface ResumeWorkflowOptions {
@@ -16,6 +22,11 @@ export interface ResumeWorkflowOptions {
   workspaceId?: string | undefined;
   profile?: string | undefined;
   interval?: number | undefined;
+  /**
+   * Stops the call before it resumes the execution, rejecting with the signal's reason; once the
+   * resume is sent, the call finishes. The returned `wait()` takes its own.
+   */
+  signal?: AbortSignal | undefined;
 }
 
 export interface ResumeWorkflowResultWithWait {
@@ -31,49 +42,68 @@ export interface ResumeWorkflowResultWithWait {
 export async function resumeWorkflow(
   options: ResumeWorkflowOptions,
 ): Promise<ResumeWorkflowResultWithWait> {
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
-    profile: options.profile,
-    workspaceId: options.workspaceId,
-  });
+  return await resumeWorkflowWith(defaultCliDeps, options);
+}
 
-  try {
-    const { executionId } = await client.resumeWorkflowExecution({
-      workspaceId,
-      executionId: options.executionId,
+/**
+ * {@link resumeWorkflow} with the given Platform access.
+ * @param deps - Platform access
+ * @param options - Resume options
+ * @returns Resume result with wait helper
+ */
+export async function resumeWorkflowWith(
+  deps: CliDeps,
+  options: ResumeWorkflowOptions,
+): Promise<ResumeWorkflowResultWithWait> {
+  return await withCallSignal(options.signal, async (call) => {
+    const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
+      profile: options.profile,
+      workspaceId: options.workspaceId,
+      call,
     });
 
-    return {
-      executionId,
-      wait: (waitOptions?: WaitOptions) =>
-        waitForExecution({
-          client,
-          workspaceId,
-          executionId,
-          interval: options.interval ?? 3000,
-          timeout: waitOptions?.timeout,
-          until: waitOptions?.until,
-          showProgress: waitOptions?.showProgress,
-        }),
-    };
-  } catch (error) {
-    if (error instanceof ConnectError) {
-      if (error.code === Code.NotFound) {
-        throw CLIError({
-          code: "WORKFLOW_EXECUTION_NOT_FOUND",
-          message: `Execution '${options.executionId}' not found.`,
-          cause: error,
-        });
+    try {
+      const { executionId } = await client.resumeWorkflowExecution({
+        workspaceId,
+        executionId: options.executionId,
+      });
+
+      return {
+        executionId,
+        wait: (waitOptions?: WaitOptions) =>
+          renderWorkflowWaitOnRequest(waitOptions ?? {}, (onProgress) =>
+            waitForExecution({
+              client,
+              workspaceId,
+              executionId,
+              interval: options.interval ?? 3000,
+              timeout: waitOptions?.timeout,
+              until: waitOptions?.until,
+              signal: waitOptions?.signal,
+              onProgress,
+            }),
+          ),
+      };
+    } catch (error) {
+      if (error instanceof ConnectError) {
+        if (error.code === Code.NotFound) {
+          throw CLIError({
+            code: "WORKFLOW_EXECUTION_NOT_FOUND",
+            message: `Execution '${options.executionId}' not found.`,
+            cause: error,
+          });
+        }
+        if (error.code === Code.FailedPrecondition) {
+          throw CLIError({
+            code: "WORKFLOW_EXECUTION_NOT_RESUMABLE",
+            message: `Execution '${options.executionId}' is not in a resumable state.`,
+            cause: error,
+          });
+        }
       }
-      if (error.code === Code.FailedPrecondition) {
-        throw CLIError({
-          code: "WORKFLOW_EXECUTION_NOT_RESUMABLE",
-          message: `Execution '${options.executionId}' is not in a resumable state.`,
-          cause: error,
-        });
-      }
+      throw error;
     }
-    throw error;
-  }
+  });
 }
 
 export const resumeCommand = defineAppCommand({
@@ -89,7 +119,8 @@ export const resumeCommand = defineAppCommand({
   }),
   run: async (args) => {
     const jsonOutput = logger.jsonMode;
-    const { executionId, wait } = await resumeWorkflow({
+    const deps = cliDeps(args);
+    const { executionId, wait } = await resumeWorkflowWith(deps, {
       executionId: args.executionId,
       workspaceId: args["workspace-id"],
       profile: args.profile,
@@ -101,12 +132,10 @@ export const resumeCommand = defineAppCommand({
     }
 
     if (args.wait) {
-      const result = await wait({
-        showProgress: !jsonOutput,
-        timeout: parseDuration(args.timeout),
-        until: args.until,
-      });
-      await printWorkflowWaitResult(result, {
+      const result = await renderWorkflowWait((onProgress) =>
+        wait({ timeout: parseDuration(args.timeout), until: args.until, onProgress }),
+      );
+      await printWorkflowWaitResult(deps, result, {
         executionId,
         workspaceId: args["workspace-id"],
         profile: args.profile,

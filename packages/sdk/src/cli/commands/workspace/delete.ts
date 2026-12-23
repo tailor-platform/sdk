@@ -3,30 +3,42 @@ import { arg } from "@politty/zod";
 import { z } from "zod";
 import { confirmationArgs, SKIP_CONFIRMATION_SUGGESTION } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
-import { parseOptions } from "#/cli/args/parse-options";
+import { parseOptions, signalOption, uuidOption } from "#/cli/args/parse-options";
 import { assertWritable } from "#/cli/args/readonly-guard";
 import { CLIError } from "#/cli/errors/errors";
-import { initOperatorClient } from "#/cli/platform/client";
-import { loadAccessToken } from "#/cli/platform/context";
+import { type CallScope, withCallSignal } from "#/cli/platform/call-signal";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
+import { loadOperatorClient } from "#/cli/platform/operator-context";
 import { logger } from "#/cli/ui/logger";
 import { printMutationResult } from "#/cli/ui/mutation-result";
 import { prompt } from "#/cli/ui/prompt";
 import { resolveWorkspaceFolderName, workspaceDisplayName } from "#/cli/workspace/transform";
 import { removeProfilesForWorkspaces } from "./profile-cleanup";
+import type { OperatorClient } from "#/cli/platform/client";
 
 // strip unknown keys
 const deleteWorkspaceOptionsSchema = z.object({
-  workspaceId: z.uuid({ message: "workspace-id must be a valid UUID" }),
+  workspaceId: uuidOption("workspaceId", "workspace-id"),
+  /**
+   * Stops the call before it deletes the workspace, rejecting with the signal's reason; once that
+   * request is sent, the call finishes.
+   */
+  signal: signalOption(),
 });
 
 export type DeleteWorkspaceOptions = z.input<typeof deleteWorkspaceOptionsSchema>;
 
-async function loadOptions(options: DeleteWorkspaceOptions) {
+/** The workspace {@link deleteWorkspace} deleted. */
+export type DeleteWorkspaceResult = {
+  changed: true;
+  workspaceId: string;
+};
+
+async function loadOptions(deps: CliDeps, options: DeleteWorkspaceOptions, call?: CallScope) {
   // Validate options with zod schema
   const validated = parseOptions(deleteWorkspaceOptionsSchema, options);
 
-  const accessToken = await loadAccessToken();
-  const client = await initOperatorClient(accessToken);
+  const client = await loadOperatorClient(deps, { call });
 
   return {
     client,
@@ -34,18 +46,42 @@ async function loadOptions(options: DeleteWorkspaceOptions) {
   };
 }
 
+async function deleteLoadedWorkspace(
+  client: OperatorClient,
+  workspaceId: string,
+): Promise<DeleteWorkspaceResult> {
+  await client.deleteWorkspace({
+    workspaceId,
+  });
+  return { changed: true, workspaceId };
+}
+
 /**
  * Delete a workspace by ID.
  * @param options - Workspace deletion options
- * @returns Promise that resolves when deletion completes
+ * @returns The deleted workspace
  */
-export async function deleteWorkspace(options: DeleteWorkspaceOptions): Promise<void> {
-  // Load and validate options
-  const { client, workspaceId } = await loadOptions(options);
+export async function deleteWorkspace(
+  options: DeleteWorkspaceOptions,
+): Promise<DeleteWorkspaceResult> {
+  return deleteWorkspaceWith(defaultCliDeps, options);
+}
 
-  // Delete workspace
-  await client.deleteWorkspace({
-    workspaceId,
+/**
+ * {@link deleteWorkspace} with the given Platform access.
+ * @param deps - Platform access
+ * @param options - Workspace deletion options
+ * @returns The deleted workspace
+ */
+export async function deleteWorkspaceWith(
+  deps: CliDeps,
+  options: DeleteWorkspaceOptions,
+): Promise<DeleteWorkspaceResult> {
+  return await withCallSignal(options.signal, async (call) => {
+    // Load and validate options
+    const { client, workspaceId } = await loadOptions(deps, options, call);
+
+    return await deleteLoadedWorkspace(client, workspaceId);
   });
 }
 
@@ -62,7 +98,7 @@ export const deleteCommand = defineAppCommand({
   run: async (args) => {
     await assertWritable();
     // Load and validate options
-    const { client, workspaceId } = await loadOptions({
+    const { client, workspaceId } = await loadOptions(cliDeps(args), {
       workspaceId: args["workspace-id"],
     });
 
@@ -107,10 +143,9 @@ export const deleteCommand = defineAppCommand({
     }
 
     // Delete workspace
+    let result: DeleteWorkspaceResult;
     try {
-      await client.deleteWorkspace({
-        workspaceId,
-      });
+      result = await deleteLoadedWorkspace(client, workspaceId);
     } catch (error) {
       // A failed call can still have removed the workspace server-side (a timeout after the
       // server committed), so the local profile is cleaned up before the error propagates.
@@ -129,8 +164,7 @@ export const deleteCommand = defineAppCommand({
       logger.success(`Workspace "${displayName}" deleted successfully.`);
     }
     printMutationResult({
-      changed: true,
-      workspaceId,
+      ...result,
       name: workspaceResource?.name ?? null,
       removedProfiles: profilesToDelete,
     });

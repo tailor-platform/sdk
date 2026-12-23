@@ -59,6 +59,18 @@ const methodMocks = [
   "",
 ].join("\n");
 
+const injectedDeps = [
+  'import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";',
+  "fakeCliDeps({ client: {} as never });",
+  "deps.initOperatorClient.mockResolvedValue({} as never);",
+  "deps.initOperatorClient.mockReset().mockResolvedValueOnce({} as any);",
+  "fakeCliDeps({ client });",
+  "deps.initOperatorClient.mockResolvedValue(client);",
+  "other({ client: {} as never });",
+  "deps.initOperatorClient.call(undefined, {} as never);",
+  "",
+].join("\n");
+
 function lint(level: "error" | "off", source = fixture) {
   return lintWithLocalRule({
     rule: "typed-operator-client-mock",
@@ -103,9 +115,16 @@ describe("local/typed-operator-client-mock", () => {
     );
   });
 
+  test("flags unchecked clients handed out through injected CLI deps", () => {
+    expect(lint("error", injectedDeps)).toEqual(
+      [2, 3, 4].map((line) => ({ rule: "local(typed-operator-client-mock)", line })),
+    );
+  });
+
   test("reports nothing when disabled, so the fixtures themselves are clean", () => {
     expect(lint("off")).toEqual([]);
     expect(lint("off", imports)).toEqual([]);
     expect(lint("off", methodMocks)).toEqual([]);
+    expect(lint("off", injectedDeps)).toEqual([]);
   });
 });

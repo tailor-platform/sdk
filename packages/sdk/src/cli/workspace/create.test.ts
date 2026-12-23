@@ -7,9 +7,10 @@ import { aroundEach, describe, expect, test, vi } from "vitest";
 import { createCommand } from "#/cli/commands/workspace/create";
 import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
 import { isCLIError } from "#/cli/errors/errors";
-import { initOperatorClient } from "#/cli/platform/client";
+import { reportWarning } from "#/cli/errors/warnings";
 import { readPlatformConfig, writePlatformConfig } from "#/cli/platform/context";
 import { resetKeyringState } from "#/cli/platform/token-store";
+import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient, type OperatorClientMocks } from "#/cli/test-helpers/operator-client";
 import { tempPlatformConfigDirForTest } from "#/cli/test-helpers/platform-config-dir";
@@ -17,15 +18,12 @@ import { runCliCommand } from "#/cli/test-helpers/run-cli-command";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { logger } from "#/cli/ui/logger";
 import { omitUndefined } from "#/utils/omit-undefined";
-import { createWorkspace } from "./create";
+import { createWorkspaceWith } from "./create";
 import { encodeExpiresAt, expiresAtLabelKey } from "./expiry";
 
-vi.mock("#/cli/platform/client", async (importOriginal) => ({
-  ...(await importOriginal()),
-  initOperatorClient: vi.fn(),
-}));
-
 const validUUID = "12345678-1234-4abc-8def-123456789012";
+
+let deps: FakeCliDeps;
 
 function seedConfig() {
   writePlatformConfig({
@@ -71,7 +69,7 @@ function stubClient(
     getMetadata: { metadata: { labels: {} } },
     setMetadata: overrides.setMetadata ?? {},
   });
-  vi.mocked(initOperatorClient).mockResolvedValue(client);
+  deps.initOperatorClient.mockResolvedValue(client);
   return client;
 }
 
@@ -82,6 +80,7 @@ function createWorkspaceReceivedFolderId(client: ReturnType<typeof stubClient>):
 
 aroundEach(async (runTest) => {
   tempPlatformConfigDirForTest();
+  deps = fakeCliDeps();
   await runTest();
 });
 
@@ -99,7 +98,9 @@ describe("workspace create", () => {
 
   async function runCreate(...extraArgs: string[]) {
     using _logger = silenceLogger("out", "success", "warn");
-    await runCommand(createCommand, ["--name", "test-ws", "--region", "us-west", ...extraArgs]);
+    await runCommand(createCommand, ["--name", "test-ws", "--region", "us-west", ...extraArgs], {
+      deps,
+    });
     return readPlatformConfig();
   }
 
@@ -120,7 +121,9 @@ describe("workspace create", () => {
     vi.stubEnv("TAILOR_PLATFORM_ORGANIZATION_ID", undefined);
     const client = stubClient();
 
-    const result = await runCommand(createCommand, ["--name", "test-ws", "--region", "us-west"]);
+    const result = await runCommand(createCommand, ["--name", "test-ws", "--region", "us-west"], {
+      deps,
+    });
 
     expect(result).toMatchObject({
       success: false,
@@ -129,58 +132,127 @@ describe("workspace create", () => {
     expect(client.createWorkspace).not.toHaveBeenCalled();
   });
 
-  test("requires an organization for programmatic createWorkspace() before contacting the Platform", async () => {
-    await expect(createWorkspace({ name: "test-ws", region: "us-west" })).rejects.toMatchObject({
+  test("requires an organization for programmatic createWorkspace(), naming the option and its flag, before contacting the Platform", async () => {
+    await expect(
+      createWorkspaceWith(deps, { name: "test-ws", region: "us-west" }),
+    ).rejects.toMatchObject({
       code: "WORKSPACE_ORGANIZATION_REQUIRED",
+      suggestion:
+        "Pass `organizationId` / `--organization-id` (the CLI also reads TAILOR_PLATFORM_ORGANIZATION_ID).",
     });
-    expect(initOperatorClient).not.toHaveBeenCalled();
+    expect(deps.initOperatorClient).not.toHaveBeenCalled();
   });
 
-  test("validates programmatic options before initializing a client", async () => {
-    await expect(createWorkspace({ name: "x", region: "us-west" })).rejects.toThrow(
-      "Name must be at least 3 characters",
-    );
-    expect(initOperatorClient).not.toHaveBeenCalled();
-  });
+  test.each([
+    {
+      invalid: "a name that is too short",
+      options: { name: "x" },
+      message: "Name must be at least 3 characters",
+    },
+    {
+      invalid: "an organizationId that is not a UUID",
+      options: { organizationId: "not-a-uuid" },
+      message: "`organizationId` / `--organization-id` must be a valid UUID",
+    },
+    {
+      invalid: "a folderId that is not a UUID",
+      options: { folderId: "not-a-uuid" },
+      message: "`folderId` / `--folder-id` must be a valid UUID",
+    },
+  ])(
+    "rejects $invalid in programmatic options before initializing a client",
+    async ({ options, message }) => {
+      await expect(
+        createWorkspaceWith(deps, {
+          name: "test-ws",
+          region: "us-west",
+          organizationId: validUUID,
+          ...options,
+        }),
+      ).rejects.toMatchObject({ code: "OPTIONS_INVALID", message });
+      expect(deps.initOperatorClient).not.toHaveBeenCalled();
+    },
+  );
 
   test("rejects an invalid --name while parsing options, before running the command", async () => {
     using _logger = silenceLogger("out", "success", "warn", "error");
-    const result = await runCommand(createCommand, [
-      "--name",
-      "My_Workspace",
-      "--region",
-      "us-west",
-    ]);
+    const result = await runCommand(
+      createCommand,
+      ["--name", "My_Workspace", "--region", "us-west"],
+      { deps },
+    );
 
     expect(result.success).toBe(false);
     expect(String(result.error)).toContain(
       "Name can only contain lowercase letters, numbers, and hyphens",
     );
-    expect(initOperatorClient).not.toHaveBeenCalled();
+    expect(deps.initOperatorClient).not.toHaveBeenCalled();
   });
 
   test("reports a too-short --name without contacting the Platform", async () => {
     using _logger = silenceLogger("out", "success", "warn", "error");
-    const result = await runCommand(createCommand, ["--name", "ab", "--region", "us-west"]);
+    const result = await runCommand(createCommand, ["--name", "ab", "--region", "us-west"], {
+      deps,
+    });
 
     expect(result.success).toBe(false);
     expect(String(result.error)).toContain("Name must be at least 3 characters");
-    expect(initOperatorClient).not.toHaveBeenCalled();
+    expect(deps.initOperatorClient).not.toHaveBeenCalled();
   });
 
   test("accepts a valid --name through the CLI", async () => {
     using _logger = silenceLogger("out", "success", "warn");
-    const result = await runCommand(createCommand, ["--name", "test-ws", "--region", "us-west"]);
+    const result = await runCommand(createCommand, ["--name", "test-ws", "--region", "us-west"], {
+      deps,
+    });
 
     expect(result.success).toBe(true);
-    expect(initOperatorClient).toHaveBeenCalledWith("mock-token", undefined);
+    expect(deps.initOperatorClient).toHaveBeenCalledWith("mock-token", undefined);
+  });
+
+  test("returns the warnings it reported in the result and the JSON output", async () => {
+    const client = stubClient();
+    const warning = {
+      type: "envValueLooksLikeCredential",
+      message: "env.TOKEN looks like a randomly generated credential.",
+      context: { path: "env.TOKEN", configPath: "tailor.config.ts" },
+    } as const;
+    const createWarning = async () => {
+      reportWarning(warning);
+      return {
+        workspace: {
+          id: validUUID,
+          name: "test-ws",
+          region: "us-west",
+          organizationId: "organization-1",
+        },
+      };
+    };
+    client.createWorkspace
+      .mockImplementationOnce(createWarning)
+      .mockImplementationOnce(createWarning);
+    using _logger = silenceLogger("warn", "success");
+    using _json = jsonMode();
+    using out = vi.spyOn(logger, "out").mockImplementation(() => {});
+
+    const result = await createWorkspaceWith(deps, {
+      name: "test-ws",
+      region: "us-west",
+      organizationId: validUUID,
+    });
+    await runCliCommand(createCommand, ["--name", "test-ws", "--region", "us-west", "--json"], {
+      deps,
+    });
+
+    expect(result.warnings).toEqual([warning]);
+    expect(out).toHaveBeenCalledWith(expect.objectContaining({ warnings: [warning] }));
   });
 
   test("rejects an explicitly empty profile instead of falling back", async () => {
     await expect(
-      createWorkspace({ name: "test-ws", region: "us-west", profile: "" }),
+      createWorkspaceWith(deps, { name: "test-ws", region: "us-west", profile: "" }),
     ).rejects.toThrow("Profile must not be empty");
-    expect(initOperatorClient).not.toHaveBeenCalled();
+    expect(deps.initOperatorClient).not.toHaveBeenCalled();
   });
 
   test("omits the readonly key when --profile-name is given without --permission read", async () => {
@@ -214,16 +286,13 @@ describe("workspace create", () => {
     });
     using _logger = silenceLogger("out", "success", "warn");
 
-    await runCommand(createCommand, [
-      "--name",
-      "test-ws",
-      "--region",
-      "us-west",
-      "--profile-name",
-      "bootstrap",
-    ]);
+    await runCommand(
+      createCommand,
+      ["--name", "test-ws", "--region", "us-west", "--profile-name", "bootstrap"],
+      { deps },
+    );
 
-    expect(initOperatorClient).toHaveBeenCalledWith("custom-token", undefined);
+    expect(deps.initOperatorClient).toHaveBeenCalledWith("custom-token", undefined);
     const config = await readPlatformConfig();
     expect(config.profiles.bootstrap).toMatchObject({
       user: "u@example.com",
@@ -258,16 +327,13 @@ describe("workspace create", () => {
     });
     using _logger = silenceLogger("out", "success", "warn");
 
-    await runCommand(createCommand, [
-      "--name",
-      "test-ws",
-      "--region",
-      "us-west",
-      "--profile-name",
-      "bootstrap",
-    ]);
+    await runCommand(
+      createCommand,
+      ["--name", "test-ws", "--region", "us-west", "--profile-name", "bootstrap"],
+      { deps },
+    );
 
-    expect(initOperatorClient).toHaveBeenCalledWith("custom-token", {
+    expect(deps.initOperatorClient).toHaveBeenCalledWith("custom-token", {
       platformUrl: "https://api.dev.tailor.tech",
     });
     const config = await readPlatformConfig();
@@ -303,14 +369,11 @@ describe("workspace create", () => {
     });
     using _logger = silenceLogger("out", "success", "warn");
 
-    await runCommand(createCommand, [
-      "--name",
-      "test-ws",
-      "--region",
-      "us-west",
-      "--profile-name",
-      "bootstrap",
-    ]);
+    await runCommand(
+      createCommand,
+      ["--name", "test-ws", "--region", "us-west", "--profile-name", "bootstrap"],
+      { deps },
+    );
 
     const config = await readPlatformConfig();
     expect(config.profiles.bootstrap).toMatchObject({
@@ -344,14 +407,11 @@ describe("workspace create --ttl", () => {
     using _json = jsonMode();
     using _logger = silenceLogger("success", "warn", "info", "error");
     using outSpy = vi.spyOn(logger, "out").mockImplementation(() => {});
-    const result = await runCliCommand(createCommand, [
-      "--name",
-      "test-ws",
-      "--region",
-      "us-west",
-      ...extraArgs,
-      "--json",
-    ]);
+    const result = await runCliCommand(
+      createCommand,
+      ["--name", "test-ws", "--region", "us-west", ...extraArgs, "--json"],
+      { deps },
+    );
     return { result, output: outSpy.mock.calls[0]?.[0] };
   }
 
@@ -363,14 +423,14 @@ describe("workspace create --ttl", () => {
       expect(result.success).toBe(false);
       expect(String(result.error)).toContain("TTL must be less than 50,000,000 days");
       expect(client.createWorkspace).not.toHaveBeenCalled();
-      expect(initOperatorClient).not.toHaveBeenCalled();
+      expect(deps.initOperatorClient).not.toHaveBeenCalled();
     },
   );
 
   test("validates programmatic TTL before creating a workspace", async () => {
     const client = stubClient();
     await expect(
-      createWorkspace({
+      createWorkspaceWith(deps, {
         name: "test-ws",
         region: "us-west",
         organizationId: validUUID,
@@ -378,7 +438,7 @@ describe("workspace create --ttl", () => {
       }),
     ).rejects.toThrow("TTL must be less than 50,000,000 days");
     expect(client.createWorkspace).not.toHaveBeenCalled();
-    expect(initOperatorClient).not.toHaveBeenCalled();
+    expect(deps.initOperatorClient).not.toHaveBeenCalled();
   });
 
   test.each(["0s", "4319999999999s"])("accepts a representable TTL %s", async (ttl) => {
@@ -423,7 +483,7 @@ describe("workspace create --ttl", () => {
   test("returns the recorded expiry from programmatic createWorkspace()", async () => {
     stubClient({ createTime: subSecondCreateTime });
 
-    const workspace = await createWorkspace({
+    const workspace = await createWorkspaceWith(deps, {
       name: "test-ws",
       region: "us-west",
       organizationId: validUUID,
@@ -495,7 +555,9 @@ describe("workspace create --ttl", () => {
     using infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {});
     using outSpy = vi.spyOn(logger, "out").mockImplementation(() => {});
 
-    await runCommand(createCommand, ["--name", "test-ws", "--region", "us-west", "--ttl", "24h"]);
+    await runCommand(createCommand, ["--name", "test-ws", "--region", "us-west", "--ttl", "24h"], {
+      deps,
+    });
 
     expect(infoSpy).toHaveBeenCalledWith("Workspace becomes prunable at 2023-11-15T22:13:20.000Z.");
     expect(outSpy.mock.calls[0]?.[0]).toMatchObject({ id: validUUID });
@@ -506,14 +568,11 @@ describe("workspace create --ttl", () => {
     const client = stubClient();
     using _logger = silenceLogger("out", "success", "warn", "info");
 
-    const result = await runCommand(createCommand, [
-      "--name",
-      "test-ws",
-      "--region",
-      "us-west",
-      "--ttl",
-      "24h",
-    ]);
+    const result = await runCommand(
+      createCommand,
+      ["--name", "test-ws", "--region", "us-west", "--ttl", "24h"],
+      { deps },
+    );
 
     expect(result.success).toBe(true);
     expect(client.setMetadata).toHaveBeenCalledWith({
@@ -526,7 +585,7 @@ describe("workspace create --ttl", () => {
     const client = stubClient();
     using _logger = silenceLogger("out", "success", "warn", "info");
 
-    await runCommand(createCommand, ["--name", "test-ws", "--region", "us-west"]);
+    await runCommand(createCommand, ["--name", "test-ws", "--region", "us-west"], { deps });
 
     expect(client.setMetadata).not.toHaveBeenCalled();
   });
@@ -535,14 +594,11 @@ describe("workspace create --ttl", () => {
     stubClient({ setMetadata: () => Promise.reject(new Error("permission denied")) });
     using _logger = silenceLogger("out", "success", "warn", "info", "error");
 
-    const result = await runCommand(createCommand, [
-      "--name",
-      "test-ws",
-      "--region",
-      "us-west",
-      "--ttl",
-      "24h",
-    ]);
+    const result = await runCommand(
+      createCommand,
+      ["--name", "test-ws", "--region", "us-west", "--ttl", "24h"],
+      { deps },
+    );
 
     expect(result.success).toBe(false);
     const error = result.success ? undefined : result.error;
@@ -571,16 +627,11 @@ describe("workspace create --ttl", () => {
     stubClient({ setMetadata: () => Promise.reject(new Error("permission denied")) });
     using _logger = silenceLogger("out", "success", "warn", "info", "error");
 
-    const result = await runCommand(createCommand, [
-      "--name",
-      "test-ws",
-      "--region",
-      "us-west",
-      "--ttl",
-      "24h",
-      "--profile",
-      "dev",
-    ]);
+    const result = await runCommand(
+      createCommand,
+      ["--name", "test-ws", "--region", "us-west", "--ttl", "24h", "--profile", "dev"],
+      { deps },
+    );
 
     expect(result.success).toBe(false);
     const error = result.success ? undefined : result.error;
@@ -599,18 +650,22 @@ describe("workspace create --ttl", () => {
     stubClient({ setMetadata: () => Promise.reject(new Error("permission denied")) });
     using _logger = silenceLogger("out", "success", "warn", "info", "error");
 
-    const result = await runCommand(createCommand, [
-      "--name",
-      "test-ws",
-      "--region",
-      "us-west",
-      "--ttl",
-      "24h",
-      "--profile-name",
-      "bootstrap",
-      "--profile-user",
-      "u@example.com",
-    ]);
+    const result = await runCommand(
+      createCommand,
+      [
+        "--name",
+        "test-ws",
+        "--region",
+        "us-west",
+        "--ttl",
+        "24h",
+        "--profile-name",
+        "bootstrap",
+        "--profile-user",
+        "u@example.com",
+      ],
+      { deps },
+    );
 
     expect(result.success).toBe(false);
     const config = await readPlatformConfig();
@@ -671,13 +726,11 @@ describe("workspace create with user defaults", () => {
 
   async function runCreateWithDefaults(...extraArgs: string[]) {
     using _logger = silenceLogger("out", "success", "warn", "info", "error");
-    return await runCliCommand(createCommand, [
-      "--name",
-      "test-ws",
-      "--region",
-      "us-west",
-      ...extraArgs,
-    ]);
+    return await runCliCommand(
+      createCommand,
+      ["--name", "test-ws", "--region", "us-west", ...extraArgs],
+      { deps },
+    );
   }
 
   test("creates the workspace in the user's default organization and folder", async () => {
@@ -725,7 +778,9 @@ describe("workspace create with user defaults", () => {
       using _logger = silenceLogger("out", "success", "warn", "error");
       using infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {});
 
-      const result = await runCommand(createCommand, ["--name", "test-ws", "--region", "us-west"]);
+      const result = await runCommand(createCommand, ["--name", "test-ws", "--region", "us-west"], {
+        deps,
+      });
 
       expect(result.success).toBe(false);
       expect(client.createWorkspace).not.toHaveBeenCalled();
@@ -740,7 +795,7 @@ describe("workspace create with user defaults", () => {
     using _logger = silenceLogger("out", "success", "warn", "error");
     using infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {});
 
-    await runCommand(createCommand, ["--name", "test-ws", "--region", "us-west"]);
+    await runCommand(createCommand, ["--name", "test-ws", "--region", "us-west"], { deps });
 
     expect(infoSpy).toHaveBeenCalledWith(
       expect.stringContaining(
@@ -789,7 +844,7 @@ describe("workspace create with user defaults", () => {
       expect(result.success).toBe(false);
       const error = result.success ? undefined : result.error;
       expect(isCLIError(error) && error.code).toBe("WORKSPACE_FOLDER_WITHOUT_ORGANIZATION");
-      expect(initOperatorClient).not.toHaveBeenCalled();
+      expect(deps.initOperatorClient).not.toHaveBeenCalled();
     },
   );
 
@@ -855,8 +910,21 @@ describe("workspace create with user defaults", () => {
       expect(result.success).toBe(false);
       const error = result.success ? undefined : result.error;
       expect(isCLIError(error) && error.code).toBe("WORKSPACE_FOLDER_WITHOUT_ORGANIZATION");
-      expect(initOperatorClient).not.toHaveBeenCalled();
+      expect(deps.initOperatorClient).not.toHaveBeenCalled();
       expect(client.createWorkspace).not.toHaveBeenCalled();
+    });
+  });
+
+  test("names the organizationId option, its flag, and the user default when no organization is found", async () => {
+    seedUserDefaults({});
+    stubClient();
+
+    await expect(
+      createWorkspaceWith(deps, { name: "test-ws", region: "us-west" }),
+    ).rejects.toMatchObject({
+      code: "WORKSPACE_ORGANIZATION_REQUIRED",
+      suggestion:
+        "Pass `organizationId` / `--organization-id` (the CLI also reads TAILOR_PLATFORM_ORGANIZATION_ID), or set a default organization with `tailor user update --default-organization-id`.",
     });
   });
 
@@ -931,7 +999,7 @@ describe("workspace create with user defaults", () => {
 
     await runCreateWithDefaults(...setUp());
 
-    expect(initOperatorClient).toHaveBeenCalledWith("profile-token", undefined);
+    expect(deps.initOperatorClient).toHaveBeenCalledWith("profile-token", undefined);
     expect(client.createWorkspace).toHaveBeenCalledWith(
       expect.objectContaining({ organizationId: profileOrganizationId }),
     );
@@ -956,6 +1024,9 @@ describe("workspace create with user defaults", () => {
     expect(error).toBeInstanceOf(ConnectError);
     const diagnostics = getErrorDiagnostics(error as Error);
     expect(diagnostics.suggestion).toContain("tailor user update");
+    expect(diagnostics.suggestion).toContain(
+      "or pass `organizationId` / `--organization-id` (and `folderId` / `--folder-id`) to choose another location.",
+    );
     expect(diagnostics.context).toEqual({
       method: "CreateWorkspace",
       defaultOrganizationId,
@@ -991,7 +1062,7 @@ describe("workspace create with user defaults", () => {
   test("uses the same user defaults for programmatic createWorkspace()", async () => {
     const client = stubClient();
 
-    await createWorkspace({ name: "test-ws", region: "us-west" });
+    await createWorkspaceWith(deps, { name: "test-ws", region: "us-west" });
 
     expect(client.createWorkspace).toHaveBeenCalledWith(
       expect.objectContaining({ organizationId: defaultOrganizationId, folderId: defaultFolderId }),
@@ -1001,7 +1072,7 @@ describe("workspace create with user defaults", () => {
   test("keeps an explicit programmatic organization independent of the defaults", async () => {
     const client = stubClient();
 
-    await createWorkspace({
+    await createWorkspaceWith(deps, {
       name: "test-ws",
       region: "us-west",
       organizationId: otherOrganizationId,
@@ -1017,7 +1088,9 @@ describe("workspace create with user defaults", () => {
     vi.stubEnv("TAILOR_PLATFORM_TOKEN", "env-token");
     const client = stubClient();
 
-    await expect(createWorkspace({ name: "test-ws", region: "us-west" })).rejects.toMatchObject({
+    await expect(
+      createWorkspaceWith(deps, { name: "test-ws", region: "us-west" }),
+    ).rejects.toMatchObject({
       code: "WORKSPACE_ORGANIZATION_REQUIRED",
     });
     expect(client.createWorkspace).not.toHaveBeenCalled();
@@ -1025,8 +1098,8 @@ describe("workspace create with user defaults", () => {
 
   test("rejects a programmatic folder without an organization before contacting the Platform", async () => {
     await expect(
-      createWorkspace({ name: "test-ws", region: "us-west", folderId: defaultFolderId }),
+      createWorkspaceWith(deps, { name: "test-ws", region: "us-west", folderId: defaultFolderId }),
     ).rejects.toMatchObject({ code: "WORKSPACE_FOLDER_WITHOUT_ORGANIZATION" });
-    expect(initOperatorClient).not.toHaveBeenCalled();
+    expect(deps.initOperatorClient).not.toHaveBeenCalled();
   });
 });

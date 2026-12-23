@@ -30,7 +30,7 @@ export function findReusableDocsCheck({ event, repository, runId }, request = ap
         run.status === "completed" &&
         run.pull_requests.some((pr) => pr.number === event.number),
     )
-    .sort((a, b) => Date.parse(b.run_started_at) - Date.parse(a.run_started_at) || b.id - a.id);
+    .toSorted((a, b) => Date.parse(b.run_started_at) - Date.parse(a.run_started_at) || b.id - a.id);
 
   for (const run of runs) {
     const job = request(`repos/${repository}/actions/runs/${run.id}/jobs?per_page=100`)

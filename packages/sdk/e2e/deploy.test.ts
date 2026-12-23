@@ -24,6 +24,7 @@ import { loadAccessToken } from "../src/cli/platform/context";
 import { linkSdk } from "../src/cli/test-helpers/consumer-project";
 import { logger } from "../src/cli/ui/logger";
 import { createTrackedWorkspace, trackTempDir } from "./globalSetup";
+import type { DeployProgressEvent } from "../src/cli/deploy/progress-events";
 
 const testRunId = Date.now().toString(36);
 const testAppName = `e2e-test-${testRunId}`;
@@ -249,7 +250,7 @@ export default defineConfig({
     await deploy({
       workspaceId,
       configPath,
-      yes: true,
+      confirm: () => true,
     });
 
     // Verify: TailorDB service should exist
@@ -289,7 +290,7 @@ export default defineConfig({
     await deploy({
       workspaceId,
       configPath: configPath1,
-      yes: true,
+      confirm: () => true,
     });
 
     // Verify: Both TailorDB services should exist
@@ -321,7 +322,7 @@ export default defineConfig({
     await deploy({
       workspaceId,
       configPath: configPath2,
-      yes: true,
+      confirm: () => true,
     });
 
     // Verify: Additional TailorDB service should be deleted
@@ -363,7 +364,7 @@ export default defineConfig({
     await deploy({
       workspaceId,
       configPath: configPath1,
-      yes: true,
+      confirm: () => true,
     });
 
     // Verify: IdP service should exist
@@ -390,7 +391,7 @@ export default defineConfig({
     await deploy({
       workspaceId,
       configPath: configPath2,
-      yes: true,
+      confirm: () => true,
     });
 
     // Verify: IdP service should be deleted
@@ -445,7 +446,7 @@ export default defineConfig({
     await deploy({
       workspaceId,
       configPath: configPath1,
-      yes: true,
+      confirm: () => true,
     });
 
     // Verify: Auth and IdP services should exist
@@ -485,7 +486,7 @@ export default defineConfig({
     await deploy({
       workspaceId,
       configPath: configPath2,
-      yes: true,
+      confirm: () => true,
     });
 
     // Verify: Auth service should be deleted, IdP should remain
@@ -496,12 +497,12 @@ export default defineConfig({
   }, 120000);
 
   /**
-   * Test: --no-schema-check option should skip schema validation
+   * Test: schemaCheck: false should skip schema validation
    *
-   * This test verifies that the --no-schema-check flag properly skips
+   * This test verifies that schemaCheck: false properly skips
    * schema diff validation against migration snapshots.
    */
-  test("should skip schema check with --no-schema-check option", async () => {
+  test("skips the schema check with schemaCheck: false", async () => {
     // Create a config with migrations enabled
     const migrationsDir = path.join(dir, "migrations");
     fs.mkdirSync(migrationsDir, { recursive: true });
@@ -567,23 +568,23 @@ export default defineConfig({
 
     const configPath = createTestConfig(configWithMigrations);
 
-    // Without --no-schema-check, this should fail due to schema diff
+    // With the schema check, this should fail due to schema diff
     await expect(
       deploy({
         workspaceId,
         configPath,
-        yes: true,
-        noSchemaCheck: false,
+        confirm: () => true,
+        schemaCheck: true,
       }),
     ).rejects.toThrow(/Schema migration check failed/);
 
-    // With --no-schema-check, this should succeed despite schema diff
+    // Without the schema check, this should succeed despite schema diff
     await expect(
       deploy({
         workspaceId,
         configPath,
-        yes: true,
-        noSchemaCheck: true,
+        confirm: () => true,
+        schemaCheck: false,
       }),
     ).resolves.not.toThrow();
 
@@ -627,9 +628,9 @@ export default defineConfig({
       deploy({
         workspaceId,
         configPath,
-        yes: true,
+        confirm: () => true,
       }),
-    ).resolves.toBeUndefined();
+    ).resolves.toMatchObject({ status: "applied" });
   }, 120000);
 });
 
@@ -675,24 +676,29 @@ export default defineConfig({
     );
 
     const warnMessages: string[] = [];
-    const infoMessages: string[] = [];
+    const events: DeployProgressEvent[] = [];
     using _warnSpy = vi
       .spyOn(logger, "warn")
       .mockImplementation((message: string) => void warnMessages.push(message));
-    using _infoSpy = vi
-      .spyOn(logger, "info")
-      .mockImplementation((message: string) => void infoMessages.push(message));
 
-    await expect(deploy({ workspaceId, configPath, yes: true })).resolves.toBeUndefined();
+    await expect(
+      deploy({ workspaceId, configPath, confirm: () => true, onProgress: (e) => events.push(e) }),
+    ).resolves.toMatchObject({
+      status: "applied",
+      applications: [
+        {
+          name: appName,
+          staticWebsites: { [siteName]: { url: expect.stringMatching(/^https:\/\//) } },
+        },
+      ],
+    });
 
     // Left unresolved during the first pass, because the site does not exist
     // yet at that pass's plan time -- expected, not a failure.
     expect(warnMessages.some((message) => message.includes("isn't available yet"))).toBe(true);
-    // The single deploy() call announces and runs the automatic rebuild, so
+    // The single deploy() call reports and runs the automatic rebuild, so
     // the placeholder does not need a second, human-triggered `deploy`.
-    expect(infoMessages.some((message) => message.includes("rebuilding so env resolves"))).toBe(
-      true,
-    );
+    expect(events).toContainEqual({ type: "rebuildingForStaticWebsiteUrls" });
     // Exactly one occurrence: left unresolved on the first build, resolved for
     // real on the rebuild. A regression that keeps failing to resolve would
     // log this warning again on the rebuild.

@@ -1,6 +1,6 @@
 {
   "name": "@tailor-platform/eslint-plugin-sdk",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "Lint rules for Tailor Platform SDK applications",
   "license": "MIT",
   "repository": {
@@ -37,11 +37,11 @@
   },
   "devDependencies": {
     "@tailor-platform/shared": "workspace:^",
-    "@types/node": "26.6.11",
-    "eslint": "10.16.0",
-    "oxlint": "1.96.0",
-    "tsdown": "0.23.8",
-    "typescript": "6.0.3",
+    "@types/node": "26.6.12",
+    "eslint": "10.17.0",
+    "oxlint": "1.98.0",
+    "tsdown": "0.23.11",
+    "typescript": "7.1.2",
     "vitest": "5.1.2"
   },
   "peerDependencies": {

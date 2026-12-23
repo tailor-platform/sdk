@@ -214,7 +214,7 @@ const ActionPermissionSchema = z.union([
         const boolIndex = arr.findIndex((item) => typeof item === "boolean");
         return boolIndex === -1 || boolIndex === arr.length - 1;
       },
-      { message: "Boolean permit flag must only appear at the end" },
+      { error: "Boolean permit flag must only appear at the end" },
     )
     .readonly(),
 ]);

@@ -7,6 +7,7 @@ import { describe, expect, test, vi } from "vitest";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { collectDeployedHooks, loadDeployedTargets, runDeployedHooks } from "./deployed-hooks";
+import { withDeploySignal } from "./signal";
 import type { DeployedContext, Plugin } from "#/plugin/types";
 import type { BuiltDeploymentTarget } from "./deployment-target";
 
@@ -24,12 +25,16 @@ vi.mock(import("node:fs/promises"), async (original) => {
 function permissionDenied(path: string): Error {
   return Object.assign(new Error(`EACCES: permission denied, stat '${path}'`), { code: "EACCES" });
 }
+const deployStaticWebsite = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]) => ({ url: "https://published", skippedFiles: [] })),
+);
 vi.mock("../staticwebsite/deploy", () => ({
-  deployStaticWebsite: vi.fn().mockResolvedValue({ url: "https://published", skippedFiles: [] }),
+  deployStaticWebsite,
   staticWebsiteDeployTimeoutError: vi.fn(),
 }));
 import { omitUndefined } from "#/utils/omit-undefined";
-import { deployStaticWebsite } from "../staticwebsite/deploy";
+import { withDeployProgress } from "./progress";
+import type { DeployProgressEvent } from "./progress-events";
 
 function target(plugins: Plugin[], name = "app"): BuiltDeploymentTarget {
   const configPath = `/repo/${name}/tailor.config.ts`;
@@ -257,8 +262,58 @@ describe("deployed hooks", () => {
       message:
         'Platform resources were applied successfully, but the onDeployed hook of plugin "hook" failed for app "app": Build failed.',
       details: "Hooks not run: later (app: app)",
+      suggestion: "Fix the error and deploy again. Unchanged resources are not re-applied.",
     });
     expect(later).not.toHaveBeenCalled();
+  });
+  test("runs no further hook once the deploy's signal aborts, naming the hooks not run", async () => {
+    const client = clientMock();
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    const later = vi.fn();
+    await expect(
+      withDeploySignal(controller.signal, () =>
+        runHooks({
+          client,
+          workspaceId: "ws",
+          targets: [target([plugin(() => controller.abort(reason)), plugin(later, "later")])],
+        }),
+      ),
+    ).rejects.toMatchObject({
+      code: "DEPLOYED_HOOK_FAILED",
+      message:
+        "Platform resources were applied successfully, but the deploy stopped before the remaining onDeployed hooks ran: stop",
+      details: "Hooks not run: later (app: app)",
+      suggestion:
+        "Deploy again to run the onDeployed hooks that did not run. Unchanged resources are not re-applied.",
+      cause: reason,
+    });
+    expect(later).not.toHaveBeenCalled();
+  });
+  test("asks to deploy again when the deploy's signal stops a running hook", async () => {
+    const client = clientMock();
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    await expect(
+      withDeploySignal(controller.signal, () =>
+        runHooks({
+          client,
+          workspaceId: "ws",
+          targets: [
+            target([
+              plugin(() => {
+                controller.abort(reason);
+                throw reason;
+              }),
+            ]),
+          ],
+        }),
+      ),
+    ).rejects.toMatchObject({
+      code: "DEPLOYED_HOOK_FAILED",
+      suggestion:
+        "Deploy again to run this hook and the onDeployed hooks after it. Unchanged resources are not re-applied.",
+    });
   });
   test("resolves public OAuth clients for an external Auth namespace", async () => {
     const client = clientMock();
@@ -554,13 +609,43 @@ describe("deployed hooks", () => {
         ]),
       ],
     });
-    expect(deployStaticWebsite).toHaveBeenCalledWith(
-      client,
-      "ws",
-      "app-web",
-      dir,
-      expect.any(Boolean),
+    expect(deployStaticWebsite).toHaveBeenCalledWith(client, "ws", "app-web", dir, {
+      onProgress: expect.any(Function),
+    });
+  });
+  test("reports the upload of a static website a hook publishes as deploy progress", async () => {
+    using tmp = tempDir("deployed-hook-");
+    const client = clientMock();
+    deployStaticWebsite.mockImplementationOnce(async (...args: unknown[]) => {
+      const options = args[4] as { onProgress: (event: unknown) => void };
+      options.onProgress({ type: "uploadStarted", total: 2 });
+      return { url: "https://published", skippedFiles: [] };
+    });
+    const events: DeployProgressEvent[] = [];
+
+    await withDeployProgress(
+      (event) => events.push(event),
+      () =>
+        runHooks({
+          client,
+          workspaceId: "ws",
+          targets: [
+            target([
+              plugin(async (ctx: DeployedContext) => {
+                await ctx.staticWebsites["app-web"]?.publish(tmp.dir);
+              }),
+            ]),
+          ],
+        }),
     );
+
+    expect(events).toEqual([
+      {
+        type: "staticWebsiteUploadProgress",
+        staticWebsite: "app-web",
+        upload: { type: "uploadStarted", total: 2 },
+      },
+    ]);
   });
   test("gives the hook every static website of its config with publish", async () => {
     const client = clientMock();

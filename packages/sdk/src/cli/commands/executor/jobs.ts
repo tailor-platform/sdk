@@ -1,12 +1,7 @@
-import { setTimeout } from "timers/promises";
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { arg } from "@politty/zod";
-import {
-  ExecutorJobStatus,
-  ExecutorTargetType,
-} from "@tailor-platform/tailor-proto/executor_resource_pb";
-import { FunctionExecution_Status } from "@tailor-platform/tailor-proto/function_resource_pb";
+import { ExecutorTargetType } from "@tailor-platform/tailor-proto/executor_resource_pb";
 import {
   Condition_Operator,
   ConditionSchema,
@@ -24,23 +19,26 @@ import {
   workspaceArgs,
 } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
-import { CLIError } from "#/cli/errors/errors";
+import { errorToJson } from "#/cli/errors/error-json";
+import { CLIError, isCLIError } from "#/cli/errors/errors";
+import { type CLIWarning, recordWarning, withCollectedWarnings } from "#/cli/errors/warnings";
 import {
   collectFunctionExecutionLogs,
-  colorizeFunctionExecutionStatus,
   formatFunctionLogMessages,
   functionExecutionStatusToString,
   type FunctionLogEntryInfo,
   isFunctionExecutionTerminalStatus,
 } from "#/cli/function/function-execution";
-import { fetchAll, fetchPaged } from "#/cli/platform/client";
+import { withCallSignal } from "#/cli/platform/call-signal";
+import { fetchAll, fetchPaged, isRequestFailure } from "#/cli/platform/client";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { fetchWithinLimit, reportTruncation } from "#/cli/platform/limit";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
-import { formatWaitError, isRetryableWaitError } from "#/cli/platform/wait-error";
+import { formatWaitError, pollOnce, sendUntilAborted, sleep } from "#/cli/platform/wait-error";
 import { formatKeyValueTable } from "#/cli/ui/format";
 import { logger, styles } from "#/cli/ui/logger";
-import { spinner } from "#/cli/ui/spinner";
-import { getWorkflowExecution } from "#/cli/workflow/executions";
+import { guardProgressListener } from "#/cli/ui/progress-listener";
+import { getWorkflowExecutionWith } from "#/cli/workflow/executions";
 import { waitForExecution } from "#/cli/workflow/start";
 import {
   type WorkflowJobExecutionKindInfo,
@@ -49,7 +47,6 @@ import {
 import { omitUndefined } from "#/utils/omit-undefined";
 import {
   classifyExecutorJobStatus,
-  colorizeExecutorJobStatus,
   EXECUTOR_JOB_STATUS_FILTER_NAMES,
   executorTargetTypeToString,
   parseExecutorJobStatus,
@@ -62,6 +59,12 @@ import {
   toExecutorJobInfo,
   toExecutorJobAttemptInfo,
 } from "./transform";
+import { type ExecutorJobWatchProgressEvent } from "./watch-events";
+import { renderExecutorJobWatch, renderExecutorJobWatchOnRequest } from "./watch-progress";
+
+function isPlatformFailure(error: unknown): boolean {
+  return isRequestFailure(error) || isCLIError(error);
+}
 
 type ExecutorLike = {
   name: string;
@@ -74,6 +77,8 @@ export type ListExecutorJobsTypedOptions<E extends ExecutorLike = ExecutorLike> 
   limit?: number | undefined;
   workspaceId?: string | undefined;
   profile?: string | undefined;
+  /** Stops the call, rejecting with the signal's reason. */
+  signal?: AbortSignal | undefined;
 };
 
 export type GetExecutorJobTypedOptions<E extends ExecutorLike = ExecutorLike> = {
@@ -82,6 +87,8 @@ export type GetExecutorJobTypedOptions<E extends ExecutorLike = ExecutorLike> = 
   attempts?: boolean | undefined;
   workspaceId?: string | undefined;
   profile?: string | undefined;
+  /** Stops the call, rejecting with the signal's reason. */
+  signal?: AbortSignal | undefined;
 };
 
 export type WatchExecutorJobTypedOptions<E extends ExecutorLike = ExecutorLike> = {
@@ -92,7 +99,14 @@ export type WatchExecutorJobTypedOptions<E extends ExecutorLike = ExecutorLike> 
   interval?: number | undefined;
   timeout?: number | undefined;
   logs?: boolean | undefined;
+  /**
+   * @deprecated since 2.58.0 — pass `onProgress` and print the events instead; until v3 removes it, `true` still prints the progress to stderr. codemod: v3/cli-wait-show-progress
+   */
   showProgress?: boolean | undefined;
+  /** Stops watching when it aborts; the call then rejects with its reason. The job and its downstream execution keep running. */
+  signal?: AbortSignal | undefined;
+  /** Called with each change the watch observes; see {@link ExecutorJobWatchProgressEvent}. An error it throws, or a rejection of a promise it returns, is logged as a warning, once per call, and does not end the watch; the promise is not awaited. */
+  onProgress?: ((event: ExecutorJobWatchProgressEvent) => void) | undefined;
 };
 
 export interface ExecutorJobDetailInfo extends ExecutorJobInfo {
@@ -125,10 +139,8 @@ export interface WatchExecutorJobResult {
   functionStatus?: string | undefined;
   functionLogs?: string | undefined;
   functionLogEntries?: FunctionLogEntryInfo[] | undefined;
-}
-
-function formatTime(date: Date): string {
-  return date.toLocaleTimeString("en-US", { hour12: false });
+  /** Why the downstream execution or its logs could not be read; left out when nothing failed. */
+  warnings?: CLIWarning[] | undefined;
 }
 
 function createUnknownExecutorJob(executorName: string, jobId: string): ExecutorJobDetailInfo {
@@ -155,60 +167,70 @@ function createUnknownExecutorJob(executorName: string, jobId: string): Executor
 export async function listExecutorJobs<E extends ExecutorLike>(
   options: ListExecutorJobsTypedOptions<E>,
 ): Promise<ExecutorJobListInfo[]> {
-  const executorName = options.executor.name;
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
-    profile: options.profile,
-    workspaceId: options.workspaceId,
-  });
+  return await listExecutorJobsWith(defaultCliDeps, options);
+}
 
-  const filters: ReturnType<typeof create<typeof FilterSchema>>[] = [];
+async function listExecutorJobsWith<E extends ExecutorLike>(
+  deps: CliDeps,
+  options: ListExecutorJobsTypedOptions<E>,
+): Promise<ExecutorJobListInfo[]> {
+  return await withCallSignal(options.signal, async (call) => {
+    const executorName = options.executor.name;
+    const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
+      profile: options.profile,
+      workspaceId: options.workspaceId,
+      call,
+    });
 
-  if (options.status) {
-    const statusValue = parseExecutorJobStatus(options.status);
-    filters.push(
-      create(FilterSchema, {
-        condition: create(ConditionSchema, {
-          field: "status",
-          operator: Condition_Operator.EQ,
-          value: { kind: { case: "numberValue", value: statusValue } },
-        }),
-      }),
-    );
-  }
+    const filters: ReturnType<typeof create<typeof FilterSchema>>[] = [];
 
-  const filter = filters.length > 0 ? create(FilterSchema, { and: filters }) : undefined;
-
-  const pageDirection = toPageDirection(options.order ?? "desc");
-
-  try {
-    const jobs = await fetchPaged(
-      async (pageToken, pageSize) => {
-        const { jobs, nextPageToken } = await client.listExecutorJobs(
-          omitUndefined({
-            workspaceId,
-            executorName,
-            pageToken,
-            pageSize,
-            pageDirection,
-            filter,
+    if (options.status) {
+      const statusValue = parseExecutorJobStatus(options.status);
+      filters.push(
+        create(FilterSchema, {
+          condition: create(ConditionSchema, {
+            field: "status",
+            operator: Condition_Operator.EQ,
+            value: { kind: { case: "numberValue", value: statusValue } },
           }),
-        );
-        return [jobs, nextPageToken];
-      },
-      { limit: options.limit },
-    );
-
-    return jobs.map(toExecutorJobListInfo);
-  } catch (error) {
-    if (error instanceof ConnectError && error.code === Code.NotFound) {
-      throw CLIError({
-        code: "EXECUTOR_NOT_FOUND",
-        message: `Executor '${executorName}' not found.`,
-        cause: error,
-      });
+        }),
+      );
     }
-    throw error;
-  }
+
+    const filter = filters.length > 0 ? create(FilterSchema, { and: filters }) : undefined;
+
+    const pageDirection = toPageDirection(options.order ?? "desc");
+
+    try {
+      const jobs = await fetchPaged(
+        async (pageToken, pageSize) => {
+          const { jobs, nextPageToken } = await client.listExecutorJobs(
+            omitUndefined({
+              workspaceId,
+              executorName,
+              pageToken,
+              pageSize,
+              pageDirection,
+              filter,
+            }),
+          );
+          return [jobs, nextPageToken];
+        },
+        { limit: options.limit },
+      );
+
+      return jobs.map(toExecutorJobListInfo);
+    } catch (error) {
+      if (error instanceof ConnectError && error.code === Code.NotFound) {
+        throw CLIError({
+          code: "EXECUTOR_NOT_FOUND",
+          message: `Executor '${executorName}' not found.`,
+          cause: error,
+        });
+      }
+      throw error;
+    }
+  });
 }
 
 /**
@@ -219,85 +241,121 @@ export async function listExecutorJobs<E extends ExecutorLike>(
 export async function getExecutorJob<E extends ExecutorLike>(
   options: GetExecutorJobTypedOptions<E>,
 ): Promise<ExecutorJobDetailInfo> {
-  const executorName = options.executor.name;
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
-    profile: options.profile,
-    workspaceId: options.workspaceId,
-  });
+  return await getExecutorJobWith(defaultCliDeps, options);
+}
 
-  try {
-    const { job } = await client.getExecutorJob({
-      workspaceId,
-      executorName,
-      jobId: options.jobId,
+async function getExecutorJobWith<E extends ExecutorLike>(
+  deps: CliDeps,
+  options: GetExecutorJobTypedOptions<E>,
+): Promise<ExecutorJobDetailInfo> {
+  return await withCallSignal(options.signal, async (call) => {
+    const executorName = options.executor.name;
+    const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
+      profile: options.profile,
+      workspaceId: options.workspaceId,
+      call,
     });
 
-    if (!job) {
-      throw CLIError({
-        code: "EXECUTOR_JOB_NOT_FOUND",
-        message: `Job '${options.jobId}' not found.`,
+    try {
+      const { job } = await client.getExecutorJob({
+        workspaceId,
+        executorName,
+        jobId: options.jobId,
       });
-    }
 
-    const jobInfo = toExecutorJobInfo(job);
-
-    if (options.attempts) {
-      const attempts = await fetchAll(async (pageToken, maxPageSize) => {
-        const { attempts, nextPageToken } = await client.listExecutorJobAttempts({
-          workspaceId,
-          jobId: options.jobId,
-          pageToken,
-          pageSize: maxPageSize,
-          pageDirection: PageDirection.DESC,
+      if (!job) {
+        throw CLIError({
+          code: "EXECUTOR_JOB_NOT_FOUND",
+          message: `Job '${options.jobId}' not found.`,
         });
-        return [attempts, nextPageToken];
-      });
+      }
 
-      return {
-        ...jobInfo,
-        attempts: attempts.map(toExecutorJobAttemptInfo),
-      };
-    }
+      const jobInfo = toExecutorJobInfo(job);
 
-    return jobInfo;
-  } catch (error) {
-    if (error instanceof ConnectError && error.code === Code.NotFound) {
-      throw CLIError({
-        code: "EXECUTOR_JOB_NOT_FOUND",
-        message: `Job '${options.jobId}' not found for executor '${executorName}'.`,
-        cause: error,
-      });
+      if (options.attempts) {
+        const attempts = await fetchAll(async (pageToken, maxPageSize) => {
+          const { attempts, nextPageToken } = await client.listExecutorJobAttempts({
+            workspaceId,
+            jobId: options.jobId,
+            pageToken,
+            pageSize: maxPageSize,
+            pageDirection: PageDirection.DESC,
+          });
+          return [attempts, nextPageToken];
+        });
+
+        return {
+          ...jobInfo,
+          attempts: attempts.map(toExecutorJobAttemptInfo),
+        };
+      }
+
+      return jobInfo;
+    } catch (error) {
+      if (error instanceof ConnectError && error.code === Code.NotFound) {
+        throw CLIError({
+          code: "EXECUTOR_JOB_NOT_FOUND",
+          message: `Job '${options.jobId}' not found for executor '${executorName}'.`,
+          cause: error,
+        });
+      }
+      throw error;
     }
-    throw error;
-  }
+  });
 }
 
 /**
- * Watch an executor job until completion, including downstream executions.
+ * Watch an executor job until completion, including downstream executions. It prints no progress
+ * unless the deprecated `showProgress` asks: pass `onProgress` to follow the watch. Aborting
+ * `signal` stops watching; it cancels neither the job nor its downstream execution.
  * @param options - Options for watching executor job
  * @returns Result including job details and downstream execution info
  */
 export async function watchExecutorJob<E extends ExecutorLike>(
   options: WatchExecutorJobTypedOptions<E>,
 ): Promise<WatchExecutorJobResult> {
+  return await watchExecutorJobWith(defaultCliDeps, options);
+}
+
+/**
+ * {@link watchExecutorJob} with the given Platform access.
+ * @param deps - Platform access
+ * @param options - Options for watching executor job
+ * @returns Result including job details and downstream execution info
+ */
+export async function watchExecutorJobWith<E extends ExecutorLike>(
+  deps: CliDeps,
+  options: WatchExecutorJobTypedOptions<E>,
+): Promise<WatchExecutorJobResult> {
+  return await renderExecutorJobWatchOnRequest(options, (onProgress) =>
+    withCollectedWarnings(() => watchExecutorJobReporting(deps, { ...options, onProgress })),
+  );
+}
+
+async function watchExecutorJobReporting<E extends ExecutorLike>(
+  deps: CliDeps,
+  options: WatchExecutorJobTypedOptions<E>,
+): Promise<WatchExecutorJobResult> {
+  const { signal } = options;
+  signal?.throwIfAborted();
+  const onProgress = guardProgressListener(options.onProgress);
   const executorName = options.executor.name;
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options.profile,
     workspaceId: options.workspaceId,
+    signal,
   });
 
   const interval = options.interval ?? 3000;
   const timeout = options.timeout;
-  const showProgress = options.showProgress ?? !logger.jsonMode;
   const startedAt = Date.now();
-  const sp = showProgress ? spinner().start("Waiting for executor job to complete...") : null;
 
   let attempts = 0;
   let lastError: string | null = null;
 
   type WatchExecutorJobResultBase = Omit<
     WatchExecutorJobResult,
-    "elapsedMs" | "attempts" | "timedOut" | "lastError"
+    "elapsedMs" | "attempts" | "timedOut" | "lastError" | "warnings"
   >;
 
   const remainingTimeout = (): number | undefined => {
@@ -310,13 +368,16 @@ export async function watchExecutorJob<E extends ExecutorLike>(
   const withWaitMetadata = (
     result: WatchExecutorJobResultBase,
     timedOut: boolean,
-  ): WatchExecutorJobResult => ({
-    ...result,
-    elapsedMs: Date.now() - startedAt,
-    attempts,
-    timedOut,
-    lastError,
-  });
+  ): WatchExecutorJobResult => {
+    signal?.throwIfAborted();
+    return {
+      ...result,
+      elapsedMs: Date.now() - startedAt,
+      attempts,
+      timedOut,
+      lastError,
+    };
+  };
 
   const timeoutResult = (
     targetType: string,
@@ -330,312 +391,326 @@ export async function watchExecutorJob<E extends ExecutorLike>(
       true,
     );
 
-  try {
-    // Get executor details to determine target type
-    const { executor } = await client.getExecutorExecutor({
-      workspaceId,
-      name: executorName,
-    });
-
-    if (!executor) {
-      throw CLIError({
-        code: "EXECUTOR_NOT_FOUND",
-        message: `Executor '${executorName}' not found.`,
-      });
-    }
-
-    const targetType = executor.targetType;
-    const targetTypeStr = executorTargetTypeToString(targetType);
-
-    // Phase 1: Wait for executor job to complete
-    let job: Awaited<ReturnType<typeof client.getExecutorJob>>["job"];
-    while (true) {
-      const remainingMs = remainingTimeout();
-      if (remainingMs !== undefined && remainingMs <= 0) {
-        sp?.fail("Executor job wait timed out.");
-        return timeoutResult(targetTypeStr, job);
-      }
-
-      try {
-        attempts += 1;
-        const response = await client.getExecutorJob({
-          workspaceId,
-          executorName,
-          jobId: options.jobId,
-        });
-
-        job = response.job;
-        if (!job) {
-          throw CLIError({
-            code: "EXECUTOR_JOB_NOT_FOUND",
-            message: `Job '${options.jobId}' not found.`,
-          });
-        }
-        lastError = null;
-
-        if (classifyExecutorJobStatus(job.status) !== "transient") {
-          break;
-        }
-      } catch (error) {
-        if (!isRetryableWaitError(error)) {
-          throw error;
-        }
-        lastError = formatWaitError(error);
-        if (sp) {
-          sp.text = `Retrying executor job poll... (${formatTime(new Date())})`;
-        }
-      }
-
-      const nextRemainingMs = remainingTimeout();
-      if (nextRemainingMs !== undefined && nextRemainingMs <= 0) {
-        sp?.fail("Executor job wait timed out.");
-        return timeoutResult(targetTypeStr, job);
-      }
-
-      if (sp) {
-        sp.text = `Waiting for executor job... (${formatTime(new Date())})`;
-      }
-      await setTimeout(
-        nextRemainingMs === undefined ? interval : Math.min(interval, nextRemainingMs),
-      );
-    }
-
-    const jobInfo = toExecutorJobInfo(job);
-    const coloredStatus = colorizeExecutorJobStatus(jobInfo.status);
-
-    if (job.status === ExecutorJobStatus.SUCCESS) {
-      sp?.succeed(`Executor job completed: ${coloredStatus}`);
-    } else {
-      sp?.fail(`Executor job completed: ${coloredStatus}`);
-    }
-
-    // Get attempts to find operationReference
-    const attemptRecords = await fetchAll(async (pageToken, maxPageSize) => {
-      const { attempts: jobAttempts, nextPageToken } = await client.listExecutorJobAttempts({
-        workspaceId,
+  const recordNotTracked = (
+    target: "workflow" | "function",
+    executionId: string,
+    error: unknown,
+  ): void => {
+    signal?.throwIfAborted();
+    if (!isPlatformFailure(error)) throw error;
+    recordWarning({
+      type: "downstreamExecutionNotTracked",
+      message: `Could not track ${target} execution: ${formatWaitError(error)}`,
+      context: {
+        executor: executorName,
         jobId: options.jobId,
-        pageToken,
-        pageSize: maxPageSize,
-        pageDirection: PageDirection.DESC,
-      });
-      return [jobAttempts, nextPageToken];
+        target,
+        executionId,
+        error: errorToJson(error).error,
+      },
     });
+  };
 
-    const attemptInfos = attemptRecords.map(toExecutorJobAttemptInfo);
-    const jobDetail: ExecutorJobDetailInfo = {
-      ...jobInfo,
-      attempts: attemptInfos,
+  // Get executor details to determine target type
+  const executorRequest = { workspaceId, name: executorName };
+  const { executor } = await sendUntilAborted(
+    () =>
+      signal
+        ? client.getExecutorExecutor(executorRequest, { signal })
+        : client.getExecutorExecutor(executorRequest),
+    signal,
+  );
+
+  if (!executor) {
+    throw CLIError({
+      code: "EXECUTOR_NOT_FOUND",
+      message: `Executor '${executorName}' not found.`,
+    });
+  }
+
+  const targetType = executor.targetType;
+  const targetTypeStr = executorTargetTypeToString(targetType);
+
+  // Phase 1: Wait for executor job to complete
+  let job: Awaited<ReturnType<typeof client.getExecutorJob>>["job"];
+  while (true) {
+    signal?.throwIfAborted();
+    const remainingMs = remainingTimeout();
+    if (remainingMs !== undefined && remainingMs <= 0) {
+      return timeoutResult(targetTypeStr, job);
+    }
+
+    attempts += 1;
+    const request = { workspaceId, executorName, jobId: options.jobId };
+    const polled = await pollOnce(
+      () => (signal ? client.getExecutorJob(request, { signal }) : client.getExecutorJob(request)),
+      signal,
+    );
+    if ("failure" in polled) {
+      lastError = polled.failure;
+      onProgress({ type: "pollFailed", target: "job", error: lastError });
+    } else {
+      job = polled.response.job;
+      if (!job) {
+        throw CLIError({
+          code: "EXECUTOR_JOB_NOT_FOUND",
+          message: `Job '${options.jobId}' not found.`,
+        });
+      }
+      lastError = null;
+      onProgress({ type: "polled", target: "job" });
+
+      if (classifyExecutorJobStatus(job.status) !== "transient") {
+        break;
+      }
+    }
+
+    const nextRemainingMs = remainingTimeout();
+    if (nextRemainingMs !== undefined && nextRemainingMs <= 0) {
+      return timeoutResult(targetTypeStr, job);
+    }
+
+    await sleep(
+      nextRemainingMs === undefined ? interval : Math.min(interval, nextRemainingMs),
+      signal,
+    );
+  }
+
+  const jobInfo = toExecutorJobInfo(job);
+  onProgress({ type: "jobCompleted", job: { ...jobInfo } });
+
+  // Get attempts to find operationReference
+  const attemptRecords = await fetchAll(async (pageToken, maxPageSize) => {
+    const request = {
+      workspaceId,
+      jobId: options.jobId,
+      pageToken,
+      pageSize: maxPageSize,
+      pageDirection: PageDirection.DESC,
     };
+    const { attempts: jobAttempts, nextPageToken } = await sendUntilAborted(
+      () =>
+        signal
+          ? client.listExecutorJobAttempts(request, { signal })
+          : client.listExecutorJobAttempts(request),
+      signal,
+    );
+    return [jobAttempts, nextPageToken];
+  });
 
-    const latestAttempt = attemptInfos[0];
-    const operationReference = latestAttempt?.operationReference;
+  const attemptInfos = attemptRecords.map(toExecutorJobAttemptInfo);
+  const jobDetail: ExecutorJobDetailInfo = {
+    ...jobInfo,
+    attempts: attemptInfos,
+  };
 
-    // Phase 2: Based on target type, wait for the downstream execution
-    if (operationReference) {
-      switch (targetType) {
-        case ExecutorTargetType.WORKFLOW: {
-          // Wait for workflow execution with progress display
-          sp?.stop();
+  const latestAttempt = attemptInfos[0];
+  const operationReference = latestAttempt?.operationReference;
+
+  // Phase 2: Based on target type, wait for the downstream execution
+  if (operationReference) {
+    switch (targetType) {
+      case ExecutorTargetType.WORKFLOW: {
+        try {
+          const workflowTimeout = remainingTimeout();
+          if (workflowTimeout !== undefined && workflowTimeout <= 0) {
+            return withWaitMetadata(
+              {
+                job: jobDetail,
+                targetType: targetTypeStr,
+                workflowExecutionId: operationReference,
+              },
+              true,
+            );
+          }
+
+          onProgress({
+            type: "downstreamStarted",
+            target: "workflow",
+            executionId: operationReference,
+          });
+          const executionResult = await waitForExecution({
+            client,
+            workspaceId,
+            executionId: operationReference,
+            interval,
+            timeout: workflowTimeout,
+            trackJobs: true,
+            signal,
+            onProgress: (event) =>
+              onProgress({ type: "workflow", executionId: operationReference, event }),
+          });
+          attempts += executionResult.attempts;
+          lastError = executionResult.lastError;
+
+          // Fetch logs if requested
+          let workflowJobLogs: WorkflowJobLog[] | undefined;
+          if (options.logs) {
+            signal?.throwIfAborted();
+            try {
+              const { execution: execWithLogs } = await getWorkflowExecutionWith(deps, {
+                executionId: operationReference,
+                workspaceId: options.workspaceId,
+                profile: options.profile,
+                logs: true,
+                signal,
+              });
+              if (execWithLogs.jobDetails) {
+                workflowJobLogs = execWithLogs.jobDetails
+                  .filter((job) => job.logs || job.result)
+                  .map((job) => ({
+                    jobExecutionId: job.id,
+                    kind: job.kind,
+                    logs: job.logs,
+                    logEntries: job.logEntries,
+                    result: job.result,
+                  }));
+              }
+            } catch (error) {
+              if (!isPlatformFailure(error)) throw error;
+              recordWarning({
+                type: "workflowLogsNotFetched",
+                message: `Could not fetch workflow execution logs: ${formatWaitError(error)}`,
+                context: {
+                  workflowExecutionId: operationReference,
+                  error: errorToJson(error).error,
+                },
+              });
+            }
+          }
+
+          return withWaitMetadata(
+            {
+              job: jobDetail,
+              targetType: targetTypeStr,
+              workflowExecutionId: operationReference,
+              workflowStatus: executionResult.status,
+              workflowJobLogs,
+            },
+            executionResult.timedOut,
+          );
+        } catch (error) {
+          recordNotTracked("workflow", operationReference, error);
+          return withWaitMetadata(
+            {
+              job: jobDetail,
+              targetType: targetTypeStr,
+              workflowExecutionId: operationReference,
+            },
+            false,
+          );
+        }
+      }
+
+      case ExecutorTargetType.FUNCTION:
+      case ExecutorTargetType.JOB_FUNCTION:
+        {
+          onProgress({
+            type: "downstreamStarted",
+            target: "function",
+            executionId: operationReference,
+          });
 
           try {
-            const workflowTimeout = remainingTimeout();
-            if (workflowTimeout !== undefined && workflowTimeout <= 0) {
-              return withWaitMetadata(
-                {
-                  job: jobDetail,
-                  targetType: targetTypeStr,
-                  workflowExecutionId: operationReference,
-                },
-                true,
-              );
-            }
-
-            // Use waitForExecution with progress display (same as workflow start)
-            const executionResult = await waitForExecution({
-              client,
-              workspaceId,
-              executionId: operationReference,
-              interval,
-              timeout: workflowTimeout,
-              showProgress,
-              trackJobs: true,
-            });
-            attempts += executionResult.attempts;
-            lastError = executionResult.lastError;
-
-            // Fetch logs if requested
-            let workflowJobLogs: WorkflowJobLog[] | undefined;
-            if (options.logs) {
-              try {
-                const { execution: execWithLogs } = await getWorkflowExecution({
-                  executionId: operationReference,
-                  workspaceId: options.workspaceId,
-                  profile: options.profile,
-                  logs: true,
-                });
-                if (execWithLogs.jobDetails) {
-                  workflowJobLogs = execWithLogs.jobDetails
-                    .filter((job) => job.logs || job.result)
-                    .map((job) => ({
-                      jobExecutionId: job.id,
-                      kind: job.kind,
-                      logs: job.logs,
-                      logEntries: job.logEntries,
-                      result: job.result,
-                    }));
-                }
-              } catch (error) {
-                logger.warn(
-                  `Could not fetch workflow execution logs: ${error instanceof Error ? error.message : error}`,
+            let functionStatus: string | undefined;
+            while (true) {
+              signal?.throwIfAborted();
+              const functionTimeout = remainingTimeout();
+              if (functionTimeout !== undefined && functionTimeout <= 0) {
+                return withWaitMetadata(
+                  {
+                    job: jobDetail,
+                    targetType: targetTypeStr,
+                    functionExecutionId: operationReference,
+                    functionStatus,
+                  },
+                  true,
                 );
               }
-            }
 
-            return withWaitMetadata(
-              {
-                job: jobDetail,
-                targetType: targetTypeStr,
-                workflowExecutionId: operationReference,
-                workflowStatus: executionResult.status,
-                workflowJobLogs,
-              },
-              executionResult.timedOut,
-            );
+              attempts += 1;
+              const request = { workspaceId, executionId: operationReference };
+              const polled = await pollOnce(
+                () =>
+                  signal
+                    ? client.getFunctionExecution(request, { signal })
+                    : client.getFunctionExecution(request),
+                signal,
+              );
+              if ("failure" in polled) {
+                lastError = polled.failure;
+                onProgress({ type: "pollFailed", target: "function", error: lastError });
+              } else {
+                const { execution } = polled.response;
+                if (!execution) {
+                  throw CLIError({
+                    code: "FUNCTION_EXECUTION_NOT_FOUND",
+                    message: `Function execution '${operationReference}' not found.`,
+                  });
+                }
+
+                lastError = null;
+                functionStatus = functionExecutionStatusToString(execution.status);
+                onProgress({ type: "polled", target: "function" });
+
+                if (isFunctionExecutionTerminalStatus(execution.status)) {
+                  const functionLogs = options.logs
+                    ? collectFunctionExecutionLogs(execution.logEntries)
+                    : undefined;
+                  return withWaitMetadata(
+                    {
+                      job: jobDetail,
+                      targetType: targetTypeStr,
+                      functionExecutionId: operationReference,
+                      functionStatus,
+                      functionLogs: functionLogs?.logs,
+                      functionLogEntries: functionLogs?.logEntries,
+                    },
+                    false,
+                  );
+                }
+              }
+
+              const nextFunctionTimeout = remainingTimeout();
+              if (nextFunctionTimeout !== undefined && nextFunctionTimeout <= 0) {
+                return withWaitMetadata(
+                  {
+                    job: jobDetail,
+                    targetType: targetTypeStr,
+                    functionExecutionId: operationReference,
+                    functionStatus,
+                  },
+                  true,
+                );
+              }
+
+              await sleep(
+                nextFunctionTimeout === undefined
+                  ? interval
+                  : Math.min(interval, nextFunctionTimeout),
+                signal,
+              );
+            }
           } catch (error) {
-            logger.warn(
-              `Could not track workflow execution: ${error instanceof Error ? error.message : error}`,
-            );
+            recordNotTracked("function", operationReference, error);
             return withWaitMetadata(
               {
                 job: jobDetail,
                 targetType: targetTypeStr,
-                workflowExecutionId: operationReference,
+                functionExecutionId: operationReference,
               },
               false,
             );
           }
         }
-
-        case ExecutorTargetType.FUNCTION:
-        case ExecutorTargetType.JOB_FUNCTION:
-          {
-            // Wait for function execution
-            sp?.start(`Waiting for function execution ${operationReference}...`);
-
-            try {
-              let functionStatus: string | undefined;
-              while (true) {
-                const functionTimeout = remainingTimeout();
-                if (functionTimeout !== undefined && functionTimeout <= 0) {
-                  sp?.fail("Function execution wait timed out.");
-                  return withWaitMetadata(
-                    {
-                      job: jobDetail,
-                      targetType: targetTypeStr,
-                      functionExecutionId: operationReference,
-                      functionStatus,
-                    },
-                    true,
-                  );
-                }
-
-                try {
-                  attempts += 1;
-                  const { execution } = await client.getFunctionExecution({
-                    workspaceId,
-                    executionId: operationReference,
-                  });
-
-                  if (!execution) {
-                    throw CLIError({
-                      code: "FUNCTION_EXECUTION_NOT_FOUND",
-                      message: `Function execution '${operationReference}' not found.`,
-                    });
-                  }
-
-                  lastError = null;
-                  functionStatus = functionExecutionStatusToString(execution.status);
-
-                  if (isFunctionExecutionTerminalStatus(execution.status)) {
-                    const coloredFnStatus = colorizeFunctionExecutionStatus(functionStatus);
-                    if (execution.status === FunctionExecution_Status.SUCCESS) {
-                      sp?.succeed(`Function execution completed: ${coloredFnStatus}`);
-                    } else {
-                      sp?.fail(`Function execution completed: ${coloredFnStatus}`);
-                    }
-                    const functionLogs = options.logs
-                      ? collectFunctionExecutionLogs(execution.logEntries)
-                      : undefined;
-                    return withWaitMetadata(
-                      {
-                        job: jobDetail,
-                        targetType: targetTypeStr,
-                        functionExecutionId: operationReference,
-                        functionStatus,
-                        functionLogs: functionLogs?.logs,
-                        functionLogEntries: functionLogs?.logEntries,
-                      },
-                      false,
-                    );
-                  }
-                } catch (error) {
-                  if (!isRetryableWaitError(error)) {
-                    throw error;
-                  }
-                  lastError = formatWaitError(error);
-                  if (sp) {
-                    sp.text = `Retrying function execution poll... (${formatTime(new Date())})`;
-                  }
-                }
-
-                const nextFunctionTimeout = remainingTimeout();
-                if (nextFunctionTimeout !== undefined && nextFunctionTimeout <= 0) {
-                  sp?.fail("Function execution wait timed out.");
-                  return withWaitMetadata(
-                    {
-                      job: jobDetail,
-                      targetType: targetTypeStr,
-                      functionExecutionId: operationReference,
-                      functionStatus,
-                    },
-                    true,
-                  );
-                }
-
-                if (sp) {
-                  sp.text = `Waiting for function execution... (${formatTime(new Date())})`;
-                }
-                await setTimeout(
-                  nextFunctionTimeout === undefined
-                    ? interval
-                    : Math.min(interval, nextFunctionTimeout),
-                );
-              }
-            } catch (error) {
-              sp?.warn(
-                `Could not track function execution: ${error instanceof Error ? error.message : error}`,
-              );
-              return withWaitMetadata(
-                {
-                  job: jobDetail,
-                  targetType: targetTypeStr,
-                  functionExecutionId: operationReference,
-                },
-                false,
-              );
-            }
-          }
-          break;
-        default:
-          // WEBHOOK, TAILOR_GRAPHQL, or unknown - no downstream execution to track
-          break;
-      }
+        break;
+      default:
+        // WEBHOOK, TAILOR_GRAPHQL, or unknown - no downstream execution to track
+        break;
     }
-
-    return withWaitMetadata({ job: jobDetail, targetType: targetTypeStr }, false);
-  } finally {
-    sp?.stop();
   }
+
+  return withWaitMetadata({ job: jobDetail, targetType: targetTypeStr }, false);
 }
 
 /**
@@ -853,18 +928,22 @@ export const jobsCommand = defineAppCommand({
   }),
   run: async (args) => {
     const jsonOutput = logger.jsonMode;
-    if (args.jobId) {
+    const deps = cliDeps(args);
+    const jobId = args.jobId;
+    if (jobId) {
       if (args.wait) {
-        const result = await watchExecutorJob({
-          executor: { name: args.executorName },
-          jobId: args.jobId,
-          workspaceId: args["workspace-id"],
-          profile: args.profile,
-          interval: parseDuration(args.interval),
-          timeout: parseDuration(args.timeout),
-          logs: args.logs,
-          showProgress: !jsonOutput,
-        });
+        const result = await renderExecutorJobWatch((onProgress) =>
+          watchExecutorJobWith(deps, {
+            executor: { name: args.executorName },
+            jobId,
+            workspaceId: args["workspace-id"],
+            profile: args.profile,
+            interval: parseDuration(args.interval),
+            timeout: parseDuration(args.timeout),
+            logs: args.logs,
+            onProgress,
+          }),
+        );
 
         // Print result
         if (!jsonOutput) {
@@ -881,9 +960,9 @@ export const jobsCommand = defineAppCommand({
         return;
       }
 
-      const job = await getExecutorJob({
+      const job = await getExecutorJobWith(deps, {
         executor: { name: args.executorName },
-        jobId: args.jobId,
+        jobId,
         attempts: args.attempts,
         workspaceId: args["workspace-id"],
         profile: args.profile,
@@ -898,7 +977,7 @@ export const jobsCommand = defineAppCommand({
         logger.warn("--wait flag is ignored in list mode. Specify a job ID to wait.");
       }
       const listed = await fetchWithinLimit(args.limit, (limit) =>
-        listExecutorJobs({
+        listExecutorJobsWith(deps, {
           executor: { name: args.executorName },
           status: args.status,
           order: args.order,

@@ -18,7 +18,6 @@ import { defineAppCommand } from "#/cli/args/command";
 import { configOf } from "#/cli/config/config-file";
 import { loadConfigFile } from "#/cli/config/config-loader";
 import { CLIError } from "#/cli/errors/errors";
-import { effectiveDateDefault } from "#/cli/services/tailordb/date-default";
 import {
   getNamespacesWithMigrations,
   migrationConfigNotFoundError,
@@ -38,10 +37,11 @@ import { getConfiguredEditorCommand, openInConfiguredEditor } from "#/cli/ui/edi
 import { logger, styles } from "#/cli/ui/logger";
 import { printMutationResult } from "#/cli/ui/mutation-result";
 import { canPrompt } from "#/cli/ui/prompt";
-import { resolveKyselyColumnTypes } from "#/plugin/builtin/kysely-type/index";
 import { assertDefined } from "#/utils/assert";
 import {
   generateMigrationPgliteSchema,
+  type MigrationRuntimeModes,
+  resolveMigrationRuntimeModes,
   tryWritePgliteSchemaFile,
   writeMigrationTypeFiles,
 } from "./pglite-schema-generator";
@@ -51,8 +51,6 @@ import {
   generateMigrationTestScript,
 } from "./template-generator";
 import type { ScriptSkippedInfo } from "#/cli/tailordb/migrate/diff-calculator";
-import type { EffectiveDateDefault } from "#/runtime/types";
-import type { ColumnTypeOptions } from "#/utils/field-column-type";
 
 interface ScriptOptions {
   configPath?: string | undefined;
@@ -69,14 +67,13 @@ export interface MarkScriptSkippedOptions {
   reason: string;
 }
 
-export interface AddMigrationScriptFilesOptions extends ColumnTypeOptions {
+export interface AddMigrationScriptFilesOptions {
   migrationsDir: string;
   migrationNumber: number;
   withTest?: boolean | undefined;
   /** Whether the project has `@electric-sql/pglite` installed; gates the PGlite test scaffold. */
   pgliteAvailable?: boolean | undefined;
-  /** Representation applied to `t` date fields that omit `as`; recorded in `diff.json`. */
-  dateDefault?: EffectiveDateDefault | undefined;
+  modes?: MigrationRuntimeModes | undefined;
 }
 
 export interface AddMigrationScriptFilesResult {
@@ -191,7 +188,7 @@ export async function addMigrationScriptFiles(
     migrationNumber,
     withTest = false,
     pgliteAvailable = false,
-    dateDefault = "legacy",
+    modes = {},
   } = options;
   const label = formatMigrationNumber(migrationNumber);
 
@@ -291,9 +288,7 @@ export async function addMigrationScriptFiles(
       diff,
       migrationsDir,
       migrationNumber,
-      temporal: options.temporal,
-      decimal: options.decimal,
-      dateDefault,
+      modes,
     });
     result.dbTypesPath = typeFiles.dbTypesPath;
     result.pgliteSchemaPath = typeFiles.pgliteSchemaPath;
@@ -364,11 +359,9 @@ async function script(options: ScriptOptions): Promise<void> {
   }
 
   const loaded = await loadConfigFile(options.configPath);
-  const { plugins } = loaded;
   const config = configOf(loaded);
   const configDir = path.dirname(config.path);
-  const columnTypes = resolveKyselyColumnTypes(plugins);
-  const dateDefault = effectiveDateDefault(config);
+  const modes = resolveMigrationRuntimeModes(loaded);
 
   const namespacesWithMigrations = getNamespacesWithMigrations(config, configDir);
   if (namespacesWithMigrations.length === 0) {
@@ -431,8 +424,7 @@ async function script(options: ScriptOptions): Promise<void> {
     migrationNumber,
     withTest: options.withTest,
     pgliteAvailable,
-    ...columnTypes,
-    dateDefault,
+    modes,
   });
   printMutationResult({
     changed: Boolean(
@@ -554,10 +546,12 @@ export function resolveTargetNamespace(
     const [ns] = namespacesWithMigrations;
     return assertDefined(ns, "namespace with migrations missing").namespace;
   }
+  const namespaces = namespacesWithMigrations.map((ns) => ns.namespace);
   throw CLIError({
     code: "MIGRATION_NAMESPACE_REQUIRED",
-    message: `Multiple TailorDB services found. Please specify namespace with --namespace flag: ${namespacesWithMigrations.map((ns) => ns.namespace).join(", ")}`,
+    message: `Multiple TailorDB services found. Please specify namespace with --namespace flag: ${namespaces.join(", ")}`,
     command: "tailordb migration script",
+    context: { namespaces },
   });
 }
 

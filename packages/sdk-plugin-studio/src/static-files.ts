@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { resolveStaticPath } from "@tailor-platform/shared/static-path";
 import * as path from "pathe";
 
 const CONTENT_TYPES: Record<string, string> = {
@@ -17,9 +18,7 @@ function notFound(): Response {
   return new Response("Not Found\n", { status: 404 });
 }
 
-async function readInside(root: string, relative: string): Promise<Response | undefined> {
-  const file = path.resolve(root, `.${relative}`);
-  if (file !== root && !file.startsWith(`${root}/`)) return undefined;
+async function readFileIfPresent(file: string): Promise<Response | undefined> {
   try {
     const body = await readFile(file);
     const type = CONTENT_TYPES[path.extname(file)] ?? "application/octet-stream";
@@ -37,16 +36,13 @@ async function readInside(root: string, relative: string): Promise<Response | un
  * @returns The file, the fallback page, or a 404
  */
 export async function serveStatic(root: string, pathname: string): Promise<Response> {
-  let decoded: string;
-  try {
-    decoded = decodeURIComponent(pathname);
-  } catch {
-    return notFound();
-  }
-  const resolvedRoot = path.resolve(root);
-  const target = decoded.endsWith("/") ? `${decoded}index.html` : decoded;
-  const direct = decoded.includes("\0") ? undefined : await readInside(resolvedRoot, target);
+  const resolved = resolveStaticPath(root, pathname);
+  if (!resolved) return notFound();
+  const file = resolved.decoded.endsWith("/")
+    ? path.join(resolved.file, "index.html")
+    : resolved.file;
+  const direct = await readFileIfPresent(file);
   if (direct) return direct;
-  if (path.extname(decoded) !== "") return notFound();
-  return (await readInside(resolvedRoot, "/index.html")) ?? notFound();
+  if (path.extname(resolved.decoded) !== "") return notFound();
+  return (await readFileIfPresent(path.join(path.resolve(root), "index.html"))) ?? notFound();
 }

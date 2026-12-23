@@ -6,7 +6,9 @@ import { defineAppCommand } from "#/cli/args/command";
 import { loadAuthApplication } from "#/cli/config/auth-applications";
 import { loadConfigFile, type LoadedConfigFile } from "#/cli/config/config-loader";
 import { CLIError } from "#/cli/errors/errors";
+import { withCallSignal } from "#/cli/platform/call-signal";
 import { type OperatorClient } from "#/cli/platform/client";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { logger } from "#/cli/ui/logger";
 import { assertDefined } from "#/utils/assert";
@@ -18,6 +20,8 @@ export interface GetOAuth2ClientOptions {
   workspaceId?: string | undefined;
   profile?: string | undefined;
   configPath?: string | undefined;
+  /** Stops the call, rejecting with the signal's reason. */
+  signal?: AbortSignal | undefined;
 }
 
 interface ResolveOAuth2ClientTargetParams {
@@ -54,39 +58,55 @@ async function resolveOAuth2ClientTarget(
 export async function getOAuth2Client(
   options: GetOAuth2ClientOptions,
 ): Promise<OAuth2ClientCredentials> {
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
-    profile: options.profile,
-    workspaceId: options.workspaceId,
-  });
-  const loaded = await loadConfigFile(options.configPath);
-  const { authNamespace, name } = await resolveOAuth2ClientTarget({
-    client,
-    workspaceId,
-    loaded,
-    value: options.name,
-  });
+  return await getOAuth2ClientWith(defaultCliDeps, options);
+}
 
-  try {
-    const { oauth2Client } = await client.getAuthOAuth2Client({
+/**
+ * {@link getOAuth2Client} with the given Platform access.
+ * @param deps - Platform access
+ * @param options - OAuth2 client lookup options
+ * @returns OAuth2 client credentials
+ */
+export async function getOAuth2ClientWith(
+  deps: CliDeps,
+  options: GetOAuth2ClientOptions,
+): Promise<OAuth2ClientCredentials> {
+  return await withCallSignal(options.signal, async (call) => {
+    const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
+      profile: options.profile,
+      workspaceId: options.workspaceId,
+      call,
+    });
+    const loaded = await loadConfigFile(options.configPath);
+    const { authNamespace, name } = await resolveOAuth2ClientTarget({
+      client,
       workspaceId,
-      namespaceName: authNamespace,
-      name,
+      loaded,
+      value: options.name,
     });
 
-    return toOAuth2ClientCredentials(
-      assertDefined(oauth2Client, "oauth2Client missing in response"),
-    );
-  } catch (error) {
-    if (error instanceof ConnectError && error.code === Code.NotFound) {
-      throw CLIError({
-        code: "OAUTH2_CLIENT_NOT_FOUND",
-        message: `OAuth2 client '${options.name}' not found.`,
-        context: { oauth2Client: options.name },
-        cause: error,
+    try {
+      const { oauth2Client } = await client.getAuthOAuth2Client({
+        workspaceId,
+        namespaceName: authNamespace,
+        name,
       });
+
+      return toOAuth2ClientCredentials(
+        assertDefined(oauth2Client, "oauth2Client missing in response"),
+      );
+    } catch (error) {
+      if (error instanceof ConnectError && error.code === Code.NotFound) {
+        throw CLIError({
+          code: "OAUTH2_CLIENT_NOT_FOUND",
+          message: `OAuth2 client '${options.name}' not found.`,
+          context: { oauth2Client: options.name },
+          cause: error,
+        });
+      }
+      throw error;
     }
-    throw error;
-  }
+  });
 }
 
 export const getCommand = defineAppCommand({
@@ -100,7 +120,7 @@ export const getCommand = defineAppCommand({
     }),
   }),
   run: async (args) => {
-    const credentials = await getOAuth2Client({
+    const credentials = await getOAuth2ClientWith(cliDeps(args), {
       name: args.name,
       workspaceId: args["workspace-id"],
       profile: args.profile,

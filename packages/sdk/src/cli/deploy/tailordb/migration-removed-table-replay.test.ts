@@ -250,6 +250,73 @@ describe("migration flow: replaying a history that removes tables", () => {
     ]);
   });
 
+  describe("a baseline table it created, when the first migration fails", () => {
+    const tableA = { ...snapshotTable("A", nameField), permissions: { gql: allowAll } };
+    const checkpointPermission = {
+      workspaceId: "test-workspace",
+      namespaceName: NAMESPACE,
+      typeName: "A",
+      permission: protoGqlPermission(allowAll),
+    };
+
+    function planCreatingA(changes: DiffChange[]) {
+      snapshotState.tablesByVersion = { 0: { A: tableA }, 1: { A: tableA } };
+      const planResult = createPlanResult({
+        type: { creates: [typeEntry("A")] },
+        gqlPermission: { creates: [gqlPermissionEntry("A")] },
+        local: [tableA],
+      });
+      planResult.context.pendingMigrations = checkpoint.mockPending([
+        mkPendingMigration(changes, { hasScript: true }),
+      ]);
+      return planResult;
+    }
+
+    test("returns to the checkpoint's GraphQL permission instead of deleting the plan's", async () => {
+      const planResult = planCreatingA([]);
+      vi.mocked(migrationModule.executeMigrations).mockRejectedValueOnce(
+        new Error("migration failed"),
+      );
+      const client = checkpoint.createMockClient();
+
+      await expect(applyTailorDB(client, planResult, "create-update")).rejects.toThrow(
+        "migration failed",
+      );
+
+      expect(vi.mocked(client.createTailorDBGQLPermission).mock.calls).toEqual([
+        [gqlPermissionEntry("A").request],
+      ]);
+      expect(vi.mocked(client.updateTailorDBGQLPermission).mock.calls).toEqual([
+        [checkpointPermission],
+      ]);
+      expect(client.deleteTailorDBGQLPermission).not.toHaveBeenCalled();
+      expect(client.deleteTailorDBType).not.toHaveBeenCalled();
+    });
+
+    test("creates the checkpoint's GraphQL permission when the migration fails before the plan's is written", async () => {
+      const planResult = planCreatingA([
+        {
+          kind: "field_modified",
+          tableName: "A",
+          fieldName: "name",
+          before: { type: "string", required: true },
+          after: { type: "string", required: true },
+        },
+      ]);
+      const client = checkpoint.createMockClient();
+      vi.mocked(client.updateTailorDBType).mockRejectedValueOnce(new Error("pre-phase failed"));
+
+      await expect(applyTailorDB(client, planResult, "create-update")).rejects.toThrow(
+        "pre-phase failed",
+      );
+
+      expect(vi.mocked(client.createTailorDBGQLPermission).mock.calls).toEqual([
+        [checkpointPermission],
+      ]);
+      expect(client.deleteTailorDBGQLPermission).not.toHaveBeenCalled();
+    });
+  });
+
   test("creates the plan's GraphQL permission before the first script for a baseline table whose permission the first migration changes and a later one removes", async () => {
     const before = { ...snapshotTable("A", nameField), permissions: { gql: allowAll } };
     const after = { ...snapshotTable("A", nameField), permissions: { gql: [] } };

@@ -8,7 +8,9 @@ import { getDistDir } from "#/cli/bundler/dist-dir";
 import { beginUserModuleRun } from "#/cli/config/user-modules";
 import { errorToJson, serializeError } from "#/cli/errors/error-json";
 import { errorSuggestion, isCLIError, locatedMessage } from "#/cli/errors/errors";
+import { forwardWarnings, type CLIWarning } from "#/cli/errors/warnings";
 import { logger, styles } from "#/cli/ui/logger";
+import { guardProgressListener } from "#/cli/ui/progress-listener";
 import {
   argumentToSend,
   displayPath,
@@ -22,6 +24,7 @@ import {
   warnStartedJobsSkipped,
 } from "./run-function";
 import type { ScriptExecutionResult } from "#/cli/function/script-executor";
+import type { GenerateUserTypesResult } from "#/cli/generate/type-generator";
 import type { Jsonifiable } from "type-fest";
 
 const DEBOUNCE_MS = 100;
@@ -44,7 +47,11 @@ export type FunctionRunWatchEvent =
   /** The run ended: the same record `--json` writes to stdout */
   | { type: "finished"; record: FunctionRunRecord }
   /** The run could not complete: the same error envelope `--json` writes to stderr */
-  | { type: "failed"; error: unknown };
+  | { type: "failed"; error: unknown }
+  /** A run warned, as stderr also shows; it comes before the run's `finished` or `failed` */
+  | { type: "warning"; warning: CLIWarning }
+  /** Watching the files failed, as stderr also shows; the watch and any run in flight go on */
+  | { type: "watcherFailed"; error: unknown };
 
 /**
  * One run's result as `--json` writes it.
@@ -68,6 +75,8 @@ export interface FunctionRunWatchOptions {
   startPaused?: boolean | undefined;
   /** Stop on SIGINT, SIGTERM, and SIGHUP by removing the temporary argument file and exiting; true when undefined */
   handleSignals?: boolean | undefined;
+  /** Closes the watch when it aborts; aborted before the watch is ready, the call rejects with its reason */
+  signal: AbortSignal | undefined;
 }
 
 /** **Beta:** This API may change in future releases. */
@@ -76,8 +85,15 @@ export interface FunctionRunWatch {
   readonly closed: Promise<void>;
   /** Start reacting to file changes after `startPaused`; changes made while paused run once now */
   resume(): void;
-  /** Stop watching and remove the temporary argument file */
+  /**
+   * Stop watching, stop waiting for the run in flight, which then reports nothing, and remove the
+   * temporary argument file. An execution the Platform already accepted keeps running.
+   */
   close(): Promise<void>;
+  /** What generating the user type definitions did while the scaffolded script's schema snapshot was checked */
+  typeDefinitions?: GenerateUserTypesResult;
+  /** `allowSchemaDrift` skipped the check of the scaffolded script's schema snapshot */
+  schemaSnapshotCheckSkipped?: true;
 }
 
 function timestamp(): string {
@@ -218,17 +234,22 @@ export async function startFunctionRunWatch(
 
   let preparationFailed = false;
   let startedJobsWarned = false;
-  const { onEvent } = options;
+  let closing = false;
+  const runs = new AbortController();
+  const reportsEvents = options.onEvent !== undefined;
+  const onEvent = guardProgressListener(options.onEvent);
   const runOnce = async () => {
     preparationFailed = true;
-    onEvent?.({ type: "started" });
+    onEvent({ type: "started" });
     try {
+      runs.signal.throwIfAborted();
       const arg = readFunctionArgFile(argFile);
       beginUserModuleRun();
       const prepared = await prepareFunction({
         target,
         progress: (message) => logger.debug(message),
       });
+      if (runs.signal.aborted) return;
       preparationFailed = false;
       if (!startedJobsWarned) startedJobsWarned = warnStartedJobsSkipped(target, prepared);
       updateWatched(prepared.sourceFiles);
@@ -239,17 +260,20 @@ export async function startFunctionRunWatch(
         arg: argumentToSend(prepared, isEmptyObject(arg.value) ? undefined : arg),
         onStart: (id) => {
           executionId = id;
-          if (!onEvent) printStarted(prepared, id);
+          if (!reportsEvents) printStarted(prepared, id);
         },
+        signal: runs.signal,
       });
-      if (onEvent)
+      if (closing) return;
+      if (reportsEvents)
         onEvent({
           type: "finished",
           record: { ...executionRecord(prepared, result), executionId },
         });
       else printFinished(prepared, result, executionId);
     } catch (error) {
-      if (onEvent)
+      if (closing) return;
+      if (reportsEvents)
         onEvent({ type: "failed", error: errorToJson(error, { includeStack: logger.verbose }) });
       else printFailure(error);
     }
@@ -257,19 +281,19 @@ export async function startFunctionRunWatch(
 
   let running = false;
   let pending = false;
-  let closing = false;
   const cycle = async (): Promise<void> => {
+    if (closing) return;
     if (running) {
-      if (!pending) onEvent?.({ type: "queued" });
+      if (!pending) onEvent({ type: "queued" });
       pending = true;
       return;
     }
     running = true;
     try {
-      await runOnce();
+      await forwardWarnings((warning) => onEvent({ type: "warning", warning }), runOnce);
     } finally {
       running = false;
-      if (pending && !closing) {
+      if (pending) {
         pending = false;
         void cycle();
       }
@@ -285,11 +309,12 @@ export async function startFunctionRunWatch(
     return held;
   };
   const schedule = () => {
+    if (closing) return;
     if (paused) {
       changedWhilePaused = true;
       return;
     }
-    onEvent?.({ type: "scheduled" });
+    onEvent({ type: "scheduled" });
     clearTimeout(debounceTimer);
     debounceTimer = setTimeout(() => void cycle(), DEBOUNCE_MS);
   };
@@ -300,7 +325,28 @@ export async function startFunctionRunWatch(
       if (watched.has(file) || (preparationFailed && mayFixLoad)) schedule();
     });
   }
-  watcher.on("error", printFailure);
+  watcher.on("error", (error) => {
+    onEvent({ type: "watcherFailed", error: errorToJson(error, { includeStack: logger.verbose }) });
+    printFailure(error);
+  });
+
+  let resolveClosed: () => void = () => {};
+  const closed = new Promise<void>((resolve) => {
+    resolveClosed = resolve;
+  });
+  const onAbort = () => void close();
+  const close = async () => {
+    if (closing) return await closed;
+    closing = true;
+    runs.abort();
+    options.signal?.removeEventListener("abort", onAbort);
+    clearTimeout(debounceTimer);
+    if (handleSignals) for (const signal of STOP_SIGNALS) process.off(signal, onStopSignal);
+    await watcher.close();
+    removeTempArgFile();
+    resolveClosed();
+  };
+
   await new Promise<void>((resolve) => watcher.once("ready", () => resolve()));
 
   const runOnStart = options.runOnStart ?? true;
@@ -316,7 +362,12 @@ export async function startFunctionRunWatch(
       preparationFailed = true;
     }
   }
-  if (onEvent) {
+  if (options.signal?.aborted) {
+    await close();
+    options.signal.throwIfAborted();
+  }
+  options.signal?.addEventListener("abort", onAbort);
+  if (reportsEvents) {
     onEvent({ type: "ready", argFile });
   } else {
     const tty = process.stderr.isTTY ? "> " : "";
@@ -332,25 +383,12 @@ export async function startFunctionRunWatch(
     schedule();
   }
 
-  let resolveClosed: () => void = () => {};
-  const closed = new Promise<void>((resolve) => {
-    resolveClosed = resolve;
-  });
   return {
     closed,
     resume() {
-      if (closing) return;
       paused = false;
       if (takeHeldChange()) schedule();
     },
-    async close() {
-      if (closing) return;
-      closing = true;
-      clearTimeout(debounceTimer);
-      if (handleSignals) for (const signal of STOP_SIGNALS) process.off(signal, onStopSignal);
-      await watcher.close();
-      removeTempArgFile();
-      resolveClosed();
-    },
+    close,
   };
 }

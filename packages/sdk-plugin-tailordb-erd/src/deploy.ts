@@ -5,6 +5,7 @@ import {
   defineAppCommand,
   logger,
   arg,
+  renderUploadProgress,
 } from "@tailor-platform/sdk/cli";
 import { z } from "zod";
 import { prepareErdBuilds } from "./export";
@@ -55,7 +56,7 @@ export const erdDeployCommand = defineAppCommand({
           workspaceId,
           result.erdSite,
           result.distDir,
-          !logger.jsonMode,
+          { onProgress: logger.jsonMode ? undefined : renderUploadProgress() },
         );
 
         return {

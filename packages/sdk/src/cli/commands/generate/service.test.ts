@@ -9,6 +9,7 @@ import { defineApplication, defineWorkspaceServices } from "#/cli/services/appli
 import { loadedWorkspace } from "#/cli/test-helpers/workspace-config";
 import { defineWorkspace } from "#/configure/config/workspace";
 import { defineAuth } from "#/configure/services/auth/index";
+import { GENERATION_TIME_HOOK_KEYS } from "#/parser/plugin-config/hooks";
 import { PluginManager } from "#/plugin/manager";
 import { createGenerationManager } from "./service";
 import type { LoadedConfig } from "#/cli/config/config-loader";
@@ -180,6 +181,47 @@ describe("GenerationManager", () => {
       );
     });
 
+    test("returns the files of each phase in plugin order, whichever plugin finishes first", async () => {
+      const config = { ...mockConfig, db: {}, resolver: {} };
+      const fileOf = (name: string) => ({ path: path.join(tempDir, name), content: name });
+      const manager = createGenerationManager({
+        configServices: defineApplication({ config }),
+        config,
+        pluginManager: new PluginManager([
+          {
+            id: "slow-plugin",
+            description: "Finishes after its sibling has written its files",
+            onTailorDBReady: async () => {
+              await vi.waitFor(() => {
+                expect(fs.writeFile).toHaveBeenCalledWith(
+                  path.join(tempDir, "fast.txt"),
+                  "fast.txt",
+                  expect.any(Function),
+                );
+              });
+              return { files: [fileOf("slow-1.txt"), fileOf("slow-2.txt")] };
+            },
+          },
+          {
+            id: "fast-plugin",
+            description: "Finishes first, and writes again once resolvers are ready",
+            onTailorDBReady: async () => ({
+              files: [fileOf("fast.txt"), { ...fileOf("kept.txt"), skipIfExists: true }],
+            }),
+            onResolverReady: async () => ({ files: [fileOf("resolvers.txt")] }),
+          },
+        ]),
+      });
+
+      await expect(manager.generate()).resolves.toEqual([
+        { plugin: "slow-plugin", path: path.join(tempDir, "slow-1.txt"), written: true },
+        { plugin: "slow-plugin", path: path.join(tempDir, "slow-2.txt"), written: true },
+        { plugin: "fast-plugin", path: path.join(tempDir, "fast.txt"), written: true },
+        { plugin: "fast-plugin", path: path.join(tempDir, "kept.txt"), written: false },
+        { plugin: "fast-plugin", path: path.join(tempDir, "resolvers.txt"), written: true },
+      ]);
+    });
+
     test("reports a failed plugin while another plugin is still pending", async () => {
       const siblingStarted = Promise.withResolvers<void>();
       const finishSibling = Promise.withResolvers<void>();
@@ -221,7 +263,7 @@ describe("GenerationManager", () => {
       expect(errorToJson(await failure).error.code).toBe("PLUGIN_GENERATION_FAILED");
     });
 
-    test.each(["onTailorDBReady", "onResolverReady", "onExecutorReady"] as const)(
+    test.each(GENERATION_TIME_HOOK_KEYS)(
       "preserves plugin failures from %s in human and JSON diagnostics",
       async (hookName) => {
         const config = { ...mockConfig, db: {}, resolver: {} };
@@ -300,7 +342,7 @@ describe("GenerationManager", () => {
       },
     );
 
-    test.each(["onTailorDBReady", "onResolverReady", "onExecutorReady"] as const)(
+    test.each(GENERATION_TIME_HOOK_KEYS)(
       "passes %s every Auth service as auths, and the only one as auth",
       async (hookName) => {
         const received: unknown[] = [];
@@ -328,7 +370,7 @@ describe("GenerationManager", () => {
       },
     );
 
-    test.each(["onTailorDBReady", "onResolverReady", "onExecutorReady"] as const)(
+    test.each(GENERATION_TIME_HOOK_KEYS)(
       "fails %s that reads auth when the workspace has several Auth services",
       async (hookName) => {
         const workspace = loadedWorkspace(

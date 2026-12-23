@@ -20,11 +20,14 @@ import {
   withExtraLabels,
   writeMetadataLabelsDirect,
 } from "#/cli/deploy/label";
+import { errorToJson } from "#/cli/errors/error-json";
 import { CLIError, internalError } from "#/cli/errors/errors";
+import { type CLIWarning, reportWarning } from "#/cli/errors/warnings";
+import { withCallSignal } from "#/cli/platform/call-signal";
 import { fetchPaged, getOrNull, isNotFoundError } from "#/cli/platform/client";
 import { readWithinDeadline } from "#/cli/platform/read-within-deadline";
-import { isRetryableWaitError } from "#/cli/platform/wait-error";
-import { logger } from "#/cli/ui/logger";
+import { statusNotInFilter } from "#/cli/platform/status-filter";
+import { pollOnce, sleep } from "#/cli/platform/wait-error";
 import { isWorkflowExecutionFailureStatus } from "#/cli/workflow/status";
 import type { OperatorClient } from "#/cli/platform/client";
 import type { MessageInitShape } from "@bufbuild/protobuf";
@@ -33,6 +36,7 @@ import type {
   CreateFunctionRegistryRequestSchema,
   UpdateFunctionRegistryRequestSchema,
 } from "@tailor-platform/tailor-proto/function_registry_pb";
+import type { Filter } from "@tailor-platform/tailor-proto/resource_pb";
 import type { WorkflowExecution } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 
 const CHUNK_SIZE = 64 * 1024;
@@ -133,7 +137,7 @@ export interface TeardownTemporaryWorkflowParams {
   subject: string;
   /** Sentence of the warning telling how a resource left behind gets removed. */
   leftoverNote: string;
-  /** Receives the warning for a resource that could not be removed (default: `logger.warn`) */
+  /** Receives the warning for a resource that could not be removed (default: `reportWarning`) */
   warn?: ((message: string) => void) | undefined;
 }
 
@@ -164,7 +168,10 @@ async function removeTemporaryResources(
   wait: RemovalWait,
 ): Promise<boolean> {
   const { client, workspaceId, name, workflowId, subject, leftoverNote } = params;
-  const warn = params.warn ?? ((message: string) => logger.warn(message));
+  const warn = (warning: CLIWarning) => {
+    if (params.warn) params.warn(warning.message);
+    else reportWarning(warning);
+  };
   const jobFunctionNames = params.jobFunctionNames ?? [name];
   const steps: [
     label: string,
@@ -208,19 +215,28 @@ async function removeTemporaryResources(
       if (isNotFoundError(error)) continue;
       removedAll = false;
       if (controller.signal.aborted) {
-        const kept = steps
-          .slice(index)
-          .map(([keptLabel, keptResource]) => `${keptLabel} '${keptResource}'`);
-        warn(
-          `The temporary ${subject} ${new Intl.ListFormat("en").format(kept)} may remain. ${leftoverNote} ` +
+        const kept = steps.slice(index).map(([kind, keptName]) => ({ kind, name: keptName }));
+        const keptList = kept.map((item) => `${item.kind} '${item.name}'`);
+        warn({
+          type: "temporaryResourcesRemain",
+          message:
+            `The temporary ${subject} ${new Intl.ListFormat("en").format(keptList)} may remain. ${leftoverNote} ` +
             `Reason: the removal of the ${label} '${resource}' got no answer within ${REMOVAL_TIMEOUT_MS / 1000} seconds.`,
-        );
+          context: { subject, resources: kept },
+        });
         break;
       }
-      warn(
-        `Could not remove the temporary ${subject} ${label} '${resource}'. ${leftoverNote} ` +
+      warn({
+        type: "temporaryResourcesRemain",
+        message:
+          `Could not remove the temporary ${subject} ${label} '${resource}'. ${leftoverNote} ` +
           `Reason: ${error instanceof Error ? error.message : String(error)}`,
-      );
+        context: {
+          subject,
+          resources: [{ kind: label, name: resource }],
+          error: errorToJson(error).error,
+        },
+      });
     } finally {
       clearTimeout(timer);
     }
@@ -270,6 +286,43 @@ export async function listTemporaryWorkflowExecutions(
 }
 
 /**
+ * Filter that matches the executions that have not finished.
+ * @returns Filter that leaves out the statuses {@link isExecutionActive} rejects
+ */
+export function activeWorkflowExecutionFilter(): Filter {
+  const finished = Object.values(WorkflowExecution_Status).filter(
+    (status): status is WorkflowExecution_Status =>
+      typeof status === "number" &&
+      (status === WorkflowExecution_Status.SUCCESS || isWorkflowExecutionFailureStatus(status)),
+  );
+  return statusNotInFilter(finished);
+}
+
+/**
+ * Find the newest execution of a temporary workflow that has not finished.
+ * @param client - Operator client instance
+ * @param workspaceId - Workspace ID
+ * @param name - Shared resource name
+ * @returns The execution, or undefined when none is running or the workflow does not exist
+ */
+export async function findActiveTemporaryWorkflowExecution(
+  client: OperatorClient,
+  workspaceId: string,
+  name: string,
+): Promise<WorkflowExecution | undefined> {
+  const response = await getOrNull(() =>
+    client.listWorkflowExecutions({
+      workspaceId,
+      workflowName: name,
+      pageSize: 1,
+      pageDirection: PageDirection.DESC,
+      filter: activeWorkflowExecutionFilter(),
+    }),
+  );
+  return response?.executions[0];
+}
+
+/**
  * List every execution of a temporary workflow, following the pages, newest first.
  * @param client - Operator client
  * @param workspaceId - Workspace ID
@@ -295,6 +348,20 @@ export async function listAllTemporaryWorkflowExecutions(
   });
 }
 
+/** Leftovers {@link reclaimTemporaryWorkflow} removes. */
+export interface ReclaimTemporaryWorkflowParams extends Omit<
+  TeardownTemporaryWorkflowParams,
+  "workflowId"
+> {
+  /**
+   * Stops the reclaim before it removes anything, the search for the leftovers included, rejecting
+   * with the signal's reason; a removal that started finishes.
+   */
+  signal?: AbortSignal | undefined;
+  /** Called once the workflow has been looked up, before anything is removed. */
+  onRemoving?: (() => void) | undefined;
+}
+
 /**
  * Remove any leftovers from an earlier interrupted run under the same name.
  *
@@ -304,11 +371,16 @@ export async function listAllTemporaryWorkflowExecutions(
  * @param params - Resources to remove
  */
 export async function reclaimTemporaryWorkflow(
-  params: Omit<TeardownTemporaryWorkflowParams, "workflowId">,
+  params: ReclaimTemporaryWorkflowParams,
 ): Promise<void> {
-  const workflowId = await findTemporaryWorkflowId(params.client, params.workspaceId, params.name);
+  const { signal, onRemoving, ...removal } = params;
+  const workflowId = await withCallSignal(signal, (call) =>
+    findTemporaryWorkflowId(call.bind(removal.client), removal.workspaceId, removal.name),
+  );
+  signal?.throwIfAborted();
+  onRemoving?.();
   // A removal given up on can still land after the create that follows and remove the new resource.
-  await removeTemporaryResources({ ...params, workflowId }, "waitForAnswer");
+  await removeTemporaryResources({ ...removal, workflowId }, "waitForAnswer");
 }
 
 export interface CreateTemporaryWorkflowParams extends TemporaryResourceOwner {
@@ -414,6 +486,11 @@ export interface PollUntilTerminalParams {
   subject: string;
   /** Epoch milliseconds after which polling stops with {@link POLL_DEADLINE_EXCEEDED} */
   deadline?: number | undefined;
+  /**
+   * Stops polling when it aborts, rejecting with its reason. A request bounded by `deadline` is
+   * sent with the deadline's signal alone.
+   */
+  signal: AbortSignal | undefined;
   options?: PollExecutionOptions | undefined;
 }
 
@@ -433,6 +510,7 @@ export async function pollUntilTerminal(
     pollInterval,
     subject,
     deadline,
+    signal,
     options = {},
   } = params;
   const deadlineExceeded = () =>
@@ -444,25 +522,27 @@ export async function pollUntilTerminal(
     if (deadline !== undefined && Date.now() >= deadline) throw deadlineExceeded();
     const wait =
       deadline === undefined ? pollInterval : Math.min(pollInterval, deadline - Date.now());
-    await new Promise((resolve) => setTimeout(resolve, wait));
+    await sleep(wait, signal);
   };
   while (true) {
-    let execution: WorkflowExecution | undefined;
-    try {
-      const request = { workspaceId, executionId };
-      const lookup = await readWithinDeadline(deadline, (signal) =>
-        signal
-          ? client.getWorkflowExecution(request, { signal })
-          : client.getWorkflowExecution(request),
-      );
+    signal?.throwIfAborted();
+    const request = { workspaceId, executionId };
+    const polled = await pollOnce(async () => {
+      const lookup = await readWithinDeadline(deadline, (deadlineSignal) => {
+        const requestSignal = deadlineSignal ?? signal;
+        return requestSignal
+          ? client.getWorkflowExecution(request, { signal: requestSignal })
+          : client.getWorkflowExecution(request);
+      });
       if (lookup.timedOut) throw deadlineExceeded();
-      ({ execution } = lookup.value);
-    } catch (error) {
-      if (!isRetryableWaitError(error)) throw error;
+      return lookup.value;
+    }, signal);
+    if ("failure" in polled) {
       options.onPollFailed?.();
       await sleepUntilNextPoll();
       continue;
     }
+    const { execution } = polled.response;
     if (!execution) {
       throw CLIError({
         code: "WORKFLOW_EXECUTION_NOT_FOUND",
@@ -498,8 +578,11 @@ const START_REFUSED_CODES: ReadonlySet<Code> = new Set([
 /**
  * Whether a failed start was refused before the platform created an execution.
  * @param error - Error thrown by the start call
+ * @param signal - Signal of the call that sent the start, which rejects with its reason only when
+ *   the start was not sent
  * @returns True when no execution can exist
  */
-export function isStartRefused(error: unknown): boolean {
+export function isStartRefused(error: unknown, signal?: AbortSignal): boolean {
+  if (signal?.aborted && error === signal.reason) return true;
   return error instanceof ConnectError && START_REFUSED_CODES.has(error.code);
 }

@@ -2,13 +2,14 @@ import { arg } from "@politty/zod";
 import { z } from "zod";
 import { defineAppCommand } from "#/cli/args/command";
 import { CLIError, profileNotFoundError } from "#/cli/errors/errors";
-import { fetchAll, initOperatorClient } from "#/cli/platform/client";
+import { fetchAll } from "#/cli/platform/client";
 import {
   fetchLatestToken,
   platformConfigFromProfile,
   readPlatformConfig,
   writePlatformConfig,
 } from "#/cli/platform/context";
+import { cliDeps } from "#/cli/platform/deps";
 import { logger } from "#/cli/ui/logger";
 import type { ProfileInfo } from "#/cli/profile/types";
 
@@ -138,19 +139,20 @@ export const updateCommand = defineAppCommand({
       args["platform-url"] !== undefined
     ) {
       // Check if user exists
-      const refreshed = await fetchLatestToken(
-        config,
-        newUser,
-        tokenLookupPlatformConfig,
-        args.name,
-      );
+      const refreshed = await fetchLatestToken(config, newUser, {
+        platformConfig: tokenLookupPlatformConfig,
+        profile: args.name,
+      });
       if (config.profiles[args.name] !== profile) {
         throw profileNotFoundError(args.name);
       }
       resolvedUser = refreshed.user;
 
       // Check if workspace exists
-      const client = await initOperatorClient(refreshed.accessToken, finalPlatformConfig);
+      const client = await cliDeps(args).initOperatorClient(
+        refreshed.accessToken,
+        finalPlatformConfig,
+      );
       const workspaces = await fetchAll(async (pageToken, maxPageSize) => {
         const { workspaces, nextPageToken } = await client.listWorkspaces({
           pageToken,

@@ -1,66 +1,89 @@
-import { aroundEach, describe, expect, test, vi } from "vitest";
-import { initOperatorClient } from "#/cli/platform/client";
-import { loadAccessToken, loadWorkspaceId } from "#/cli/platform/context";
+import { describe, expect, test } from "vitest";
+import { errorToJson } from "#/cli/errors/error-json";
+import { collectWarnings } from "#/cli/errors/warnings";
+import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
+import { neverAnswers } from "#/cli/test-helpers/deadline-read";
 import { mockOperatorClient, type OperatorClientMocks } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest } from "#/cli/test-helpers/platform-login";
 import { encodeExpiresAt, expiresAtLabelKey } from "#/cli/workspace/expiry";
-import { getWorkspace } from "./get";
-
-vi.mock("#/cli/platform/client", async (importOriginal) => ({
-  ...(await importOriginal()),
-  initOperatorClient: vi.fn(),
-}));
-
-vi.mock("#/cli/platform/context", async (importOriginal) => ({
-  ...(await importOriginal()),
-  loadAccessToken: vi.fn(),
-  loadWorkspaceId: vi.fn(),
-}));
+import { getWorkspaceWith } from "./get";
+import type { CallOptions } from "@connectrpc/connect";
 
 const workspaceId = "12345678-1234-4abc-8def-123456789012";
 
 describe("getWorkspace", () => {
-  aroundEach(async (runTest) => {
-    vi.clearAllMocks();
-    vi.mocked(loadAccessToken).mockResolvedValue("token");
-    vi.mocked(loadWorkspaceId).mockResolvedValue(workspaceId);
-    await runTest();
-  });
-
-  function stubClient(
-    getMetadata: OperatorClientMocks<"getMetadata">["getMetadata"],
-  ): Awaited<ReturnType<typeof initOperatorClient>> {
+  function stubDeps(getMetadata: OperatorClientMocks<"getMetadata">["getMetadata"]) {
     const client = mockOperatorClient({
       getWorkspace: {
         workspace: { id: workspaceId, name: "ws", region: "us-west", organizationId: "org-1" },
       },
       getMetadata,
     });
-    vi.mocked(initOperatorClient).mockResolvedValue(client);
-    return client;
+    platformLoginForTest();
+    return fakeCliDeps({ client });
   }
 
   test("reports the recorded expiry", async () => {
     const expiresAt = new Date("2030-01-01T00:00:00.000Z");
-    stubClient({
+    const deps = stubDeps({
       metadata: { labels: { [expiresAtLabelKey]: encodeExpiresAt(expiresAt) } },
     });
 
-    await expect(getWorkspace({ workspaceId })).resolves.toMatchObject({
+    await expect(getWorkspaceWith(deps, { workspaceId })).resolves.toMatchObject({
       expiresAt: expiresAt.toISOString(),
     });
   });
 
   test("reports no expiry as null, not as unavailable", async () => {
-    stubClient({ metadata: { labels: {} } });
+    const deps = stubDeps({ metadata: { labels: {} } });
 
-    await expect(getWorkspace({ workspaceId })).resolves.toMatchObject({ expiresAt: null });
+    await expect(getWorkspaceWith(deps, { workspaceId })).resolves.toMatchObject({
+      expiresAt: null,
+    });
   });
 
   test("reports a failed read as unavailable rather than as no expiry", async () => {
-    stubClient(() => Promise.reject(new Error("permission denied")));
+    const deps = stubDeps(() => Promise.reject(new Error("permission denied")));
 
-    await expect(getWorkspace({ workspaceId })).resolves.toMatchObject({
+    await expect(getWorkspaceWith(deps, { workspaceId })).resolves.toMatchObject({
       expiresAt: "unavailable",
     });
   });
+
+  test.each(["getOrganizationFolder", "getMetadata"] as const)(
+    "rejects with the signal's reason, warning of nothing, when it aborts while %s is in flight",
+    async (silent) => {
+      const controller = new AbortController();
+      const reason = new Error("stopped");
+      const sent = Promise.withResolvers<void>();
+      const answer = (_request: unknown, options?: CallOptions) => {
+        sent.resolve();
+        return neverAnswers(options?.signal);
+      };
+      const client = mockOperatorClient({
+        getWorkspace: {
+          workspace: {
+            id: workspaceId,
+            name: "ws",
+            region: "us-west",
+            organizationId: "org-1",
+            folderId: "folder-1",
+          },
+        },
+        getOrganizationFolder:
+          silent === "getOrganizationFolder" ? answer : { folder: { name: "folder" } },
+        getMetadata: silent === "getMetadata" ? answer : { metadata: { labels: {} } },
+      });
+      platformLoginForTest();
+
+      const call = collectWarnings(() =>
+        getWorkspaceWith(fakeCliDeps({ client }), { workspaceId, signal: controller.signal }),
+      );
+      await sent.promise;
+      controller.abort(reason);
+
+      await expect(call).rejects.toBe(reason);
+      expect(errorToJson(reason).error.context).toBeUndefined();
+    },
+  );
 });

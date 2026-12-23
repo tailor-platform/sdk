@@ -8,7 +8,7 @@ import { createPrompt } from "@toiroakr/read-multiline";
 import * as path from "pathe";
 import { parse as parseSql, type Statement } from "pgsql-ast-parser";
 import { z } from "zod";
-import { parseOptions } from "#/cli/args/parse-options";
+import { parseOptions, signalOption } from "#/cli/args/parse-options";
 import { loadAuthApplication } from "#/cli/config/auth-applications";
 import { configApplications, requireApplication } from "#/cli/config/config-applications";
 import {
@@ -32,10 +32,12 @@ import {
   locatedMessage,
 } from "#/cli/errors/errors";
 import { executeScript } from "#/cli/function/script-executor";
-import { fetchMachineUserToken, initOperatorClient } from "#/cli/platform/client";
+import { fetchMachineUserToken } from "#/cli/platform/client";
 import { platformConfigDir } from "#/cli/platform/config-dir";
 import { loadAccessToken, loadMachineUserName, loadWorkspaceId } from "#/cli/platform/context";
+import { type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { parseMachineUserRef, resolveMachineUser } from "#/cli/platform/machine-user";
+import { sendUntilAborted } from "#/cli/platform/wait-error";
 import { resolveUniqueTableNamespaces } from "#/cli/tailordb/tailordb-namespace";
 import { logger, styles } from "#/cli/ui/logger";
 import { assertDefined } from "#/utils/assert";
@@ -62,6 +64,9 @@ const queryBaseFields = {
   configPath: z.string().optional(),
   engine: queryEngineSchema,
   machineUser: z.string().optional(),
+  /**
+   * @deprecated since 2.58.0 — leave it out: it only changes which source an error about the profile's pinned machine user names. codemod: none (the option is deleted, with nothing to replace it)
+   */
   machineUserSource: z.enum(["option", "env"]).optional(),
   /** TailorDB namespace a SQL query runs in, in place of the one its tables give. */
   namespace: z.string().optional(),
@@ -80,14 +85,16 @@ function checkEngineOptions(options: EngineOptions, ctx: z.RefinementCtx): void 
     ctx.addIssue({
       code: "custom",
       path: ["app"],
-      message: "--app applies to --engine gql only; a SQL query takes --namespace.",
+      message:
+        "`app` / `--app` applies to the gql engine only; a SQL query takes `namespace` / `--namespace`.",
     });
   }
   if (options.engine === "gql" && options.namespace !== undefined) {
     ctx.addIssue({
       code: "custom",
       path: ["namespace"],
-      message: "--namespace applies to --engine sql only; a GraphQL query takes --app.",
+      message:
+        "`namespace` / `--namespace` applies to the sql engine only; a GraphQL query takes `app` / `--app`.",
     });
   }
 }
@@ -96,12 +103,18 @@ function checkEngineOptions(options: EngineOptions, ctx: z.RefinementCtx): void 
 const queryBaseOptionsSchema = z.object(queryBaseFields).superRefine(checkEngineOptions);
 // strip unknown keys
 const queryOptionsSchema = z
-  .object({ ...queryBaseFields, query: z.string() })
+  .object({
+    ...queryBaseFields,
+    query: z.string(),
+    /** Stops waiting for the query when it aborts; the call then rejects with its reason. A statement the Platform already started keeps running. */
+    signal: signalOption(),
+  })
   .superRefine(checkEngineOptions);
 
-type QueryOptions = z.input<typeof queryOptionsSchema>;
+/** Options for {@link query}. */
+export type QueryOptions = z.input<typeof queryOptionsSchema>;
 export type QueryBaseOptions = z.input<typeof queryBaseOptionsSchema>;
-type Client = Awaited<ReturnType<typeof initOperatorClient>>;
+type Client = Awaited<ReturnType<CliDeps["initOperatorClient"]>>;
 
 type SQLQueryDispatchResult = {
   engine: "sql";
@@ -116,7 +129,8 @@ type GQLQueryDispatchResult = {
   result: unknown;
 };
 
-type QueryDispatchResult = SQLQueryDispatchResult | GQLQueryDispatchResult;
+/** What {@link query} returns: the engine it ran on, the query, and the result. */
+export type QueryDispatchResult = SQLQueryDispatchResult | GQLQueryDispatchResult;
 
 type SQLResultRow = Record<string, unknown>;
 type SQLExecutionResult = {
@@ -132,6 +146,7 @@ async function getNamespaceFromSqlQuery(
   query: string,
   client: Client,
   namespaces: string[],
+  signal: AbortSignal | undefined,
 ): Promise<string> {
   if (namespaces.length === 0) {
     throw CLIError({
@@ -150,7 +165,7 @@ async function getNamespaceFromSqlQuery(
       code: "QUERY_NAMESPACE_UNRESOLVED",
       message: `Could not infer namespace from query. Detected namespaces: ${namespaces.join(", ")}.`,
       suggestion:
-        "Reference a TailorDB table in the query, whose namespace is resolved from it, or pass --namespace.",
+        "Reference a TailorDB table in the query, whose namespace is resolved from it, or pass `namespace` / `--namespace`.",
       context: { namespaces },
     });
   }
@@ -160,6 +175,7 @@ async function getNamespaceFromSqlQuery(
     namespaces,
     tableNames,
     client,
+    signal,
   });
 
   const notFoundTables = tableNames.filter((tableName) => !tableNamespaceMap.has(tableName));
@@ -167,7 +183,7 @@ async function getNamespaceFromSqlQuery(
     throw CLIError({
       code: "QUERY_NAMESPACE_UNRESOLVED",
       message: `Could not find namespace for tables in query: ${notFoundTables.join(", ")}.`,
-      suggestion: `Check the table names against the types deployed in namespaces: ${namespaces.join(", ")}, or pass --namespace.`,
+      suggestion: `Check the table names against the types deployed in namespaces: ${namespaces.join(", ")}, or pass \`namespace\` / \`--namespace\`.`,
       context: { tables: notFoundTables, namespaces },
     });
   }
@@ -185,11 +201,16 @@ async function getNamespaceFromSqlQuery(
   });
 }
 
-async function loadOptions(options: QueryBaseOptions) {
+async function loadOptions(
+  deps: CliDeps,
+  options: QueryBaseOptions,
+  signal: AbortSignal | undefined,
+) {
   const validated = parseOptions(queryBaseOptionsSchema, options);
 
   const machineUser = await loadMachineUserName({
     machineUser: validated.machineUser,
+    // oxlint-disable-next-line typescript/no-deprecated -- kept working until v3 removes it
     machineUserSource: validated.machineUserSource,
     profile: validated.profile,
   });
@@ -198,14 +219,15 @@ async function loadOptions(options: QueryBaseOptions) {
       code: "MACHINE_USER_REQUIRED",
       message: "Machine user is required.",
       suggestion:
-        "Specify --machine-user, set TAILOR_PLATFORM_MACHINE_USER_NAME, or set a profile default with 'tailor profile update <profile> --machine-user <name>'.",
+        "Specify `machineUser` / `--machine-user`, set TAILOR_PLATFORM_MACHINE_USER_NAME, or set a profile default with 'tailor profile update <profile> --machine-user <name>'.",
     });
   }
 
   const accessToken = await loadAccessToken({
     profile: validated.profile,
+    signal,
   });
-  const client = await initOperatorClient(accessToken);
+  const client = await deps.initOperatorClient(accessToken);
   const workspaceId = await loadWorkspaceId({
     workspaceId: validated.workspaceId,
     profile: validated.profile,
@@ -222,17 +244,21 @@ async function loadOptions(options: QueryBaseOptions) {
           name: requireApplication({
             config: configApplications(loaded),
             name: validated.app,
-            option: "--app",
+            option: "`app` / `--app`",
           }).name,
+          signal,
         })
       : undefined;
   const invoker = resolveQueryInvoker({ loaded, application, machineUser });
 
-  const { machineUser: machineUserResource } = await client.getAuthMachineUser({
+  const machineUserRequest = {
     workspaceId: workspaceId,
     authNamespace: invoker.namespace,
     name: invoker.machineUserName,
-  });
+  };
+  const { machineUser: machineUserResource } = await (signal
+    ? client.getAuthMachineUser(machineUserRequest, { signal })
+    : client.getAuthMachineUser(machineUserRequest));
 
   if (!machineUserResource) {
     throw CLIError({
@@ -269,7 +295,7 @@ function resolveQueryInvoker(params: ResolveQueryInvokerParams): AuthInvokerObje
     throw CLIError({
       code: "QUERY_MACHINE_USER_AUTH_MISMATCH",
       message: `Machine user "${machineUser}" belongs to Auth service "${requested}", but application ${application.name} uses "${application.authNamespace}".`,
-      suggestion: `Use a machine user of Auth service "${application.authNamespace}", or pass the application that uses "${requested}" to --app.`,
+      suggestion: `Use a machine user of Auth service "${application.authNamespace}", or pass the application that uses "${requested}" as \`app\` / \`--app\`.`,
       context: { machineUser, authNamespace: application.authNamespace, app: application.name },
     });
   }
@@ -292,6 +318,7 @@ type SqlQueryArgs = {
   namespace: string;
   bundledCode: string;
   query: string;
+  signal: AbortSignal | undefined;
 };
 
 async function sqlQuery(
@@ -310,6 +337,7 @@ async function sqlQuery(
       queries,
     },
     invoker,
+    signal: args.signal,
   });
 
   if (!executed.success) {
@@ -328,6 +356,7 @@ type GqlQueryArgs = {
   workspaceId: string;
   bundledCode: string;
   query: string;
+  signal: AbortSignal | undefined;
 };
 
 async function gqlQuery(
@@ -341,6 +370,7 @@ async function gqlQuery(
     application.url,
     machineUser.clientId,
     machineUser.clientSecret,
+    args.signal,
   );
 
   const executed = await executeScript({
@@ -354,6 +384,7 @@ async function gqlQuery(
       query: args.query,
     },
     invoker,
+    signal: args.signal,
   });
 
   if (!executed.success) {
@@ -385,16 +416,35 @@ function parseExecutionResult(result: string): unknown {
  * @returns Dispatch result
  */
 export async function query(options: QueryOptions): Promise<QueryDispatchResult> {
-  const validated = parseOptions(queryOptionsSchema, options);
+  return await queryWith(defaultCliDeps, options);
+}
 
-  const executor = await prepareQueryExecutor(validated);
+/**
+ * {@link query} with the given Platform access.
+ * @param deps - Platform access
+ * @param options - Query command options
+ * @returns Dispatch result
+ */
+export async function queryWith(
+  deps: CliDeps,
+  options: QueryOptions,
+): Promise<QueryDispatchResult> {
+  const validated = parseOptions(queryOptionsSchema, options);
+  validated.signal?.throwIfAborted();
+
+  const executor = await sendUntilAborted(
+    () => prepareQueryExecutor(deps, validated, validated.signal),
+    validated.signal,
+  );
   return await executor(validated.query);
 }
 
 async function prepareQueryExecutor(
+  deps: CliDeps,
   options: QueryBaseOptions,
+  signal?: AbortSignal,
 ): Promise<(query: string) => Promise<QueryDispatchResult>> {
-  const loadedOptions = await loadOptions(options);
+  const loadedOptions = await loadOptions(deps, options, signal);
   const { client, workspaceId, config, application, machineUserResource, engine, namespaces } =
     loadedOptions;
   const bundledCode = await bundleQueryScript(engine, path.dirname(config.path));
@@ -406,12 +456,19 @@ async function prepareQueryExecutor(
     try {
       switch (engine) {
         case "sql": {
-          namespace = await getNamespaceFromSqlQuery(workspaceId, queryString, client, namespaces);
+          namespace = await getNamespaceFromSqlQuery(
+            workspaceId,
+            queryString,
+            client,
+            namespaces,
+            signal,
+          );
           const result = await sqlQuery(client, invoker, {
             workspaceId,
             namespace,
             bundledCode,
             query: queryString,
+            signal,
           });
           return reorderSqlColumns(result, config, namespace, queryString);
         }
@@ -425,12 +482,14 @@ async function prepareQueryExecutor(
               workspaceId,
               bundledCode,
               query: queryString,
+              signal,
             },
           );
         default:
           throw internalError(`Unsupported query engine: ${engine satisfies never}`);
       }
     } catch (error) {
+      signal?.throwIfAborted();
       throw mapQueryExecutionError({
         error,
         engine,
@@ -521,14 +580,15 @@ type ReplOptions = QueryBaseOptions & {
 
 /**
  * Run the interactive query REPL until the user quits.
+ * @param deps - Platform access
  * @param options - Query target and key binding options
  */
-export async function runRepl(options: ReplOptions): Promise<void> {
+export async function runRepl(deps: CliDeps, options: ReplOptions): Promise<void> {
   if (!process.stdin.isTTY || !process.stdout.isTTY) {
     throw queryInputRequiredError();
   }
 
-  const execute = await prepareQueryExecutor(options);
+  const execute = await prepareQueryExecutor(deps, options);
   const historyPath = getReplHistoryPath(options.engine, options.profile, options.workspaceId);
   const validate = createReplValidator(options.engine);
   // Lazy-load the editor module so the `@enlumine/*` highlighters are

@@ -20,6 +20,7 @@ import {
   type IdPPermissionPolicySchema as ProtoIdPPermissionPolicySchema,
 } from "@tailor-platform/tailor-proto/idp_resource_pb";
 import { CLIError, internalError } from "#/cli/errors/errors";
+import { reportWarning } from "#/cli/errors/warnings";
 import {
   fetchAllTolerant,
   getOrNull,
@@ -123,6 +124,20 @@ export function idpClientSecretName(namespaceName: string, clientName: string) {
   return `client-secret-${namespaceName}-${clientName}`;
 }
 
+async function hasStoredClientSecret(client: OperatorClient, ref: UpdateClient): Promise<boolean> {
+  const secretName = idpClientSecretName(ref.namespaceName, ref.name);
+  const secrets = await fetchAllTolerant(async (pageToken, maxPageSize) => {
+    const { secrets, nextPageToken } = await client.listSecretManagerSecrets({
+      workspaceId: ref.workspaceId,
+      secretmanagerVaultName: idpClientVaultName(ref.namespaceName, ref.name),
+      pageToken,
+      pageSize: maxPageSize,
+    });
+    return [secrets, nextPageToken];
+  });
+  return secrets.some((secret) => secret.name === secretName);
+}
+
 /**
  * Apply IdP-related changes for the given phase.
  * @param client - Operator client instance
@@ -195,17 +210,19 @@ export async function applyIdP(
             secretmanagerVaultName: vaultName,
           });
         });
-        if (vault) return;
+        if (vault && (await hasStoredClientSecret(client, update))) return;
         const { client: idpClient } = await client.getIdPClient({
           workspaceId: update.workspaceId,
           namespaceName: update.namespaceName,
           name: update.name,
         });
         if (idpClient?.clientSecret) logger.registerSecret(idpClient.clientSecret);
-        await client.createSecretManagerVault({
-          workspaceId: update.workspaceId,
-          secretmanagerVaultName: vaultName,
-        });
+        if (!vault) {
+          await client.createSecretManagerVault({
+            workspaceId: update.workspaceId,
+            secretmanagerVaultName: vaultName,
+          });
+        }
         await client.createSecretManagerSecret(
           omitUndefined({
             workspaceId: update.workspaceId,
@@ -221,9 +238,7 @@ export async function applyIdP(
     // Clients
     await Promise.all(
       changeSet.client.deletes.map(async (del) => {
-        if (!del.vaultOnly) await client.deleteIdPClient(del.request);
-
-        // Delete the secret manager vault and secret
+        // The vault goes first: a rerun plans this delete only while the client still exists.
         const vaultName = idpClientVaultName(
           assertDefined(del.request.namespaceName, "request missing namespaceName"),
           del.name,
@@ -238,6 +253,8 @@ export async function applyIdP(
         } catch (error) {
           if (!isNotFoundError(error)) throw error;
         }
+
+        if (!del.vaultOnly) await client.deleteIdPClient(del.request);
       }),
     );
   } else {
@@ -449,24 +466,34 @@ async function planServices(
     });
     const emailConfig = idp.emailConfig;
     if (!idp.permission) {
-      logger.warn(`IdP service "${namespaceName}" has no permission configured.`);
+      reportWarning({
+        type: "idpPermissionMissing",
+        message: `IdP service "${namespaceName}" has no permission configured.`,
+        context: { namespace: namespaceName },
+      });
     }
     const omittedPermitLocations = findOmittedPermitRules(idp.permission);
     if (omittedPermitLocations.length > 0) {
-      logger.warn(
-        `IdP service "${namespaceName}" has permission rule(s) ${omittedPermitLocations.join(", ")} in object form without an explicit "permit"; they default to "deny". Set permit: true (allow) or permit: false (deny) to silence this warning.`,
-      );
+      reportWarning({
+        type: "idpPermitOmitted",
+        message: `IdP service "${namespaceName}" has permission rule(s) ${omittedPermitLocations.join(", ")} in object form without an explicit "permit"; they default to "deny". Set permit: true (allow) or permit: false (deny) to silence this warning.`,
+        context: { namespace: namespaceName, rules: omittedPermitLocations },
+      });
     }
     const loggedInOnlyLocations = findLoggedInOnlyPermitRules(idp.permission);
     if (loggedInOnlyLocations.length > 0) {
-      logger.warn(
-        `IdP service "${namespaceName}" permits every authenticated user in permission rule(s) ${loggedInOnlyLocations.join(", ")} (their only condition is on "_loggedIn"). Any signed-in user can then run these operations against any IdP user, for example reading and changing login information (such as email addresses) or sending password reset emails to anyone. Restrict these rules to an administrator role unless every user who can sign in is trusted.`,
-      );
+      reportWarning({
+        type: "idpPermitsAnyLoggedInUser",
+        message: `IdP service "${namespaceName}" permits every authenticated user in permission rule(s) ${loggedInOnlyLocations.join(", ")} (their only condition is on "_loggedIn"). Any signed-in user can then run these operations against any IdP user, for example reading and changing login information (such as email addresses) or sending password reset emails to anyone. Restrict these rules to an administrator role unless every user who can sign in is trusted.`,
+        context: { namespace: namespaceName, rules: loggedInOnlyLocations },
+      });
     }
     if (hasImplicitAllEmailDomains(userAuthPolicy)) {
-      logger.warn(
-        `IdP service "${namespaceName}" leaves userAuthPolicy.allowedEmailDomains empty, which the platform rejects when deploy creates or updates the IdP. Set allowedEmailDomains: ["${ALL_EMAIL_DOMAINS}"] to allow every email domain, or list the domains you accept.`,
-      );
+      reportWarning({
+        type: "idpAllowedEmailDomainsEmpty",
+        message: `IdP service "${namespaceName}" leaves userAuthPolicy.allowedEmailDomains empty, which the platform rejects when deploy creates or updates the IdP. Set allowedEmailDomains: ["${ALL_EMAIL_DOMAINS}"] to allow every email domain, or list the domains you accept.`,
+        context: { namespace: namespaceName },
+      });
     }
     const parsedPermission = parseIdPPermission(idp.permission);
     const protoPermission = parsedPermission ? protoIdPPermission(parsedPermission) : undefined;
@@ -577,7 +604,8 @@ async function planClients(
       existing: existingClients.map((client) => [client.name, client] as const),
       keyOf: (name) => name,
       versionMatches: () => !forceApplyAll,
-      isConfigUnchanged: () => true,
+      isConfigUnchanged: (name) =>
+        hasStoredClientSecret(client, { name, workspaceId, namespaceName }),
       create: (name) => ({
         name,
         request: { workspaceId, namespaceName, client: { name } },
@@ -588,9 +616,11 @@ async function planClients(
         const request = { workspaceId, namespaceName, name };
         if (isDeletableName(name)) return { name, request };
         if (deleted) return { name, request, vaultOnly: true };
-        logger.warn(
-          `IdP client "${name}" in "${namespaceName}" will not be deleted, because the platform cannot delete a client with this name. The client and its secret vault stay in the workspace. Both are deleted when that IdP is removed.`,
-        );
+        reportWarning({
+          type: "idpClientNotDeletable",
+          message: `IdP client "${name}" in "${namespaceName}" will not be deleted, because the platform cannot delete a client with this name. The client and its secret vault stay in the workspace. Both are deleted when that IdP is removed.`,
+          context: { namespace: namespaceName, client: name },
+        });
         return undefined;
       },
     });

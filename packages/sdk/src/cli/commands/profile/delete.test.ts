@@ -1,21 +1,14 @@
 import { runCommand } from "@politty/zod";
-import { describe, expect, test, vi } from "vitest";
-import { readPlatformConfig } from "#/cli/platform/context";
+import { describe, expect, test } from "vitest";
 import { captureStdout } from "#/cli/test-helpers/capture-output";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { deleteCommand } from "./delete";
 
-vi.mock("#/cli/platform/context", () => ({
-  readPlatformConfig: vi.fn(),
-  writePlatformConfig: vi.fn(),
-}));
-
 describe("profile delete", () => {
   test("prints the deleted profile under JSON output", async () => {
-    vi.mocked(readPlatformConfig).mockResolvedValue({
-      profiles: { dev: { user: "u@example.com", workspace_id: "workspace-1" } },
-    } as unknown as Awaited<ReturnType<typeof readPlatformConfig>>);
+    platformLoginForTest({ profiles: { dev: { workspaceId: testWorkspaceId } } });
     using _json = jsonMode();
     using _logger = silenceLogger("success");
     using stdout = captureStdout();

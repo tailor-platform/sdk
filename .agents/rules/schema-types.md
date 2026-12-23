@@ -14,8 +14,7 @@ pure type module (see below).
 
 ## Pure Type Modules
 
-Hand-written shared types live next to the code that owns them, in **pure type
-modules** — files named `types.ts` (or `*.types.ts` under `configure/`):
+The main **pure type modules** and what each holds:
 
 | Module                                                             | Contents                                                                 |
 | ------------------------------------------------------------------ | ------------------------------------------------------------------------ |
@@ -29,19 +28,12 @@ modules** — files named `types.ts` (or `*.types.ts` under `configure/`):
 | `plugin/types.ts`                                                  | Plugin authoring types, generation hook contexts, generator config       |
 | `runtime/types.ts`                                                 | Runtime principal/env types (`TailorPrincipal`, `TailorEnv`)             |
 
-Rules for pure type modules (enforced by oxlint):
-
-1. **Imports must be type-only** — no runtime imports, so any layer can import
-   the module without pulling runtime code into user bundles.
-2. **No `zod` references, even type-only** — a `z.infer` chain would load zod's
-   type machinery into the user's tsc. Schema-derived types must go through
-   zinfer generation instead.
-3. **No schema imports, even type-only** — importing `**/schema` modules is
-   banned for the same reason as above.
-
-Other layers may import pure type modules **type-only**, across boundaries that
-are otherwise closed (e.g. `configure` → `parser/**/types`, `cli` →
-`configure/**/types`). See the `sdk-internals` rule for the boundary matrix.
+Before you add an import to a `types.ts` or `*.types.ts` file, import a pure
+type module from another layer, or add an export to `parser/**/schema.ts`, read
+[Schema/Types Separation](../../docs/architecture.md#schematypes-separation-zod-bundling-prevention)
+and [Import Boundaries](../../docs/architecture.md#import-boundaries). They set
+what a pure type module may import, which layers may import it, and what a
+schema file exports.
 
 ## Schema ↔ Type Consistency Anchors
 
@@ -74,13 +66,6 @@ configure's full builder types extend the minimal structural interfaces.
 - `map` option renames types (e.g., `TailorDBTypeSchema` → `TailorDBTypeRaw`)
 - `.describe("...")` on schema fields generates TSDoc comments in output types
 - Each schema produces both Input and Output type variants
-
-## zod Isolation Guard
-
-`pnpm -C packages/sdk check:zod-isolation` (part of `pnpm check`) walks the
-import closure of every `package.json#exports` entry in `dist/` and fails if
-any entry other than `./cli` can reach zod — in its rolled-up `.d.mts` graph
-(type level) or its `.mjs` graph (runtime level).
 
 ## Workflow When Changing Zod Schemas
 
