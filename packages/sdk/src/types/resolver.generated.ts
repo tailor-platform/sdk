@@ -9,7 +9,7 @@ export type QueryType = "mutation" | "query";
 export type QueryTypeInput = QueryType;
 
 /**
- * Access requirement for this resolver, evaluated against the original caller (unaffected by `invoker`) and the input before `body` runs. "allowAnonymous" documents that anonymous callers are allowed. Omitted (default): unchanged, anonymous callers can reach the resolver
+ * Access requirement for this resolver, evaluated against the original caller (unaffected by `invoker`) and the input before `body` runs. "allowAnonymous" documents that anonymous callers are allowed. Omitted (default): the `defaultPermission` of the resolver's namespace applies; without one, anonymous callers can reach the resolver in v2, but not in v3
  */
 export type ResolverPermission =
   | "allowAnonymous"
@@ -57,7 +57,7 @@ export type Resolver = {
         machineUserName: string;
       }
     | undefined;
-  /** Access requirement for this resolver, evaluated against the original caller (unaffected by `invoker`) and the input before `body` runs. "allowAnonymous" documents that anonymous callers are allowed. Omitted (default): unchanged, anonymous callers can reach the resolver */
+  /** Access requirement for this resolver, evaluated against the original caller (unaffected by `invoker`) and the input before `body` runs. "allowAnonymous" documents that anonymous callers are allowed. Omitted (default): the `defaultPermission` of the resolver's namespace applies; without one, anonymous callers can reach the resolver in v2, but not in v3 */
   permission?:
     | "allowAnonymous"
     | readonly {
@@ -141,7 +141,7 @@ export type PluginResolver = {
         machineUserName: string;
       }
     | undefined;
-  /** Access requirement for this resolver, evaluated against the original caller (unaffected by `invoker`) and the input before `body` runs. "allowAnonymous" documents that anonymous callers are allowed. Omitted (default): unchanged, anonymous callers can reach the resolver */
+  /** Access requirement for this resolver, evaluated against the original caller (unaffected by `invoker`) and the input before `body` runs. "allowAnonymous" documents that anonymous callers are allowed. Omitted (default): the `defaultPermission` of the resolver's namespace applies; without one, anonymous callers can reach the resolver in v2, but not in v3 */
   permission?:
     | "allowAnonymous"
     | readonly {

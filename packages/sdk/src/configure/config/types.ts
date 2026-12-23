@@ -197,6 +197,8 @@ export type ResolverServiceConfig = {
    *
    * A resolver's own `permission` replaces this default rather than merging
    * with it, so a single resolver opts out with `permission: "allowAnonymous"`.
+   *
+   * Without either, anonymous callers can reach a resolver in v2, but not in v3.
    */
   defaultPermission?: ResolverPermission;
 };

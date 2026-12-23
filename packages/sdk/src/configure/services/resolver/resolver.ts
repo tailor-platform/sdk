@@ -61,8 +61,9 @@ type ResolverReturn<
  *
  * `permission` declares the resolver's access requirement, checked against `context.caller` (the
  * original caller, unaffected by the `invoker` option) and `input` before `body` runs. Omitted
- * (default): unchanged, anonymous callers can reach the resolver. `"allowAnonymous"`: explicitly
- * documents that anonymous callers are allowed. An array of `{ conditions, permit }` policies (in
+ * (default): the `defaultPermission` of the resolver's namespace applies; without one, anonymous
+ * callers can reach the resolver in v2, but not in v3. `"allowAnonymous"`: explicitly documents
+ * that anonymous callers are allowed. An array of `{ conditions, permit }` policies (in
  * the same style as TailorDB's `.permission()`) rejects non-matching callers: at least one
  * `permit: true` policy is required (denied unless it matches), and a matching `permit: false`
  * policy always overrides that grant.

@@ -172,7 +172,8 @@ function warnUndeclaredPermissions(params: WarnUndeclaredPermissionsParams): voi
       `Resolver namespace ${styles.highlight(`"${namespace}"`)}: ${undeclared.length} of ` +
       `${loaded.length} resolvers declare no \`permission\`, so anonymous callers can reach ` +
       `them. Set \`defaultPermission\` on the namespace, or declare \`permission\` on each ` +
-      `resolver ("allowAnonymous" if public access is intended).`,
+      `resolver ("allowAnonymous" if public access is intended). From v3, anonymous ` +
+      `callers cannot reach them unless the resolver or the namespace allows it.`,
     context: { namespace, resolvers: names },
   });
   logger.debug(`  Resolvers without \`permission\`: ${names.join(", ")}`);
