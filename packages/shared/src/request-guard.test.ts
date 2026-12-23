@@ -56,7 +56,7 @@ describe("guardRequest", () => {
     const host = `127.0.0.1:${PORT}`;
     const sameOrigin = { host, "sec-fetch-site": "same-origin" };
 
-    test.each(["POST", "PUT", "PATCH", "DELETE"])(
+    test.each(["POST", "PUT", "PATCH", "DELETE", "OPTIONS"])(
       "%s without Sec-Fetch-Site is 403, so a client that is not a page of the shell cannot write",
       (method) => {
         expect(guard(request(method, { host }))?.status).toBe(403);
@@ -76,6 +76,13 @@ describe("guardRequest", () => {
         403,
       );
     });
+
+    test.each(["null", "http://localhost", `http://127.0.0.1:${PORT}.evil.example`])(
+      "DELETE from Origin %s is 403",
+      (origin) => {
+        expect(guard(request("DELETE", { ...sameOrigin, origin }))?.status).toBe(403);
+      },
+    );
 
     test.each([`http://127.0.0.1:${PORT}`, `http://localhost:${PORT}`])(
       "POST from Origin %s is allowed",
