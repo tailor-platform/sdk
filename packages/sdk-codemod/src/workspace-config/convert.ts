@@ -333,20 +333,22 @@ export function convertConfigs(project: ProjectFiles, kind: ConversionKind): Pro
     ...uses.flatMap((use) => use.paths),
     ...(lock?.appIdConfigPaths() ?? []),
   ]);
-  const groups = groupConfigs(scan.configs, uses, lock, (relativePath) =>
+  const groups = groupConfigs(scan.configs, scan.unmergeable, uses, lock, (relativePath) =>
     project.exists(relativePath),
   );
   const conversion = new Conversion(project, cache, lock, typeof found === "string" ? found : null);
   if (kind === "app") conversion.changes.findings.push(...scan.unconvertible);
+  const reportedOn = new Map<string, string>();
   for (const group of groups) {
     const isApp = group.members.length === 1;
     if (isApp !== (kind === "app")) continue;
-    if (group.blockers.length > 0) {
-      conversion.changes.findings.push(...group.blockers);
-      continue;
-    }
-    if (kind === "app") conversion.convertApp(group);
+    const { findings } = conversion.changes;
+    const earlier = findings.length;
+    if (group.blockers.length > 0) findings.push(...group.blockers);
+    else if (kind === "app") conversion.convertApp(group);
     else conversion.convertWorkspace(group, uses);
+    const files = [...new Set(findings.slice(earlier).map((finding) => finding.file))].join(", ");
+    for (const member of group.members) reportedOn.set(member.path, files);
   }
   if (kind === "workspace") {
     const remaining = [
@@ -360,8 +362,10 @@ export function convertConfigs(project: ProjectFiles, kind: ConversionKind): Pro
         ? " Deploying it to the workspace of a converted config hands that workspace's resources back to it after a confirmation; deploy each workspace from one config."
         : "";
     for (const configPath of remaining) {
+      const files = reportedOn.get(configPath);
+      const why = files ? ` The findings on ${files} say why.` : "";
       conversion.changes.warnings.push(
-        `${configPath}: still defineConfig(), which v3 removes.${handBack}`,
+        `${configPath}: still defineConfig(), which v3 removes.${why}${handBack}`,
       );
     }
   }

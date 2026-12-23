@@ -30,6 +30,8 @@ export type ServiceRef = {
   node: SgNode;
   /** Expression naming the service in an application's list, such as `"main"`, `sharedDb`, or `auth.name`. */
   nameExpression: string | null;
+  /** For an Auth service or IdP: identifies the `defineAuth()` or `defineIdp()` call it comes from, when one is found. */
+  definition?: string;
   /** For an Auth service or IdP the config defines: the expression the workspace config keys by name. */
   definitionExpression?: string;
   /** For an Auth service: what its `defineAuth()` call shows, when it can be read. */
@@ -53,10 +55,23 @@ type ConfigEntry = {
   value: SgNode | null;
 };
 
-/** A config whose default export is `defineConfig({ ... })`. */
-export type ConfigModule = {
+const CONFIG_FUNCTIONS: ReadonlySet<string> = new Set([
+  "defineConfig",
+  "defineApp",
+  "defineWorkspace",
+]);
+
+/** A config that may own the services other configs declare as external. */
+export type PossibleOwner = {
   /** Project-relative path. */
   path: string;
+  services: ServiceRef[];
+  /** Whether it cannot be read, so that it may define any service. */
+  unread?: boolean;
+};
+
+/** A config whose default export is `defineConfig({ ... })`. */
+export type ConfigModule = PossibleOwner & {
   /** Project-relative directory, `.` for the project directory. */
   dir: string;
   module: SourceModule;
@@ -71,7 +86,6 @@ export type ConfigModule = {
   entries: ConfigEntry[];
   /** The application name, or null when it cannot be read. */
   appName: string | null;
-  services: ServiceRef[];
 };
 
 /** The configs of a project. */
@@ -81,6 +95,8 @@ export type ConfigScan = {
   unconvertible: Report[];
   /** Project-relative paths of the configs that use `defineApp()` or `defineWorkspace()`. */
   v3Configs: string[];
+  /** The `v3Configs`, and the configs that call `defineConfig()` in a form that cannot be converted. */
+  unmergeable: PossibleOwner[];
 };
 
 /**
@@ -239,15 +255,17 @@ function definitionCall(
   module: SourceModule,
   node: SgNode,
   functionName: string,
-): { call: SgNode; module: SourceModule } | null {
+): { call: SgNode; module: SourceModule; id: string } | null {
+  const found = (call: SgNode, { path: file }: SourceModule) =>
+    `${file}:${call.range().start.index}`;
   if (node.kind() === "call_expression" && calleeName(node) === functionName) {
-    return { call: node, module };
+    return { call: node, module, id: found(node, module) };
   }
   if (!isIdentifierNode(node)) return null;
   const binding = resolveBinding(cache, module, node.text());
   if (!binding) return null;
   return binding.value.kind() === "call_expression" && calleeName(binding.value) === functionName
-    ? { call: binding.value, module: binding.module }
+    ? { ...binding, call: binding.value, id: found(binding.value, binding.module) }
     : null;
 }
 
@@ -285,32 +303,47 @@ function namespaceRefs(
   cache: ModuleCache,
   module: SourceModule,
   service: "db" | "resolver",
-  value: SgNode,
+  { value, node }: ConfigEntry,
 ): ServiceRef[] {
-  if (value.kind() !== "object") return [];
-  return objectEntries(value).flatMap((entry): ServiceRef[] => {
-    if (entry.kind() === "shorthand_property_identifier") {
-      const name = entry.text();
-      return [
-        { service, name, external: false, node: entry, nameExpression: JSON.stringify(name) },
-      ];
+  const unread = (at: SgNode): ServiceRef => ({
+    service,
+    name: null,
+    external: false,
+    node: at,
+    nameExpression: null,
+  });
+  const held = isIdentifierNode(value)
+    ? resolveBinding(cache, module, value.text())
+    : { value, module };
+  const object = withoutTypeOperators(held?.value ?? null);
+  if (!held || object?.kind() !== "object") return [unread(node)];
+  return objectEntries(object).map((written): ServiceRef => {
+    const entry = object === value ? written : node;
+    const isExternal = isExternalObject(
+      withoutTypeOperators(resolveValue(cache, held.module, entryValue(written))),
+    );
+    if (written.kind() === "shorthand_property_identifier") {
+      const name = written.text();
+      return {
+        service,
+        name,
+        external: isExternal,
+        node: entry,
+        nameExpression: JSON.stringify(name),
+      };
     }
-    if (entry.kind() !== "pair") return [];
-    const key = entry.children()[0]!;
-    const namespaceValue = pairValue(entry);
+    const key = written.children()[0]!;
     let name: string | null;
     let nameExpression: string | null;
     if (key.kind() === "computed_property_name") {
       const expression = key.children().find((child) => !["[", "]"].includes(String(child.kind())));
-      name = resolveString(cache, module, expression ?? null);
+      name = resolveString(cache, held.module, expression ?? null);
       nameExpression = expression?.text() ?? null;
     } else {
-      name = entryKey(entry);
+      name = entryKey(written);
       nameExpression = name === null ? null : JSON.stringify(name);
     }
-    return [
-      { service, name, external: isExternalObject(namespaceValue), node: entry, nameExpression },
-    ];
+    return { service, name, external: isExternal, node: entry, nameExpression };
   });
 }
 
@@ -347,6 +380,7 @@ function authOrIdpRef(
       external: true,
       node,
       nameExpression: isIdentifierNode(owner) ? `${owner.text()}.name` : null,
+      ...(definition ? { definition: definition.id } : {}),
     };
   }
   const definition = definitionCall(cache, module, value, functionName);
@@ -365,6 +399,7 @@ function authOrIdpRef(
     node,
     nameExpression,
     definitionExpression: value.text(),
+    ...(definition ? { definition: definition.id } : {}),
     ...(service === "auth" && definition
       ? { auth: authDefinition(cache, definition.module, definition.call) }
       : {}),
@@ -381,7 +416,7 @@ function serviceRefs(
     switch (entry.key) {
       case "db":
       case "resolver":
-        return namespaceRefs(cache, module, entry.key, entry.value);
+        return namespaceRefs(cache, module, entry.key, entry);
       case "auth":
         return [authOrIdpRef(cache, module, "auth", entry.value, entry.node)];
       case "idp": {
@@ -458,6 +493,21 @@ export function parseConfigModule(
   };
 }
 
+function unmergeableConfig(cache: ModuleCache, file: string): PossibleOwner {
+  const module = cache.get(file);
+  const objects = (module?.root.findAll({ rule: { kind: "call_expression" } }) ?? [])
+    .filter((call) => CONFIG_FUNCTIONS.has(calleeName(call) ?? ""))
+    .map((call) => withoutTypeOperators(callArgument(call)));
+  const entries = objects.flatMap((object) =>
+    object?.kind() === "object" ? entriesOf(object) : [],
+  );
+  return {
+    path: file,
+    services: module ? serviceRefs(cache, module, entries) : [],
+    unread: entries.length === 0,
+  };
+}
+
 /**
  * Find the configs of a project: its `tailor.config.*` files and the files that scripts,
  * workflows, and the lock name as configs.
@@ -466,7 +516,7 @@ export function parseConfigModule(
  * @returns The convertible `defineConfig()` configs, the reports for the others, and the configs that already use what replaces `defineConfig()`
  */
 export function scanConfigs(cache: ModuleCache, named: readonly string[] = []): ConfigScan {
-  const scan: ConfigScan = { configs: [], unconvertible: [], v3Configs: [] };
+  const scan: ConfigScan = { configs: [], unconvertible: [], v3Configs: [], unmergeable: [] };
   const paths = new Set(cache.project.paths);
   const candidates = new Set([
     ...cache.project.paths.filter((file) => isTailorConfigPath(file)),
@@ -479,11 +529,14 @@ export function scanConfigs(cache: ModuleCache, named: readonly string[] = []): 
     if (config === null) {
       if (source.includes(SDK_MODULE) && /\bdefine(?:App|Workspace)\b/u.test(source)) {
         scan.v3Configs.push(file);
+        scan.unmergeable.push(unmergeableConfig(cache, file));
       }
       continue;
     }
-    if ("message" in config) scan.unconvertible.push(config);
-    else scan.configs.push(config);
+    if ("message" in config) {
+      scan.unconvertible.push(config);
+      scan.unmergeable.push(unmergeableConfig(cache, file));
+    } else scan.configs.push(config);
   }
   return scan;
 }

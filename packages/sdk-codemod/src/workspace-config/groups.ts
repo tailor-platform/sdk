@@ -1,5 +1,5 @@
 import * as path from "pathe";
-import type { ConfigModule, ServiceRef } from "./config-module";
+import type { ConfigModule, PossibleOwner, ServiceRef } from "./config-module";
 import type { Lock } from "./lock";
 import type { ModuleCache, Report } from "./project";
 
@@ -174,13 +174,34 @@ class UnionFind {
   }
 }
 
-function owner(configs: ConfigModule[], ref: ServiceRef): ConfigModule | undefined {
-  return configs.find((config) =>
-    config.services.some(
-      (candidate) =>
-        !candidate.external && candidate.service === ref.service && candidate.name === ref.name,
-    ),
+/**
+ * The configs that may own a service another config declares as external.
+ * @param configs - The project's configs
+ * @param referrer - The config that declares it
+ * @param ref - The external service
+ * @returns The configs, and whether the one listed is known to be the owner
+ */
+function possibleOwners(
+  configs: PossibleOwner[],
+  referrer: ConfigModule,
+  ref: ServiceRef,
+): { owners: PossibleOwner[]; settled: boolean } {
+  const others = configs.filter((config) => config !== referrer);
+  const defines = (config: PossibleOwner, matches: (own: ServiceRef) => boolean) =>
+    config.services.some((own) => !own.external && own.service === ref.service && matches(own));
+  if (ref.definition !== undefined) {
+    const owners = others.filter((config) =>
+      defines(config, (own) => own.definition === ref.definition),
+    );
+    if (owners.length === 1) return { owners, settled: true };
+  }
+  if (ref.name === null) return { owners: [], settled: false };
+  const named = others.filter((config) => defines(config, (own) => own.name === ref.name));
+  const owners = others.filter(
+    (config) =>
+      named.includes(config) || config.unread || defines(config, (own) => own.name === null),
   );
+  return { owners, settled: owners.length === 1 && named.length === 1 };
 }
 
 /**
@@ -201,6 +222,17 @@ function describeService(ref: ServiceRef): string {
   }
 }
 
+function howToSettle(owners: PossibleOwner[], unmergeable: PossibleOwner[]): string {
+  const byHand = owners.filter((owner) => unmergeable.includes(owner));
+  if (byHand.length === owners.length) {
+    return "so this config was not converted. The codemod can merge none of them: find the owner, then merge the two into one `defineWorkspace()` config by hand.";
+  }
+  const script =
+    "so these configs were not converted. To settle it, undo the changes of this run, add a package.json script that deploys this config together with its owner (`tailor deploy -c <owner>,<this config>`), then run `tailor upgrade` again with the same `--from`.";
+  if (byHand.length === 0) return script;
+  return `${script} If the owner is ${byHand.map((owner) => owner.path).join(" or ")}, which the codemod cannot merge, merge the two into one \`defineWorkspace()\` config by hand instead.`;
+}
+
 function configAt(configs: ConfigModule[], configOrDir: string): ConfigModule | undefined {
   return configs.find((config) => config.path === configOrDir || config.dir === configOrDir);
 }
@@ -208,14 +240,17 @@ function configAt(configs: ConfigModule[], configOrDir: string): ConfigModule | 
 /**
  * Group the configs that deploy to one workspace: a config declaring as external a service
  * another config defines, and configs one `tailor deploy`, `TAILOR_CONFIG_PATH`, or setup
- * target deploys together.
+ * target deploys together. When several configs may define the external service, a config grouped
+ * with exactly one of them otherwise uses that one's; else all of them are grouped and blocked.
  * @param configs - The project's `defineConfig()` configs
+ * @param unmergeable - The configs that may own a service of theirs but cannot be merged with them
  * @param uses - Where scripts and workflows name config paths
  * @param lock - The lock file, if any
  * @returns The groups, in the order of their first member
  */
 export function groupConfigs(
   configs: ConfigModule[],
+  unmergeable: PossibleOwner[],
   uses: ConfigPathUse[],
   lock: Lock | null,
   exists: (relativePath: string) => boolean,
@@ -226,18 +261,25 @@ export function groupConfigs(
     blockers.set(config.path, [...(blockers.get(config.path) ?? []), report]);
   };
 
+  const unsettled: Array<{ config: ConfigModule; ref: ServiceRef; owners: PossibleOwner[] }> = [];
   for (const config of configs) {
     groups.find(config.path);
     for (const ref of config.services) {
       if (!ref.external) continue;
-      const defining = ref.name === null ? undefined : owner(configs, ref);
-      if (defining) groups.union(config.path, defining.path);
-      else {
-        const what = describeService(ref);
+      const { owners, settled } = possibleOwners([...configs, ...unmergeable], config, ref);
+      if (settled && unmergeable.includes(owners[0]!)) {
         block(config, {
           file: config.path,
           node: ref.node,
-          message: `The ${what} is external, but no config in this project defines it, so the config was not converted.`,
+          message: `The ${describeService(ref)} is external, and ${owners[0]!.path}, which defines it, is not one the codemod can merge, so this config was not converted. Merge the two into one \`defineWorkspace()\` config by hand.`,
+        });
+      } else if (settled) groups.union(config.path, owners[0]!.path);
+      else if (owners.length > 0) unsettled.push({ config, ref, owners });
+      else {
+        block(config, {
+          file: config.path,
+          node: ref.node,
+          message: `The ${describeService(ref)} is external, but no config in this project defines it, so the config was not converted.`,
         });
       }
     }
@@ -275,6 +317,19 @@ export function groupConfigs(
         message: `${source} deploys this config together with ${unreadable.join(", ")}, which the conversion cannot read, so it was not converted.`,
       });
     }
+  }
+
+  const ambiguous = unsettled.filter(
+    ({ config, owners }) =>
+      owners.filter((owner) => groups.find(owner.path) === groups.find(config.path)).length !== 1,
+  );
+  for (const { config, ref, owners } of ambiguous) {
+    for (const owner of owners) groups.union(config.path, owner.path);
+    block(config, {
+      file: config.path,
+      node: ref.node,
+      message: `The ${describeService(ref)} is external, and the conversion cannot tell which config defines it (${owners.map((owner) => owner.path).join(", ")}), ${howToSettle(owners, unmergeable)}`,
+    });
   }
 
   const byRoot = new Map<string, ConfigGroup>();

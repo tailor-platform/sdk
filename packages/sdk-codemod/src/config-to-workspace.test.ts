@@ -19,6 +19,9 @@ function findingsOf(result: Awaited<ReturnType<typeof runOnProject>>) {
     .map(({ file, line, message, excerpt }) => ({ file, line, message, excerpt }));
 }
 
+const SETTLE =
+  "To settle it, undo the changes of this run, add a package.json script that deploys this config together with its owner (`tailor deploy -c <owner>,<this config>`), then run `tailor upgrade` again with the same `--from`.";
+
 const SDK_IMPORT = 'import { defineConfig } from "@tailor-platform/sdk";';
 
 function deployedTogether(...configs: string[]): string {
@@ -32,8 +35,12 @@ function dbConfig(name: string, extra = ""): string {
   );
 }
 
-function handBackWarning(configPath: string): string {
-  return `${configPath}: still defineConfig(), which v3 removes. Deploying it to the workspace of a converted config hands that workspace's resources back to it after a confirmation; deploy each workspace from one config.`;
+function leftWarning(configPath: string, reportedConfig: string): string {
+  return `${configPath}: still defineConfig(), which v3 removes. The findings on ${reportedConfig} say why.`;
+}
+
+function handBackWarning(configPath: string, reportedConfig: string): string {
+  return `${leftWarning(configPath, reportedConfig)} Deploying it to the workspace of a converted config hands that workspace's resources back to it after a confirmation; deploy each workspace from one config.`;
 }
 
 function tsconfig(compilerOptions: object): string {
@@ -898,6 +905,312 @@ describe("v3/config-to-workspace", () => {
     ]);
   });
 
+  describe("a config whose external service several configs define", () => {
+    const owner = (name: string, body: string, head = "") =>
+      lines(SDK_IMPORT, head, `export default defineConfig({ name: "${name}", ${body} });`);
+    const TENANT = "z-tenant/tailor.config.ts";
+    const mainDb = 'db: { "main-db": { files: [] } }';
+    const externalDb = 'db: { "main-db": { external: true } }';
+    const scripts = (...commands: string[]) =>
+      `${JSON.stringify({ scripts: Object.fromEntries(commands.map((command, index) => [`deploy:${index}`, command])) })}\n`;
+
+    async function expectUntouched(files: Record<string, string>) {
+      const project = createProject(files);
+      const result = await runOnProject(CODEMODS, project);
+      expect(Object.fromEntries(project.files().map((file) => [file, project.read(file)]))).toEqual(
+        files,
+      );
+      return result;
+    }
+
+    test.each([
+      ['db namespace "main-db"', mainDb, externalDb],
+      [
+        'resolver namespace "main-api"',
+        'resolver: { "main-api": { files: [] } }',
+        'resolver: { "main-api": { external: true } }',
+      ],
+      [
+        'Auth service "main-auth"',
+        'auth: defineAuth("main-auth", {})',
+        'auth: { name: "main-auth", external: true }',
+      ],
+      [
+        'IdP "main-idp"',
+        'idp: defineIdp("main-idp", {})',
+        'idp: { name: "main-idp", external: true }',
+      ],
+    ])("leaves every config that may own the %s and says why", async (service, own, use) => {
+      const result = await expectUntouched({
+        "a-sandbox/tailor.config.ts": owner("sandbox", own),
+        "b-admin/tailor.config.ts": owner("admin", own),
+        [TENANT]: owner("tenant", use),
+      });
+
+      expect(
+        findingsOf(result).map(({ file, line, message }) => ({ file, line, message })),
+      ).toEqual([
+        {
+          file: TENANT,
+          line: 3,
+          message: `The ${service} is external, and the conversion cannot tell which config defines it (a-sandbox/tailor.config.ts, b-admin/tailor.config.ts), so these configs were not converted. ${SETTLE}`,
+        },
+      ]);
+      expect(result.warnings).toEqual(
+        ["a-sandbox/tailor.config.ts", "b-admin/tailor.config.ts", TENANT].map((config) =>
+          leftWarning(config, TENANT),
+        ),
+      );
+    });
+
+    test("merges it with the owner a script deploys it together with", async () => {
+      const project = createProject({
+        "package.json": scripts(`tailor deploy -c b-admin/tailor.config.ts,${TENANT}`),
+        "a-sandbox/tailor.config.ts": owner("sandbox", mainDb),
+        "b-admin/tailor.config.ts": owner("admin", mainDb),
+        "c-staging/tailor.config.ts": owner("staging", mainDb),
+        [TENANT]: owner("tenant", externalDb),
+      });
+
+      const result = await runOnProject(CODEMODS, project);
+
+      expect(result.filesDeleted).toEqual(["b-admin/tailor.config.ts", TENANT]);
+      expect(project.read("a-sandbox/tailor.config.ts")).toContain("defineApp(");
+    });
+
+    test("merges it with the owner of another service it uses", async () => {
+      const project = createProject({
+        "a-sandbox/tailor.config.ts": owner("sandbox", mainDb),
+        "b-admin/tailor.config.ts": owner(
+          "admin",
+          `${mainDb}, resolver: { "admin-api": { files: [] } }`,
+        ),
+        [TENANT]: owner("tenant", `${externalDb}, resolver: { "admin-api": { external: true } }`),
+      });
+
+      const result = await runOnProject(CODEMODS, project);
+
+      expect(result.filesDeleted).toEqual(["b-admin/tailor.config.ts", TENANT]);
+    });
+
+    test("counts neither another service of the same name nor another config that uses it as an owner", async () => {
+      const project = createProject({
+        "a-other/tailor.config.ts": owner("other", 'resolver: { "main-db": { files: [] } }'),
+        "b-admin/tailor.config.ts": owner("admin", mainDb),
+        "c-user/tailor.config.ts": owner("user", externalDb),
+        [TENANT]: owner("tenant", externalDb),
+      });
+
+      const result = await runOnProject(CODEMODS, project);
+
+      expect(result.filesDeleted).toEqual([
+        "b-admin/tailor.config.ts",
+        "c-user/tailor.config.ts",
+        TENANT,
+      ]);
+    });
+
+    test("merges it with the config that defines the Auth service asExternal() is called on", async () => {
+      const auth = (body: string) =>
+        lines(
+          'import { defineAuth } from "@tailor-platform/sdk";',
+          `export const auth = defineAuth("main-auth", { ${body} });`,
+        );
+      const importAuth = (from: string) => `import { auth } from "${from}";`;
+      const project = createProject({
+        "a-sandbox/auth.ts": auth("machineUsers: { sandbox: {} }"),
+        "a-sandbox/tailor.config.ts": owner("sandbox", "auth", importAuth("./auth")),
+        "b-admin/auth.ts": auth("machineUsers: { admin: {} }"),
+        "b-admin/tailor.config.ts": owner("admin", "auth", importAuth("./auth")),
+        [TENANT]: owner(
+          "tenant",
+          'auth: auth.asExternal(), db: { "tenant-db": { files: [] } }',
+          importAuth("../b-admin/auth"),
+        ),
+      });
+
+      const result = await runOnProject(CODEMODS, project);
+
+      expect(result.filesDeleted).toEqual(["b-admin/tailor.config.ts", TENANT]);
+    });
+
+    test.each([
+      ["a constant", "db: databases", 'const databases = { "main-db": { files: [] } };'],
+      ["a spread", "db: { ...databases }", 'const databases = { "main-db": { files: [] } };'],
+      ["a call", "db: databases()", 'const databases = () => ({ "main-db": { files: [] } });'],
+      ["a computed key", "db: { [name()]: { files: [] } }", 'const name = () => "main-db";'],
+    ])("counts a config whose db is held in %s as a possible owner", async (_, body, head) => {
+      const result = await expectUntouched({
+        "a-sandbox/tailor.config.ts": owner("sandbox", mainDb),
+        "b-admin/tailor.config.ts": owner("admin", body, head),
+        [TENANT]: owner("tenant", externalDb),
+      });
+
+      expect(findingsOf(result).map(({ file }) => file)).toEqual([TENANT]);
+    });
+
+    const unread = owner("admin", "db: databases()", "const databases = () => ({});");
+
+    test("reports the only config that may own it when its db cannot be read", async () => {
+      const result = await expectUntouched({
+        "b-admin/tailor.config.ts": unread,
+        [TENANT]: owner("tenant", externalDb),
+      });
+
+      expect(findingsOf(result).map(({ message }) => message)).toEqual([
+        expect.stringContaining("cannot tell which config defines it (b-admin/tailor.config.ts)"),
+      ]);
+    });
+
+    const exportedByName = lines(
+      SDK_IMPORT,
+      `const config = defineConfig({ name: "admin", ${mainDb} });`,
+      "export default config;",
+    );
+    const app = lines(
+      'import { defineApp } from "@tailor-platform/sdk";',
+      `export default defineApp({ name: "admin", ${mainDb} });`,
+    );
+    const cannotMerge = (path: string) =>
+      `The db namespace "main-db" is external, and ${path}, which defines it, is not one the codemod can merge, so this config was not converted. Merge the two into one \`defineWorkspace()\` config by hand.`;
+
+    test.each([
+      ["is exported in another form", exportedByName],
+      ["already uses defineApp()", app],
+      [
+        "is built by a function",
+        lines(
+          SDK_IMPORT,
+          "const build = (options: object) => options;",
+          'export default defineConfig(build({ name: "admin" }));',
+        ),
+      ],
+    ])("counts a config that %s as a possible owner", async (_, admin) => {
+      const files = {
+        "b-admin/tailor.config.ts": admin,
+        [TENANT]: owner("tenant", externalDb),
+      };
+      const both = createProject({
+        "a-sandbox/tailor.config.ts": owner("sandbox", mainDb),
+        ...files,
+      });
+
+      const result = await runOnProject(CODEMODS, both);
+
+      expect(result.filesDeleted).toEqual([]);
+      expect(both.read(TENANT)).toBe(files[TENANT]);
+      expect(findingsOf(result).map(({ message }) => message)).toEqual([
+        `The db namespace "main-db" is external, and the conversion cannot tell which config defines it (a-sandbox/tailor.config.ts, b-admin/tailor.config.ts), so these configs were not converted. ${SETTLE} If the owner is b-admin/tailor.config.ts, which the codemod cannot merge, merge the two into one \`defineWorkspace()\` config by hand instead.`,
+      ]);
+    });
+
+    test("reports every possible owner when the codemod can merge none of them", async () => {
+      const project = createProject({
+        "a-sandbox/tailor.config.ts": app,
+        "b-admin/tailor.config.ts": app,
+        [TENANT]: owner("tenant", externalDb),
+      });
+
+      const result = await runOnProject(CODEMODS, project);
+
+      const findings = result.llmReviews.flatMap((review) => review.findings ?? []);
+      expect(findings.filter(({ file }) => file === TENANT).map(({ message }) => message)).toEqual([
+        'The db namespace "main-db" is external, and the conversion cannot tell which config defines it (a-sandbox/tailor.config.ts, b-admin/tailor.config.ts), so this config was not converted. The codemod can merge none of them: find the owner, then merge the two into one `defineWorkspace()` config by hand.',
+      ]);
+    });
+
+    test.each([
+      ["is exported in another form", exportedByName],
+      ["already uses defineApp()", app],
+      [
+        "already uses defineWorkspace()",
+        lines(
+          'import { defineWorkspace } from "@tailor-platform/sdk";',
+          `export default defineWorkspace({ apps: [], ${mainDb} });`,
+        ),
+      ],
+    ])("names the owner when it %s", async (_, admin) => {
+      const project = createProject({
+        "b-admin/tailor.config.ts": admin,
+        [TENANT]: owner("tenant", externalDb),
+      });
+
+      const result = await runOnProject(CODEMODS, project);
+
+      expect(project.read(TENANT)).toBe(owner("tenant", externalDb));
+      expect(result.llmReviews.flatMap((review) => review.findings ?? [])).toContainEqual(
+        expect.objectContaining({ file: TENANT, message: cannotMerge("b-admin/tailor.config.ts") }),
+      );
+    });
+
+    test("does not count the config itself as an owner when it spreads other databases", async () => {
+      const result = await expectUntouched({
+        "b-admin/tailor.config.ts": owner("admin", mainDb),
+        [TENANT]: owner(
+          "tenant",
+          'db: { ...databases, "main-db": { external: true } }',
+          "const databases = {};",
+        ),
+      });
+
+      expect(findingsOf(result).map(({ file }) => file)).toEqual([TENANT]);
+    });
+
+    test.each([
+      [
+        "a namespace held in an imported constant",
+        "db: databases",
+        'import { databases } from "../databases";',
+        "cannot tell which config defines it",
+      ],
+      [
+        "a namespace whose name cannot be read",
+        "db: { [name()]: { external: true } }",
+        'const name = () => "main-db";',
+        "no config in this project defines it",
+      ],
+      [
+        "asExternal() of an Auth service no config defines",
+        "auth: auth.asExternal()",
+        'const auth = defineAuth("main-auth", {});',
+        "no config in this project defines it",
+      ],
+    ])("reports %s in the config that uses it", async (_, body, head, message) => {
+      const project = createProject({
+        "b-admin/tailor.config.ts": unread,
+        "databases.ts": 'export const databases = { "main-db": { external: true } };\n',
+        [TENANT]: owner("tenant", body, head),
+      });
+
+      const result = await runOnProject(CODEMODS, project);
+
+      expect(project.read(TENANT)).toBe(owner("tenant", body, head));
+      expect(result.llmReviews.flatMap((review) => review.findings ?? [])).toEqual([
+        expect.objectContaining({
+          file: TENANT,
+          line: 3,
+          message: expect.stringContaining(message),
+        }),
+      ]);
+    });
+  });
+
+  test("names the config whose finding kept the configs merged with it from being converted", async () => {
+    const project = createProject({
+      "package.json": deployedTogether("a/tailor.config.ts", "b/tailor.config.ts"),
+      "a/tailor.config.ts": dbConfig("a", "secrets: vaults, "),
+      "b/tailor.config.ts": dbConfig("b"),
+    });
+
+    const result = await runOnProject(CODEMODS, project);
+
+    expect(findingsOf(result).map(({ file }) => file)).toEqual(["a/tailor.config.ts"]);
+    expect(result.warnings).toEqual([
+      leftWarning("a/tailor.config.ts", "a/tailor.config.ts"),
+      leftWarning("b/tailor.config.ts", "a/tailor.config.ts"),
+    ]);
+  });
+
   test("points the setup targets and the lock at the workspace config", async () => {
     const project = createProject({
       ...multiApplication,
@@ -1519,8 +1832,8 @@ describe("v3/config-to-workspace", () => {
 
     expect(project.read("c/tailor.config.ts")).toContain("export default defineApp(");
     expect(result.warnings.filter((warning) => warning.includes("still defineConfig()"))).toEqual([
-      handBackWarning("a/tailor.config.ts"),
-      handBackWarning("b/tailor.config.ts"),
+      handBackWarning("a/tailor.config.ts", "a/tailor.config.ts"),
+      handBackWarning("b/tailor.config.ts", "a/tailor.config.ts"),
     ]);
   });
 
@@ -1752,8 +2065,8 @@ describe("v3/config-to-workspace", () => {
     );
     expect(findingsOf(result).map((finding) => finding.message)).toEqual([message]);
     expect(result.warnings).toEqual(
-      Object.keys(configs).map(
-        (configPath) => `${configPath}: still defineConfig(), which v3 removes.`,
+      Object.keys(configs).map((configPath) =>
+        leftWarning(configPath, findingsOf(result)[0]!.file),
       ),
     );
   });
@@ -2196,7 +2509,7 @@ describe("v3/config-to-workspace", () => {
       message:
         "Another group of configs was merged into tailor.config.ts, so the configs deployed together with this one were not merged. Run the upgrade from a directory that holds only this group's configs, or merge them by hand.",
     });
-    expect(result.warnings).toContain(handBackWarning("c/tailor.config.ts"));
+    expect(result.warnings).toContain(handBackWarning("c/tailor.config.ts", "c/tailor.config.ts"));
   });
 
   test("leaves the workflows tailor setup ci generated to `tailor setup update`, and reports the others", async () => {
