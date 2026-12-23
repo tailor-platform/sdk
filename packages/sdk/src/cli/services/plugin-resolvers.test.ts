@@ -218,6 +218,22 @@ describe("plugin-generated resolvers", () => {
     expect(warnings.filter((message) => message.startsWith("No resolver files found"))).toEqual([]);
   });
 
+  test("loads a plugin executor in generation when the config configures none", async () => {
+    const pluginManager = greetAndNotifyPluginManager();
+    const config = {
+      ...defineConfig({ name: "test-app", db: { main: { files: [] } } }),
+      path: path.join(baseDir, "tailor.config.ts"),
+    };
+    const application = defineApplication({ config, pluginManager });
+    const generation = createGenerationManager({
+      configServices: application,
+      config,
+      pluginManager,
+    });
+    await generation.generate();
+    expect(Object.values(generation.services.executor)).toMatchObject([{ name: "notify" }]);
+  });
+
   test("bundles generated resolvers and executors when the build directory contains glob characters", async () => {
     vi.stubEnv("TAILOR_BUILD_OUTPUT_DIR", path.join(baseDir, "out [v2] {a}"));
     const pluginManager = greetAndNotifyPluginManager();
