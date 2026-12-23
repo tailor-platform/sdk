@@ -1,3 +1,5 @@
+import { buildDiagram, type DiagramLimit } from "./diagram-model";
+import { PAGE } from "./diagram-render";
 import { h } from "./dom";
 import { GRAPH_ELEMENT_ID, OPTIONS_ELEMENT_ID } from "./embedded-ids";
 import {
@@ -127,11 +129,17 @@ function show(): void {
 
 function draw(screen: Screen, root: HTMLElement): void {
   if (!graph) return;
+  const current = graph;
   try {
     if (screen === "dataFlow") {
       const state = parseFlowHash(location.hash);
+      const diagram = (
+        selected: string,
+        leftOut: Set<string>,
+        expanded: DiagramLimit["expanded"],
+      ) => buildDiagram(current, selected, leftOut, { steps: 2, fan: 6, page: PAGE, expanded });
       if (state.byFunction === true) {
-        renderFunctions(root, buildFunctionsView(graph, state), state, flowHandlers);
+        renderFunctions(root, buildFunctionsView(graph, state), state, flowHandlers, diagram);
         return;
       }
       renderFlow(
@@ -142,6 +150,7 @@ function draw(screen: Screen, root: HTMLElement): void {
         }),
         state,
         flowHandlers,
+        diagram,
       );
     } else {
       render(root, buildView(graph, both ? "" : options.dataFlowHref), handlers);

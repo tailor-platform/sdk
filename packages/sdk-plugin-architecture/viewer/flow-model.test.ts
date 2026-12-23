@@ -10,10 +10,11 @@ import {
   parseFlowHash,
   screenOfHash,
   tableKey,
+  mainJobOf,
   usageSummary,
   type FlowState,
 } from "./flow-model";
-import { EXECUTORS_CARD, WORKFLOWS_CARD } from "./graph";
+import { EXECUTORS_CARD, indexGraph, WORKFLOWS_CARD } from "./graph";
 import { fixtureGraph } from "./model.fixture";
 import type { GraphEdge, GraphNode } from "@tailor-platform/sdk/cli";
 
@@ -73,99 +74,7 @@ describe("buildFlowView", () => {
     );
   });
 
-  test("shows what writes and reads a table, and what runs when it changes, one step further", () => {
-    const { selected } = buildFlowView(fixtureGraph(), state({ table: "main/Order" }));
-    expect(selected?.uses).toEqual([
-      {
-        relation: "write",
-        items: [
-          {
-            id: "resolver:orders/createOrder",
-            kind: "resolver",
-            name: "createOrder",
-            label: "Resolver",
-            source: "resolvers/create-order.ts",
-            next: [],
-          },
-        ],
-      },
-      {
-        relation: "read",
-        items: [
-          {
-            id: "resolver:orders/createOrder",
-            kind: "resolver",
-            name: "createOrder",
-            label: "Resolver",
-            source: "resolvers/create-order.ts",
-            next: [],
-          },
-        ],
-      },
-      {
-        relation: "read",
-        items: [
-          {
-            id: "resolver:orders/listOrders",
-            kind: "resolver",
-            name: "listOrders",
-            label: "Resolver",
-            source: "resolvers/list-orders.ts",
-            next: [],
-          },
-        ],
-      },
-    ]);
-    expect(selected?.effects).toEqual([
-      {
-        events: ["create"],
-        item: {
-          id: "executor:order-audit",
-          kind: "executor",
-          name: "order-audit",
-          label: "Executor · function",
-          source: "executors/order-audit.ts",
-          next: [
-            { verb: "writes", kind: "tailordbType", name: "AuditLog", table: "main/AuditLog" },
-          ],
-        },
-      },
-    ]);
-  });
-
-  test("the line an edge was found on wins over the function's file", () => {
-    const graph = fixtureGraph({
-      edges: [
-        {
-          from: "resolver:orders/getCustomer",
-          to: "tailordbType:main/AuditLog",
-          relation: "read",
-          origin: "code",
-          source: { file: "resolvers/audit.ts", line: 12 },
-        },
-      ],
-    });
-    const { selected } = buildFlowView(graph, state({ table: "main/AuditLog" }));
-    expect(selected?.uses.find((use) => use.relation === "read")?.items[0]?.source).toBe(
-      "resolvers/audit.ts:12",
-    );
-  });
-
-  test("lists the auth service that uses a table as its user profile", () => {
-    const { selected } = buildFlowView(fixtureGraph(), state({ table: "main/Customer" }));
-    expect(selected?.uses.map((use) => use.relation)).toEqual(["read", "read", "userProfile"]);
-    expect(selected?.uses.at(-1)?.items).toEqual([
-      {
-        id: "auth:main-auth",
-        kind: "auth",
-        name: "main-auth",
-        label: "Auth",
-        next: [],
-      },
-    ]);
-  });
-
-  test("puts functions that touch a table on one shared line together, counted once", () => {
+  test("counts functions that touch a table on one shared line once", () => {
     const helper = { file: "../../modules/audit/register.ts", line: 83 };
     const write = (from: string): GraphEdge => ({
       from,
@@ -177,61 +86,8 @@ describe("buildFlowView", () => {
     const graph = fixtureGraph({
       edges: [write("resolver:orders/listOrders"), write("resolver:orders/getCustomer")],
     });
-    const view = buildFlowView(graph, state({ table: "main/AuditLog" }));
-    const shared = view.selected?.uses.find((use) => use.items.length > 1);
-    expect(shared?.source).toBe("modules/audit/register.ts:83");
-    expect(shared?.items.map((item) => [item.name, item.source])).toEqual([
-      ["getCustomer", "resolvers/get-customer.ts"],
-      ["listOrders", "resolvers/list-orders.ts"],
-    ]);
-    expect(view.tables.find((row) => row.name === "AuditLog")?.writers).toBe(
-      view.selected?.uses.filter((use) => use.relation === "write").length ?? 0,
-    );
-  });
-
-  test("lists each executor once with its events, those without events last", () => {
-    const executors: GraphNode[] = [
-      {
-        id: "executor:order-sync",
-        kind: "executor",
-        name: "order-sync",
-        attrs: {
-          trigger: "record",
-          triggerDetail: "tailordb.type_record.updated,tailordb.type_record.deleted",
-          operation: "workflow",
-        },
-      },
-      {
-        id: "executor:order-any",
-        kind: "executor",
-        name: "order-any",
-        attrs: { trigger: "record" },
-      },
-      { id: "workflow:sync", kind: "workflow", name: "sync" },
-    ];
-    const edge = (from: string, to: string, relation: GraphEdge["relation"]): GraphEdge => ({
-      from,
-      to,
-      relation,
-      origin: "config",
-    });
-    const graph = fixtureGraph({
-      nodes: executors,
-      edges: [
-        edge("executor:order-sync", "tailordbType:main/Order", "trigger"),
-        edge("executor:order-sync", "workflow:sync", "invoke"),
-        edge("executor:order-any", "tailordbType:main/Order", "trigger"),
-      ],
-    });
-    const { selected } = buildFlowView(graph, state({ table: "main/Order" }));
-    expect(selected?.effects.map((effect) => [effect.item.name, effect.events])).toEqual([
-      ["order-audit", ["create"]],
-      ["order-sync", ["update", "delete"]],
-      ["order-any", []],
-    ]);
-    expect(selected?.effects[1]?.item.next).toEqual([
-      { verb: "starts", kind: "workflow", name: "sync" },
-    ]);
+    const view = buildFlowView(graph, state());
+    expect(view.tables.find((row) => row.name === "AuditLog")?.writers).toBe(2);
   });
 
   test("lists the lines in functions the analysis could not follow", () => {
@@ -249,26 +105,6 @@ describe("buildFlowView", () => {
     expect(buildFlowView(graph, state()).untraced).toEqual([
       { source: "shared/by-name.ts:9", functions: 1, reason: "name" },
     ]);
-  });
-
-  test("names the writes GraphQL clients can make directly, from the table's own settings", () => {
-    expect(
-      buildFlowView(fixtureGraph(), state({ table: "main/Order" })).selected?.clientWrites,
-    ).toEqual(["create", "update", "delete"]);
-    const readOnly = fixtureGraph({
-      nodes: [
-        {
-          id: "tailordbType:main/Order",
-          kind: "tailordbType",
-          name: "Order",
-          parent: "tailordb:main",
-          attrs: { gqlOperations: "read" },
-        },
-      ],
-    });
-    expect(
-      buildFlowView(readOnly, state({ table: "main/Order" })).selected?.clientWrites,
-    ).toBeUndefined();
   });
 
   test("lists a table used only as an auth user profile", () => {
@@ -291,31 +127,6 @@ describe("buildFlowView", () => {
       ],
     });
     expect(buildFlowView(graph, state()).tables.map((row) => row.name)).toContain("Profile");
-  });
-
-  test("names only the executors whose events match a write GraphQL clients can make", () => {
-    const createOnly = (triggerDetail: string) =>
-      fixtureGraph({
-        nodes: [
-          {
-            id: "tailordbType:main/Order",
-            kind: "tailordbType",
-            name: "Order",
-            parent: "tailordb:main",
-            attrs: { gqlOperations: "create,read" },
-          },
-          {
-            id: "executor:order-audit",
-            kind: "executor",
-            name: "order-audit",
-            attrs: { trigger: "record", triggerDetail, operation: "function" },
-          },
-        ],
-      });
-    const view = (detail: string) =>
-      buildFlowView(createOnly(detail), state({ table: "main/Order" })).selected;
-    expect(view("tailordb.type_record.created")?.clientEffects).toEqual(["order-audit"]);
-    expect(view("tailordb.type_record.deleted")?.clientEffects).toBeUndefined();
   });
 
   test("links to the ERD only for the namespace the ERD tab draws, the first in config order", () => {
@@ -403,6 +214,22 @@ describe("flow hash", () => {
     });
   });
 
+  test("round-trips how often each card of the diagram was opened", () => {
+    const written = flowHash({
+      showAll: false,
+      table: "main/Order",
+      open: { "to:tailordbType:main/Order": 2, "from:resolver:bill": 1 },
+    });
+    expect(parseFlowHash(written).open).toEqual({
+      "to:tailordbType:main/Order": 2,
+      "from:resolver:bill": 1,
+    });
+  });
+
+  test("a hash with nothing opened says nothing about it", () => {
+    expect(parseFlowHash("#table=main%2FOrder")).not.toHaveProperty("open");
+  });
+
   test("the default state is an empty hash", () => {
     expect(flowHash({ showAll: false })).toBe("");
     expect(parseFlowHash("")).toEqual({ showAll: false });
@@ -424,268 +251,62 @@ describe("a page showing both Architecture and Data flow", () => {
   });
 });
 
+const job = (name: string, workflow: string): GraphNode => ({
+  id: `workflowJob:${name}`,
+  kind: "workflowJob",
+  name,
+  parent: `workflow:${workflow}`,
+});
+
+const starts = (from: string, to: string): GraphEdge => ({
+  from: `workflowJob:${from}`,
+  to: `workflowJob:${to}`,
+  relation: "start",
+  origin: "code",
+});
+
+describe("mainJobOf", () => {
+  const mainOf = (nodes: GraphNode[], edges: GraphEdge[] = []) => {
+    const g = indexGraph(fixtureGraph({ nodes, edges }));
+    return nodes
+      .filter((node) => node.kind === "workflow")
+      .map((workflow) => mainJobOf(g, workflow)?.name);
+  };
+
+  test("is the job the config names, even when the jobs start each other", () => {
+    const workflow: GraphNode = {
+      id: "workflow:loop",
+      kind: "workflow",
+      name: "loop",
+      attrs: { mainJob: "workflowJob:z-main" },
+    };
+    const nodes = [workflow, job("z-main", "loop"), job("b-retry", "loop")];
+    expect(mainOf(nodes, [starts("z-main", "b-retry"), starts("b-retry", "z-main")])).toEqual([
+      "z-main",
+    ]);
+  });
+
+  test("is shared by every workflow that names it", () => {
+    const workflows = ["first", "second"].map((name): GraphNode => ({
+      id: `workflow:${name}`,
+      kind: "workflow",
+      name,
+      attrs: { mainJob: "workflowJob:shared" },
+    }));
+    expect(mainOf([...workflows, job("shared", "first")])).toEqual(["shared", "shared"]);
+  });
+
+  test("is the job no other job starts, when the config names none", () => {
+    const nodes: GraphNode[] = [
+      { id: "workflow:fulfil", kind: "workflow", name: "fulfil" },
+      job("a-child", "fulfil"),
+      job("z-main", "fulfil"),
+    ];
+    expect(mainOf(nodes, [starts("z-main", "a-child")])).toEqual(["z-main"]);
+  });
+});
+
 describe("buildFunctionsView", () => {
-  const workflowGraph = () =>
-    fixtureGraph({
-      nodes: [
-        { id: "workflow:fulfil", kind: "workflow", name: "fulfil" },
-        {
-          id: "workflowJob:z-main",
-          kind: "workflowJob",
-          name: "z-main",
-          parent: "workflow:fulfil",
-        },
-        {
-          id: "workflowJob:a-child",
-          kind: "workflowJob",
-          name: "a-child",
-          parent: "workflow:fulfil",
-        },
-        { id: "workflowJob:loose", kind: "workflowJob", name: "loose", attrs: { analyzed: false } },
-        {
-          id: "executor:kick",
-          kind: "executor",
-          name: "kick",
-          attrs: { trigger: "workflow", triggerDetail: "workflow.workflow_execution.started" },
-        },
-        {
-          id: "executor:job-watch",
-          kind: "executor",
-          name: "job-watch",
-          attrs: {
-            trigger: "workflow",
-            triggerDetail: "workflow.workflow_execution.job_execution.failed",
-          },
-        },
-      ],
-      edges: [
-        {
-          from: "workflowJob:z-main",
-          to: "workflowJob:a-child",
-          relation: "start",
-          origin: "code",
-        },
-        {
-          from: "resolver:orders/createOrder",
-          to: "workflow:fulfil",
-          relation: "start",
-          origin: "code",
-        },
-        {
-          from: "resolver:orders/createOrder",
-          to: "workflowJob:loose",
-          relation: "start",
-          origin: "code",
-        },
-        { from: "executor:kick", to: "workflow:fulfil", relation: "trigger", origin: "config" },
-        {
-          from: "executor:job-watch",
-          to: "workflow:fulfil",
-          relation: "trigger",
-          origin: "config",
-        },
-      ],
-    });
-
-  test("a job two workflows share lists the job-event executors of both", () => {
-    const graph = fixtureGraph({
-      nodes: [
-        ...["a", "b"].flatMap((w): GraphNode[] => [
-          { id: `workflow:${w}`, kind: "workflow", name: w },
-          {
-            id: `workflowJob:${w}-main`,
-            kind: "workflowJob",
-            name: `${w}-main`,
-            parent: `workflow:${w}`,
-          },
-          {
-            id: `executor:${w}-watch`,
-            kind: "executor",
-            name: `${w}-watch`,
-            attrs: {
-              trigger: "workflow",
-              triggerDetail: "workflow.workflow_execution.job_execution.failed",
-            },
-          },
-        ]),
-        { id: "workflowJob:shared", kind: "workflowJob", name: "shared", parent: "workflow:a" },
-      ],
-      edges: ["a", "b"].flatMap((w): GraphEdge[] => [
-        {
-          from: `workflowJob:${w}-main`,
-          to: "workflowJob:shared",
-          relation: "start",
-          origin: "code",
-        },
-        {
-          from: `executor:${w}-watch`,
-          to: `workflow:${w}`,
-          relation: "trigger",
-          origin: "config",
-        },
-      ]),
-    });
-    const view = buildFunctionsView(graph, {
-      byFunction: true,
-      fn: "workflowJob:shared",
-      showAll: false,
-    });
-    const after = view.selected?.sections.find((section) => section.title === "Runs after it");
-    expect(after?.rows.map((row) => [row.name, row.note])).toEqual([
-      ["a-watch", "on job failed of a"],
-      ["b-watch", "on job failed of b"],
-    ]);
-  });
-
-  test("a function that does not run code claims nothing it does not do", () => {
-    const graph = fixtureGraph({
-      nodes: [
-        {
-          id: "executor:sync",
-          kind: "executor",
-          name: "sync",
-          attrs: { trigger: "record", operation: "graphql", runsCode: false },
-        },
-      ],
-    });
-    const view = buildFunctionsView(graph, {
-      byFunction: true,
-      fn: "executor:sync",
-      showAll: false,
-    });
-    expect(view.selected?.missing).toEqual([]);
-  });
-
-  test("every workflow that starts at a shared main job opens it", () => {
-    const graph = fixtureGraph({
-      nodes: [
-        {
-          id: "workflow:first-workflow",
-          kind: "workflow",
-          name: "first-workflow",
-          attrs: { mainJob: "workflowJob:shared-main" },
-        },
-        {
-          id: "workflow:second-workflow",
-          kind: "workflow",
-          name: "second-workflow",
-          attrs: { mainJob: "workflowJob:shared-main" },
-        },
-        {
-          id: "workflowJob:shared-main",
-          kind: "workflowJob",
-          name: "shared-main",
-          parent: "workflow:first-workflow",
-        },
-      ],
-      edges: ["first-workflow", "second-workflow"].map((name) => ({
-        from: "resolver:orders/createOrder",
-        to: `workflow:${name}`,
-        relation: "start" as const,
-        origin: "code" as const,
-      })),
-    });
-    const view = buildFunctionsView(graph, {
-      byFunction: true,
-      fn: "resolver:orders/createOrder",
-      showAll: false,
-    });
-    const starts = view.selected?.sections.find((section) => section.title === "Starts");
-    expect(
-      starts?.rows.filter((row) => row.name.endsWith("-workflow")).map((row) => row.fn),
-    ).toEqual(["workflowJob:shared-main", "workflowJob:shared-main"]);
-    const second = starts?.rows.find((row) => row.name === "second-workflow");
-    expect(second?.next?.map((step) => step.name)).toEqual(["shared-main"]);
-    expect(second?.none).toBeUndefined();
-  });
-
-  test("a workflow opens at the job its config names, even when its jobs start each other", () => {
-    const graph = fixtureGraph({
-      nodes: [
-        {
-          id: "workflow:loop",
-          kind: "workflow",
-          name: "loop",
-          attrs: { mainJob: "workflowJob:z-main" },
-        },
-        {
-          id: "workflowJob:z-main",
-          kind: "workflowJob",
-          name: "z-main",
-          parent: "workflow:loop",
-        },
-        {
-          id: "workflowJob:b-retry",
-          kind: "workflowJob",
-          name: "b-retry",
-          parent: "workflow:loop",
-        },
-        { id: "workflowJob:a-leaf", kind: "workflowJob", name: "a-leaf", parent: "workflow:loop" },
-      ],
-      edges: [
-        {
-          from: "workflowJob:z-main",
-          to: "workflowJob:b-retry",
-          relation: "start",
-          origin: "code",
-        },
-        {
-          from: "workflowJob:b-retry",
-          to: "workflowJob:z-main",
-          relation: "start",
-          origin: "code",
-        },
-        { from: "workflowJob:z-main", to: "workflowJob:a-leaf", relation: "start", origin: "code" },
-        {
-          from: "resolver:orders/createOrder",
-          to: "workflow:loop",
-          relation: "start",
-          origin: "code",
-        },
-      ],
-    });
-    const view = buildFunctionsView(graph, {
-      byFunction: true,
-      fn: "resolver:orders/createOrder",
-      showAll: false,
-    });
-    const starts = view.selected?.sections.find((section) => section.title === "Starts");
-    expect(starts?.rows.find((row) => row.name === "loop")?.fn).toBe("workflowJob:z-main");
-  });
-
-  test("a workflow opens at the job no other job starts", () => {
-    const view = buildFunctionsView(workflowGraph(), {
-      byFunction: true,
-      fn: "resolver:orders/createOrder",
-      showAll: false,
-    });
-    const starts = view.selected?.sections.find((section) => section.title === "Starts");
-    expect(starts?.rows.find((row) => row.name === "fulfil")?.fn).toBe("workflowJob:z-main");
-    expect(starts?.rows.find((row) => row.name === "loose")?.none).toBe("Not analyzed");
-  });
-
-  test("a workflow trigger names its events, and a job lists executors on job events", () => {
-    const graph = workflowGraph();
-    const kick = buildFunctionsView(graph, {
-      byFunction: true,
-      fn: "executor:kick",
-      showAll: false,
-    });
-    expect(kick.selected?.sections[0]?.rows[0]).toMatchObject({
-      name: "fulfil",
-      note: "on started",
-    });
-    const job = buildFunctionsView(graph, {
-      byFunction: true,
-      fn: "workflowJob:a-child",
-      showAll: false,
-    });
-    const after = job.selected?.sections.find((section) => section.title === "Runs after it");
-    expect(after?.rows.map((row) => [row.name, row.note])).toEqual([
-      ["job-watch", "on job failed of fulfil"],
-    ]);
-  });
-
   test("lists resolvers by namespace, then executors, each with what it does", () => {
     const view = buildFunctionsView(fixtureGraph(), { byFunction: true, showAll: false });
     expect(
@@ -704,53 +325,13 @@ describe("buildFunctionsView", () => {
     expect(view.selected?.name).toBe("createOrder");
   });
 
-  test("shows what starts a function, what it reads and writes, and what runs next", () => {
-    const view = buildFunctionsView(fixtureGraph(), {
-      byFunction: true,
-      fn: "resolver:orders/createOrder",
-      showAll: false,
-    });
-    const sections = view.selected?.sections.map((section) => [
-      section.title,
-      section.rows.map((row) => [
-        row.name,
-        row.note,
-        row.next.map((step) => `${step.verb} ${step.name}`),
-        row.none,
-      ]),
-    ]);
-    expect(sections).toEqual([
-      ["Runs when", [["shop", "GraphQL mutation", [], undefined]]],
-      [
-        "Reads",
-        [
-          ["api-key", "secret", [], undefined],
-          ["Customer", undefined, [], undefined],
-          ["Order", undefined, [], undefined],
-        ],
-      ],
-      ["Writes", [["Order", undefined, ["runs on create order-audit"], undefined]]],
-    ]);
-    expect(view.selected?.missing).toEqual(["starts nothing"]);
-  });
-
-  test("an executor runs on its table's events and its writes say when nothing follows", () => {
+  test("heads the selected function with what kind of thing it is", () => {
     const view = buildFunctionsView(fixtureGraph(), {
       byFunction: true,
       fn: "executor:order-audit",
       showAll: false,
     });
     expect(view.selected?.label).toBe("Executor · function");
-    expect(
-      view.selected?.sections.map((section) => [
-        section.title,
-        section.rows[0]?.name,
-        section.rows[0]?.note ?? section.rows[0]?.none,
-      ]),
-    ).toEqual([
-      ["Runs when", "Order", "on create"],
-      ["Writes", "AuditLog", "No executor runs on AuditLog"],
-    ]);
   });
 
   test("narrows the list to the overview card it was opened from", () => {

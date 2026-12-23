@@ -20,6 +20,31 @@ export function h<K extends keyof HTMLElementTagNameMap>(
   return el;
 }
 
+/** Documents that already close a popover on a click outside or Esc. */
+const closesPopover = new WeakSet<Document>();
+
+/**
+ * Close an open `details.popover-details` on a click outside it or Esc. Listen once per document,
+ * and find the popover when an event comes, so a re-render that replaces it leaves no listener
+ * behind on the old one.
+ * @param doc - Document the popovers are in
+ */
+export function closeOnOutside(doc: Document): void {
+  if (closesPopover.has(doc)) return;
+  closesPopover.add(doc);
+  const open = () => doc.querySelector<HTMLDetailsElement>("details.popover-details[open]");
+  doc.addEventListener("pointerdown", (event) => {
+    const el = open();
+    if (el && event.target instanceof Node && !el.contains(event.target)) el.open = false;
+  });
+  doc.addEventListener("keydown", (event) => {
+    const el = open();
+    if (!el || event.key !== "Escape") return;
+    el.open = false;
+    el.querySelector("summary")?.focus();
+  });
+}
+
 export function onClick<T extends HTMLElement>(el: T, listener: () => void): T {
   el.addEventListener("click", listener);
   return el;
