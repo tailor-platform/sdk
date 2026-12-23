@@ -21,7 +21,11 @@ import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { platformLoginForTest, testAccessToken } from "#/cli/test-helpers/platform-login";
 import { prompt } from "#/cli/ui/prompt";
 import { resolveCommand } from "./resolve";
-import { enumValueInUseError, requiredFieldNullValuesError } from "./test-helpers/platform-errors";
+import {
+  enumValueInUseError,
+  requiredFieldNullValuesError,
+  updateOverMissingValues,
+} from "./test-helpers/platform-errors";
 
 const state = vi.hoisted(() => ({
   migrationsDir: "",
@@ -72,7 +76,7 @@ vi.mock("#/cli/services/application", () => ({
 function createClient() {
   return mockOperatorClient({
     listTailorDBTypes: {
-      tailordbTypes: [{ name: "User" }, { name: "Post" }, { name: "Comment" }],
+      tailordbTypes: ["User", "Post", "Comment"].map((name) => remoteType(name, ["id", "name"])),
       nextPageToken: "",
     },
     createTailorDBType: {},
@@ -439,6 +443,38 @@ describe("tailordb migration resolve", () => {
     });
   });
 
+  test.each([
+    { state: "lacks", post: remoteType("Post", ["id"]), hasAsOptional: false },
+    {
+      state: "has as optional",
+      post: remoteType("Post", ["id", "name"], ["name"]),
+      hasAsOptional: true,
+    },
+  ])(
+    "--rollback stays in progress when rows have no value for a removed required field the table $state",
+    async ({ post, hasAsOptional }) => {
+      client.listTailorDBTypes.mockResolvedValue({
+        tailordbTypes: [remoteType("User", ["id", "name"]), post],
+        nextPageToken: "",
+      });
+      client.updateTailorDBType.mockImplementation(
+        updateOverMissingValues("Post", "name", hasAsOptional),
+      );
+
+      const result = await runCommand(resolveCommand, ["--rollback", "--yes"], { deps });
+
+      expect(result.success).toBe(false);
+      expect(errorToJson(result.error).error).toMatchObject({
+        code: "TAILORDB_REQUIRED_FIELD_HAS_NULL_VALUES",
+        suggestion: expect.stringContaining(
+          "The schema of migration 0001 marks a field as required",
+        ),
+      });
+      expect(client.deleteTailorDBType).not.toHaveBeenCalled();
+      expect(client.setMetadata).not.toHaveBeenCalled();
+    },
+  );
+
   test("--rollback keeps the checkpoint and drops the in-progress record", async () => {
     const result = await runCommand(resolveCommand, ["--rollback", "--yes"], { deps });
 
@@ -459,6 +495,37 @@ describe("tailordb migration resolve", () => {
       client.updateTailorDBType.mock.calls.map(([call]) => call.tailordbType?.name).toSorted(),
     ).toEqual(["Comment", "Post", "User"]);
     expect(client.deleteTailorDBType).not.toHaveBeenCalled();
+  });
+
+  test("--complete removes a required field the table has as optional", async () => {
+    const { name } = snapshotType("Post").fields;
+    writeDiff(state.migrationsDir, 2, [
+      { kind: "field_removed", tableName: "Post", fieldName: "name", before: name },
+    ]);
+    const post = parsedType("Post");
+    state.localTypes = {
+      User: parsedType("User"),
+      Post: { ...post, fields: { id: post.fields.id } },
+    };
+    client.listTailorDBTypes.mockResolvedValue({
+      tailordbTypes: [
+        remoteType("User", ["id", "name"]),
+        remoteType("Post", ["id", "name"], ["name"]),
+      ],
+      nextPageToken: "",
+    });
+    client.updateTailorDBType.mockImplementation(updateOverMissingValues("Post", "name", true));
+
+    const result = await runCommand(resolveCommand, ["--complete", "--yes"], { deps });
+
+    expect(result.success).toBe(true);
+    const [update] = client.updateTailorDBType.mock.calls.filter(
+      ([{ tailordbType }]) => tailordbType?.name === "Post",
+    );
+    expect(update?.[0].tailordbType?.schema?.fields).toEqual({});
+    expect(client.setMetadata).toHaveBeenCalledWith(
+      expect.objectContaining({ labels: { "sdk-migration": "m0002", "sdk-name": "my-app" } }),
+    );
   });
 
   test("removes the record of a maintenance mode a deploy left in place", async () => {

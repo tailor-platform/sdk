@@ -8,7 +8,11 @@ import {
   type GenerateAllManifestsOptions,
 } from "#/cli/tailordb/migrate/snapshot-manifest";
 import type { SchemaSnapshot } from "#/cli/tailordb/migrate/snapshot-types";
-import type { TailorDBType as ProtoTailorDBType } from "@tailor-platform/tailor-proto/tailordb_resource_pb";
+import type { MessageInitShape } from "@bufbuild/protobuf";
+import type {
+  TailorDBType as ProtoTailorDBType,
+  TailorDBTypeSchema,
+} from "@tailor-platform/tailor-proto/tailordb_resource_pb";
 
 type RemoteGqlPermission = Awaited<
   ReturnType<OperatorClient["listTailorDBGQLPermissions"]>
@@ -18,6 +22,8 @@ type DesiredGqlPermission = {
   typeName: string;
   permission: ReturnType<typeof protoGqlPermission>;
 };
+
+type TableManifest = MessageInitShape<typeof TailorDBTypeSchema>;
 
 type SnapshotApplyTarget = {
   client: OperatorClient;
@@ -32,6 +38,8 @@ export type SnapshotApplyPlan = {
   desiredGqlPermissions: DesiredGqlPermission[];
   gqlPermissionDeletes: RemoteGqlPermission[];
   remoteGqlPermissionTypes: ReadonlySet<string>;
+  /** Names of the fields each remote table has, by table name. */
+  remoteFields: ReadonlyMap<string, ReadonlySet<string>>;
 };
 
 export type PlanSnapshotApplyParams = SnapshotApplyTarget & {
@@ -126,14 +134,39 @@ export async function planSnapshotApply(
     desiredGqlPermissions,
     gqlPermissionDeletes,
     remoteGqlPermissionTypes,
+    remoteFields: new Map(
+      remoteTypes.map((type) => [type.name, new Set(Object.keys(type.schema?.fields ?? {}))]),
+    ),
   };
 }
 
 /**
- * Send a plan to the remote: create and update tables, upsert and delete GQL
- * permissions, then delete tables. The writes within each step run
- * concurrently, so a failure partway leaves the remote partly updated; running
- * the same plan again converges it.
+ * Make the required fields a remote table lacks optional in its manifest. The Platform looks for
+ * records without a value only when a field the table already has becomes required, so such a field
+ * has to exist as optional before the manifest itself is sent. Members of an object field stay as
+ * they are: for them that check also refuses records without the object.
+ * @param manifest - Manifest of the table
+ * @param remoteFields - Names of the fields the remote table has
+ * @returns The manifest to send first, or `undefined` when the table lacks no required field
+ */
+function withMissingRequiredFieldsOptional(
+  manifest: TableManifest,
+  remoteFields: ReadonlySet<string> | undefined,
+): TableManifest | undefined {
+  const relaxed = structuredClone(manifest);
+  const missing = Object.entries(relaxed.schema?.fields ?? {}).filter(
+    ([name, field]) => field.required && !remoteFields?.has(name),
+  );
+  if (missing.length === 0) return undefined;
+  for (const [, field] of missing) field.required = false;
+  return relaxed;
+}
+
+/**
+ * Send a plan to the remote: create and update tables, update again those that
+ * lacked a required field, upsert and delete GQL permissions, then delete
+ * tables. The writes within each step run concurrently, so a failure partway
+ * leaves the remote partly updated; running the same plan again converges it.
  * @param params - Remote namespace, snapshot, and the plan to send
  * @param params.client - Operator client instance
  * @param params.workspaceId - Workspace ID
@@ -160,7 +193,15 @@ export async function applySnapshotPlan(params: ApplySnapshotPlanParams): Promis
     return manifest;
   };
   const createManifests = creates.map((tableName) => manifestFor(tableName));
-  const updateManifests = updates.map((tableName) => manifestFor(tableName));
+  const updateManifests = updates.map((tableName) => {
+    const manifest = manifestFor(tableName);
+    return {
+      manifest,
+      sentFirst: withMissingRequiredFieldsOptional(manifest, plan.remoteFields.get(tableName)),
+    };
+  });
+  const updateTable = (tailordbType: TableManifest) =>
+    client.updateTailorDBType({ workspaceId, namespaceName: namespace, tailordbType });
 
   await Promise.all([
     ...createManifests.map((tailordbType) =>
@@ -170,14 +211,13 @@ export async function applySnapshotPlan(params: ApplySnapshotPlanParams): Promis
         tailordbType,
       }),
     ),
-    ...updateManifests.map((tailordbType) =>
-      client.updateTailorDBType({
-        workspaceId,
-        namespaceName: namespace,
-        tailordbType,
-      }),
-    ),
+    ...updateManifests.map(({ manifest, sentFirst }) => updateTable(sentFirst ?? manifest)),
   ]);
+  await Promise.all(
+    updateManifests.flatMap(({ manifest, sentFirst }) =>
+      sentFirst ? [updateTable(manifest)] : [],
+    ),
+  );
   await Promise.all(
     desiredGqlPermissions.map(({ typeName, permission }) => {
       const request = { workspaceId, namespaceName: namespace, typeName, permission };

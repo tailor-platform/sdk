@@ -73,17 +73,22 @@ export function snapshotType(name: string): TailorDBSnapshotType {
 }
 
 /**
- * Deployed counterpart of {@link snapshotType} with the given required fields: `id` is a uuid, the others strings
+ * Deployed counterpart of {@link snapshotType} with the given fields: `id` is a uuid, the others strings
  * @param {string} name - Table name
- * @param {string[]} fieldNames - Field names
+ * @param {string[]} fieldNames - Field names, required unless listed in `optionalFields`
+ * @param {string[]} optionalFields - The fields that are optional
  * @returns {RemoteTailorDBType} Deployed table as the platform returns it
  */
-export function remoteType(name: string, fieldNames: string[]): RemoteTailorDBType {
+export function remoteType(
+  name: string,
+  fieldNames: string[],
+  optionalFields: string[] = [],
+): RemoteTailorDBType {
   const fields: Record<string, MessageInitShape<typeof TailorDBType_FieldConfigSchema>> = {};
   for (const fieldName of fieldNames) {
     fields[fieldName] = {
       type: fieldName === "id" ? "uuid" : "string",
-      required: true,
+      required: !optionalFields.includes(fieldName),
       array: false,
       index: false,
       unique: false,

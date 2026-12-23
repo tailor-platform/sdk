@@ -534,7 +534,7 @@ async function resolve(deps: CliDeps, options: ResolveOptions): Promise<ResolveR
     const runAgain = `run the command again${interrupted ? "." : "; the migration stays in progress until the update goes through."}`;
     handlePreconditionViolation(error, {
       requiredFieldHasNullValues:
-        `The schema of migration ${migrationLabel} marks a field as required, but records still have no value for it. ` +
+        `The schema of migration ${formatMigrationNumber(checkpoint)} marks a field as required, but records still have no value for it. ` +
         `Fill in those records first (for example with \`tailor query --engine sql\`), then ${runAgain}`,
       enumValueInUse:
         "The schema the command applies removes enum values that records still hold. " +
