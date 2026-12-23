@@ -177,6 +177,23 @@ describe("getWorkflowExecution", () => {
     expect(detail.jobDetails?.[0]?.logEntries).toBeUndefined();
   });
 
+  test("rejects with the documented code when the Platform does not find the execution", async () => {
+    const deps = fakeCliDeps({
+      client: mockOperatorClient({
+        getWorkflowExecution: () =>
+          Promise.reject(new ConnectError("execution not found", Code.NotFound)),
+      }),
+    });
+
+    await expect(
+      getWorkflowExecutionWith(deps, { executionId: "execution-1" }),
+    ).rejects.toMatchObject({
+      code: "WORKFLOW_EXECUTION_NOT_FOUND",
+      message: "Execution 'execution-1' not found.",
+      context: { executionId: "execution-1" },
+    });
+  });
+
   test("keeps the job info quietly when the function execution is not found", async () => {
     using stderr = captureStderr();
     const deps = fakeCliDeps({

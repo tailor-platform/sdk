@@ -30,7 +30,7 @@ import {
   isFunctionExecutionTerminalStatus,
 } from "#/cli/function/function-execution";
 import { withCallSignal } from "#/cli/platform/call-signal";
-import { fetchAll, fetchPaged, isRequestFailure } from "#/cli/platform/client";
+import { fetchAll, fetchPaged, getOrThrow, isRequestFailure } from "#/cli/platform/client";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { fetchWithinLimit, reportTruncation } from "#/cli/platform/limit";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
@@ -62,6 +62,14 @@ import {
 } from "./transform";
 import { type ExecutorJobWatchProgressEvent } from "./watch-events";
 import { renderExecutorJobWatch, renderExecutorJobWatchOnRequest } from "./watch-progress";
+
+function executorJobNotFound(executorName: string, jobId: string) {
+  return {
+    code: "EXECUTOR_JOB_NOT_FOUND",
+    message: `Job '${jobId}' not found for executor '${executorName}'.`,
+    context: { executor: executorName, jobId },
+  } as const;
+}
 
 function isPlatformFailure(error: unknown): boolean {
   return isRequestFailure(error) || isCLIError(error);
@@ -257,51 +265,40 @@ async function getExecutorJobWith<E extends ExecutorLike>(
       call,
     });
 
-    try {
-      const { job } = await client.getExecutorJob({
-        workspaceId,
-        executorName,
-        jobId: options.jobId,
-      });
-
-      if (!job) {
-        throw CLIError({
-          code: "EXECUTOR_JOB_NOT_FOUND",
-          message: `Job '${options.jobId}' not found.`,
+    return await getOrThrow(
+      async () => {
+        const { job } = await client.getExecutorJob({
+          workspaceId,
+          executorName,
+          jobId: options.jobId,
         });
-      }
 
-      const jobInfo = toExecutorJobInfo(job);
+        if (!job) return undefined;
 
-      if (options.attempts) {
-        const attempts = await fetchAll(async (pageToken, maxPageSize) => {
-          const { attempts, nextPageToken } = await client.listExecutorJobAttempts({
-            workspaceId,
-            jobId: options.jobId,
-            pageToken,
-            pageSize: maxPageSize,
-            pageDirection: PageDirection.DESC,
+        const jobInfo = toExecutorJobInfo(job);
+
+        if (options.attempts) {
+          const attempts = await fetchAll(async (pageToken, maxPageSize) => {
+            const { attempts, nextPageToken } = await client.listExecutorJobAttempts({
+              workspaceId,
+              jobId: options.jobId,
+              pageToken,
+              pageSize: maxPageSize,
+              pageDirection: PageDirection.DESC,
+            });
+            return [attempts, nextPageToken];
           });
-          return [attempts, nextPageToken];
-        });
 
-        return {
-          ...jobInfo,
-          attempts: attempts.map(toExecutorJobAttemptInfo),
-        };
-      }
+          return {
+            ...jobInfo,
+            attempts: attempts.map(toExecutorJobAttemptInfo),
+          };
+        }
 
-      return jobInfo;
-    } catch (error) {
-      if (error instanceof ConnectError && error.code === Code.NotFound) {
-        throw CLIError({
-          code: "EXECUTOR_JOB_NOT_FOUND",
-          message: `Job '${options.jobId}' not found for executor '${executorName}'.`,
-          cause: error,
-        });
-      }
-      throw error;
-    }
+        return jobInfo;
+      },
+      executorJobNotFound(executorName, options.jobId),
+    );
   });
 }
 
@@ -414,20 +411,23 @@ async function watchExecutorJobReporting<E extends ExecutorLike>(
 
   // Get executor details to determine target type
   const executorRequest = { workspaceId, name: executorName };
-  const { executor } = await sendUntilAborted(
-    () =>
-      signal
-        ? client.getExecutorExecutor(executorRequest, { signal })
-        : client.getExecutorExecutor(executorRequest),
-    signal,
-  );
-
-  if (!executor) {
-    throw CLIError({
+  const executor = await getOrThrow(
+    async () =>
+      (
+        await sendUntilAborted(
+          () =>
+            signal
+              ? client.getExecutorExecutor(executorRequest, { signal })
+              : client.getExecutorExecutor(executorRequest),
+          signal,
+        )
+      ).executor,
+    {
       code: "EXECUTOR_NOT_FOUND",
       message: `Executor '${executorName}' not found.`,
-    });
-  }
+      context: { executor: executorName },
+    },
+  );
 
   const targetType = executor.targetType;
   const targetTypeStr = executorTargetTypeToString(targetType);
@@ -441,23 +441,25 @@ async function watchExecutorJobReporting<E extends ExecutorLike>(
     send: () => {
       attempts += 1;
       const request = { workspaceId, executorName, jobId: options.jobId };
-      return signal ? client.getExecutorJob(request, { signal }) : client.getExecutorJob(request);
+      return getOrThrow(
+        async () =>
+          (
+            await (signal
+              ? client.getExecutorJob(request, { signal })
+              : client.getExecutorJob(request))
+          ).job,
+        executorJobNotFound(executorName, options.jobId),
+      );
     },
     onPollFailed: (error) => {
       lastError = error;
       onProgress({ type: "pollFailed", target: "job", error });
     },
-    onResponse: (response) => {
-      lastJob = response.job;
-      if (!lastJob) {
-        throw CLIError({
-          code: "EXECUTOR_JOB_NOT_FOUND",
-          message: `Job '${options.jobId}' not found.`,
-        });
-      }
+    onResponse: (polledJob) => {
+      lastJob = polledJob;
       lastError = null;
       onProgress({ type: "polled", target: "job" });
-      return classifyExecutorJobStatus(lastJob.status) === "transient" ? undefined : lastJob;
+      return classifyExecutorJobStatus(polledJob.status) === "transient" ? undefined : polledJob;
     },
     onTimeout: () => null,
   });
@@ -607,22 +609,25 @@ async function watchExecutorJobReporting<E extends ExecutorLike>(
               send: () => {
                 attempts += 1;
                 const request = { workspaceId, executionId: operationReference };
-                return signal
-                  ? client.getFunctionExecution(request, { signal })
-                  : client.getFunctionExecution(request);
+                return getOrThrow(
+                  async () =>
+                    (
+                      await (signal
+                        ? client.getFunctionExecution(request, { signal })
+                        : client.getFunctionExecution(request))
+                    ).execution,
+                  {
+                    code: "FUNCTION_EXECUTION_NOT_FOUND",
+                    message: `Function execution '${operationReference}' not found.`,
+                    context: { executionId: operationReference },
+                  },
+                );
               },
               onPollFailed: (error) => {
                 lastError = error;
                 onProgress({ type: "pollFailed", target: "function", error });
               },
-              onResponse: ({ execution }) => {
-                if (!execution) {
-                  throw CLIError({
-                    code: "FUNCTION_EXECUTION_NOT_FOUND",
-                    message: `Function execution '${operationReference}' not found.`,
-                  });
-                }
-
+              onResponse: (execution) => {
                 lastError = null;
                 functionStatus = functionExecutionStatusToString(execution.status);
                 onProgress({ type: "polled", target: "function" });

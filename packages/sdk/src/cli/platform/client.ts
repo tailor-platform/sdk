@@ -15,7 +15,13 @@ import {
 import { z } from "zod";
 import { readStringEnv } from "#/cli/args/env-vars";
 import { withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
-import { CLIError, internalError, isCLIError, toError } from "#/cli/errors/errors";
+import {
+  CLIError,
+  type CLIErrorOptions,
+  internalError,
+  isCLIError,
+  toError,
+} from "#/cli/errors/errors";
 import { invalidDataError } from "#/cli/errors/validation-errors";
 import { logger } from "#/cli/ui/logger";
 import { createApplyLimiter } from "./apply-concurrency";
@@ -1208,6 +1214,29 @@ export async function getOrNull<T>(fn: () => Promise<T>): Promise<T | undefined>
     }
     throw error;
   }
+}
+
+/**
+ * Fetch a single resource, throwing when it is absent.
+ * @template T
+ * @param fn - Resource getter
+ * @param notFound - The error for an absent resource. Its details carry the Platform's message, which
+ *   tells a missing resource from a workspace that cannot be accessed.
+ * @returns Fetched resource
+ */
+export async function getOrThrow<T>(
+  fn: () => Promise<T | undefined>,
+  notFound: Pick<CLIErrorOptions, "code" | "message" | "context">,
+): Promise<T> {
+  let resource: T | undefined;
+  try {
+    resource = await fn();
+  } catch (error) {
+    if (!isNotFoundError(error)) throw error;
+    throw CLIError({ ...notFound, details: toError(error).message, cause: error });
+  }
+  if (resource === undefined) throw CLIError(notFound);
+  return resource;
 }
 
 interface FetchPagedOptions {

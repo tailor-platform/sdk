@@ -824,6 +824,28 @@ describe("logs command detail output", () => {
     expect(JSON.parse(stdout.output).logEntries).toHaveLength(2);
   });
 
+  test.each([[[]], [["--follow"]]])(
+    "fails with the documented code when the Platform does not find the execution (%j)",
+    async (flags) => {
+      using _stdout = captureStdout();
+      using _stderr = captureStderr();
+      const client = mockOperatorClient({
+        getFunctionExecution: () =>
+          Promise.reject(new ConnectError("execution not found", Code.NotFound)),
+      });
+
+      const result = await runCommand(logsCommand, ["exec-1", ...flags], {
+        deps: fakeCliDeps({ client }),
+      });
+
+      expect(result.error).toMatchObject({
+        code: "FUNCTION_EXECUTION_NOT_FOUND",
+        message: "Function execution 'exec-1' not found.",
+        context: { executionId: "exec-1" },
+      });
+    },
+  );
+
   test("--follow stops on a non-retryable poll error", async () => {
     using _stdout = captureStdout();
     using _stderr = captureStderr();

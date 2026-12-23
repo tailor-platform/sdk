@@ -1,3 +1,4 @@
+import { Code, ConnectError } from "@connectrpc/connect";
 import { describe, expect, test } from "vitest";
 import { errorToJson } from "#/cli/errors/error-json";
 import { collectWarnings } from "#/cli/errors/warnings";
@@ -31,6 +32,18 @@ describe("getWorkspace", () => {
 
     await expect(getWorkspaceWith(deps, { workspaceId })).resolves.toMatchObject({
       expiresAt: expiresAt.toISOString(),
+    });
+  });
+
+  test("rejects with the documented code when the Platform does not find the workspace", async () => {
+    platformLoginForTest();
+    const client = mockOperatorClient({
+      getWorkspace: () => Promise.reject(new ConnectError("workspace not found", Code.NotFound)),
+    });
+
+    await expect(getWorkspaceWith(fakeCliDeps({ client }), { workspaceId })).rejects.toMatchObject({
+      code: "WORKSPACE_NOT_FOUND",
+      message: `Workspace "${workspaceId}" not found.`,
     });
   });
 

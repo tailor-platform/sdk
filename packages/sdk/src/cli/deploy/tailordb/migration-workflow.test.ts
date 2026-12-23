@@ -364,7 +364,9 @@ describe("executeMigrationAsWorkflow", () => {
 
   test("keeps the workflow when the execution disappears while polling", async () => {
     const { client, calls } = createMockClient();
-    client.getWorkflowExecution.mockResolvedValueOnce(omitUndefined({ execution: undefined }));
+    client.getWorkflowExecution.mockRejectedValueOnce(
+      new ConnectError("execution not found", Code.NotFound),
+    );
 
     await expect(run(client)).rejects.toMatchObject({
       code: "MIGRATION_OUTCOME_UNKNOWN",

@@ -5,13 +5,12 @@
  */
 
 import { FunctionExecution_Status } from "@tailor-platform/tailor-proto/function_resource_pb";
-import { CLIError } from "#/cli/errors/errors";
 import {
   isFunctionExecutionTerminalStatus,
   joinFunctionLogMessages,
 } from "#/cli/function/function-execution";
+import { getOrThrow, type OperatorClient } from "#/cli/platform/client";
 import { sendUntilAborted, sleep } from "#/cli/platform/wait-error";
-import type { OperatorClient } from "#/cli/platform/client";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { AuthInvokerSchema } from "@tailor-platform/tailor-proto/auth_resource_pb";
 import type { Jsonifiable } from "type-fest";
@@ -120,21 +119,23 @@ export async function waitForExecution(
   while (true) {
     signal?.throwIfAborted();
     const request = { workspaceId, executionId };
-    const { execution } = await sendUntilAborted(
-      () =>
-        signal
-          ? client.getFunctionExecution(request, { signal })
-          : client.getFunctionExecution(request),
-      signal,
-    );
-
-    if (!execution) {
-      throw CLIError({
+    const execution = await getOrThrow(
+      async () =>
+        (
+          await sendUntilAborted(
+            () =>
+              signal
+                ? client.getFunctionExecution(request, { signal })
+                : client.getFunctionExecution(request),
+            signal,
+          )
+        ).execution,
+      {
         code: "FUNCTION_EXECUTION_NOT_FOUND",
         message: `Execution '${executionId}' not found.`,
         context: { executionId },
-      });
-    }
+      },
+    );
 
     // Check for terminal states
     if (isFunctionExecutionTerminalStatus(execution.status)) {

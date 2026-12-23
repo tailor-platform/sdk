@@ -18,7 +18,6 @@ import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platfo
 import { runCliCommand } from "#/cli/test-helpers/run-cli-command";
 import { ttyStreams } from "#/cli/test-helpers/tty-streams";
 import { logger } from "#/cli/ui/logger";
-import { omitUndefined } from "#/utils/omit-undefined";
 import { getReplHistoryPath, type QueryEngine, queryWith, resolveReplCommand } from "./index";
 
 vi.mock("@toiroakr/read-multiline", async (importOriginal) => ({
@@ -638,7 +637,9 @@ describe("query", () => {
   });
 
   test("throws when machine user does not exist", async () => {
-    mockClient.getAuthMachineUser.mockResolvedValue(omitUndefined({ machineUser: undefined }));
+    mockClient.getAuthMachineUser.mockRejectedValue(
+      new ConnectError("machine user not found", Code.NotFound),
+    );
 
     await expect(
       queryWith(deps, {

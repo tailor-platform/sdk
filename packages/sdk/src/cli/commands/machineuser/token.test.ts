@@ -1,3 +1,4 @@
+import { Code, ConnectError } from "@connectrpc/connect";
 import { runCommand } from "@politty/zod";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { loadConfigFile, type LoadedConfig } from "#/cli/config/config-loader";
@@ -62,6 +63,17 @@ describe("getMachineUserToken", () => {
       expect.objectContaining({ name: "profile-bot" }),
     );
     expect(token.accessToken).toBe("machine-token");
+  });
+
+  test("throws the documented code when the Platform does not find the machine user", async () => {
+    client.getAuthMachineUser.mockRejectedValue(
+      new ConnectError("machine user not found", Code.NotFound),
+    );
+
+    await expect(getMachineUserTokenWith(deps, { name: "missing-bot" })).rejects.toMatchObject({
+      code: "MACHINE_USER_NOT_FOUND",
+      message: "Machine user missing-bot not found.",
+    });
   });
 
   test("throws when no machine user source is available", async () => {

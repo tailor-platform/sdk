@@ -32,7 +32,7 @@ import {
   locatedMessage,
 } from "#/cli/errors/errors";
 import { executeScript } from "#/cli/function/script-executor";
-import { fetchMachineUserToken } from "#/cli/platform/client";
+import { fetchMachineUserToken, getOrThrow } from "#/cli/platform/client";
 import { platformConfigDir } from "#/cli/platform/config-dir";
 import { loadAccessToken, loadMachineUserName, loadWorkspaceId } from "#/cli/platform/context";
 import { type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
@@ -256,16 +256,19 @@ async function loadOptions(
     authNamespace: invoker.namespace,
     name: invoker.machineUserName,
   };
-  const { machineUser: machineUserResource } = await (signal
-    ? client.getAuthMachineUser(machineUserRequest, { signal })
-    : client.getAuthMachineUser(machineUserRequest));
-
-  if (!machineUserResource) {
-    throw CLIError({
+  const machineUserResource = await getOrThrow(
+    async () =>
+      (
+        await (signal
+          ? client.getAuthMachineUser(machineUserRequest, { signal })
+          : client.getAuthMachineUser(machineUserRequest))
+      ).machineUser,
+    {
       code: "MACHINE_USER_NOT_FOUND",
       message: `Machine user ${invoker.machineUserName} not found.`,
-    });
-  }
+      context: { authNamespace: invoker.namespace, machineUser: invoker.machineUserName },
+    },
+  );
 
   return {
     engine: validated.engine,

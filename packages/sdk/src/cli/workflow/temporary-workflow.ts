@@ -24,7 +24,7 @@ import { errorToJson } from "#/cli/errors/error-json";
 import { CLIError, internalError } from "#/cli/errors/errors";
 import { type CLIWarning, reportWarning } from "#/cli/errors/warnings";
 import { withCallSignal } from "#/cli/platform/call-signal";
-import { fetchPaged, getOrNull, isNotFoundError } from "#/cli/platform/client";
+import { fetchPaged, getOrNull, getOrThrow, isNotFoundError } from "#/cli/platform/client";
 import { pollWithTimeout } from "#/cli/platform/poll-with-timeout";
 import { readWithinDeadline } from "#/cli/platform/read-within-deadline";
 import { statusNotInFilter } from "#/cli/platform/status-filter";
@@ -522,25 +522,27 @@ export async function pollUntilTerminal(
     interval: pollInterval,
     remainingMs: () => (deadline === undefined ? undefined : deadline - Date.now()),
     signal,
-    send: async () => {
-      const request = { workspaceId, executionId };
-      const lookup = await readWithinDeadline(deadline, (deadlineSignal) => {
-        const requestSignal = deadlineSignal ?? signal;
-        return requestSignal
-          ? client.getWorkflowExecution(request, { signal: requestSignal })
-          : client.getWorkflowExecution(request);
-      });
-      if (lookup.timedOut) throw deadlineExceeded();
-      return lookup.value;
-    },
-    onPollFailed: () => options.onPollFailed?.(),
-    onResponse: async ({ execution }) => {
-      if (!execution) {
-        throw CLIError({
+    send: () =>
+      getOrThrow(
+        async () => {
+          const request = { workspaceId, executionId };
+          const lookup = await readWithinDeadline(deadline, (deadlineSignal) => {
+            const requestSignal = deadlineSignal ?? signal;
+            return requestSignal
+              ? client.getWorkflowExecution(request, { signal: requestSignal })
+              : client.getWorkflowExecution(request);
+          });
+          if (lookup.timedOut) throw deadlineExceeded();
+          return lookup.value.execution;
+        },
+        {
           code: "WORKFLOW_EXECUTION_NOT_FOUND",
           message: `${subject} workflow execution '${executionId}' not found.`,
-        });
-      }
+          context: { executionId },
+        },
+      ),
+    onPollFailed: () => options.onPollFailed?.(),
+    onResponse: async (execution) => {
       if (!isExecutionActive(execution)) return execution;
       await options.onActive?.(execution);
       return undefined;

@@ -1,6 +1,6 @@
 import { WorkflowJobExecution_Status } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 import { CLIError } from "#/cli/errors/errors";
-import { type initOperatorClient } from "#/cli/platform/client";
+import { getOrThrow, type initOperatorClient } from "#/cli/platform/client";
 import { type CliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { pollWithTimeout } from "#/cli/platform/poll-with-timeout";
@@ -162,22 +162,25 @@ export async function waitForWorkflowExecution(
     send: () => {
       attempts += 1;
       const request = { workspaceId: options.workspaceId, executionId: options.executionId };
-      return signal
-        ? options.client.getWorkflowExecution(request, { signal })
-        : options.client.getWorkflowExecution(request);
+      return getOrThrow(
+        async () =>
+          (
+            await (signal
+              ? options.client.getWorkflowExecution(request, { signal })
+              : options.client.getWorkflowExecution(request))
+          ).execution,
+        {
+          code: "WORKFLOW_EXECUTION_NOT_FOUND",
+          message: `Execution '${options.executionId}' not found.`,
+          context: { executionId: options.executionId },
+        },
+      );
     },
     onPollFailed: (error) => {
       lastError = error;
       onProgress({ type: "pollFailed", error });
     },
-    onResponse: ({ execution }) => {
-      if (!execution) {
-        throw CLIError({
-          code: "WORKFLOW_EXECUTION_NOT_FOUND",
-          message: `Execution '${options.executionId}' not found.`,
-        });
-      }
-
+    onResponse: (execution) => {
       lastExecution = execution;
       lastError = null;
 

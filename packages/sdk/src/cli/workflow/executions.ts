@@ -16,7 +16,13 @@ import {
   type FunctionLogEntryInfo,
 } from "#/cli/function/function-execution";
 import { withCallSignal } from "#/cli/platform/call-signal";
-import { fetchAll, fetchPaged, getOrNull, isRequestFailure } from "#/cli/platform/client";
+import {
+  fetchAll,
+  fetchPaged,
+  getOrNull,
+  getOrThrow,
+  isRequestFailure,
+} from "#/cli/platform/client";
 import { type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { parseProtoEnumName, protoEnumNames } from "#/cli/platform/proto-enum";
@@ -310,20 +316,23 @@ export async function getWorkflowExecutionWith(
     signal: AbortSignal | undefined,
   ): Promise<WorkflowExecutionDetailInfo> {
     const request = { workspaceId, executionId };
-    const { execution } = await sendUntilAborted(
-      () =>
-        signal
-          ? client.getWorkflowExecution(request, { signal })
-          : client.getWorkflowExecution(request),
-      signal,
-    );
-
-    if (!execution) {
-      throw CLIError({
+    const execution = await getOrThrow(
+      async () =>
+        (
+          await sendUntilAborted(
+            () =>
+              signal
+                ? client.getWorkflowExecution(request, { signal })
+                : client.getWorkflowExecution(request),
+            signal,
+          )
+        ).execution,
+      {
         code: "WORKFLOW_EXECUTION_NOT_FOUND",
         message: `Execution '${executionId}' not found.`,
-      });
-    }
+        context: { executionId },
+      },
+    );
 
     const result: WorkflowExecutionDetailInfo = toWorkflowExecutionInfo(execution);
 
