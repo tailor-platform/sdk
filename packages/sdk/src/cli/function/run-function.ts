@@ -61,7 +61,7 @@ export interface PreparedFunction {
   functionName: string | undefined;
   /** False for a resolver without an input schema */
   acceptsArg: boolean;
-  /** Absolute paths of the project files the script was built from */
+  /** Absolute paths of the project files loaded for the script */
   sourceFiles: string[];
 }
 

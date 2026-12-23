@@ -296,7 +296,7 @@ export function main() {
     });
   });
 
-  test("lists the project files it read, leaving out the generated entry and installed packages", async () => {
+  test("lists the project files it read, leaving out the generated entry, installed packages, and external modules", async () => {
     const libDir = path.join(testDir, "node_modules", "function-watch-lib");
     fs.mkdirSync(libDir, { recursive: true });
     fs.writeFileSync(
@@ -305,17 +305,23 @@ export function main() {
     );
     fs.writeFileSync(path.join(libDir, "index.js"), "export const libValue = () => 'LIB';\n");
     fs.writeFileSync(path.join(testDir, "helper.ts"), "export const helper = () => 'HELPER';\n");
+    fs.writeFileSync(path.join(testDir, "barrel.ts"), `export { helper } from "./helper";\n`);
+    fs.writeFileSync(path.join(testDir, "limits.ts"), "export const LIMIT = 10;\n");
 
     const result = await bundle(
       "uses-helper.ts",
-      `import { helper } from "./helper";\n` +
+      `import "@tailor-platform/sdk/cli";\n` +
+        `import { helper } from "./barrel";\n` +
+        `import { LIMIT } from "./limits";\n` +
         `import { libValue } from "function-watch-lib";\n` +
-        `export function main() { return helper() + libValue(); }\n`,
+        `export function main() { return helper() + LIMIT + libValue(); }\n`,
       { type: "plain", name: "uses-helper", namedMain: true },
     );
 
     expect(result.sourceFiles.toSorted()).toEqual([
+      path.join(testDir, "barrel.ts"),
       path.join(testDir, "helper.ts"),
+      path.join(testDir, "limits.ts"),
       path.join(testDir, "uses-helper.ts"),
     ]);
   });
