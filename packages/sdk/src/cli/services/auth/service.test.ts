@@ -26,6 +26,21 @@ function userProfile(fields: Record<string, unknown> = {}) {
   return { type: { name: "Customer" }, usernameField: "email", ...fields };
 }
 
+function tenantRelation(table = "Tenant", key?: string) {
+  return { rawRelation: { type: "n-1", toward: key ? { table, key } : { table } } };
+}
+
+function tenantUserProfile(
+  tenantIdField: Record<string, unknown> = tenantRelation(),
+  fields: Record<string, unknown> = {},
+) {
+  return userProfile({
+    type: { name: "Customer", fields: { tenantId: tenantIdField } },
+    tenantIdField: "tenantId",
+    ...fields,
+  });
+}
+
 async function resolvedNamespace(
   config: AuthConfig,
   tailorDBServices: TailorDBService[],
@@ -153,6 +168,7 @@ describe("createAuthService table references", () => {
   test("rejects tenantProvider and SCIM tables their local namespace does not define", async () => {
     const config = authConfig({
       tenantProvider: { namespace: "audit-db", type: "Tenant", signatureField: "signature" },
+      userProfile: tenantUserProfile(tenantRelation(), { namespace: "users-db" }),
       scim: {
         resources: [
           { name: "User", tailorDBNamespace: "users-db", tailorDBType: "Customer" },
@@ -202,10 +218,74 @@ describe("createAuthService tenantIdField", () => {
     });
   });
 
+  test("asks for userProfile when tenantProvider is set without one", async () => {
+    await expect(
+      resolvedNamespace(authConfig({ tenantProvider }), services()),
+    ).rejects.toMatchObject({
+      code: "CONFIG_INVALID",
+      context: {
+        issues: [
+          {
+            path: ["auth", "corp-auth", "userProfile"],
+            message: "tenantProvider is set, but userProfile is missing",
+          },
+        ],
+      },
+    });
+  });
+
   test("accepts tenantProvider with userProfile.tenantIdField", async () => {
     await expect(
       resolvedNamespace(
-        authConfig({ tenantProvider, userProfile: userProfile({ tenantIdField: "tenantId" }) }),
+        authConfig({ tenantProvider, userProfile: tenantUserProfile() }),
+        services(),
+      ),
+    ).resolves.toBe("users-db");
+  });
+
+  test.each([
+    {
+      name: "not a relation",
+      field: { type: "uuid" },
+    },
+    {
+      name: "a relation to another table",
+      field: tenantRelation("Customer"),
+    },
+    {
+      name: "a relation to a key other than id",
+      field: tenantRelation("Tenant", "signature"),
+    },
+  ])("rejects a tenantIdField that is $name", async ({ field }) => {
+    await expect(
+      resolvedNamespace(
+        authConfig({ tenantProvider, userProfile: tenantUserProfile(field) }),
+        services(),
+      ),
+    ).rejects.toMatchObject({
+      code: "CONFIG_INVALID",
+      context: {
+        issues: [
+          {
+            path: ["auth", "corp-auth", "userProfile", "tenantIdField"],
+            message:
+              'userProfile.tenantIdField "tenantId" must be a relation to the id of "Tenant", the table of tenantProvider',
+          },
+        ],
+      },
+    });
+  });
+
+  test("accepts a tenantIdField that is a self relation when the user table is the tenant table", async () => {
+    await expect(
+      resolvedNamespace(
+        authConfig({
+          tenantProvider,
+          userProfile: userProfile({
+            type: { name: "Tenant", fields: { tenantId: tenantRelation("self") } },
+            tenantIdField: "tenantId",
+          }),
+        }),
         services(),
       ),
     ).resolves.toBe("users-db");
@@ -216,7 +296,7 @@ describe("createAuthService tenantIdField", () => {
       resolvedNamespace(
         authConfig({
           tenantProvider,
-          userProfile: userProfile({ tenantIdField: "tenantId", attributes: { tenantId: true } }),
+          userProfile: tenantUserProfile(tenantRelation(), { attributes: { tenantId: true } }),
         }),
         services(),
       ),
