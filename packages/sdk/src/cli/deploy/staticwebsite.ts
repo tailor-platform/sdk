@@ -14,7 +14,7 @@ import {
 } from "@tailor-platform/tailor-proto/staticwebsite_resource_pb";
 import { CLIError } from "#/cli/errors/errors";
 import { fetchAllTolerant, getOrNull, type OperatorClient } from "#/cli/platform/client";
-import { createChangeSet } from "./change-set";
+import { createChangeSet, type ChangeSet } from "./change-set";
 import { defineRequestComparison, isRequestUnchanged } from "./compare";
 import { diffKeyed, labeledResourceChecks } from "./keyed-diff";
 import {
@@ -26,10 +26,16 @@ import {
   resourceTrn,
   writeLabelRefreshes,
   writeMetadataLabels,
+  type DeployOwner,
 } from "./label";
-import { createOwnershipTracker, fetchExistingResourcesWithLabels } from "./owned-resource";
+import {
+  createOwnershipTracker,
+  fetchExistingResourcesWithLabels,
+  type OwnershipTracker,
+} from "./owned-resource";
 import { reportDeployProgress } from "./progress";
 import type { ApplyPhase, PlanContext } from "#/cli/deploy/types";
+import type { StaticWebsite } from "#/types/staticwebsite.generated";
 import type { CustomDomainTransfer } from "@tailor-platform/tailor-proto/staticwebsite_resource_pb";
 
 /**
@@ -255,6 +261,301 @@ export function expectedLocalStaticWebsiteNames(context: PlanContext): ReadonlyS
   );
 }
 
+type ExistingCustomDomain = {
+  domain: string;
+  status: CustomDomainStatus;
+  allLabels: Record<string, string> | undefined;
+};
+
+/** The custom domains of one owned website. */
+type WebsiteDomains = {
+  name: string;
+  /** Undefined when the config leaves the website's custom domains alone. */
+  desired: ReadonlyMap<string, DesiredCustomDomain> | undefined;
+  existing: ReadonlyMap<string, ExistingCustomDomain>;
+};
+
+/** What planning the custom domains of each website reads and fills. */
+type CustomDomainPlan = {
+  workspaceId: string;
+  owner: DeployOwner;
+  ownership: OwnershipTracker;
+  changeSet: ChangeSet<AddCustomDomainEntry, AdoptCustomDomainEntry, RemoveCustomDomainEntry>;
+  transferChangeSet: ChangeSet<
+    RequestCustomDomainTransferEntry,
+    never,
+    CancelCustomDomainTransferEntry
+  >;
+  notes: CustomDomainNote[];
+  liveOffersByDomain: ReadonlyMap<string, CustomDomainTransfer>;
+  latestTransferByDomain: ReadonlyMap<string, CustomDomainTransfer>;
+};
+
+type CustomDomainConfig = NonNullable<StaticWebsite["customDomains"]>[number];
+
+function desiredCustomDomain(entry: CustomDomainConfig): DesiredCustomDomain {
+  return typeof entry === "string"
+    ? { domain: entry }
+    : { domain: entry.domain, transferToWorkspaceId: entry.transferTo.workspaceId };
+}
+
+async function fetchExistingDomains(
+  client: OperatorClient,
+  workspaceId: string,
+  staticWebsiteName: string,
+): Promise<ExistingCustomDomain[]> {
+  // Only the list is tolerant of NotFound: wrapping the metadata reads too
+  // would drop a whole site's domains — and so its adoptions and conflicts —
+  // on one missing label record.
+  const customDomains = await getOrNull(async () => {
+    const { customDomains: domains } = await client.listCustomDomains({
+      workspaceId,
+      staticWebsiteName,
+    });
+    return domains;
+  });
+  return await Promise.all(
+    (customDomains ?? []).map(async (d) => {
+      const { metadata } = await client.getMetadata({
+        trn: customDomainTrn(workspaceId, staticWebsiteName, d.domain),
+      });
+      return { domain: d.domain, status: d.status, allLabels: metadata?.labels };
+    }),
+  );
+}
+
+function fetchLiveOffers(
+  client: OperatorClient,
+  workspaceId: string,
+): Promise<CustomDomainTransfer[]> {
+  return fetchAllTolerant<CustomDomainTransfer>(async (pageToken, pageSize) => {
+    const { transfers, nextPageToken } = await client.listCustomDomainTransfers({
+      workspaceId,
+      status: CustomDomainTransferStatus.PENDING,
+      pageToken,
+      pageSize,
+    });
+    return [transfers, nextPageToken];
+  });
+}
+
+async function fetchLatestTransfers(
+  client: OperatorClient,
+  workspaceId: string,
+  domains: ReadonlySet<string>,
+): Promise<Map<string, CustomDomainTransfer>> {
+  const latestTransferByDomain = new Map<string, CustomDomainTransfer>();
+  await Promise.all(
+    [...domains].map(async (domain) => {
+      const result = await getOrNull(() => client.getCustomDomainTransfer({ workspaceId, domain }));
+      if (result?.transfer) {
+        latestTransferByDomain.set(domain, result.transfer);
+      }
+    }),
+  );
+  return latestTransferByDomain;
+}
+
+/**
+ * Create the desired custom domains a website lacks, and adopt the ones the owner does not own yet.
+ * @param plan - Custom domain plan to add to
+ * @param website - Website whose custom domains to plan
+ */
+async function planDomainPresence(plan: CustomDomainPlan, website: WebsiteDomains): Promise<void> {
+  const { workspaceId, owner, ownership, changeSet } = plan;
+  const { name } = website;
+  for (const [domain, entry] of website.desired ?? []) {
+    const existing = website.existing.get(domain);
+
+    if (existing?.status === CustomDomainStatus.REMOVING) {
+      throw CLIError({
+        code: "CUSTOM_DOMAIN_REMOVING",
+        message: `Custom domain "${domain}" on static website "${name}" is being removed.`,
+        suggestion:
+          "Delete this entry, or wait for the removal to finish and deploy again to re-add it.",
+        details:
+          "A domain reaches this state when it is removed outside the SDK. The platform refuses to re-add, offer or accept it until the removal completes.",
+        context: {
+          resourceType: "staticwebsite.custom_domain",
+          staticWebsiteName: name,
+          domain,
+        },
+      });
+    }
+
+    // A transfer intent never adds the domain: it offers one this site holds.
+    if (!existing && entry.transferToWorkspaceId !== undefined) {
+      continue;
+    }
+    const metaRequest = await buildMetaRequest({
+      trn: customDomainTrn(workspaceId, name, domain),
+      owner,
+    });
+    if (!existing) {
+      changeSet.creates.push({
+        name: domain,
+        request: { workspaceId, staticWebsiteName: name, domain },
+        metaRequest,
+      });
+      continue;
+    }
+
+    const owned = ownership.ownsDesired(existing.allLabels, {
+      resourceType: "staticwebsite.custom_domain",
+      resourceName: domain,
+    });
+    if (owned) {
+      changeSet.unchanged.push({
+        name: domain,
+        ...labelRefreshOf(existing.allLabels, metaRequest),
+      });
+    } else {
+      changeSet.updates.push({
+        name: domain,
+        metaRequest,
+        details: ["takes SDK ownership; the domain itself is unchanged"],
+      });
+    }
+  }
+}
+
+/**
+ * Remove the SDK-owned custom domains a website's config dropped. Transfer cancels are
+ * planned only for domains that *are* desired, so a removal and a cancel can never name
+ * the same domain.
+ * @param plan - Custom domain plan to add to
+ * @param website - Website whose custom domains to plan
+ */
+function planDomainRemovals(plan: CustomDomainPlan, website: WebsiteDomains): void {
+  const { workspaceId, owner, ownership, changeSet } = plan;
+  if (!website.desired) return;
+  const removesDomain = (labels: Record<string, string> | undefined, domain: string) =>
+    owner.kind === "workspace"
+      ? ownership.ownsRemaining(labels, {
+          resourceType: "staticwebsite.custom_domain",
+          resourceName: domain,
+        })
+      : isOwnedBy(labels, owner);
+  for (const { domain, allLabels } of website.existing.values()) {
+    if (!website.desired.has(domain) && removesDomain(allLabels, domain)) {
+      changeSet.deletes.push({
+        name: domain,
+        request: { workspaceId, domain },
+      });
+    }
+  }
+}
+
+/**
+ * Say where a domain offered to another workspace went, now that its website no longer holds it.
+ * Fails when no transfer explains its absence.
+ * @param plan - Custom domain plan with the transfers read
+ * @param website - Website whose config offers the domain
+ * @param domain - Offered domain
+ * @returns Note for the plan output
+ */
+function absentDomainNote(
+  plan: CustomDomainPlan,
+  website: WebsiteDomains,
+  domain: string,
+): CustomDomainNote {
+  const { name: staticWebsiteName } = website;
+  // Still offered, so the move is in flight rather than lost. The domain
+  // list and the transfer list are separate reads and a lagging replica
+  // can disagree about which happened first; trust the live offer.
+  const offer = plan.liveOffersByDomain.get(domain);
+  if (offer) {
+    return {
+      kind: "transfer-pending",
+      staticWebsiteName,
+      domain,
+      message: `transfer to workspace ${offer.targetWorkspaceId} is pending`,
+    };
+  }
+
+  const latest = plan.latestTransferByDomain.get(domain);
+  if (
+    latest?.status === CustomDomainTransferStatus.COMPLETED &&
+    latest.sourceWorkspaceId === plan.workspaceId
+  ) {
+    return {
+      kind: "transfer-completed",
+      staticWebsiteName,
+      domain,
+      message: `transfer to workspace ${latest.targetWorkspaceId} completed — remove this entry`,
+    };
+  }
+
+  throw CLIError({
+    code: "CUSTOM_DOMAIN_TRANSFER_INCOMPLETE",
+    message: `Custom domain "${domain}" is not on static website "${staticWebsiteName}", and no transfer from this workspace completed it.`,
+    suggestion: "Remove this entry, or correct the domain it names.",
+    details:
+      "This happens when the domain was removed outside the SDK, or when the entry names a domain this static website never held.",
+    context: {
+      resourceType: "staticwebsite.custom_domain",
+      staticWebsiteName,
+      domain,
+    },
+  });
+}
+
+/**
+ * Request, replace, and withdraw the transfer offers of a website's desired custom domains.
+ * @param plan - Custom domain plan to add to
+ * @param website - Website whose custom domains to plan
+ */
+function planDomainTransfers(plan: CustomDomainPlan, website: WebsiteDomains): void {
+  const { workspaceId, transferChangeSet, notes } = plan;
+  const { name } = website;
+  for (const [domain, { transferToWorkspaceId: target }] of website.desired ?? []) {
+    const offer = plan.liveOffersByDomain.get(domain);
+
+    if (target !== undefined && !website.existing.has(domain)) {
+      notes.push(absentDomainNote(plan, website, domain));
+      continue;
+    }
+
+    if (target !== undefined && offer?.targetWorkspaceId === target) {
+      // A live offer is never extended. requestPurgedAt reports how far the
+      // platform has prepared the offer; all the reader needs is whether the
+      // receiving site can act on it.
+      notes.push({
+        kind: "transfer-pending",
+        staticWebsiteName: name,
+        domain,
+        message: offer.requestPurgedAt
+          ? `transfer to workspace ${target} is pending`
+          : `transfer to workspace ${target} is pending; the receiving site cannot accept it yet`,
+      });
+      continue;
+    }
+
+    // Withdraw the offer when the entry is a plain string again or names another workspace.
+    if (offer) {
+      transferChangeSet.deletes.push({
+        name: domain,
+        staticWebsiteName: name,
+        request: { workspaceId, domain },
+        details: [`withdraws the offer to workspace ${offer.targetWorkspaceId}`],
+      });
+    }
+    if (target === undefined) continue;
+
+    const latest = plan.latestTransferByDomain.get(domain);
+    transferChangeSet.creates.push({
+      name: domain,
+      staticWebsiteName: name,
+      request: { workspaceId, domain, targetWorkspaceId: target },
+      details: [
+        `offers "${domain}" to workspace ${target}`,
+        ...(offer ? [`replaces the offer to workspace ${offer.targetWorkspaceId}`] : []),
+        ...(latest && !offer ? [describePreviousTransfer(latest)] : []),
+      ],
+    });
+  }
+}
+
 /**
  * Plan static website changes based on current and desired state.
  * @param context - Planning context
@@ -329,295 +630,68 @@ export async function planStaticWebsite(context: PlanContext) {
     delete: (name) => ({ name, request: { workspaceId, name } }),
   });
 
-  const removesDomain = (labels: Record<string, string> | undefined, domain: string) =>
-    owner.kind === "workspace"
-      ? ownership.ownsRemaining(labels, {
-          resourceType: "staticwebsite.custom_domain",
-          resourceName: domain,
-        })
-      : isOwnedBy(labels, owner);
-  const ownedWebsiteNames = new Set(
-    staticWebsiteServices
-      .filter(({ name }) => {
-        const existing = existingWebsites[name];
-        return !existing || ownsOrTakesOver(existing.allLabels, owner);
-      })
-      .map(({ name }) => name),
-  );
-
-  // Plan custom domain changes for owned websites
+  const ownedWebsites = staticWebsiteServices.filter(({ name }) => {
+    const existing = existingWebsites[name];
+    return !existing || ownsOrTakesOver(existing.allLabels, owner);
+  });
   const desiredDomainsByWebsite = new Map<string, Map<string, DesiredCustomDomain>>();
-  for (const service of staticWebsiteServices) {
-    if (service.customDomains !== undefined && ownedWebsiteNames.has(service.name)) {
-      desiredDomainsByWebsite.set(
-        service.name,
-        new Map(
-          service.customDomains.map((entry) => {
-            const desired: DesiredCustomDomain =
-              typeof entry === "string"
-                ? { domain: entry }
-                : { domain: entry.domain, transferToWorkspaceId: entry.transferTo.workspaceId };
-            return [desired.domain, desired];
-          }),
-        ),
-      );
-    }
+  for (const { name, customDomains } of ownedWebsites) {
+    if (customDomains === undefined) continue;
+    const domains = customDomains.map(desiredCustomDomain);
+    desiredDomainsByWebsite.set(name, new Map(domains.map((entry) => [entry.domain, entry])));
   }
 
-  // Fetch existing custom domains and their labels for owned websites that already exist
-  type ExistingDomainInfo = {
-    domain: string;
-    status: CustomDomainStatus;
-    allLabels: Record<string, string> | undefined;
-  };
-  const existingDomainsByWebsite = new Map<string, ExistingDomainInfo[]>();
-  const websitesToFetchDomains = [...ownedWebsiteNames].filter(
-    (name) => !changeSet.creates.some((c) => c.name === name),
-  );
-  const fetchExistingDomains = Promise.all(
-    websitesToFetchDomains.map(async (name) => {
-      // Only the list is tolerant of NotFound: wrapping the metadata reads too
-      // would drop a whole site's domains — and so its adoptions and conflicts —
-      // on one missing label record.
-      const customDomains = await getOrNull(async () => {
-        const { customDomains: domains } = await client.listCustomDomains({
-          workspaceId,
-          staticWebsiteName: name,
-        });
-        return domains;
-      });
-      if (!customDomains) {
-        return;
-      }
-      const domainsWithLabels = await Promise.all(
-        customDomains.map(async (d) => {
-          const { metadata } = await client.getMetadata({
-            trn: customDomainTrn(workspaceId, name, d.domain),
-          });
-          return { domain: d.domain, status: d.status, allLabels: metadata?.labels };
+  const existingDomainsByWebsite = new Map<string, ExistingCustomDomain[]>();
+  const createdWebsiteNames = new Set(changeSet.creates.map(({ name }) => name));
+  const [, liveOffers] = await Promise.all([
+    Promise.all(
+      ownedWebsites
+        .filter(({ name }) => !createdWebsiteNames.has(name))
+        .map(async ({ name }) => {
+          existingDomainsByWebsite.set(name, await fetchExistingDomains(client, workspaceId, name));
         }),
-      );
-      existingDomainsByWebsite.set(name, domainsWithLabels);
-    }),
-  );
-
-  // Live offers this workspace made, read once. The RPC also returns offers made
-  // *to* this workspace; cancelling one of those from the source lane would
-  // withdraw someone else's offer, so filter to our own.
-  const fetchLiveOffers =
+    ),
     desiredDomainsByWebsite.size > 0 || changeSet.deletes.length > 0
-      ? fetchAllTolerant<CustomDomainTransfer>(async (pageToken, pageSize) => {
-          const { transfers, nextPageToken } = await client.listCustomDomainTransfers({
-            workspaceId,
-            status: CustomDomainTransferStatus.PENDING,
-            pageToken,
-            pageSize,
-          });
-          return [transfers, nextPageToken];
-        })
-      : Promise.resolve<CustomDomainTransfer[]>([]);
-
-  const [, liveOffers] = await Promise.all([fetchExistingDomains, fetchLiveOffers]);
+      ? fetchLiveOffers(client, workspaceId)
+      : [],
+  ]);
+  // The RPC also returns offers made *to* this workspace; cancelling one of
+  // those from the source lane would withdraw someone else's offer, so filter
+  // to our own.
   const ownLiveOffers = liveOffers.filter((transfer) => transfer.sourceWorkspaceId === workspaceId);
   const liveOffersByDomain = new Map(ownLiveOffers.map((transfer) => [transfer.domain, transfer]));
 
   // For each transfer intent with no live offer, the domain's latest record.
   // It never suppresses a request; it only explains what happened last time.
-  const intentsNeedingHistory = new Set<string>();
-  for (const entries of desiredDomainsByWebsite.values()) {
-    for (const entry of entries.values()) {
-      if (entry.transferToWorkspaceId !== undefined && !liveOffersByDomain.has(entry.domain)) {
-        intentsNeedingHistory.add(entry.domain);
-      }
-    }
-  }
-  const latestTransferByDomain = new Map<string, CustomDomainTransfer>();
-  await Promise.all(
-    [...intentsNeedingHistory].map(async (domain) => {
-      const result = await getOrNull(() => client.getCustomDomainTransfer({ workspaceId, domain }));
-      if (result?.transfer) {
-        latestTransferByDomain.set(domain, result.transfer);
-      }
-    }),
-  );
+  const intentsNeedingHistory = [...desiredDomainsByWebsite.values()]
+    .flatMap((entries) => [...entries.values()])
+    .filter((entry) => entry.transferToWorkspaceId !== undefined)
+    .map((entry) => entry.domain)
+    .filter((domain) => !liveOffersByDomain.has(domain));
 
-  // Diff custom domains for each owned website
-  for (const name of ownedWebsiteNames) {
-    const desiredEntries =
-      desiredDomainsByWebsite.get(name) ?? new Map<string, DesiredCustomDomain>();
-    const existingDomains = existingDomainsByWebsite.get(name) ?? [];
-    const existingByDomain = new Map(existingDomains.map((d) => [d.domain, d]));
-
-    // Presence: create what is missing, adopt what we do not own yet.
-    for (const [domain, entry] of desiredEntries) {
-      const existing = existingByDomain.get(domain);
-
-      if (existing?.status === CustomDomainStatus.REMOVING) {
-        throw CLIError({
-          code: "CUSTOM_DOMAIN_REMOVING",
-          message: `Custom domain "${domain}" on static website "${name}" is being removed.`,
-          suggestion:
-            "Delete this entry, or wait for the removal to finish and deploy again to re-add it.",
-          details:
-            "A domain reaches this state when it is removed outside the SDK. The platform refuses to re-add, offer or accept it until the removal completes.",
-          context: {
-            resourceType: "staticwebsite.custom_domain",
-            staticWebsiteName: name,
-            domain,
-          },
-        });
-      }
-
-      if (!existing) {
-        // A transfer intent never adds the domain: it offers one this site holds.
-        if (entry.transferToWorkspaceId !== undefined) {
-          continue;
-        }
-        const metaRequest = await buildMetaRequest({
-          trn: customDomainTrn(workspaceId, name, domain),
-          owner,
-        });
-        customDomainChangeSet.creates.push({
-          name: domain,
-          request: { workspaceId, staticWebsiteName: name, domain },
-          metaRequest,
-        });
-        continue;
-      }
-
-      const owned = ownership.ownsDesired(existing.allLabels, {
-        resourceType: "staticwebsite.custom_domain",
-        resourceName: domain,
-      });
-      const metaRequest = await buildMetaRequest({
-        trn: customDomainTrn(workspaceId, name, domain),
-        owner,
-      });
-      if (owned) {
-        customDomainChangeSet.unchanged.push({
-          name: domain,
-          ...labelRefreshOf(existing.allLabels, metaRequest),
-        });
-      } else {
-        customDomainChangeSet.updates.push({
-          name: domain,
-          metaRequest,
-          details: ["takes SDK ownership; the domain itself is unchanged"],
-        });
-      }
-    }
-
-    // Only remove SDK-owned domains not in desired if customDomains is explicitly
-    // specified. Cancels below are emitted only for domains that *are* desired, so
-    // a removal and a cancel can never name the same domain.
-    if (desiredDomainsByWebsite.has(name)) {
-      for (const { domain, allLabels } of existingDomains) {
-        if (!desiredEntries.has(domain) && removesDomain(allLabels, domain)) {
-          customDomainChangeSet.deletes.push({
-            name: domain,
-            request: { workspaceId, domain },
-          });
-        }
-      }
-    }
-
-    // Transfers, decided presence-first.
-    for (const [domain, entry] of desiredEntries) {
-      const existing = existingByDomain.get(domain);
-      const offer = liveOffersByDomain.get(domain);
-      const target = entry.transferToWorkspaceId;
-
-      if (target === undefined) {
-        // Reverted to a plain string: withdraw the offer, keep the domain.
-        if (offer) {
-          customDomainTransferChangeSet.deletes.push({
-            name: domain,
-            staticWebsiteName: name,
-            request: { workspaceId, domain },
-            details: [`withdraws the offer to workspace ${offer.targetWorkspaceId}`],
-          });
-        }
-        continue;
-      }
-
-      if (!existing) {
-        // Still offered, so the move is in flight rather than lost. The domain
-        // list and the transfer list are separate reads and a lagging replica
-        // can disagree about which happened first; trust the live offer.
-        if (offer) {
-          customDomainNotes.push({
-            kind: "transfer-pending",
-            staticWebsiteName: name,
-            domain,
-            message: `transfer to workspace ${offer.targetWorkspaceId} is pending`,
-          });
-          continue;
-        }
-
-        const latest = latestTransferByDomain.get(domain);
-        if (
-          latest?.status === CustomDomainTransferStatus.COMPLETED &&
-          latest.sourceWorkspaceId === workspaceId
-        ) {
-          customDomainNotes.push({
-            kind: "transfer-completed",
-            staticWebsiteName: name,
-            domain,
-            message: `transfer to workspace ${latest.targetWorkspaceId} completed — remove this entry`,
-          });
-          continue;
-        }
-
-        throw CLIError({
-          code: "CUSTOM_DOMAIN_TRANSFER_INCOMPLETE",
-          message: `Custom domain "${domain}" is not on static website "${name}", and no transfer from this workspace completed it.`,
-          suggestion: "Remove this entry, or correct the domain it names.",
-          details:
-            "This happens when the domain was removed outside the SDK, or when the entry names a domain this static website never held.",
-          context: {
-            resourceType: "staticwebsite.custom_domain",
-            staticWebsiteName: name,
-            domain,
-          },
-        });
-      }
-
-      if (offer && offer.targetWorkspaceId === target) {
-        // A live offer is never extended. requestPurgedAt reports how far the
-        // platform has prepared the offer; all the reader needs is whether the
-        // receiving site can act on it.
-        customDomainNotes.push({
-          kind: "transfer-pending",
-          staticWebsiteName: name,
-          domain,
-          message: offer.requestPurgedAt
-            ? `transfer to workspace ${target} is pending`
-            : `transfer to workspace ${target} is pending; the receiving site cannot accept it yet`,
-        });
-        continue;
-      }
-
-      if (offer) {
-        customDomainTransferChangeSet.deletes.push({
-          name: domain,
-          staticWebsiteName: name,
-          request: { workspaceId, domain },
-          details: [`withdraws the offer to workspace ${offer.targetWorkspaceId}`],
-        });
-      }
-
-      const latest = latestTransferByDomain.get(domain);
-      customDomainTransferChangeSet.creates.push({
-        name: domain,
-        staticWebsiteName: name,
-        request: { workspaceId, domain, targetWorkspaceId: target },
-        details: [
-          `offers "${domain}" to workspace ${target}`,
-          ...(offer ? [`replaces the offer to workspace ${offer.targetWorkspaceId}`] : []),
-          ...(latest && !offer ? [describePreviousTransfer(latest)] : []),
-        ],
-      });
-    }
+  const customDomainPlan: CustomDomainPlan = {
+    workspaceId,
+    owner,
+    ownership,
+    changeSet: customDomainChangeSet,
+    transferChangeSet: customDomainTransferChangeSet,
+    notes: customDomainNotes,
+    liveOffersByDomain,
+    latestTransferByDomain: await fetchLatestTransfers(
+      client,
+      workspaceId,
+      new Set(intentsNeedingHistory),
+    ),
+  };
+  for (const { name } of ownedWebsites) {
+    const website: WebsiteDomains = {
+      name,
+      desired: desiredDomainsByWebsite.get(name),
+      existing: new Map(existingDomainsByWebsite.get(name)?.map((d) => [d.domain, d])),
+    };
+    await planDomainPresence(customDomainPlan, website);
+    planDomainRemovals(customDomainPlan, website);
+    planDomainTransfers(customDomainPlan, website);
   }
 
   return {
