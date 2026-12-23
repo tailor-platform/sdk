@@ -149,10 +149,10 @@ export function createAuthService(
             });
           }
           const relationType = field?.rawRelation?.type;
-          if (relationType === "1-1" || relationType === "oneToOne") {
+          if (field?.metadata.unique || relationType === "1-1" || relationType === "oneToOne") {
             tenantIdFieldIssues.push({
               path: [...configKeyPath, "userProfile", "tenantIdField"],
-              message: `userProfile.tenantIdField "${tenantIdField}" must not be a one-to-one relation, since many users belong to one tenant`,
+              message: `userProfile.tenantIdField "${tenantIdField}" must not be unique or a one-to-one relation, since many users belong to one tenant`,
             });
           }
           if (config.tenantProvider) {

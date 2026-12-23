@@ -280,31 +280,32 @@ describe("createAuthService tenantIdField", () => {
     });
   });
 
-  test.each(["1-1", "oneToOne"])(
-    "rejects a tenantIdField with a %s relation",
-    async (relationType) => {
-      await expect(
-        resolvedNamespace(
-          authConfig({
-            tenantProvider,
-            userProfile: tenantUserProfile(tenantRelation("Tenant", undefined, relationType)),
-          }),
-          services(),
-        ),
-      ).rejects.toMatchObject({
-        code: "CONFIG_INVALID",
-        context: {
-          issues: [
-            {
-              path: ["auth", "corp-auth", "userProfile", "tenantIdField"],
-              message:
-                'userProfile.tenantIdField "tenantId" must not be a one-to-one relation, since many users belong to one tenant',
-            },
-          ],
-        },
-      });
+  test.each([
+    { name: "a 1-1 relation", field: tenantRelation("Tenant", undefined, "1-1") },
+    { name: "a oneToOne relation", field: tenantRelation("Tenant", undefined, "oneToOne") },
+    {
+      name: "a unique keyOnly relation",
+      field: { ...tenantRelation("Tenant", undefined, "keyOnly"), metadata: { unique: true } },
     },
-  );
+  ])("rejects a tenantIdField with $name", async ({ field }) => {
+    await expect(
+      resolvedNamespace(
+        authConfig({ tenantProvider, userProfile: tenantUserProfile(field) }),
+        services(),
+      ),
+    ).rejects.toMatchObject({
+      code: "CONFIG_INVALID",
+      context: {
+        issues: [
+          {
+            path: ["auth", "corp-auth", "userProfile", "tenantIdField"],
+            message:
+              'userProfile.tenantIdField "tenantId" must not be unique or a one-to-one relation, since many users belong to one tenant',
+          },
+        ],
+      },
+    });
+  });
 
   test("rejects an array tenantIdField even without tenantProvider", async () => {
     await expect(
