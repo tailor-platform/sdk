@@ -575,7 +575,7 @@ describe("migration test runtime", () => {
       { namespace: "main", migrationsDir: "/project/migrations/main" },
     ]);
     vi.mocked(verifyRemoteSchema).mockResolvedValue([
-      { namespace: "main", remoteMigrationNumber: 1, drifts: [], hasDrift: false },
+      { namespace: "main", remoteMigrationNumber: 1, pendingAfter: 1, drifts: [], hasDrift: false },
     ]);
     const client = mockOperatorClient({
       getMetadata: { metadata: { labels: { "sdk-migration": "m0001" } } },
@@ -596,7 +596,7 @@ describe("migration test runtime", () => {
       { namespace: "main", migrationsDir: "/project/migrations/main" },
     ]);
     vi.mocked(verifyRemoteSchema).mockResolvedValue([
-      { namespace: "main", remoteMigrationNumber: 1, drifts: [], hasDrift: true },
+      { namespace: "main", remoteMigrationNumber: 1, pendingAfter: 1, drifts: [], hasDrift: true },
     ]);
     const prepared = preparedMigrationTest();
 
@@ -610,7 +610,7 @@ describe("migration test runtime", () => {
       { namespace: "main", migrationsDir: "/project/migrations/main" },
     ]);
     vi.mocked(verifyRemoteSchema).mockResolvedValue([
-      { namespace: "main", remoteMigrationNumber: 2, drifts: [], hasDrift: false },
+      { namespace: "main", remoteMigrationNumber: 2, pendingAfter: 2, drifts: [], hasDrift: false },
     ]);
     const client = mockOperatorClient({
       getMetadata: { metadata: { labels: { "sdk-migration": "m0002" } } },
@@ -631,7 +631,7 @@ describe("migration test runtime", () => {
       { namespace: "main", migrationsDir: "/project/migrations/main" },
     ]);
     vi.mocked(verifyRemoteSchema).mockResolvedValue([
-      { namespace: "main", remoteMigrationNumber: 1, drifts: [], hasDrift: false },
+      { namespace: "main", remoteMigrationNumber: 1, pendingAfter: 1, drifts: [], hasDrift: false },
     ]);
     const client = mockOperatorClient({
       getMetadata: {
@@ -858,6 +858,7 @@ describe("migration test runtime", () => {
     return {
       namespace: "main",
       remoteMigrationNumber: 0,
+      pendingAfter: 0,
       drifts: [],
       hasDrift: false,
       ...overrides,

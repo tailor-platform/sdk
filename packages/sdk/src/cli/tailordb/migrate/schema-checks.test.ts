@@ -318,6 +318,7 @@ describe("verifyRemoteSchema", () => {
       {
         namespace: "tailordb",
         remoteMigrationNumber: 0,
+        pendingAfter: 0,
         drifts: [],
         hasDrift: false,
         checkpointUnset: true,
@@ -343,6 +344,7 @@ describe("verifyRemoteSchema", () => {
       {
         namespace: "tailordb",
         remoteMigrationNumber: 0,
+        pendingAfter: 0,
         drifts: [],
         hasDrift: false,
         skipped: "not_deployed",
@@ -560,6 +562,7 @@ describe("verifyRemoteSchema", () => {
           {
             namespace: "tailordb",
             remoteMigrationNumber: 0,
+            pendingAfter: 0,
             drifts: [],
             hasDrift: false,
             interruptedMigration: 1,
@@ -828,6 +831,7 @@ describe("formatRemoteVerificationResults", () => {
       {
         namespace: "tailordb",
         remoteMigrationNumber: 0,
+        pendingAfter: 0,
         drifts: [scriptsDifferDrift],
         hasDrift: true,
         checkpointUnset: true,

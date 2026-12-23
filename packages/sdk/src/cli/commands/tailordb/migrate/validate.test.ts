@@ -1196,8 +1196,9 @@ describe("tailordb migration validate", () => {
     using stdout = captureStdout();
     using _json = jsonMode();
     writeDiff(state.migrationsDir, 1, [], { hasWarnings: true, warnings: [removalWarning] });
+    writeDiff(state.migrationsDir, 2, [], { hasWarnings: true, warnings: [removalWarning] });
     client.getMetadata.mockResolvedValue({
-      metadata: { labels: { "sdk-migration": "m0001" } },
+      metadata: { labels: { "sdk-migration": "m0002" } },
     });
 
     const result = await runCommand(validateCommand, ["--strict"], { deps });
@@ -1220,6 +1221,60 @@ describe("tailordb migration validate", () => {
     expect(report.warningAcknowledgments).toEqual({
       valid: false,
       missing: [{ migrationNumber: 1, warnings: [removalWarning] }],
+    });
+  });
+
+  describe("a checkpoint a rebaseline replaced", () => {
+    function remoteAtReplacedCheckpoint(fields: string[], labels: Record<string, string> = {}) {
+      writeRebaselineMarker(state.migrationsDir, "htailordb", { replacedLatestMigration: 5 });
+      client.getMetadata.mockResolvedValue({
+        metadata: { labels: { "sdk-migration": "m0005", ...labels } },
+      });
+      client.listTailorDBTypes.mockResolvedValue({
+        tailordbTypes: [remoteType("User", fields)],
+        nextPageToken: "",
+      });
+    }
+
+    test.each([
+      { tables: "match the new baseline", fields: ["id", "name"], hasDrift: false },
+      { tables: "drifted", fields: ["id", "name", "legacyCode"], hasDrift: true },
+    ])(
+      "--strict treats the migrations after 0000 as pending when the tables $tables",
+      async ({ fields, hasDrift }) => {
+        using stdout = captureStdout();
+        using _json = jsonMode();
+        writeDiff(state.migrationsDir, 1, [], { hasWarnings: true, warnings: [removalWarning] });
+        remoteAtReplacedCheckpoint(fields);
+
+        const result = await runCommand(validateCommand, ["--strict"], { deps });
+
+        expect(result.success).toBe(false);
+        const [report] = JSON.parse(stdout.output);
+        expect(report.remoteSchema.hasDrift).toBe(hasDrift);
+        expect(report.warningAcknowledgments).toEqual({
+          valid: false,
+          missing: [{ migrationNumber: 1, warnings: [removalWarning] }],
+        });
+      },
+    );
+
+    test("reports a migration in progress although the tables drifted", async () => {
+      using stdout = captureStdout();
+      using _json = jsonMode();
+      writeDiff(state.migrationsDir, 1, []);
+      remoteAtReplacedCheckpoint(["id", "name", "legacyCode"], {
+        "sdk-migration-in-progress": "m0001",
+      });
+
+      const result = await runCommand(validateCommand, [], { deps });
+
+      expect(result.success).toBe(false);
+      const [report] = JSON.parse(stdout.output);
+      expect(report.migrationInProgress).toMatchObject({
+        valid: false,
+        error: { code: "MIGRATION_IN_PROGRESS_CONFLICT" },
+      });
     });
   });
 
@@ -1894,16 +1949,29 @@ describe("tailordb migration validate", () => {
       expect(bundleSingleStepMigration).not.toHaveBeenCalled();
     });
 
-    test("treats every migration as pending in a namespace whose checkpoint the next deploy resets", async () => {
+    test("treats every migration as pending only in a namespace whose checkpoint the next deploy resets", async () => {
       using stdout = captureStdout();
       using _json = jsonMode();
+      mockTwoNamespaces();
       writeRebaselineMarker(state.migrationsDir, "htailordb", { replacedLatestMigration: 5 });
       writeMainMigration(1);
-      client.getMetadata.mockResolvedValue({ metadata: { labels: { "sdk-migration": "m0005" } } });
+      writeDiff(analyticsMigrationsDir(), 1, []);
+      fs.copyFileSync(
+        path.join(state.migrationsDir, "0001", "migrate.ts"),
+        path.join(analyticsMigrationsDir(), "0001", "migrate.ts"),
+      );
+      client.getMetadata.mockImplementation(async ({ trn }) => ({
+        metadata: { labels: { "sdk-migration": trn?.endsWith(":analytics") ? "m0001" : "m0005" } },
+      }));
+      client.listTailorDBTypes.mockImplementation(async ({ namespaceName }) => ({
+        tailordbTypes: namespaceName === "analytics" ? [] : [remoteType("User", ["id", "name"])],
+        nextPageToken: "",
+      }));
 
       const result = await runCommand(validateCommand, [], { deps });
 
-      const [report] = JSON.parse(stdout.output);
+      const [report, analyticsReport] = JSON.parse(stdout.output);
+      expect(analyticsReport).not.toHaveProperty("pendingMigrationScripts");
       expect(report.remoteSchema.checkpointRepair).toMatchObject({ from: 5, to: 0 });
       expect(report.pendingMigrationScripts).toEqual({
         valid: true,

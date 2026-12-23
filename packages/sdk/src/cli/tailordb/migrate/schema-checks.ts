@@ -405,8 +405,11 @@ function compareRemoteSchemaWithSnapshot(
   );
 }
 
-/** Where a namespace's remote migration checkpoint stands in its local migration history. */
-export type RemoteCheckpointLocation =
+/**
+ * Where a namespace's remote migration checkpoint stands in its local migration history.
+ * `pendingAfter` is the migration after which the next deploy runs the local ones.
+ */
+export type RemoteCheckpointLocation = { pendingAfter: number } & (
   | { kind: "unset" }
   | {
       kind: "outside";
@@ -421,7 +424,8 @@ export type RemoteCheckpointLocation =
       kind: "inside";
       number: number;
       checkpointRepair?: Omit<MigrationCheckpointRepair, "namespace"> | undefined;
-    };
+    }
+);
 
 /**
  * Locate a namespace's remote migration checkpoint in its local migration history.
@@ -450,11 +454,12 @@ export function locateRemoteCheckpoint(
     return {
       kind: "outside",
       number: remoteMigrationNumber ?? 0,
+      pendingAfter: remoteMigrationNumber ?? 0,
       localLatestMigration,
       historyIdMismatch,
     };
   }
-  if (remoteMigrationNumber === null) return { kind: "unset" };
+  if (remoteMigrationNumber === null) return { kind: "unset", pendingAfter: 0 };
 
   const historyMatchesCurrent = rebaseline
     ? remoteState.historyId === rebaseline.historyId
@@ -486,6 +491,7 @@ export function locateRemoteCheckpoint(
     return {
       kind: "outside",
       number: remoteMigrationNumber,
+      pendingAfter: remoteMigrationNumber,
       localLatestMigration,
       historyIdMismatch,
       ...(rebaselinePending ? { rebaselinePending } : {}),
@@ -494,6 +500,7 @@ export function locateRemoteCheckpoint(
   return {
     kind: "inside",
     number: remoteMigrationNumber,
+    pendingAfter: checkpointRepair?.to ?? remoteMigrationNumber,
     ...(checkpointRepair ? { checkpointRepair } : {}),
   };
 }
@@ -605,6 +612,7 @@ function notDeployedResult(namespace: string): RemoteSchemaVerificationResult {
   return {
     namespace,
     remoteMigrationNumber: 0,
+    pendingAfter: 0,
     drifts: [],
     hasDrift: false,
     skipped: "not_deployed",
@@ -664,6 +672,7 @@ export async function verifyRemoteSchema(
       results.push({
         namespace,
         remoteMigrationNumber: location.number,
+        pendingAfter: location.pendingAfter,
         drifts: [],
         hasDrift: false,
         checkpointMissingLocal: true,
@@ -682,22 +691,19 @@ export async function verifyRemoteSchema(
 
     const remoteMigrationNumber = location.kind === "inside" ? location.number : 0;
     const checkpointRepair = location.kind === "inside" ? location.checkpointRepair : undefined;
-    const expectedMigrationNumber = checkpointRepair?.to ?? remoteMigrationNumber;
+    const { pendingAfter } = location;
     const inProgress =
       !checkpointRepair && remoteState.inProgress?.number === remoteMigrationNumber + 1
         ? remoteState.inProgress
         : undefined;
 
-    const expected = reconstructExpectedRemoteSchema(
-      migrationsDir,
-      expectedMigrationNumber,
-      inProgress,
-    );
+    const expected = reconstructExpectedRemoteSchema(migrationsDir, pendingAfter, inProgress);
     if (!expected) {
       // No snapshots exist - skip verification
       results.push({
         namespace,
         remoteMigrationNumber,
+        pendingAfter,
         drifts: [],
         hasDrift: false,
         skipped: "no_snapshot",
@@ -761,11 +767,13 @@ export async function verifyRemoteSchema(
     results.push({
       namespace,
       remoteMigrationNumber,
+      pendingAfter,
       ...(interruptedMigration === undefined
         ? { drifts, hasDrift: drifts.length > 0 }
         : { drifts: [], hasDrift: false, interruptedMigration }),
       ...(leftInMaintenanceMode ? { leftInMaintenanceMode } : {}),
       ...(checkpointUnset ? { checkpointUnset } : {}),
+      ...(checkpointRepair ? { checkpointReplaced: true as const } : {}),
       ...(checkpointRepair && drifts.length === 0 ? { checkpointRepair } : {}),
       ...(remoteState.inProgress ? { migrationInProgress: remoteState.inProgress } : {}),
       ...(remoteState.inProgressInvalid ? { migrationInProgressInvalid: true } : {}),
