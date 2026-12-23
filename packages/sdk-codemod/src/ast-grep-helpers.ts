@@ -173,6 +173,27 @@ export function followingComma(node: SgNode): SgNode | null {
   return next?.kind() === "," ? next : null;
 }
 
+/** The value of a `const` declared at the top level of a file, exported or not. */
+export function topLevelConst(root: SgNode, name: string): SgNode | null {
+  for (const statement of root.children()) {
+    const declaration =
+      statement.kind() === "export_statement"
+        ? statement.children().find((child) => child.kind() === "lexical_declaration")
+        : statement.kind() === "lexical_declaration"
+          ? statement
+          : undefined;
+    if (!declaration || !declaration.children().some((child) => child.text() === "const")) continue;
+    for (const declarator of declaration.children()) {
+      if (declarator.kind() !== "variable_declarator") continue;
+      const children = declarator.children();
+      if (children[0]?.kind() !== "identifier" || children[0].text() !== name) continue;
+      const equals = children.findIndex((child) => child.kind() === "=");
+      return equals === -1 ? null : (children[equals + 1] ?? null);
+    }
+  }
+  return null;
+}
+
 export function lineStart(source: string, index: number): number {
   return source.lastIndexOf("\n", index - 1) + 1;
 }

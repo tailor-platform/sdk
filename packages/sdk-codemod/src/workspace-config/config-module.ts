@@ -10,6 +10,7 @@ import {
   objectEntries,
   pairValue,
   staticEntries,
+  topLevelConst,
 } from "../ast-grep-helpers";
 import { findDefineConfigCalls, type DefineConfigCalls } from "../define-config";
 import { isTailorConfigPath } from "../plugin-export-bindings";
@@ -139,7 +140,7 @@ function resolveBinding(
   module: SourceModule,
   name: string,
 ): { value: SgNode; module: SourceModule } | null {
-  const local = topLevelInitializer(module.root, name);
+  const local = topLevelConst(module.root, name);
   if (local) return { value: local, module };
   for (const statement of findImportStatements(module.root)) {
     for (const binding of importBindings(statement)) {
@@ -147,28 +148,8 @@ function resolveBinding(
       const target = cache.resolve(module.path, binding.source);
       const imported = target === null ? null : cache.get(target);
       if (!imported) return null;
-      const value = topLevelInitializer(imported.root, binding.importedName);
+      const value = topLevelConst(imported.root, binding.importedName);
       return value ? { value, module: imported } : null;
-    }
-  }
-  return null;
-}
-
-function topLevelInitializer(root: SgNode, name: string): SgNode | null {
-  for (const statement of root.children()) {
-    const declaration =
-      statement.kind() === "export_statement"
-        ? statement.children().find((child) => child.kind() === "lexical_declaration")
-        : statement.kind() === "lexical_declaration"
-          ? statement
-          : undefined;
-    if (!declaration || !declaration.children().some((child) => child.text() === "const")) continue;
-    for (const declarator of declaration.children()) {
-      if (declarator.kind() !== "variable_declarator") continue;
-      const children = declarator.children();
-      if (children[0]?.kind() !== "identifier" || children[0].text() !== name) continue;
-      const equals = children.findIndex((child) => child.kind() === "=");
-      return equals === -1 ? null : (children[equals + 1] ?? null);
     }
   }
   return null;

@@ -2108,6 +2108,35 @@ export const allCodemods: CodemodPackage[] = [
     ].join("\n"),
   },
   {
+    id: "v3/kysely-type-temporal-default",
+    name: "`temporal` of kyselyTypePlugin defaults to `true`",
+    description:
+      "In v3, `kyselyTypePlugin()` maps date/datetime fields and top-level time fields to `Temporal.PlainDate`, `Temporal.Instant`, and `Temporal.PlainTime` columns unless `temporal` is `false`; v2 did so only with `temporal: true`. To keep the `Date` and string columns, the codemod adds `temporal: false` to calls that leave the option out, in the call's object or in the `const` of the same file that holds it. It reports calls whose options it cannot read, options with a type annotation or `satisfies`, and uses of the function other than a call. It leaves a call that sets `temporal` as it is, whatever the value, and does not see a call through a re-export, an `import()`, or a `require()`.",
+    // The option came later, but v2/define-generators-to-plugins turns the 1.x generator into
+    // this plugin in the same run.
+    since: "1.0.0",
+    until: "3.0.0",
+    scriptPath: "v3/kysely-type-temporal-default/scripts/transform.js",
+    filePatterns: ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"],
+    examples: [
+      {
+        before: 'kyselyTypePlugin({ distPath: "./generated/tailordb.ts" });',
+        after: 'kyselyTypePlugin({ temporal: false, distPath: "./generated/tailordb.ts" });',
+      },
+    ],
+    prompt: [
+      "In Tailor SDK v3, the `temporal` option of `kyselyTypePlugin()` defaults to",
+      "`true`, so date/datetime fields and top-level time fields become",
+      "`Temporal.PlainDate`, `Temporal.Instant`, and `Temporal.PlainTime` columns, and",
+      "the generated `getDB` reads them back as those values. For each flagged use,",
+      "find the options the plugin receives. When they do not set `temporal`, add",
+      "`temporal: false` where the options are defined, which keeps the `Date` and",
+      "string columns that the project's code expects. When they set it, leave them.",
+      "Do not switch a project to `temporal: true` in this upgrade: that changes the",
+      "values its queries return.",
+    ].join("\n"),
+  },
+  {
     id: "v3/seed-subpath-to-plugin",
     name: "@tailor-platform/sdk/seed → @tailor-platform/sdk-plugin-seed/schema",
     description:
