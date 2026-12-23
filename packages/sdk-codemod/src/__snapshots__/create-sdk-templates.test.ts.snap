@@ -150,6 +150,14 @@ exports[`next-major codemods on create-sdk templates > generators 1`] = `
       "files": [
         "src/generated/files.ts",
       ],
+      "findings": [
+        {
+          "excerpt": "export function uploadFile<T extends keyof TypeWithFiles>(",
+          "file": "src/generated/files.ts",
+          "line": 29,
+          "message": "This declares \`uploadFile\`. If \`fileUtilsPlugin\` generated this file, run \`tailor generate\` instead of editing it. Otherwise, if it uploads through the SDK, check that each upload in the file passes \`encoding\` for a string, which v3 requires.",
+        },
+      ],
     },
   ],
   "warnings": [

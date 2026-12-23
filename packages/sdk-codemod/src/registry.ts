@@ -49,12 +49,14 @@ const RENAME_BIN_QUOTED_LEGACY_COMMAND_PATTERN = new RegExp(
     "(?=\\s*(?:apply\\b|crash-report\\b|[^\"'`]*\\s--machineuser\\b))",
   ].join(""),
 );
+/** `function`, unless it is an argument of `tailorctl`, another CLI that keeps `test-run`. */
+const FUNCTION_COMMAND = String.raw`(?<!\btailorctl\b(?:[^\n;&|)\x60"']|["'](?!\s*[,:}\]])|[\\\x60^]\r?\n)*)\bfunction`;
 const FUNCTION_TEST_RUN_PATTERN = new RegExp(
-  `${tailorCommandPrefix("\\bfunction", [], { crossLines: true })}test-run(?![\\w.-])`,
+  `${tailorCommandPrefix(FUNCTION_COMMAND, [], { crossLines: true })}test-run(?![\\w.-])`,
 );
 // A source string may be an argv array whose option values were removed, so a value can be missing.
 const FUNCTION_TEST_RUN_SOURCE_STRING_PATTERN = new RegExp(
-  `${tailorCommandPrefix("\\bfunction", [], { crossLines: true, valuesMayBeOmitted: true })}test-run(?![\\w.-])`,
+  `${tailorCommandPrefix(FUNCTION_COMMAND, [], { crossLines: true, valuesMayBeOmitted: true })}test-run(?![\\w.-])`,
 );
 
 function shellArgumentUnit(quotedNewline: boolean): string {
@@ -2039,7 +2041,8 @@ export const allCodemods: CodemodPackage[] = [
       'String inputs to the SDK `file.upload` and generated `uploadFile` require an explicit `encoding` in v3. Add `encoding: "utf8"` to preserve the previous behavior; use `"base64"` only when decoding the input is intended. Byte inputs are unchanged. This migration requires checking the input type and regenerating file helpers, so it provides review guidance instead of rewriting calls automatically.',
     since: "1.51.0",
     until: "3.0.0",
-    suspiciousPatterns: [/\bupload\b/, "uploadFile"],
+    scriptPath: "v3/file-upload-encoding/scripts/transform.js",
+    reviewOnly: true,
     examples: [
       {
         before: 'await file.upload(ns, table, field, id, text, { contentType: "text/plain" });',
@@ -2060,6 +2063,7 @@ export const allCodemods: CodemodPackage[] = [
       "The global tailordb.file.upload does not support this encoding option; switch to the",
       "file import from @tailor-platform/sdk/runtime before using it.",
       "Do not change unrelated upload APIs or already explicit encodings.",
+      "Each finding names only the first such use in its file: check the rest of the file too.",
     ].join("\n"),
   },
   {
@@ -2151,10 +2155,9 @@ export const allCodemods: CodemodPackage[] = [
       "The `@tailor-platform/sdk/seed` subpath is removed in v3. Generated seed schema files import `defineSchema` (and `fillIdpUserPassword` for the IdP user) from `@tailor-platform/sdk-plugin-seed/schema` instead: run `tailor generate` again to regenerate them, and change the import path anywhere else. `validateSeedData`, `fillSeedData` and `hookSeedRows` have no replacement import; the `tailor seed validate`, `tailor seed fill` and `tailor seed apply` commands run them.",
     since: "1.25.0",
     until: "3.0.0",
-    // No scriptPath: the schema files under the seed data directory are generated, so running
-    // `tailor generate` again rewrites them, and the hand-written imports elsewhere are few.
+    scriptPath: "v3/seed-subpath-to-plugin/scripts/transform.js",
+    reviewOnly: true,
     filePatterns: ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"],
-    sourceStringSuspiciousPatterns: ["@tailor-platform/sdk/seed"],
     examples: [
       {
         before: 'import { defineSchema } from "@tailor-platform/sdk/seed";',
@@ -2176,7 +2179,8 @@ export const allCodemods: CodemodPackage[] = [
       "",
       "`validateSeedData`, `fillSeedData` and `hookSeedRows` have no replacement import. Call",
       "`tailor seed validate`, `tailor seed fill` or `tailor seed apply` instead, and flag a use",
-      "that needs the function itself for a human.",
+      "that needs the function itself for a human. Each finding names only the first import in its",
+      "file: check the rest of the file too.",
     ].join("\n"),
   },
   {

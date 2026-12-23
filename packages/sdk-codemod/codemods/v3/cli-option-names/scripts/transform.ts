@@ -23,6 +23,7 @@ import {
   enclosingStatement,
   namesAny,
   referencesTo,
+  takesOnlyOtherExports,
   unfollowedReferences,
 } from "../../../../src/cli-export-reach";
 import { hasOtherBindingNamed } from "../../../../src/plugin-export-bindings";
@@ -566,7 +567,9 @@ function reachFindings(root: SgNode, bindings: CliBindings): Finding[] {
   for (const statement of cliReExports(root, FUNCTIONS)) report(statement, RE_EXPORTED);
   const namesFunction = namesAny(root, FUNCTIONS);
   if (namesFunction) {
-    for (const call of cliModuleLoads(root)) report(call, loadedMessage(call));
+    for (const call of cliModuleLoads(root)) {
+      if (!takesOnlyOtherExports(call, FUNCTIONS)) report(call, loadedMessage(call));
+    }
   }
   for (const reference of unfollowedReferences(root, bindings.functions, isCallee)) {
     report(reference, PASSED_ON);

@@ -627,6 +627,10 @@ describe("deploy() yes / noValidate / noCache migration review", () => {
 
   test.each([
     [
+      "destructures only other exports from import() and names apply elsewhere",
+      'const { query } = await import("@tailor-platform/sdk/cli");\nawait query({ apply: true });\n',
+    ],
+    [
       "loads the module with import() only for other exports",
       'const { query } = await import("@tailor-platform/sdk/cli");\nawait query(options);\n',
     ],

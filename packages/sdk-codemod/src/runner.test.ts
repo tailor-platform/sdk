@@ -39,7 +39,7 @@ function makeCodemod(
   id: string,
   scriptPath?: string,
   filePatterns?: string[],
-  legacyPatterns?: Array<string | string[]>,
+  legacyPatterns?: CodemodPackage["legacyPatterns"],
   extra?: TestCodemodExtra,
 ): CodemodPackage {
   return {
@@ -56,24 +56,6 @@ function makeCodemod(
 }
 
 describe("runCodemods", () => {
-  test.each([
-    'import { file } from "@tailor-platform/sdk/runtime"; await file.upload(ns, table, field, id, text);',
-    'import { file as storage } from "@tailor-platform/sdk/runtime"; await storage.upload(ns, table, field, id, text);',
-    'import { file } from "@tailor-platform/sdk/runtime"; const { upload } = file; await upload(ns, table, field, id, text);',
-    'import { uploadFile } from "./generated/files"; await uploadFile(table, field, id, text);',
-  ])("flags string file uploads for encoding review: %s", async (source) => {
-    const codemod = allCodemods.find((entry) => entry.id === "v3/file-upload-encoding");
-    if (!codemod) throw new Error("file upload encoding migration missing");
-    const { tmpDir: dir } = await createTestProject("upload.ts", source);
-
-    const result = await runCodemods([{ codemod }], dir, true);
-
-    expect(result.changed).toBe(false);
-    expect(result.llmReviews).toEqual([
-      { codemodId: codemod.id, prompt: codemod.prompt, files: ["upload.ts"] },
-    ]);
-  });
-
   test.each([
     [
       "define-generators-to-plugins",
@@ -1004,6 +986,23 @@ describe("runCodemods", () => {
 
       expect(result.warnings).toEqual([
         "env.ts: contains PLATFORM_URL, LOG_LEVEL but was not migrated automatically (rule: test/env). Manual migration may be needed.",
+      ]);
+    });
+
+    test("shows the text a regular expression matched on one line, cut at 80 characters", async () => {
+      const { result } = await runWarningCase({
+        fileName: "run.sh",
+        source: `tailor \\\n\tlogin ${"a".repeat(80)}\n`,
+        codemod: makeCodemod(
+          "test/login",
+          partialTransformPath,
+          ["**/*.sh"],
+          [/\s\\\s+login\s\w+/u],
+        ),
+      });
+
+      expect(result.warnings).toEqual([
+        `run.sh: contains \\ login ${"a".repeat(71)}… but was not migrated automatically (rule: test/login). Manual migration may be needed.`,
       ]);
     });
 
@@ -2315,7 +2314,7 @@ describe("runCodemods", () => {
               "test/and-group",
               partialTransformPath,
               ["**/*.ts"],
-              [["executeScript", "JSON.stringify"]],
+              [["executeScript(", /JSON\.stringify\(\w+/u]],
             ),
             scriptPath: partialTransformPath,
           },
@@ -2325,7 +2324,7 @@ describe("runCodemods", () => {
       );
 
       expect(result.warnings).toEqual([
-        "both.ts: contains executeScript + JSON.stringify but was not migrated automatically (rule: test/and-group). Manual migration may be needed.",
+        "both.ts: contains executeScript( + JSON.stringify(x but was not migrated automatically (rule: test/and-group). Manual migration may be needed.",
       ]);
     });
   });

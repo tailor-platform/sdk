@@ -1,4 +1,4 @@
-import { callArguments, literalText, stringValue } from "./ast-grep-helpers";
+import { callArguments, literalText, objectEntries, stringValue } from "./ast-grep-helpers";
 import type { SgNode } from "@ast-grep/napi";
 
 export const CLI_MODULE = "@tailor-platform/sdk/cli";
@@ -10,6 +10,11 @@ const NAME_KINDS = [
   "shorthand_property_identifier_pattern",
   "string_fragment",
 ];
+const EXPORT_KEY_KINDS: ReadonlySet<string> = new Set([
+  "property_identifier",
+  "shorthand_property_identifier_pattern",
+  "string",
+]);
 const DECLARING_PARENT_KINDS: ReadonlySet<string> = new Set([
   "variable_declarator",
   "function_declaration",
@@ -61,6 +66,23 @@ export function cliModuleLoads(root: SgNode): SgNode[] {
     const callee = call.children()[0];
     const loads = callee?.kind() === "import" || callee?.text() === "require";
     return loads && literalText(callArguments(call)[0]) === CLI_MODULE;
+  });
+}
+
+/**
+ * Whether a load of the CLI module is destructured at once, taking none of `names`.
+ * @param load - An `import()` or `require()` call
+ * @param names - Exports of the module
+ * @returns False when the pattern takes one of them, or has a rest element or a computed key
+ */
+export function takesOnlyOtherExports(load: SgNode, names: ReadonlySet<string>): boolean {
+  const parent = load.parent();
+  const declarator = parent?.kind() === "await_expression" ? parent.parent() : parent;
+  const pattern = declarator?.kind() === "variable_declarator" ? declarator.field("name") : null;
+  if (pattern?.kind() !== "object_pattern") return false;
+  return objectEntries(pattern).every((entry) => {
+    const key = entry.field("key") ?? entry.field("left") ?? entry;
+    return EXPORT_KEY_KINDS.has(String(key.kind())) && !names.has(stringValue(key)!);
   });
 }
 
