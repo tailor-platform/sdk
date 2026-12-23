@@ -473,11 +473,16 @@ class SectionsBuilder {
     }
     list("idp", `[${refs[0]!.nameExpression}]`);
     if (refs.length > 1) {
+      // `--data clone` rejects a config with several applications, deployed or not.
+      const cloneNote =
+        this.facts.appCount === 1
+          ? " `tailor tailordb migration test --data clone` fails against a workspace until the converted config is deployed to it."
+          : "";
       this.sections.warnings.push(
         `${member.path}: application ${member.appName} exposes only the first of its IdPs (${idpName(refs[0]!)}) in its GraphQL API, as before; the others (${refs
           .slice(1)
           .map(idpName)
-          .join(", ")}) stay defined in the workspace.`,
+          .join(", ")}) stay defined in the workspace.${cloneNote}`,
       );
     }
     const items: Piece[] = [];

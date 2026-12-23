@@ -195,7 +195,7 @@ describe("v3/config-to-app", () => {
       ),
     );
     expect(result.warnings).toContain(
-      "tailor.config.ts: application shop exposes only the first of its IdPs (shop-idp) in its GraphQL API, as before; the others (partner-idp) stay defined in the workspace.",
+      "tailor.config.ts: application shop exposes only the first of its IdPs (shop-idp) in its GraphQL API, as before; the others (partner-idp) stay defined in the workspace. `tailor tailordb migration test --data clone` fails against a workspace until the converted config is deployed to it.",
     );
   });
 

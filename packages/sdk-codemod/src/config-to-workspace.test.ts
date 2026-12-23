@@ -1004,6 +1004,27 @@ describe("v3/config-to-workspace", () => {
       "});",
     );
 
+  test("warns that a merged config's application exposes only the first of its IdPs, without the note on migration tests, which cannot clone several applications", async () => {
+    const project = createProject({
+      "package.json": deployedTogether("a/tailor.config.ts", "b/tailor.config.ts"),
+      "a/tailor.config.ts": lines(
+        'import { defineConfig, defineIdp } from "@tailor-platform/sdk";',
+        "",
+        'const idp = defineIdp("a-idp", { clients: ["web"] });',
+        'const partnerIdp = defineIdp("partner-idp", { clients: ["partner"] });',
+        "",
+        'export default defineConfig({ name: "a", idp: [idp, partnerIdp] });',
+      ),
+      "b/tailor.config.ts": dbConfig("b"),
+    });
+
+    const result = await runOnProject(CODEMODS, project);
+
+    expect(result.warnings).toContain(
+      "a/tailor.config.ts: application a exposes only the first of its IdPs (a-idp) in its GraphQL API, as before; the others (partner-idp) stay defined in the workspace.",
+    );
+  });
+
   test("names the IdP, Auth service, and application of a merged config's triggers and GraphQL operations", async () => {
     const project = createProject({
       "package.json": deployedTogether("a/tailor.config.ts", "b/tailor.config.ts"),
