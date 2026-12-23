@@ -519,6 +519,21 @@ describe("executeMigrationStepsAsWorkflow", () => {
     expect(calls.slice(calls.indexOf("startWorkflow"))).not.toContain("deleteWorkflow");
   });
 
+  test("keeps the Platform's explanation when it loses track of the run", async () => {
+    const { client } = createStepsClient({
+      run: { statuses: [WorkflowExecution_Status.RUNNING], jobs: ALL_STEPS_SUCCEEDED },
+    });
+    client.getWorkflowExecution.mockRejectedValue(
+      new ConnectError("workspace not found or can not be accessed", Code.NotFound),
+    );
+
+    await expect(run(client)).resolves.toMatchObject({
+      stepsMayHaveCommitted: true,
+      runEnded: false,
+      error: expect.stringContaining("[not_found] workspace not found or can not be accessed"),
+    });
+  });
+
   test("starts no run when the signal aborts while it creates the workflow, removing what it created", async () => {
     const { client, calls } = createStepsClient({
       run: { statuses: [WorkflowExecution_Status.SUCCESS], jobs: ALL_STEPS_SUCCEEDED },

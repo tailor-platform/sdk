@@ -67,7 +67,9 @@ such as `PROFILE_NOT_FOUND`, `TAILORDB_NAMESPACE_NOT_FOUND`, or `MIGRATION_SCRIP
 [CLI Error Codes](./cli/error-codes.md) lists every code with what it means. Where a
 remediation exists, the envelope also includes
 `error.suggestion`, `error.help` (the `--help` invocation for the failing command), `error.next` (a
-runnable command), or `error.context`. `UNEXPECTED_ERROR` marks failures without a dedicated code,
+runnable command), or `error.context`. `error.details`, when present, adds what the
+message leaves out, such as the Platform's own message. With a code that reports a missing resource,
+it tells you when the workspace itself does not exist or you cannot access it. `UNEXPECTED_ERROR` marks failures without a dedicated code,
 including SDK-internal errors. Diagnostic lines may precede the error envelope, and stdout is not
 guaranteed to contain an error object. A failure that points at a file starts its message, in the
 envelope and in plain output, with the file's path relative to the working directory and, when
@@ -83,8 +85,8 @@ code.
 
 When authentication fails, the suggested login keeps the selected profile and env files. For saved
 identities, the next step opens login help so you can reuse the original browser or machine-user login method. Permission and
-connection failures include guidance in `error.suggestion`; API failures also identify the operation
-and affected resources in `error.context`. A failure that wraps others, such as
+connection failures include guidance in `error.suggestion`; failures with an `RPC_*` code also
+identify the operation and affected resources in `error.context`. A failure that wraps others, such as
 `DEPLOY_METADATA_RECOVERY_FAILED`, carries each one in `error.context` with its own code and
 recovery information, and `--verbose --json` includes the stack trace of each.
 

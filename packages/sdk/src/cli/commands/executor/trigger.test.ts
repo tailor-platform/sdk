@@ -206,6 +206,10 @@ describe("triggerExecutor", () => {
       message: "Executor 'my-executor' not found.",
       context: { executor: "my-executor" },
     });
+    expect(client.getExecutorExecutor).toHaveBeenCalledWith({
+      workspaceId: testWorkspaceId,
+      name: "my-executor",
+    });
     expect(client.triggerExecutor).not.toHaveBeenCalled();
   });
 

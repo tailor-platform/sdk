@@ -365,11 +365,14 @@ describe("executeMigrationAsWorkflow", () => {
   test("keeps the workflow when the execution disappears while polling", async () => {
     const { client, calls } = createMockClient();
     client.getWorkflowExecution.mockRejectedValueOnce(
-      new ConnectError("execution not found", Code.NotFound),
+      new ConnectError("workspace not found or can not be accessed", Code.NotFound),
     );
 
     await expect(run(client)).rejects.toMatchObject({
       code: "MIGRATION_OUTCOME_UNKNOWN",
+      message: expect.stringContaining(
+        "Migration workflow execution 'exec-1' not found. [not_found] workspace not found or can not be accessed",
+      ),
       cause: expect.objectContaining({
         code: "WORKFLOW_EXECUTION_NOT_FOUND",
         context: { executionId: "exec-1" },

@@ -741,13 +741,15 @@ describe("watchExecutorJob", () => {
     {
       name: "function",
       target: ExecutorTargetType.FUNCTION,
-      message: "Could not track function execution: Function execution 'execution-1' not found.",
+      message:
+        "Could not track function execution: Function execution 'execution-1' not found. [not_found] execution not found",
       code: "FUNCTION_EXECUTION_NOT_FOUND",
     },
     {
       name: "workflow",
       target: ExecutorTargetType.WORKFLOW,
-      message: "Could not track workflow execution: Execution 'execution-1' not found.",
+      message:
+        "Could not track workflow execution: Execution 'execution-1' not found. [not_found] execution not found",
       code: "WORKFLOW_EXECUTION_NOT_FOUND",
     },
   ])(
