@@ -861,6 +861,101 @@ describe("logs command detail output", () => {
     expect(parsed.logEntries).toHaveLength(2);
   });
 
+  const everySeverity = [
+    logEntry("from unspecified", FunctionLogSeverity.UNSPECIFIED, "2026-09-05T00:00:00.000Z"),
+    logEntry("from console.log", FunctionLogSeverity.LOG, "2026-09-05T00:00:01.000Z"),
+    logEntry("from debug", FunctionLogSeverity.DEBUG, "2026-09-05T00:00:02.000Z"),
+    logEntry("from info", FunctionLogSeverity.INFO, "2026-09-05T00:00:03.000Z"),
+    logEntry("from warn", FunctionLogSeverity.WARNING, "2026-09-05T00:00:04.000Z"),
+    logEntry("from error", FunctionLogSeverity.ERROR, "2026-09-05T00:00:05.000Z"),
+    logEntry("from a newer level", 60 as FunctionLogSeverity, "2026-09-05T00:00:06.000Z"),
+  ];
+
+  test.each([
+    ["debug", ["console.log", "debug", "info", "warn", "error", "a newer level"]],
+    ["info", ["info", "warn", "error", "a newer level"]],
+    ["warning", ["warn", "error", "a newer level"]],
+    ["error", ["error", "a newer level"]],
+  ])("--severity %s keeps the entries at that level or higher", async (severity, kept) => {
+    using stdout = captureStdout();
+    using _stderr = captureStderr();
+    using _json = jsonMode();
+    const { deps } = mockClient([functionExecution({ logEntries: everySeverity })]);
+
+    await runCommand(logsCommand, ["exec-1", "--severity", severity], { deps });
+
+    const parsed = JSON.parse(stdout.output);
+    const messages = kept.map((name) => `from ${name}`);
+    expect(parsed.logEntries.map((entry: { message: string }) => entry.message)).toEqual(messages);
+    expect(parsed.logs).toBe(messages.join("\n"));
+  });
+
+  test("--severity drops the lower lines from the Logs section", async () => {
+    using _stdout = captureStdout();
+    using stderr = captureStderr();
+    const { deps } = mockClient([functionExecution({ logEntries: everySeverity })]);
+
+    await runCommand(logsCommand, ["exec-1", "--severity", "warning"], { deps });
+
+    const plain = stripVTControlCharacters(stderr.output);
+    expect(plain).toContain("[WARNING] from warn");
+    expect(plain).toContain("[ERROR] from error");
+    expect(plain).not.toContain("from info");
+    expect(plain).not.toContain("from console.log");
+  });
+
+  test("--severity omits the Logs section when no entry is high enough", async () => {
+    using _stdout = captureStdout();
+    using stderr = captureStderr();
+    const { deps } = mockClient([functionExecution({ logEntries: [entries[0]!] })]);
+
+    await runCommand(logsCommand, ["exec-1", "--severity", "error"], { deps });
+
+    expect(stripVTControlCharacters(stderr.output)).not.toContain("Logs:");
+  });
+
+  test("--follow --severity prints the Logs heading only once a line is high enough", async () => {
+    using _stdout = captureStdout();
+    using stderr = captureStderr();
+    const low = logEntry("quiet", FunctionLogSeverity.INFO, "2026-09-05T00:00:00.000Z");
+    const high = logEntry("high", FunctionLogSeverity.WARNING, "2026-09-05T00:00:01.000Z");
+    const later = logEntry("later", FunctionLogSeverity.ERROR, "2026-09-05T00:00:02.000Z");
+    const { deps } = mockClient([
+      functionExecution({ status: FunctionExecution_Status.RUNNING, logEntries: [low] }),
+      functionExecution({ status: FunctionExecution_Status.RUNNING, logEntries: [low, high] }),
+      functionExecution({
+        status: FunctionExecution_Status.SUCCESS,
+        logEntries: [low, high, later],
+      }),
+    ]);
+
+    await runCommand(
+      logsCommand,
+      ["exec-1", "--follow", "--interval", "1ms", "--severity", "warning"],
+      {
+        deps,
+      },
+    );
+
+    const plain = stripVTControlCharacters(stderr.output);
+    expect(plain.match(/Logs:/g)).toHaveLength(1);
+    expect(plain.match(/\[WARNING\] high/g)).toHaveLength(1);
+    expect(plain.match(/\[ERROR\] later/g)).toHaveLength(1);
+    expect(plain).not.toContain("quiet");
+  });
+
+  test("--severity requires an execution id", async () => {
+    using _stdout = captureStdout();
+    using _stderr = captureStderr();
+    const { getFunctionExecution } = mockClient([]);
+
+    const result = await runCommand(logsCommand, ["--severity", "warning"]);
+
+    expect(result.success).toBe(false);
+    expect(result.error?.message).toContain("--severity requires an execution ID");
+    expect(getFunctionExecution).not.toHaveBeenCalled();
+  });
+
   test("--follow requires an execution id", async () => {
     using _stdout = captureStdout();
     using _stderr = captureStderr();
