@@ -530,7 +530,8 @@ describe("executeMigrationStepsAsWorkflow", () => {
     await expect(run(client)).resolves.toMatchObject({
       stepsMayHaveCommitted: true,
       runEnded: false,
-      error: expect.stringContaining("[not_found] workspace not found or can not be accessed"),
+      error:
+        "Lost track of migration workflow execution 'exec-new': Migration workflow execution 'exec-new' not found. [not_found] workspace not found or can not be accessed",
     });
   });
 
