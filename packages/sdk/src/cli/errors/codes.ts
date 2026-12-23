@@ -1790,7 +1790,7 @@ export const cliErrorCodes = {
   },
   WORKFLOW_EXECUTION_NOT_FOUND: {
     description:
-      "the Platform reports no workflow execution with the ID that the command reads, waits for, or resumes: an execution ID given to a `tailor workflow` command, or the execution that the command started, such as with `tailor workflow start --wait`. `tailor executor trigger --wait` and `tailor executor jobs --wait` do not fail when the execution that the executor job started is missing: they report a `downstreamExecutionNotTracked` warning.",
+      "the Platform reports no workflow execution with the ID that the command reads, waits for, or resumes: an execution ID given to a `tailor workflow` command, or the execution that `tailor workflow start --wait` or `tailor seed apply` started and waits for. `tailor executor trigger --wait` and `tailor executor jobs --wait` do not fail when the execution that the executor job started is missing: they report a `downstreamExecutionNotTracked` warning.",
   },
   WORKFLOW_EXECUTION_NOT_RESUMABLE: {
     description:

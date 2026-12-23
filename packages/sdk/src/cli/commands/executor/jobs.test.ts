@@ -737,29 +737,39 @@ describe("watchExecutorJob", () => {
     ).rejects.toBe("stopped");
   });
 
+  const notFound = () => Promise.reject(new ConnectError("execution not found", Code.NotFound));
+
   test.each([
     {
-      name: "function",
+      name: "function execution the Platform does not find",
       target: ExecutorTargetType.FUNCTION,
+      respond: notFound,
       message:
         "Could not track function execution: Function execution 'execution-1' not found. [not_found] execution not found",
       code: "FUNCTION_EXECUTION_NOT_FOUND",
     },
     {
-      name: "workflow",
+      name: "function execution missing from the response",
+      target: ExecutorTargetType.FUNCTION,
+      respond: () => Promise.resolve({}),
+      message: "Could not track function execution: Function execution 'execution-1' not found.",
+      code: "FUNCTION_EXECUTION_NOT_FOUND",
+    },
+    {
+      name: "workflow execution the Platform does not find",
       target: ExecutorTargetType.WORKFLOW,
+      respond: notFound,
       message:
         "Could not track workflow execution: Execution 'execution-1' not found. [not_found] execution not found",
       code: "WORKFLOW_EXECUTION_NOT_FOUND",
     },
   ])(
-    "reports a downstream $name execution the Platform does not find as a tracking warning",
-    async ({ target, message, code }) => {
-      const notFound = () => Promise.reject(new ConnectError("execution not found", Code.NotFound));
+    "reports a downstream $name as a tracking warning",
+    async ({ target, respond, message, code }) => {
       const { deps: downstreamDeps } = mockClient(target, {
         listExecutorJobAttempts: attemptsReferencing("execution-1"),
-        getFunctionExecution: notFound,
-        getWorkflowExecution: notFound,
+        getFunctionExecution: respond,
+        getWorkflowExecution: respond,
       });
 
       const result = await watchExecutorJobWith(downstreamDeps, {

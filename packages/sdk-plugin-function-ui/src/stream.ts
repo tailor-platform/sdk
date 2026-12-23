@@ -12,15 +12,18 @@ export function splitFrames(buffer: string): { frames: string[]; rest: string } 
 }
 
 /**
- * Say what failed in an error envelope, with its suggestion on the next line.
- * @param envelope - The error object `tailor --json` writes: `{ error: { message, suggestion? } }`
+ * Say what failed in an error envelope, with its details and suggestion on the next lines.
+ * @param envelope - The error object `tailor --json` writes: `{ error: { message, details?, suggestion? } }`
  * @returns The text to show, or the envelope as JSON when it carries no message
  */
 export function describeFailure(envelope: unknown): string {
-  const error = (envelope as { error?: { message?: unknown; suggestion?: unknown } } | undefined)
-    ?.error;
+  const error = (
+    envelope as
+      | { error?: { message?: unknown; details?: unknown; suggestion?: unknown } }
+      | undefined
+  )?.error;
   if (typeof error?.message !== "string") return JSON.stringify(envelope);
-  return [error.message, error.suggestion]
+  return [error.message, error.details, error.suggestion]
     .filter((part) => typeof part === "string" && part)
     .join("\n");
 }

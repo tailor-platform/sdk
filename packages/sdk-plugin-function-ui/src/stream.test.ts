@@ -34,12 +34,18 @@ describe("parseEventFrame", () => {
 });
 
 describe("describeFailure", () => {
-  test("says what failed with its suggestion on the next line", () => {
+  test("says what failed with its details and suggestion on the next lines", () => {
     const error = {
-      error: { message: "Workspace ID not found.", suggestion: "Pass --workspace-id." },
+      error: {
+        message: "Execution 'exec-1' not found.",
+        details: "[not_found] workspace not found or can not be accessed",
+        suggestion: "Pass --workspace-id.",
+      },
     };
 
-    expect(describeFailure(error)).toBe("Workspace ID not found.\nPass --workspace-id.");
+    expect(describeFailure(error)).toBe(
+      "Execution 'exec-1' not found.\n[not_found] workspace not found or can not be accessed\nPass --workspace-id.",
+    );
   });
 
   test("says just the message when there is no suggestion", () => {
