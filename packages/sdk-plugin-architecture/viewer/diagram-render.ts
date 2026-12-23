@@ -22,7 +22,6 @@ export const PAGE = 20;
 const SVG_NS = "http://www.w3.org/2000/svg";
 /** How far a wheel that counts in lines scrolls for one of them. */
 const LINE_HEIGHT = 16;
-/** Asked of a diagram, with a node id as the detail, to select that node's card. */
 /** Kept so a re-render neither closes the table picker nor scrolls a diagram the reader moved. */
 let pickerOpen = false;
 let legendOpen = false;
@@ -32,6 +31,23 @@ let shownTable: string | undefined;
 let picked: { table: string; node: string } | undefined;
 /** Cards opened in the diagram of each table, so coming back to it from the list keeps them. */
 const opened = new Map<string, Map<string, number>>();
+
+/** Lets go of the clicked box of the diagram on screen. */
+let unpick = () => {};
+let listensForEscape = false;
+
+function unpickOnEscape(doc: Document): void {
+  if (listensForEscape) return;
+  listensForEscape = true;
+  // Ahead of the listener that closes a popover, so that one press does only that.
+  doc.addEventListener(
+    "keydown",
+    (event) => {
+      if (event.key === "Escape" && !doc.querySelector("details.popover-details[open]")) unpick();
+    },
+    true,
+  );
+}
 
 /** Room added around a diagram to hold a clicked card in place, kept for later re-renders. */
 const room = new Map<string, { margin: string; padding: string }>();
@@ -169,10 +185,10 @@ function cardEl(card: DiagramCard, state: FlowHash, size: DiagramSize, x: number
   const href = card.selected ? undefined : cardHref(card, state);
   const words = wordsOf(card.name);
   const tall = linesOf(words, fitsIn(size, "600 14px"));
-  const room = tall > 1 ? 1 : 2;
+  const noteRoom = tall > 1 ? 1 : 2;
   const closed = noteLines(
     card.notes.map((full, i) => ({ full, brief: card.briefs[i]! })),
-    room,
+    noteRoom,
     fitsIn(size, "12px"),
   );
   // Where the closed box says less than every note in full, they stand in its place when open.
@@ -513,6 +529,13 @@ export function flowDiagram(
     }
     rest();
   };
+  unpick = () => {
+    if (!picked) return;
+    picked = undefined;
+    section.querySelector(".flow-head [role=status]")?.remove();
+    mark();
+  };
+  unpickOnEscape(canvas.ownerDocument);
   for (const card of diagram.cards) {
     const x = routed.lefts[card.column]!;
     const el = cardEl(card, state, SIZE, x);

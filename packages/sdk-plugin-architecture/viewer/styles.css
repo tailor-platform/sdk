@@ -1411,60 +1411,6 @@ a.flow-card:focus-visible {
   min-width: 0;
 }
 
-.shared summary .src > span {
-  direction: ltr;
-  unicode-bidi: bidi-override;
-}
-
-.shared summary .src {
-  text-align: right;
-}
-
-.shared {
-  min-width: 0;
-  interpolate-size: allow-keywords;
-}
-
-.shared::details-content {
-  block-size: 0;
-  overflow: clip;
-  opacity: 0;
-  transition:
-    block-size 0.2s ease,
-    opacity 0.2s ease,
-    content-visibility 0.2s allow-discrete;
-}
-
-.shared[open]::details-content {
-  block-size: auto;
-  opacity: 1;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .shared::details-content {
-    transition: none;
-  }
-}
-
-.shared summary {
-  display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.8fr) minmax(0, 1.4fr);
-  align-items: center;
-  gap: 12px;
-  min-height: 40px;
-  padding: 8px 14px;
-  list-style: none;
-  cursor: pointer;
-}
-
-.shared summary:focus-visible {
-  outline-offset: -3px;
-}
-
-.shared summary::-webkit-details-marker {
-  display: none;
-}
-
 .untraced-lines {
   position: relative;
   margin-left: auto;
@@ -1540,19 +1486,6 @@ a.flow-card:focus-visible {
 
 .untraced-panel .src {
   color: var(--foreground);
-}
-
-@media (max-width: 1100px) {
-  .shared summary {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 4px 12px;
-  }
-
-  .shared summary .src {
-    grid-column: 1 / -1;
-    direction: ltr;
-    text-align: left;
-  }
 }
 
 @media (max-width: 800px), (max-height: 560px) {

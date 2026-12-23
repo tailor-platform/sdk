@@ -455,7 +455,7 @@ export function renderFlow(
   page.body.className = "view flow";
   page.body.replaceChildren(
     listed
-      ? flowPage(page.shell, tableList(view, state, handlers), detail(view, current, diagram))
+      ? flowPage(page.shell, tableList(view, current, handlers), detail(view, current, diagram))
       : emptyList(view),
   );
   revealCurrent(root);

@@ -50,11 +50,12 @@ In `tailor studio`, the analysis starts when Studio starts, and the Architecture
 In `tailor studio`, a chosen resolver namespace card, or the Executors or Workflows card, links to the Data flow tab listing its functions, and a chosen TailorDB namespace card links to it listing every table of that namespace. A card for a service defined outside the project has no link. The file `export --html` writes holds both views: a chosen card opens Data flow in the same page, and the links at the top switch between the two. The Data flow tab shows one table or function at a time. For a table:
 
 - the table, with a link to it in the ERD tab (in Studio);
-- a diagram of the flow through it, drawn from left to right: on the left what writes the table, what starts those functions and the tables they read, on the right the functions that read it or run when it changes and what they write and start. Double-click a box to draw the flow of that table or function;
-  In the diagram:
+- a diagram of the flow through it, drawn from left to right: on the left what writes the table, what starts those functions and the tables they read, on the right the functions that read it or run when it changes and what they write and start..
+
+In the diagram:
 
 - Lines from boxes that all lead to the same boxes are drawn as one. Other lines take their own way through the gaps between columns and enter a box at their own height, though they still cross. Point at a box to fade the lines that are not its own.
-- A click on a box keeps its lines lit. Double-click the box, or ⌘/Ctrl-click it, to move to that table or function.
+- A click on a box keeps its lines lit. Double-click the box to move to that table or function, or ⌘/Ctrl-click it to open that in a new tab.
 - The box of the selected table or function stays in view as the diagram scrolls down, with its lines following it.
 - It draws what is up to two steps from the table on each side, and six next steps from one box. A function that starts another can put them in one more column. A box with more has a button such as `+30 →` or `← +3` that draws the next twenty of them, one step further from that box, and a `−` button that hides them again. What was opened is kept in the URL.
 - A function that reads and writes the table is on its left, with what starts it. When it also has other results, it is drawn on the right too, leading to them.
