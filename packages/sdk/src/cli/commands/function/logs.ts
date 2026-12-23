@@ -6,6 +6,8 @@ import {
   type FunctionExecution_Status,
   FunctionExecution_Type,
   type FunctionExecutionSummary,
+  type FunctionLogEntry,
+  FunctionLogSeverity,
 } from "@tailor-platform/tailor-proto/function_resource_pb";
 import { z } from "zod";
 import {
@@ -43,6 +45,16 @@ import { formatWaitError } from "#/cli/platform/wait-error";
 import { formatKeyValueTable } from "#/cli/ui/format";
 import { logger, styles } from "#/cli/ui/logger";
 import { omitUndefined } from "#/utils/omit-undefined";
+
+// console.log is recorded as LOG, which ranks with debug as it does in the Platform's telemetry.
+const SEVERITY_FLAG = {
+  debug: FunctionLogSeverity.LOG,
+  info: FunctionLogSeverity.INFO,
+  warning: FunctionLogSeverity.WARNING,
+  error: FunctionLogSeverity.ERROR,
+} as const;
+
+const severityNames = Object.keys(SEVERITY_FLAG) as [keyof typeof SEVERITY_FLAG];
 
 interface FunctionExecutionListInfo {
   id: string;
@@ -104,16 +116,30 @@ function toFunctionExecutionListInfo(
   };
 }
 
+function entriesAtLeast(
+  logEntries: FunctionLogEntry[],
+  minSeverity: FunctionLogSeverity | undefined,
+): FunctionLogEntry[] {
+  return minSeverity === undefined
+    ? logEntries
+    : logEntries.filter((entry) => entry.severity >= minSeverity);
+}
+
 /**
  * Transform FunctionExecution to FunctionExecutionDetailInfo for detail display.
  * @param execution - FunctionExecution from proto
+ * @param minSeverity - Lowest severity to keep; every entry when omitted
  * @returns Function execution detail info
  */
-function toFunctionExecutionDetailInfo(execution: FunctionExecution): FunctionExecutionDetailInfo {
+function toFunctionExecutionDetailInfo(
+  execution: FunctionExecution,
+  minSeverity: FunctionLogSeverity | undefined,
+): FunctionExecutionDetailInfo {
+  const logEntries = entriesAtLeast(execution.logEntries, minSeverity);
   return {
     ...toFunctionExecutionListInfo(execution),
-    logs: joinFunctionLogMessages(execution.logEntries),
-    logEntries: execution.logEntries.map(toFunctionLogEntryInfo),
+    logs: joinFunctionLogMessages(logEntries),
+    logEntries: logEntries.map(toFunctionLogEntryInfo),
     result: execution.result,
     error: execution.error
       ? {
@@ -221,12 +247,14 @@ interface FollowFunctionExecutionOptions extends FetchFunctionExecutionOptions {
   timeout?: number | undefined;
   /** Print the summary, new log entries, and status changes as they arrive */
   showProgress: boolean;
+  /** Lowest severity of the log entries to print; every entry when omitted */
+  minSeverity?: FunctionLogSeverity | undefined;
 }
 
 interface FollowFunctionExecutionResult {
   execution: FunctionExecution;
-  /** Number of log entries already printed while following */
-  printedEntries: number;
+  /** Number of log entries already handled while following, including those below the severity */
+  handledEntries: number;
   /** Whether at least one poll was needed before the execution completed */
   followed: boolean;
 }
@@ -234,16 +262,17 @@ interface FollowFunctionExecutionResult {
 /**
  * Poll a function execution until it reaches a terminal status, printing
  * newly arrived log entries on each poll. Log entries are cumulative, so
- * entries past the count already printed are the new ones.
+ * entries past the count already handled are the new ones.
  * @param options - Follow options
- * @returns Final execution and how many entries were printed
+ * @returns Final execution and how many entries were handled
  */
 async function followFunctionExecution(
   options: FollowFunctionExecutionOptions,
 ): Promise<FollowFunctionExecutionResult> {
-  const { interval, timeout, showProgress } = options;
+  const { interval, timeout, showProgress, minSeverity } = options;
   const deadline = timeout === undefined ? undefined : Date.now() + timeout;
-  let printedEntries = 0;
+  let handledEntries = 0;
+  let printedHeading = false;
   let lastStatus: FunctionExecution_Status | undefined;
 
   return await pollUntil<FollowFunctionExecutionResult>({
@@ -261,17 +290,20 @@ async function followFunctionExecution(
             });
           }
         }
-        if (execution.logEntries.length > printedEntries) {
-          if (printedEntries === 0) {
-            logger.log(styles.bold("\nLogs:"));
-          }
+        if (execution.logEntries.length > handledEntries) {
           const lines = formatFunctionLogLines(
-            execution.logEntries.slice(printedEntries).map(toFunctionLogEntryInfo),
+            entriesAtLeast(execution.logEntries.slice(handledEntries), minSeverity).map(
+              toFunctionLogEntryInfo,
+            ),
           );
+          if (!printedHeading && lines.length > 0) {
+            logger.log(styles.bold("\nLogs:"));
+            printedHeading = true;
+          }
           for (const line of lines) {
             logger.log(`  ${line}`);
           }
-          printedEntries = execution.logEntries.length;
+          handledEntries = execution.logEntries.length;
         }
         if (lastStatus !== undefined && execution.status !== lastStatus) {
           const status = colorizeFunctionExecutionStatus(
@@ -283,7 +315,7 @@ async function followFunctionExecution(
       const followed = lastStatus !== undefined;
       lastStatus = execution.status;
       return isFunctionExecutionTerminalStatus(execution.status)
-        ? { execution, printedEntries, followed }
+        ? { execution, handledEntries, followed }
         : undefined;
     },
     onRetry: (error) => {
@@ -316,6 +348,8 @@ Execution details include \`logEntries\`, the structured log lines (message, sev
 
 Use \`--follow\` to keep polling a running execution and print new log entries as they arrive until it completes. Polling continues while the execution is suspended at a wait point, and indefinitely unless \`--timeout\` is set. With \`--json\`, \`--follow\` waits for completion and then emits the final execution details once.
 
+Use \`--severity\` to show only the log entries at that level or higher when viewing a specific execution. \`console.log\` lines (severity \`LOG\`) rank with \`debug\`, so \`--severity info\` hides them. An entry with no recorded severity matches no level. A severity newer than this CLI version knows is compared by its rank and shown as \`UNSPECIFIED\`. The level applies to \`logEntries\` and \`logs\` with \`--json\` too.
+
 When viewing a specific execution that failed, the command displays error details with the stack trace mapped back to your original source files (clickable file links and code snippets, matching \`function run\` output).
 
 Stack traces are mapped only when the execution includes a content hash for the exact build that ran. If the content hash is missing or the build is no longer available, the command falls back to a plain-text error display.`,
@@ -340,6 +374,10 @@ Stack traces are mapped only when the execution includes a content hash for the 
       cmd: "<execution-id> --follow",
       desc: "Stream log entries of a running execution until it completes",
     },
+    {
+      cmd: "<execution-id> --severity warning",
+      desc: "Show only warnings and errors",
+    },
   ],
   args: z.strictObject({
     ...workspaceArgs,
@@ -347,6 +385,9 @@ Stack traces are mapped only when the execution includes a content hash for the 
     "execution-id": arg(z.string().optional(), {
       positional: true,
       description: "Execution ID (if provided, shows details with logs)",
+    }),
+    severity: arg(z.enum(severityNames).optional(), {
+      description: `Only log entries at this level or higher (${severityNames.join(", ")}; detail mode only)`,
     }),
     follow: arg(z.boolean().default(false), {
       alias: "f",
@@ -370,6 +411,14 @@ Stack traces are mapped only when the execution includes a content hash for the 
         command: "function logs",
       });
     }
+    if (args.severity && !args.executionId) {
+      throw CLIError({
+        code: "FUNCTION_LOGS_OPTIONS_INVALID",
+        message: "--severity requires an execution ID.",
+        command: "function logs",
+      });
+    }
+    const minSeverity = args.severity ? SEVERITY_FLAG[args.severity] : undefined;
     const timeout = args.timeout === undefined ? undefined : parseDuration(args.timeout);
     if (args.follow && timeout !== undefined && timeout > MAX_DEADLINE_DELAY_MS) {
       throw CLIError({
@@ -388,20 +437,21 @@ Stack traces are mapped only when the execution includes a content hash for the 
     if (args.executionId) {
       const jsonOutput = logger.jsonMode;
       const fetchOptions = { client, workspaceId, executionId: args.executionId };
-      const { execution, printedEntries, followed } = args.follow
+      const { execution, handledEntries, followed } = args.follow
         ? await followFunctionExecution({
             ...fetchOptions,
             interval: parseDuration(args.interval),
             timeout,
             showProgress: !jsonOutput,
+            minSeverity,
           })
         : {
             execution: await fetchFunctionExecution(fetchOptions),
-            printedEntries: 0,
+            handledEntries: 0,
             followed: false,
           };
 
-      const detail = toFunctionExecutionDetailInfo(execution);
+      const detail = toFunctionExecutionDetailInfo(execution, minSeverity);
 
       if (jsonOutput) {
         logger.out(detail);
@@ -411,7 +461,7 @@ Stack traces are mapped only when the execution includes a content hash for the 
       if (!args.follow || followed) {
         printFunctionExecutionSummary(detail);
       }
-      if (printedEntries === 0) {
+      if (handledEntries === 0) {
         printFunctionExecutionLogs(detail);
       }
       // Download the deployed script when an error is present so the

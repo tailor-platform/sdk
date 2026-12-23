@@ -442,7 +442,7 @@ export const cliErrorCodes = {
   },
   FUNCTION_LOGS_OPTIONS_INVALID: {
     description:
-      "`tailor function logs` was given `--follow` without an execution ID, or `--follow` with a `--timeout` longer than 2147483647 ms (about 24 days).",
+      "`tailor function logs` was given `--follow` or `--severity` without an execution ID, or `--follow` with a `--timeout` longer than 2147483647 ms (about 24 days).",
   },
   FUNCTION_NOT_FOUND: {
     description:

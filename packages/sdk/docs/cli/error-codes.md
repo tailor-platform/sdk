@@ -116,7 +116,7 @@ A code that a release reported stays listed: when a later release stops reportin
 - `FUNCTION_EXECUTION_FAILED`: the executor job that `tailor executor trigger --wait` or `tailor executor jobs --wait` waited for finished, but the function execution it started failed. `error.context.functionExecutionId` names the execution.
 - `FUNCTION_EXECUTION_NOT_FOUND`: the Platform reports no function execution with the ID given to `tailor function logs`, or with the ID of an execution the CLI started and is waiting for, such as in `tailor function run` or `tailor query`.
 - `FUNCTION_EXECUTION_TIMEOUT`: the execution that `tailor function logs --follow` followed did not finish within `--timeout`.
-- `FUNCTION_LOGS_OPTIONS_INVALID`: `tailor function logs` was given `--follow` without an execution ID, or `--follow` with a `--timeout` longer than 2147483647 ms (about 24 days).
+- `FUNCTION_LOGS_OPTIONS_INVALID`: `tailor function logs` was given `--follow` or `--severity` without an execution ID, or `--follow` with a `--timeout` longer than 2147483647 ms (about 24 days).
 - `FUNCTION_NOT_FOUND`: the Platform reports no function registry with the name given to `tailor function get`.
 - `FUNCTION_RUN_OPTIONS_CONFLICT`: `tailor function run` was given options that cannot be combined: `--arg` with `--arg-file`, `--async` with `--watch` or `--name`, or `--timeout` or `--interval` without `--async`.
 - `FUNCTION_RUN_OUTCOME_UNAVAILABLE`: `tailor function run --async` started the run, but could not read its execution to the end: the Platform reported no such execution, or reading it failed. `error.context.runId` and `error.context.executionId` identify the run.
