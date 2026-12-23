@@ -190,6 +190,22 @@ export function createAuthService(
         );
       }
 
+      if (
+        config.tenantProvider &&
+        resolvedUserProfile?.tenantIdField &&
+        resolvedUserProfile.namespace !== config.tenantProvider.namespace
+      ) {
+        throw invalidConfig(
+          [
+            {
+              path: [...configKeyPath, "userProfile", "tenantIdField"],
+              message: `userProfile.tenantIdField "${resolvedUserProfile.tenantIdField}" relates to "${config.tenantProvider.type}" in TailorDB namespace "${resolvedUserProfile.namespace}", but tenantProvider uses "${config.tenantProvider.type}" in "${config.tenantProvider.namespace}"`,
+            },
+          ],
+          "Set `tenantProvider.namespace` to the namespace of the user table, since a relation reaches only tables of its own namespace.",
+        );
+      }
+
       userProfile = resolvedUserProfile;
     },
   };

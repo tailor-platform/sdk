@@ -276,6 +276,32 @@ describe("createAuthService tenantIdField", () => {
     });
   });
 
+  test("rejects a tenantIdField that relates to a same-named table of another namespace", async () => {
+    await expect(
+      resolvedNamespace(
+        authConfig({
+          tenantProvider: { ...tenantProvider, namespace: "audit-db" },
+          userProfile: tenantUserProfile(tenantRelation(), { namespace: "users-db" }),
+        }),
+        [
+          tailorDBService("users-db", ["Customer", "Tenant"]),
+          tailorDBService("audit-db", ["Tenant"]),
+        ],
+      ),
+    ).rejects.toMatchObject({
+      code: "CONFIG_INVALID",
+      context: {
+        issues: [
+          {
+            path: ["auth", "corp-auth", "userProfile", "tenantIdField"],
+            message:
+              'userProfile.tenantIdField "tenantId" relates to "Tenant" in TailorDB namespace "users-db", but tenantProvider uses "Tenant" in "audit-db"',
+          },
+        ],
+      },
+    });
+  });
+
   test("accepts a tenantIdField that is a self relation when the user table is the tenant table", async () => {
     await expect(
       resolvedNamespace(
