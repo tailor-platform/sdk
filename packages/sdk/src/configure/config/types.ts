@@ -163,7 +163,7 @@ export type EnvEntry = EnvValue | AllowedSecretEnvValue;
 
 /** `files`/`ignores` patterns are resolved relative to this config's own directory, not the invocation directory. */
 export type ExecutorServiceConfig = {
-  /** Glob patterns for executor files. A pattern starting with `!` excludes the files it matches; for each file, the last matching pattern decides. */
+  /** Glob patterns for executor files. A pattern starting with `!` excludes the files it matches; for each file, the last matching pattern decides. Files ending in `.test.ts` or `.spec.ts` are excluded by default; v3 stops excluding them. */
   files: string[];
   /** @deprecated since 2.40.0 — write `!`-prefixed patterns in `files` instead. codemod: v3/files-ignores-to-negation */
   ignores?: string[];
@@ -172,7 +172,7 @@ export type ExecutorServiceInput = ExecutorServiceConfig;
 
 /** `files`/`ignores` patterns are resolved relative to this config's own directory, not the invocation directory. */
 export type HttpAdapterServiceInput = {
-  /** Glob patterns for HTTP adapter files. A pattern starting with `!` excludes the files it matches; for each file, the last matching pattern decides. */
+  /** Glob patterns for HTTP adapter files. A pattern starting with `!` excludes the files it matches; for each file, the last matching pattern decides. Files ending in `.test.ts` or `.spec.ts` are excluded by default; v3 stops excluding them. */
   files: string[];
   /** @deprecated since 2.40.0 — write `!`-prefixed patterns in `files` instead. codemod: v3/files-ignores-to-negation */
   ignores?: string[];
@@ -182,7 +182,8 @@ export type ResolverServiceConfig = {
   /**
    * Glob patterns for resolver files, resolved relative to this config's own directory, not the
    * invocation directory. A pattern starting with `!` excludes the files it matches; for each
-   * file, the last matching pattern decides.
+   * file, the last matching pattern decides. Files ending in `.test.ts` or `.spec.ts` are
+   * excluded by default; v3 stops excluding them.
    */
   files: string[];
   /** @deprecated since 2.40.0 — write `!`-prefixed patterns in `files` instead. codemod: v3/files-ignores-to-negation */
@@ -208,7 +209,8 @@ export type WorkflowServiceConfig = {
   /**
    * Resolved relative to this config's own directory, not the invocation directory. A pattern
    * starting with `!` excludes the files it matches; for each file, the last matching pattern
-   * decides.
+   * decides. Files ending in `.test.ts` or `.spec.ts` are excluded by default; v3 stops
+   * excluding them.
    */
   files: string[];
   job_files?: string[];

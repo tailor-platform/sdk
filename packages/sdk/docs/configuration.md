@@ -211,7 +211,9 @@ files: ["executors/**/*.ts", "executors/**/*.test.ts"],
 
 Only the pattern text counts: `e2e/*.{test,spec}.ts` does not end in `.test.ts` or `.spec.ts`, so it matches no test files; write `e2e/*.test.ts` and `e2e/*.spec.ts` instead.
 
-**ignores** (deprecated): Glob patterns to exclude files. Optional. Write `!` patterns in `files` instead; `ignores` is removed in v3, and `tailor upgrade` moves its patterns into `files`. Specifying `ignores` replaces the default test-file exclusion, so `ignores: []` includes test files. `ignores` applies after `files`, so no `files` pattern includes the files it excludes. In v3, test files are no longer excluded by default; `tailor upgrade` writes `"!**/*.test.ts"` and `"!**/*.spec.ts"` into `files` to keep them out.
+In v3, test files are no longer excluded by default, so a pattern such as `executors/**/*.ts` also loads `executors/run.test.ts`. To keep test files out in both versions, end `files` with `"!**/*.test.ts"` and `"!**/*.spec.ts"`, and add the same patterns for each directory outside the config's own that `files` names, such as `"!../shared/**/*.test.ts"`. When you upgrade to v3, `tailor upgrade` adds the first two to `defineConfig()` configs, and reports the services that need the others or whose `files` it cannot read; in a config that uses `defineApp()` or `defineWorkspace()`, add them yourself.
+
+**ignores** (deprecated): Glob patterns to exclude files. Optional. Write `!` patterns in `files` instead; `ignores` is removed in v3, and `tailor upgrade` moves its patterns into `files`. Specifying `ignores` replaces the default test-file exclusion, so `ignores: []` includes test files. `ignores` applies after `files`, so no `files` pattern includes the files it excludes.
 
 **defaultPermission** (resolver namespaces only): Access requirement applied to every resolver in the namespace that declares no `permission` of its own. Optional, and takes the same values as a resolver's own `permission`, except that it cannot use an `input` operand. See [Namespace-wide default](./services/resolver.md#namespace-wide-default-defaultpermission).
 

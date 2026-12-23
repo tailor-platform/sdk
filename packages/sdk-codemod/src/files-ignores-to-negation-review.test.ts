@@ -47,6 +47,44 @@ describe("ignores -> files negation migration review", () => {
     expect(findings).toEqual([]);
   });
 
+  const FILES = 'files: ["r/*.ts"]';
+  const REWRITTEN = 'files: ["r/*.ts", "!**/*.test.ts", "!**/*.spec.ts"]';
+
+  test.each([
+    ["a service", `const executor = { ${FILES} };`, "executor"],
+    ["the namespaces", `const resolvers = { main: { ${FILES} } };`, "resolver: resolvers"],
+    ["a namespace", `const main = { ${FILES} };`, "db: { main }"],
+    [
+      "a typed namespace of namespaces in a constant",
+      `const main: Main = { ${FILES} } satisfies Main;\nconst databases = { main };`,
+      "db: databases",
+    ],
+  ])("rewrites %s held in a constant that only the config uses", async (_, constant, service) => {
+    const { transformed, findings } = await review(
+      `${constant}\nexport default defineConfig({ ${service} });\n`,
+    );
+
+    expect(transformed).toBe(
+      `${IMPORT}${constant.replace(FILES, REWRITTEN)}\nexport default defineConfig({ ${service} });\n`,
+    );
+    expect(findings).toEqual([]);
+  });
+
+  test.each([
+    ["is exported", `export const main = { ${FILES} };`, "db: { main }"],
+    ["other code reads", `const main = { ${FILES} };\nconsole.log(main);`, "db: { main }"],
+    ["two namespaces share", `const main = { ${FILES} };`, "db: { main, other: main }"],
+  ])("leaves a constant that %s for review", async (_, constant, service) => {
+    const { transformed, findings } = await review(
+      `${constant}\nexport default defineConfig({ ${service} });\n`,
+    );
+
+    expect(transformed).toBeNull();
+    expect(new Set(findings.map(({ message }) => message))).toEqual(
+      new Set([expect.stringContaining("a `db` namespace is not written as an object literal")]),
+    );
+  });
+
   test("leaves the result unchanged when run again on a migrated config", async () => {
     const { transformed } = await review(
       'export default defineConfig({\n  workflow: { files: ["workflows/**/*.ts"] },\n});\n',
