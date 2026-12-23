@@ -307,22 +307,16 @@ describe("createAuthService tenantIdField", () => {
     });
   });
 
-  test("rejects an array tenantIdField even without tenantProvider", async () => {
+  test("rejects userProfile.tenantIdField without tenantProvider", async () => {
     await expect(
-      resolvedNamespace(
-        authConfig({
-          userProfile: tenantUserProfile({ type: "uuid", metadata: { array: true } }),
-        }),
-        services(),
-      ),
+      resolvedNamespace(authConfig({ userProfile: tenantUserProfile() }), services()),
     ).rejects.toMatchObject({
       code: "CONFIG_INVALID",
       context: {
         issues: [
           {
             path: ["auth", "corp-auth", "userProfile", "tenantIdField"],
-            message:
-              'userProfile.tenantIdField "tenantId" must be a required, non-array uuid field',
+            message: "userProfile.tenantIdField is set, but tenantProvider is missing",
           },
         ],
       },

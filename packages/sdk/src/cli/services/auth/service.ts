@@ -139,7 +139,13 @@ export function createAuthService(
             message: "tenantProvider is set, but userProfile.tenantIdField is missing",
           });
         }
-        if (config.userProfile.tenantIdField) {
+        if (config.userProfile.tenantIdField && !config.tenantProvider) {
+          tenantIdFieldIssues.push({
+            path: [...configKeyPath, "userProfile", "tenantIdField"],
+            message: "userProfile.tenantIdField is set, but tenantProvider is missing",
+          });
+        }
+        if (config.tenantProvider && config.userProfile.tenantIdField) {
           const { tenantIdField, type } = config.userProfile;
           const field = type.fields[tenantIdField];
           if (field?.type !== "uuid" || field.metadata.required === false || field.metadata.array) {
@@ -155,15 +161,13 @@ export function createAuthService(
               message: `userProfile.tenantIdField "${tenantIdField}" must not be unique or a one-to-one relation, since many users belong to one tenant`,
             });
           }
-          if (config.tenantProvider) {
-            const toward = field?.rawRelation?.toward;
-            const targetTable = toward?.table === "self" ? type.name : toward?.table;
-            if (targetTable !== config.tenantProvider.type || (toward?.key ?? "id") !== "id") {
-              tenantIdFieldIssues.push({
-                path: [...configKeyPath, "userProfile", "tenantIdField"],
-                message: `userProfile.tenantIdField "${tenantIdField}" must be a relation to the id of "${config.tenantProvider.type}", the table of tenantProvider`,
-              });
-            }
+          const toward = field?.rawRelation?.toward;
+          const targetTable = toward?.table === "self" ? type.name : toward?.table;
+          if (targetTable !== config.tenantProvider.type || (toward?.key ?? "id") !== "id") {
+            tenantIdFieldIssues.push({
+              path: [...configKeyPath, "userProfile", "tenantIdField"],
+              message: `userProfile.tenantIdField "${tenantIdField}" must be a relation to the id of "${config.tenantProvider.type}", the table of tenantProvider`,
+            });
           }
         }
         if (config.userProfile.tenantIdField && config.userProfile.attributes?.tenantId) {

@@ -182,9 +182,9 @@ type UserProfile<
   type: User;
   usernameField: UsernameFieldKey<User>;
   /**
-   * UUID field of the user table that holds the ID of the tenant the user belongs to. Required
-   * when `tenantProvider` is set. Signing in then looks the user up within the tenant, and the
-   * runtime principal's `attributes.tenantId` holds the field's value.
+   * UUID field of the user table that holds the ID of the tenant the user belongs to. Set it
+   * together with `tenantProvider`: each requires the other. Signing in then looks the user up
+   * within the tenant, and the runtime principal's `attributes.tenantId` holds the field's value.
    */
   tenantIdField?: UserTenantIdFieldKey<User>;
   attributes?: DisallowExtraKeys<Attributes, UserAttributeKey<User>>;
