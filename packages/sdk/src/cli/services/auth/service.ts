@@ -24,6 +24,69 @@ export type AuthService = {
   resolveNamespaces: () => Promise<void>;
 };
 
+type TenantIdFieldCheckInput = {
+  config: ParsedAuthConfig;
+  configKeyPath: readonly (string | number)[];
+};
+
+function collectTenantIdFieldIssues(input: TenantIdFieldCheckInput): FlatIssue[] {
+  const { config, configKeyPath } = input;
+  const tenantIdFieldIssues: FlatIssue[] = [];
+  if (config.tenantProvider && !config.userProfile) {
+    tenantIdFieldIssues.push({
+      path: [...configKeyPath, "userProfile"],
+      message: "tenantProvider is set, but userProfile is missing",
+    });
+  }
+  if (config.userProfile) {
+    if (config.tenantProvider && !config.userProfile.tenantIdField) {
+      tenantIdFieldIssues.push({
+        path: [...configKeyPath, "userProfile", "tenantIdField"],
+        message: "tenantProvider is set, but userProfile.tenantIdField is missing",
+      });
+    }
+    if (config.userProfile.tenantIdField && !config.tenantProvider) {
+      tenantIdFieldIssues.push({
+        path: [...configKeyPath, "userProfile", "tenantIdField"],
+        message: "userProfile.tenantIdField is set, but tenantProvider is missing",
+      });
+    }
+    if (config.tenantProvider && config.userProfile.tenantIdField) {
+      const { tenantIdField, type } = config.userProfile;
+      const field = type.fields[tenantIdField];
+      if (field?.type !== "uuid" || field.metadata.required === false || field.metadata.array) {
+        tenantIdFieldIssues.push({
+          path: [...configKeyPath, "userProfile", "tenantIdField"],
+          message: `userProfile.tenantIdField "${tenantIdField}" must be a required, non-array uuid field`,
+        });
+      }
+      const relationType = field?.rawRelation?.type;
+      if (field?.metadata.unique || relationType === "1-1" || relationType === "oneToOne") {
+        tenantIdFieldIssues.push({
+          path: [...configKeyPath, "userProfile", "tenantIdField"],
+          message: `userProfile.tenantIdField "${tenantIdField}" must not be unique or a one-to-one relation, since many users belong to one tenant`,
+        });
+      }
+      const toward = field?.rawRelation?.toward;
+      const targetTable = toward?.table === "self" ? type.name : toward?.table;
+      if (targetTable !== config.tenantProvider.type || (toward?.key ?? "id") !== "id") {
+        tenantIdFieldIssues.push({
+          path: [...configKeyPath, "userProfile", "tenantIdField"],
+          message: `userProfile.tenantIdField "${tenantIdField}" must be a relation to the id of "${config.tenantProvider.type}", the table of tenantProvider`,
+        });
+      }
+    }
+    if (config.userProfile.tenantIdField && config.userProfile.attributes?.tenantId) {
+      tenantIdFieldIssues.push({
+        path: [...configKeyPath, "userProfile", "attributes", "tenantId"],
+        message:
+          "attributes.tenantId is reserved for userProfile.tenantIdField; remove it from attributes",
+      });
+    }
+  }
+  return tenantIdFieldIssues;
+}
+
 /**
  * Creates a new AuthService instance.
  * @param config - The auth configuration
@@ -125,59 +188,7 @@ export function createAuthService(
         return definingNamespace;
       };
 
-      const tenantIdFieldIssues: FlatIssue[] = [];
-      if (config.tenantProvider && !config.userProfile) {
-        tenantIdFieldIssues.push({
-          path: [...configKeyPath, "userProfile"],
-          message: "tenantProvider is set, but userProfile is missing",
-        });
-      }
-      if (config.userProfile) {
-        if (config.tenantProvider && !config.userProfile.tenantIdField) {
-          tenantIdFieldIssues.push({
-            path: [...configKeyPath, "userProfile", "tenantIdField"],
-            message: "tenantProvider is set, but userProfile.tenantIdField is missing",
-          });
-        }
-        if (config.userProfile.tenantIdField && !config.tenantProvider) {
-          tenantIdFieldIssues.push({
-            path: [...configKeyPath, "userProfile", "tenantIdField"],
-            message: "userProfile.tenantIdField is set, but tenantProvider is missing",
-          });
-        }
-        if (config.tenantProvider && config.userProfile.tenantIdField) {
-          const { tenantIdField, type } = config.userProfile;
-          const field = type.fields[tenantIdField];
-          if (field?.type !== "uuid" || field.metadata.required === false || field.metadata.array) {
-            tenantIdFieldIssues.push({
-              path: [...configKeyPath, "userProfile", "tenantIdField"],
-              message: `userProfile.tenantIdField "${tenantIdField}" must be a required, non-array uuid field`,
-            });
-          }
-          const relationType = field?.rawRelation?.type;
-          if (field?.metadata.unique || relationType === "1-1" || relationType === "oneToOne") {
-            tenantIdFieldIssues.push({
-              path: [...configKeyPath, "userProfile", "tenantIdField"],
-              message: `userProfile.tenantIdField "${tenantIdField}" must not be unique or a one-to-one relation, since many users belong to one tenant`,
-            });
-          }
-          const toward = field?.rawRelation?.toward;
-          const targetTable = toward?.table === "self" ? type.name : toward?.table;
-          if (targetTable !== config.tenantProvider.type || (toward?.key ?? "id") !== "id") {
-            tenantIdFieldIssues.push({
-              path: [...configKeyPath, "userProfile", "tenantIdField"],
-              message: `userProfile.tenantIdField "${tenantIdField}" must be a relation to the id of "${config.tenantProvider.type}", the table of tenantProvider`,
-            });
-          }
-        }
-        if (config.userProfile.tenantIdField && config.userProfile.attributes?.tenantId) {
-          tenantIdFieldIssues.push({
-            path: [...configKeyPath, "userProfile", "attributes", "tenantId"],
-            message:
-              "attributes.tenantId is reserved for userProfile.tenantIdField; remove it from attributes",
-          });
-        }
-      }
+      const tenantIdFieldIssues = collectTenantIdFieldIssues({ config, configKeyPath });
       if (tenantIdFieldIssues.length > 0) {
         throw invalidConfig(
           tenantIdFieldIssues,
