@@ -389,6 +389,24 @@ describe("waitForWorkflowExecution", () => {
     });
   });
 
+  test("times out without another pause when a poll outlasts the timeout", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const client = mockOperatorClient({
+      getWorkflowExecution: () => {
+        vi.advanceTimersByTime(3000);
+        return { execution: workflowExecution(WorkflowExecution_Status.RUNNING) };
+      },
+    });
+
+    await expect(wait(client, { interval: 1000, timeout: 2500 })).resolves.toMatchObject({
+      timedOut: true,
+      attempts: 1,
+    } satisfies Partial<WorkflowWaitResult>);
+  });
+
   test("rejects with the reason of a signal that aborted before the call, without a poll", async () => {
     const client = mockOperatorClient({ getWorkflowExecution: {} });
 
