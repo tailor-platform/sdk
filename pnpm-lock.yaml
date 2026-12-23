@@ -186,9 +186,9 @@ snapshots:
 		"excludeLinksFromLockfile": false,
 		"linkWorkspacePackages": false,
 		"overrides": {
-			"zinfer@0.5.4>typescript": "-",
 			"esbuild@>=0.17.0 <0.28.1": "0.28.2",
 			"tar@<8.0.0": "8.1.10",
+			"madge@8>typescript": "^5.4.4 || ^7",
 		},
 		"packageExtensionsChecksum": "sha256-366VrvjFdE9dy97BTVh0uNx88UlDPie1VVU5Ft1WOd4=",
 	},
@@ -6433,7 +6433,7 @@ snapshots:
 					"below": true,
 				},
 				"typescript": {
-					"specifier": "^5.4.4",
+					"specifier": "^5.4.4 || ^7",
 					"version": "7.1.2",
 					"optional": true,
 				},
