@@ -884,14 +884,17 @@ describe("planStaticWebsite custom domain transfers", () => {
   });
 
   test("reads the custom domains and the open offers at the same time", async () => {
+    const domainsRead = Promise.withResolvers<void>();
     const offersRead = Promise.withResolvers<void>();
     const client = withOperatorClientMocks(createMockClient([{ name: "site-a", label: appName }]), {
       listCustomDomains: async () => {
+        domainsRead.resolve();
         await offersRead.promise;
         return { customDomains: [] };
       },
       listCustomDomainTransfers: async () => {
         offersRead.resolve();
+        await domainsRead.promise;
         return { transfers: [], nextPageToken: "", totalCount: 0n };
       },
     });
