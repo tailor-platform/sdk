@@ -28,6 +28,7 @@ import {
 import { collectNestedMemberChanges, getNestedMember } from "./nested-members";
 import {
   buildPreMigrationSnapshot,
+  diffForResume,
   getTablesDeletedAfterCheckpoint,
   includeTablesDeletedAfterCheckpoint,
 } from "./pre-migration-schema";
@@ -349,20 +350,21 @@ function reconstructExpectedRemoteSchema(
   migrationsDir: string,
   checkpoint: number,
   inProgress: MigrationInProgress | undefined,
-): ExpectedRemoteSchema | null {
+): ((remoteTypes: ProtoTailorDBType[]) => ExpectedRemoteSchema) | null {
   if (!inProgress) {
     const snapshot = reconstructSnapshotFromMigrations(migrationsDir, checkpoint);
-    return snapshot && { snapshot };
+    return snapshot && (() => ({ snapshot }));
   }
   const previous = reconstructSnapshotFromMigrations(migrationsDir, inProgress.number - 1);
   const diff = loadMigrationDiff(migrationsDir, inProgress.number);
   if (!previous || !diff) return null;
-  return {
-    snapshot: buildInProgressSnapshot(previous, diff),
-    ...(inProgress.kind === "steps" && {
-      postPhase: includeTablesDeletedAfterCheckpoint(applyDiffToSnapshot(previous, diff), diff),
-    }),
-  };
+  if (inProgress.kind === "main") {
+    return () => ({ snapshot: buildInProgressSnapshot(previous, diff) });
+  }
+  return (remoteTypes) => ({
+    snapshot: buildInProgressSnapshot(previous, diffForResume(diff, remoteTypes)),
+    postPhase: includeTablesDeletedAfterCheckpoint(applyDiffToSnapshot(previous, diff), diff),
+  });
 }
 
 /**
@@ -697,8 +699,8 @@ export async function verifyRemoteSchema(
         ? remoteState.inProgress
         : undefined;
 
-    const expected = reconstructExpectedRemoteSchema(migrationsDir, pendingAfter, inProgress);
-    if (!expected) {
+    const expectedFor = reconstructExpectedRemoteSchema(migrationsDir, pendingAfter, inProgress);
+    if (!expectedFor) {
       // No snapshots exist - skip verification
       results.push({
         namespace,
@@ -738,6 +740,7 @@ export async function verifyRemoteSchema(
         inProgress !== undefined || leftInMaintenanceMode ? MIGRATION_RESTRICTION_SETTINGS : [],
         leftInMaintenanceMode ? "maintenance-mode" : "all",
       );
+    const expected = expectedFor(remote.types);
     let drifts = compareWith(expected.snapshot);
     if (drifts.length > 0 && expected.postPhase) {
       const postPhaseDriftTables = new Set(

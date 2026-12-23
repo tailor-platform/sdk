@@ -4076,12 +4076,14 @@ describe("applyTailorDB migration label reconciliation", () => {
      * Migration 0001 adds `Post`, and an earlier deploy's Pre-phase already created it in
      * maintenance mode.
      * @param userSettings - Settings `User` was left with
+     * @param addedUserFields - Fields 0001 adds to `User`, which the earlier deploy did not reach
      * @returns Plan and client of the deploy that runs 0001 again
      */
     function postCreatedByEarlierPrePhase(
       userSettings: MessageInitShape<
         typeof TailorDBType_TypeSettingSchema
       > = unchangedRemoteSettings(),
+      addedUserFields: Record<string, SnapshotFieldConfig> = {},
     ) {
       const userType = userSnapshotType();
       const postType: TailorDBSnapshotType = { ...userType, name: "Post", pluralForm: "Posts" };
@@ -4092,11 +4094,22 @@ describe("applyTailorDB migration label reconciliation", () => {
         JSON.stringify(
           createMockMigrationDiff({
             namespace: "test-tailordb",
-            changes: [{ kind: "table_added", tableName: "Post", after: postType }],
+            changes: [
+              { kind: "table_added", tableName: "Post", after: postType },
+              ...Object.entries(addedUserFields).map(([fieldName, after]) => ({
+                kind: "field_added" as const,
+                tableName: "User",
+                fieldName,
+                after,
+              })),
+            ],
           }),
         ),
       );
-      const planResult = planWithDeployDerivedSettings(userType);
+      const planResult = planWithDeployDerivedSettings({
+        ...userType,
+        fields: { ...userType.fields, ...addedUserFields },
+      });
       planResult.context.pendingMigrations = [{ namespace: "test-tailordb", number: 1 }];
       planResult.context.tailorDBInputs[0]!.types.Post = postType;
       planResult.changeSet.type.updates.push({
@@ -4124,6 +4137,22 @@ describe("applyTailorDB migration label reconciliation", () => {
       expect(lastWrittenSettings(client, "Post")).toMatchObject({
         disableGqlOperations: { update: false, delete: false },
       });
+    });
+
+    test("restricts a table the earlier deploy did not reach in the checkpoint's shape", async () => {
+      using _stderr = captureStderr();
+      const { planResult, client } = postCreatedByEarlierPrePhase(unchangedRemoteSettings(), {
+        postId: { type: "uuid", required: false },
+      });
+
+      await applyTailorDB(client, planResult, "create-update");
+
+      const [restriction] = client.updateTailorDBType.mock.calls;
+      expect(restriction?.[0].tailordbType).toMatchObject({
+        name: "User",
+        schema: { settings: { disableGqlOperations: { create: true, update: true } } },
+      });
+      expect(restriction?.[0].tailordbType?.schema?.fields).not.toHaveProperty("postId");
     });
 
     test("does not write back a table the earlier Pre-phase created once a rollback deleted it", async () => {

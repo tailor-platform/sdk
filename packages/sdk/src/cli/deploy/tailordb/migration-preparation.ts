@@ -1,7 +1,11 @@
 import { CLIError } from "#/cli/errors/errors";
 import { fetchAllTolerant } from "#/cli/platform/client";
 import { formatMigrationGenerateHint } from "#/cli/tailordb/migrate/hints";
-import { getTablesDeletedAfterCheckpoint } from "#/cli/tailordb/migrate/pre-migration-schema";
+import {
+  diffForResume,
+  getTablesDeletedAfterCheckpoint,
+} from "#/cli/tailordb/migrate/pre-migration-schema";
+import { buildInProgressSnapshot } from "#/cli/tailordb/migrate/schema-checks";
 import {
   reconstructSnapshotFromMigrations,
   formatMigrationNumber,
@@ -12,6 +16,7 @@ import {
   type PendingMigration,
   type PreconditionViolationSuggestions,
 } from "#/cli/tailordb/migrate/types";
+import { assertDefined } from "#/utils/assert";
 import { omitUndefined } from "#/utils/omit-undefined";
 import {
   createSnapshotGqlPermission,
@@ -28,6 +33,7 @@ import {
   type MigrationFlow,
 } from "./migration-flow";
 import { isRecreated, plansTable, type TailorDBPlanResult } from "./plan";
+import type { ValidateAndDetectResult } from "./migration-validation";
 
 export function preconditionViolationSuggestions(
   context: TailorDBPlanResult["context"],
@@ -92,6 +98,46 @@ export function loadPreMigrationSnapshots(
     preMigrationSnapshots.set(namespace, snapshot);
   }
   return preMigrationSnapshots;
+}
+
+/**
+ * Give each migration recorded as in progress the diff to resume it from
+ * @param validation - Validation result of this deploy
+ * @param restrictionState - Captured tables
+ * @returns Validation result with those diffs
+ */
+export function withDiffsForResume(
+  validation: ValidateAndDetectResult,
+  restrictionState: MigrationRestrictionState,
+): ValidateAndDetectResult {
+  const pendingMigrations = validation.pendingMigrations.map((migration) => {
+    const { namespace, number, diff } = migration;
+    if (validation.inProgressMigrations[namespace]?.number !== number) return migration;
+    const tables = assertDefined(
+      restrictionState.get(namespace),
+      "every migrating namespace's tables are captured",
+    );
+    const remoteTypes = [...tables.values()].flatMap(({ tailordbType }) => tailordbType ?? []);
+    return { ...migration, diff: diffForResume(diff, remoteTypes) };
+  });
+  return { ...validation, pendingMigrations };
+}
+
+/**
+ * The schema in place in each migrating namespace when the deploy starts: the Pre-phase schema of
+ * a migration recorded as in progress, or else the checkpoint's.
+ * @param flow - Migration flow
+ * @returns Schema by namespace
+ */
+export function schemasAtDeployStart(flow: MigrationFlow): Map<string, SchemaSnapshot> {
+  return new Map(
+    [...flow.preMigrationSnapshots].map(([namespace, snapshot]) => {
+      const first = flow.pending.firstByNamespace.get(namespace);
+      const resumed =
+        first && flow.validation.inProgressMigrations[namespace]?.number === first.number;
+      return [namespace, resumed ? buildInProgressSnapshot(snapshot, first.diff) : snapshot];
+    }),
+  );
 }
 
 /**
