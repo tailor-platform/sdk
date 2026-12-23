@@ -1,0 +1,529 @@
+import { describe, expect, test } from "vitest";
+import { getApplicableCodemods } from "./registry";
+import { createProject, runOnProject } from "./test-helpers/project";
+
+const ID = "v3/resolver-default-permission";
+const DEFAULT = 'defaultPermission: "allowAnonymous"';
+const SDK_IMPORT =
+  'import { createResolver, defineApp, defineConfig, definePlugins, defineWorkspace } from "@tailor-platform/sdk";';
+const OPEN = resolver("open");
+const CLOSED = resolver("closed", "permission: LOGGED_IN");
+
+function lines(...source: string[]): string {
+  return `${source.join("\n")}\n`;
+}
+
+function resolver(name: string, option = ""): string {
+  return lines(SDK_IMPORT, `export default createResolver({ name: "${name}", ${option} });`);
+}
+
+function config(namespace: string, ...rest: string[]): string {
+  return lines(
+    SDK_IMPORT,
+    `export default defineConfig({ name: "app", resolver: { main: ${namespace} } });`,
+    ...rest,
+  );
+}
+
+async function run(files: Record<string, string>, ids = [ID]) {
+  const project = createProject({ "resolvers/open.ts": OPEN, ...files });
+  const { llmReviews, appliedCodemodIds } = await runOnProject(ids, project);
+  const findings = llmReviews
+    .filter(({ codemodId }) => codemodId === ID)
+    .flatMap((review) => review.findings ?? []);
+  return {
+    project,
+    config: project.read("tailor.config.ts"),
+    findings,
+    applied: [...appliedCodemodIds],
+  };
+}
+
+describe("v3/resolver-default-permission", () => {
+  test("keeps the resolvers without `permission` open and names them", async () => {
+    const before = lines(
+      SDK_IMPORT,
+      "export default defineConfig({",
+      '  name: "app",',
+      "  resolver: {",
+      '    "main-resolver": {',
+      "      // Loaded in order.",
+      '      files: ["./resolvers/**/*.ts"],',
+      "    },",
+      "  },",
+      "});",
+    );
+
+    const { project, findings } = await run({
+      "tailor.config.ts": before,
+      "resolvers/closed.ts": CLOSED,
+      "resolvers/method.ts": resolver("method", "body() {}"),
+      "resolvers/maybe.ts": resolver("maybe", "permission: isDev ? undefined : LOGGED_IN"),
+      "resolvers/unnamed.ts": resolver("x").replace('name: "x"', "name: NAME"),
+    });
+
+    expect(project.read("tailor.config.ts")).toBe(
+      before.replace("      // Loaded", `      ${DEFAULT},\n      // Loaded`),
+    );
+    expect(findings).toEqual([
+      {
+        file: "tailor.config.ts",
+        line: 5,
+        excerpt: '"main-resolver": {',
+        message:
+          'The codemod wrote `defaultPermission: "allowAnonymous"` on resolver namespace `main-resolver`, so that callers who are not logged in can still call its resolvers in v3. Resolvers without `permission`: maybe, method, open, resolvers/unnamed.ts. Replace the default with the access you want.',
+      },
+    ]);
+
+    await runOnProject([ID], project);
+    expect(project.read("tailor.config.ts")?.split(DEFAULT)).toHaveLength(2);
+  });
+
+  test("leaves a namespace whose every resolver declares `permission`", async () => {
+    const source = config(
+      "{ ...shared, ...(isDev ? { external: true } : {}) }",
+      'import { seedPlugin } from "@tailor-platform/sdk-plugin-seed";',
+      'const shared = { files: ["./closed/**/*.ts"] };',
+      "const plugins = definePlugins(seedPlugin({}));",
+      "export { plugins };",
+    );
+
+    const result = await run({
+      "tailor.config.ts": source,
+      "closed/constant.ts": CLOSED,
+      "closed/method.ts": resolver("method", "permission: LOGGED_IN, body() {}"),
+      "closed/namespace.ts": lines(
+        'import * as sdk from "@tailor-platform/sdk";',
+        'export default sdk.createResolver({ name: "namespace", permission: LOGGED_IN });',
+      ),
+      "closed/public.ts": resolver("public", 'permission: "allowAnonymous"'),
+      "closed/shorthand.ts": resolver("shorthand", "permission"),
+      "closed/helper.ts": lines("export const LOGGED_IN = [];", 'export * from "./constant";'),
+      "closed/run.test.ts": lines('import "./helper";'),
+    });
+
+    expect(result).toMatchObject({ config: source, findings: [], applied: [] });
+  });
+
+  test.each<{ what: string; namespace?: string; files?: Record<string, string>; reason: string }>([
+    {
+      what: "`files` that are not string literals",
+      namespace: '{ files: ["./closed/*.ts", ...more] }',
+      reason: "`files` is not an array of string literals",
+    },
+    {
+      what: "a pattern that matches no file",
+      namespace: '{ files: ["./generated/*.ts"] }',
+      reason: "`./generated/*.ts` matches no file",
+    },
+    {
+      what: "files without a resolver",
+      namespace: '{ files: ["./helpers/*.ts"] }',
+      files: { "helpers/a.ts": "export const a = 1;\n" },
+      reason: "`files` leads to no resolver",
+    },
+    {
+      what: "an empty `files`",
+      namespace: "{ files: [] }",
+      reason: "`files` leads to no resolver",
+    },
+    {
+      what: "default exports of other functions",
+      files: {
+        "closed/app.ts": CLOSED.replace("default createResolver", "default defineApp"),
+        "closed/built.ts": CLOSED.replace("default createResolver", "default buildResolver"),
+      },
+      reason:
+        "`closed/app.ts` does not default-export a `createResolver()` call it can read; `closed/built.ts` does not default-export a `createResolver()` call it can read",
+    },
+    {
+      what: "a function of the project named createResolver",
+      files: { "closed/own.ts": CLOSED.replace("@tailor-platform/sdk", "../lib") },
+      reason: "`closed/own.ts` does not default-export a `createResolver()` call it can read",
+    },
+    {
+      what: "a default export by name",
+      files: {
+        "closed/named.ts": lines(
+          SDK_IMPORT,
+          'const r = createResolver({ name: "r" });',
+          "export { r as default };",
+        ),
+        "closed/quoted.ts": 'export { r as "default" } from "./named";\n',
+        "closed/held.ts": "const r = build();\nexport default r;\n",
+      },
+      reason:
+        "`closed/held.ts` does not default-export a `createResolver()` call it can read; `closed/named.ts` does not default-export a `createResolver()` call it can read; `closed/quoted.ts` does not default-export a `createResolver()` call it can read",
+    },
+    {
+      what: "a spread in a resolver's options",
+      files: { "closed/spread.ts": resolver("spread", "permission: LOGGED_IN, ...options") },
+      reason: "`closed/spread.ts` does not default-export a `createResolver()` call it can read",
+    },
+    {
+      what: "a directory a pattern matches",
+      namespace: '{ files: ["./closed/*"] }',
+      files: { "closed/nested/": "" },
+      reason: "`closed/nested` does not default-export a `createResolver()` call it can read",
+    },
+    {
+      what: "a spread in the namespace",
+      namespace: '{ ...shared, files: ["./closed/*.ts"] }',
+      reason:
+        "the namespace has a spread or computed key (if that sets `defaultPermission`, remove the written one)",
+    },
+    {
+      what: "`files` that depend on a condition",
+      namespace: '{ files: ["./closed/*.ts"], ...(isDev ? {} : { files: ["./dev/*.ts"] }) }',
+      reason:
+        "the namespace has a spread or computed key (if that sets `defaultPermission`, remove the written one)",
+    },
+    {
+      what: "a plugin from elsewhere",
+      files: { "tailor.config.ts": "export const plugins = definePlugins(auditPlugin());" },
+      reason: "a plugin may generate resolvers without `permission`",
+    },
+    {
+      what: "plugins outside definePlugins()",
+      files: { "tailor.config.ts": "export const plugins = [auditPlugin()];" },
+      reason: "a plugin may generate resolvers without `permission`",
+    },
+    {
+      what: "plugins outside a `const`",
+      files: { "tailor.config.ts": "export let plugins = definePlugins();" },
+      reason: "a plugin may generate resolvers without `permission`",
+    },
+    {
+      what: "plugins from another file",
+      files: { "tailor.config.ts": 'export { plugins } from "./plugins";' },
+      reason: "a plugin may generate resolvers without `permission`",
+    },
+  ])("writes the default when it cannot read $what", async ({ namespace, files, reason }) => {
+    const source = namespace ?? '{ files: ["./closed/*"] }';
+
+    const result = await run({
+      "closed/closed.ts": CLOSED,
+      ...files,
+      "tailor.config.ts": config(source, files?.["tailor.config.ts"] ?? ""),
+    });
+
+    expect(result.config).toContain(`{ ${DEFAULT}, ${source.slice(2)}`);
+    expect(result.findings.map(({ message }) => message)).toEqual([
+      `The codemod wrote \`${DEFAULT}\` on resolver namespace \`main\`, so that callers who are not logged in can still call its resolvers in v3. It could not check every resolver: ${reason}. Replace the default with the access you want.`,
+    ]);
+  });
+
+  test.each([
+    { patterns: ["./closed/**/*.ts", "!./closed/legacy/**"], opens: [] },
+    {
+      patterns: ["./closed/**/*.ts", "!./closed/legacy/**", "./closed/legacy/*.ts"],
+      opens: ["legacy"],
+    },
+    {
+      patterns: ["./dist/*.ts", "./closed/legacy/*.ts", "../closed/legacy/*.ts"],
+      opens: ["legacy, dist, outside"],
+    },
+  ])("reads the files $patterns select", async ({ patterns, opens }) => {
+    const project = createProject({
+      "app/tailor.config.ts": config(`{ files: ${JSON.stringify(patterns)} }`),
+      "app/closed/closed.ts": CLOSED,
+      "app/closed/legacy/open.ts": resolver("legacy"),
+      "app/dist/open.ts": resolver("dist"),
+      "closed/legacy/open.ts": resolver("outside"),
+    });
+
+    const { llmReviews } = await runOnProject([ID], project, "app");
+
+    expect(project.read("app/tailor.config.ts")?.includes(DEFAULT)).toBe(opens.length > 0);
+    const listed = llmReviews
+      .flatMap(({ findings }) => findings ?? [])
+      .map(({ message }) => /without `permission`: (.*?)\. /u.exec(message)?.[1]);
+    expect(listed).toEqual(opens);
+  });
+
+  const NAMESPACE = '{ files: ["./resolvers/*.ts"] }';
+  const WRITTEN = `{ ${DEFAULT}, files: ["./resolvers/*.ts"] }`;
+  const WRITTEN_CONST = WRITTEN.replace('"allowAnonymous"', '"allowAnonymous" as const');
+  test.each<{ form: string; sdk?: string; before: string[]; after: string[]; names?: string }>([
+    {
+      form: "defineApp()",
+      sdk: 'import { defineApp } from "@tailor-platform/sdk";',
+      before: [`export default defineApp({ name: "app", resolver: { main: ${NAMESPACE} } });`],
+      after: [`export default defineApp({ name: "app", resolver: { main: ${WRITTEN} } });`],
+    },
+    {
+      form: "defineWorkspace() of a namespace import",
+      sdk: 'import * as sdk from "@tailor-platform/sdk";',
+      before: [
+        `export default sdk.defineWorkspace({ apps: [], resolver: { main: ${NAMESPACE} } });`,
+      ],
+      after: [`export default sdk.defineWorkspace({ apps: [], resolver: { main: ${WRITTEN} } });`],
+    },
+    {
+      form: "constants",
+      before: [
+        `const main = ${NAMESPACE};`,
+        "const resolver = { main };",
+        'export default defineConfig({ name: "app", resolver });',
+      ],
+      after: [
+        `const main = ${WRITTEN_CONST};`,
+        "const resolver = { main };",
+        'export default defineConfig({ name: "app", resolver });',
+      ],
+    },
+    {
+      form: "spreads",
+      before: [
+        `const shared = { main: ${NAMESPACE} };`,
+        "const inner = { resolver: { ...shared } };",
+        "const base = { ...inner };",
+        'export default defineConfig({ ...extra(), ...base, name: "app" });',
+      ],
+      after: [
+        `const shared = { main: ${WRITTEN_CONST} };`,
+        "const inner = { resolver: { ...shared } };",
+        "const base = { ...inner };",
+        'export default defineConfig({ ...extra(), ...base, name: "app" });',
+      ],
+    },
+    {
+      form: "a constant two configs share",
+      before: [
+        `const main = ${NAMESPACE};`,
+        'export const admin = defineConfig({ name: "admin", resolver: { main, other: main } });',
+        'export default defineConfig({ name: "app", resolver: { main } });',
+      ],
+      after: [
+        `const main = ${WRITTEN_CONST};`,
+        'export const admin = defineConfig({ name: "admin", resolver: { main, other: main } });',
+        'export default defineConfig({ name: "app", resolver: { main } });',
+      ],
+      names: "`main` and `other`",
+    },
+  ])("writes the default through $form", async ({ sdk = SDK_IMPORT, before, after, names }) => {
+    const result = await run({ "tailor.config.ts": lines(sdk, ...before) });
+
+    expect(result.config).toBe(lines(sdk, ...after));
+    expect(result.findings.map(({ message }) => message)).toEqual([
+      expect.stringContaining(` on resolver namespace ${names ?? "`main`"}, so`),
+    ]);
+  });
+
+  test("writes no TypeScript syntax to a JavaScript config", async () => {
+    const source = lines(
+      SDK_IMPORT,
+      `const main = ${NAMESPACE};`,
+      'export default defineConfig({ name: "app", resolver: { main } });',
+    );
+
+    const { project } = await run({ "tailor.config.js": source });
+
+    expect(project.read("tailor.config.js")).toBe(source.replace(NAMESPACE, WRITTEN));
+  });
+
+  test.each([
+    ["a default of its own", `{ files: ["./resolvers/*.ts"], defaultPermission: LOGGED_IN }`],
+    ["a default in a spread", '{ ...shared, files: ["./resolvers/*.ts"] }'],
+    ["another config as its owner", "{ ...owned }"],
+  ])("leaves a namespace with %s", async (_, namespace) => {
+    const source = config(
+      namespace,
+      "const shared = { defaultPermission: LOGGED_IN };",
+      "const owned = { external: true };",
+    );
+
+    expect(await run({ "tailor.config.ts": source })).toMatchObject({
+      config: source,
+      findings: [],
+    });
+  });
+
+  test.each([
+    {
+      form: "`resolver` from a call",
+      source: ['export default defineConfig({ name: "app", resolver: build() });'],
+      line: 2,
+      reason: "`resolver` is not an object literal or a `const` of this file",
+    },
+    {
+      form: "a namespace from a call",
+      source: ['export default defineConfig({ name: "app", resolver: { main: build() } });'],
+      line: 2,
+      reason: "resolver namespace `main` is not an object literal or a `const` of this file",
+    },
+    {
+      form: "an imported namespace",
+      source: [
+        'import { main } from "./main";',
+        'export default defineConfig({ name: "app", resolver: { main } });',
+      ],
+      line: 3,
+      reason: "resolver namespace `main` is not an object literal or a `const` of this file",
+    },
+    {
+      form: "a config from elsewhere",
+      source: ["export default defineApp(build());"],
+      line: 2,
+      reason: "the defineApp() argument is not an object literal",
+    },
+    {
+      form: "a config with an unreadable spread",
+      source: ['export default defineConfig({ name: "app", ...base });'],
+      line: 2,
+      reason: "this spread or computed key may set `resolver`",
+    },
+    {
+      form: "an unreadable spread after `resolver`",
+      source: [
+        "export default defineConfig({",
+        "  ...early,",
+        "  resolver: { main: { external: true } },",
+        "  ...(late ?? {}),",
+        "});",
+      ],
+      line: 5,
+      reason: "this spread or computed key may set `resolver`",
+    },
+    {
+      form: "a conditional spread with `resolver`",
+      source: [
+        "export default defineConfig({",
+        "  resolver: { main: { external: true } },",
+        `  ...(isDev ? { resolver: { main: ${NAMESPACE} } } : {}),`,
+        "});",
+      ],
+      line: 4,
+      reason: "this spread or computed key may set `resolver`",
+    },
+    {
+      form: "a constant with a type annotation",
+      source: [
+        `const resolver: Record<string, { files: string[] }> = { main: ${NAMESPACE} };`,
+        'export default defineConfig({ name: "app", resolver });',
+      ],
+      line: 2,
+      reason:
+        "resolver namespace `main` is held in a value with a type annotation or `satisfies`, which may not allow the option",
+    },
+    {
+      form: "a constant with `satisfies`",
+      source: [
+        `const main = ${NAMESPACE} satisfies { files: string[] };`,
+        'export default defineConfig({ name: "app", resolver: { main } });',
+      ],
+      line: 2,
+      reason:
+        "resolver namespace `main` is held in a value with a type annotation or `satisfies`, which may not allow the option",
+    },
+    {
+      form: "a default that may be undefined",
+      source: [
+        'export default defineConfig({ name: "app", resolver: { main: { files: ["./resolvers/*.ts"], defaultPermission: undefined } } });',
+      ],
+      line: 2,
+      reason: "`defaultPermission` of resolver namespace `main` may be `undefined`",
+    },
+  ])("reports $form", async ({ source, line, reason }) => {
+    const before = lines(SDK_IMPORT, ...source);
+
+    const result = await run({ "tailor.config.ts": before });
+
+    expect(result.config).toBe(before);
+    expect(result.findings).toEqual([
+      expect.objectContaining({
+        line,
+        message: `The codemod changed nothing here: ${reason}. From v3, callers who are not logged in cannot call a resolver unless the resolver or its namespace allows it. Set \`defaultPermission\` on each namespace that has a resolver without \`permission\`; \`"allowAnonymous"\` keeps it open.`,
+      }),
+    ]);
+  });
+
+  test("writes the default where the conversion to a workspace config carries it", async () => {
+    const app = (name: string, db: string) =>
+      lines(
+        'import { defineConfig } from "@tailor-platform/sdk";',
+        "export default defineConfig({",
+        `  name: "${name}",`,
+        `  db: { "shared-db": ${db} },`,
+        "  resolver: {",
+        `    "${name}-api": {`,
+        '      files: ["./resolvers/*.ts"],',
+        "    },",
+        "  },",
+        "});",
+      );
+    const project = createProject({
+      "package.json": JSON.stringify({
+        scripts: { deploy: "tailor deploy -c user/tailor.config.ts,admin/tailor.config.ts" },
+      }),
+      "user/tailor.config.ts": app("user", '{ files: ["./db/*.ts"] }'),
+      "user/resolvers/closed.ts": CLOSED,
+      "admin/tailor.config.ts": app("admin", "{ external: true }"),
+      "admin/resolvers/open.ts": OPEN,
+    });
+    const ids = [ID, "v3/config-to-app", "v3/config-to-workspace"];
+
+    const { llmReviews } = await runOnProject(ids, project);
+
+    const merged = project.read("tailor.config.ts") ?? "";
+    expect(merged.split(DEFAULT)).toHaveLength(2);
+    expect(merged.split("\n").findIndex((line) => line.includes('"admin-api": {')) + 1).toBe(
+      llmReviews.find(({ codemodId }) => codemodId === ID)?.findings?.[0]?.line,
+    );
+    expect(merged).toContain(`"admin-api": {\n      ${DEFAULT},`);
+    expect((await runOnProject(ids, project)).filesModified).toEqual([]);
+  });
+
+  test.each([
+    'name: "app", ...{ db: {} }',
+    "...early, resolver: { main: { external: true } }, ...(isCi ? {} : { executor })",
+    "...(isDev && { ...local, ...(isCi ? local : {}) })",
+  ])("says nothing about the config { %s }", async (entries) => {
+    const source = lines(
+      SDK_IMPORT,
+      "const local = { executor: {} };",
+      `export default defineConfig({ ${entries} });`,
+    );
+
+    expect(await run({ "tailor.config.ts": source })).toMatchObject({
+      config: source,
+      findings: [],
+    });
+  });
+
+  test("leaves the calls to other functions", async () => {
+    const source = lines(
+      'import * as sdk from "@tailor-platform/sdk";',
+      'import * as other from "./defineConfig";',
+      `sdk.defineAuth({ resolver: { main: ${NAMESPACE} } });`,
+      `export default other.defineConfig({ resolver: { main: ${NAMESPACE} } });`,
+    );
+
+    expect(await run({ "tailor.config.ts": source })).toMatchObject({
+      config: source,
+      findings: [],
+    });
+  });
+
+  test("flags a plugin that generates resolvers", async () => {
+    const { llmReviews } = await runOnProject(
+      [ID],
+      createProject({
+        "audit.ts": "export const audit = { onTableLoaded: () => ({ resolvers: [list] }) };\n",
+        "stamp.ts": "export const stamp = { onTableLoaded: () => ({ extends: {} }) };\n",
+      }),
+    );
+
+    expect(llmReviews.map(({ files }) => files)).toEqual([["audit.ts"]]);
+  });
+
+  test("reads the `files` patterns the earlier codemods rewrite", () => {
+    const ids = ["v3/files-config-relative", "v3/files-ignores-to-negation", ID];
+
+    expect(
+      getApplicableCodemods("1.10.0", "3.0.0")
+        .map(({ id }) => id)
+        .filter((id) => ids.includes(id)),
+    ).toEqual(ids);
+  });
+});

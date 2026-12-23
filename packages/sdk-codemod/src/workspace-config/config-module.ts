@@ -434,7 +434,8 @@ function callNode(call: DefineConfigCalls["calls"][number]): SgNode {
   return "config" in call ? (call.config.parent()?.parent() ?? call.config) : call.node;
 }
 
-function defaultExportOf(root: SgNode): { statement: SgNode; value: SgNode } | null {
+/** The `export default` statement of a file and the expression it exports; an `export { x as default }` is not one. */
+export function defaultExportOf(root: SgNode): { statement: SgNode; value: SgNode } | null {
   for (const statement of root.children()) {
     if (statement.kind() !== "export_statement") continue;
     const children = statement.children();

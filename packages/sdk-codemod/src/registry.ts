@@ -2150,6 +2150,45 @@ export const allCodemods: CodemodPackage[] = [
     ].join("\n"),
   },
   {
+    id: "v3/resolver-default-permission",
+    name: "Resolvers without `permission` closed to callers who are not logged in",
+    description:
+      'In v3, callers who are not logged in cannot call a resolver unless the resolver allows it with `permission` or its namespace with `defaultPermission`; in v2, anyone can call a resolver when neither is set. To keep those callers, the codemod adds `defaultPermission: "allowAnonymous"` to each resolver namespace of `defineConfig()`, `defineApp()`, and `defineWorkspace()` that sets none, and reports each one with the resolvers it keeps open, so that you can replace the default with the access you want. It leaves a namespace as it is when another config owns it (`external`), and when it can tell that each of its resolvers sets `permission`, because the default would open resolvers you add later. When it cannot tell, such as when a pattern matches no file, the namespace has a spread it cannot read, or a plugin from another package may generate resolvers, it adds the default and reports what it could not check. It changes nothing and reports the place when it cannot read the config, its `resolver`, or a namespace, such as one imported from another file, when a namespace is held in a value with a type annotation or `satisfies`, and when its `defaultPermission` may be `undefined`. It does not see a config written without one of these functions, `plugins` exported from another file than the call, a resolver a CommonJS file exports, or resolvers that a plugin installed from a package generates into a namespace the config does not declare.',
+    since: "1.0.0",
+    until: "3.0.0",
+    scriptPath: "v3/resolver-default-permission/scripts/transform.js",
+    filePatterns: ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"],
+    suspiciousPatterns: [
+      [/\bon(?:Table|Type|TailorDBNamespace|Namespace)Loaded\b/, /\bresolvers\b/],
+    ],
+    examples: [
+      {
+        before: 'resolver: { main: { files: ["./resolvers/**/*.ts"] } }',
+        after:
+          'resolver: { main: { defaultPermission: "allowAnonymous", files: ["./resolvers/**/*.ts"] } }',
+      },
+    ],
+    prompt: [
+      "In Tailor SDK v3, callers who are not logged in cannot call a resolver unless the",
+      "resolver allows it with `permission` or its namespace with `defaultPermission`.",
+      "",
+      'Where the codemod wrote `defaultPermission: "allowAnonymous"`, access is as it was in',
+      "v2: anyone can call the resolvers the finding names. Ask who should be able to call",
+      'them, set `permission: "allowAnonymous"` on each resolver that is public on purpose,',
+      "and replace the default with the access the others need. Do not remove the default",
+      "before that: callers who are not logged in would then be denied in v3.",
+      "",
+      "Where the codemod changed nothing, find the resolver namespaces the config ends up",
+      "with. For each one that has a resolver without `permission` and no",
+      "`defaultPermission`, set `defaultPermission` the same way.",
+      "",
+      "A flagged file with a plugin hook such as `onTableLoaded` may return `resolvers`.",
+      "Those have no `permission` and go to the resolver namespace named like the TailorDB",
+      "namespace of the hook. When the config declares no such namespace, declare it with",
+      "`files: []` and a `defaultPermission`.",
+    ].join("\n"),
+  },
+  {
     id: "v3/seed-subpath-to-plugin",
     name: "@tailor-platform/sdk/seed → @tailor-platform/sdk-plugin-seed/schema",
     description:

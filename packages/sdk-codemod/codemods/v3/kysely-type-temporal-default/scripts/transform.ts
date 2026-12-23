@@ -15,7 +15,7 @@ import {
   topLevelConst,
   unwrapExpression,
 } from "../../../../src/ast-grep-helpers";
-import { lineIndent } from "../../../../src/workspace-config/text";
+import { addFirst, contextOf, objectAt } from "../../../../src/object-literal";
 import type { LlmReviewFinding } from "../../../../src/types";
 import type { Edit, SgNode } from "@ast-grep/napi";
 
@@ -25,14 +25,6 @@ const OPTION = "temporal";
 const KEEP_V2_DEFAULT = `${OPTION}: false`;
 
 type Analysis = { root: SgNode; edits: Edit[]; findings: Array<{ node: SgNode; message: string }> };
-
-function isCheckedAgainstType(object: SgNode): boolean {
-  let parent = object.parent();
-  while (parent?.kind() === "as_expression" || parent?.kind() === "parenthesized_expression") {
-    parent = parent.parent();
-  }
-  return parent?.kind() === "satisfies_expression";
-}
 
 function pluginReferences(root: SgNode): SgNode[] {
   const names = new Set<string>();
@@ -59,14 +51,6 @@ function pluginReferences(root: SgNode): SgNode[] {
         !isInsideImportStatement(node) &&
         node.parent()?.kind() !== "type_query",
     );
-}
-
-function objectAt(root: SgNode, node: SgNode | null): SgNode | null {
-  const value = unwrapExpression(node);
-  if (value?.kind() === "identifier" && isShadowed(value)) return null;
-  const object =
-    value?.kind() === "identifier" ? unwrapExpression(topLevelConst(root, value.text())) : value;
-  return object?.kind() === "object" ? object : null;
 }
 
 /**
@@ -151,17 +135,6 @@ function mayBeUndefined(root: SgNode, node: SgNode): boolean {
   }
 }
 
-function addFirst(source: string, object: SgNode): Edit {
-  const [first] = objectEntries(object);
-  const at = object.range().start.index + 1;
-  const insertedText = !first
-    ? ` ${KEEP_V2_DEFAULT} `
-    : lineOf(first) === lineOf(object)
-      ? ` ${KEEP_V2_DEFAULT},`
-      : `\n${lineIndent(source, first)}${KEEP_V2_DEFAULT},`;
-  return { startPos: at, endPos: at, insertedText };
-}
-
 function analyze(source: string, filePath: string): Analysis | null {
   if (!source.includes(PLUGIN_MODULE)) return null;
   const root = parseRoot(source, filePath);
@@ -213,15 +186,12 @@ function analyze(source: string, filePath: string): Analysis | null {
           message: `\`${OPTION}\` may be \`undefined\` here, and v3 then uses its new default, \`true\`. Make it \`false\` in that case, for example with \`?? false\`, to keep the \`Date\` and string columns.`,
         });
       }
-    } else {
-      const name = unwrapExpression(options)!.text();
-      if (topLevelConst(root, name)?.parent()?.field("type") || isCheckedAgainstType(object)) {
-        findings.push({
-          node: call,
-          message: `v3 changes the default of \`${OPTION}\` to \`true\`, and the options have a type annotation or \`satisfies\`, which may not allow the option. Set \`${KEEP_V2_DEFAULT}\` there to keep the \`Date\` and string columns.`,
-        });
-      } else add(addFirst(source, object));
-    }
+    } else if (contextOf(object) === "type") {
+      findings.push({
+        node: call,
+        message: `v3 changes the default of \`${OPTION}\` to \`true\`, and the options have a type annotation or \`satisfies\`, which may not allow the option. Set \`${KEEP_V2_DEFAULT}\` there to keep the \`Date\` and string columns.`,
+      });
+    } else add(addFirst(source, object, KEEP_V2_DEFAULT));
   }
   return { root, edits: [...edits.values()], findings };
 }
