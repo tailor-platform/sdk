@@ -495,15 +495,22 @@ describe("seedApplyCommand", () => {
     );
   });
 
-  test("deletes nothing when an earlier run of a seed workflow is still executing", async () => {
-    sdk.assertNoActiveScriptWorkflow.mockRejectedValue(new Error("still executing"));
+  test.each([
+    ["", []],
+    [" with --yes", ["--yes"]],
+  ])(
+    "neither asks nor deletes%s when an earlier run of a seed workflow is still executing",
+    async (_name, flags) => {
+      sdk.assertNoActiveScriptWorkflow.mockRejectedValue(new Error("still executing"));
 
-    const result = await runApplyCommand(["--machine-user", "manager", "--truncate", "--yes"]);
+      const result = await runApplyCommand(["--machine-user", "manager", "--truncate", ...flags]);
 
-    expect(result.exitCode).not.toBe(0);
-    expect(sdk.truncate).not.toHaveBeenCalled();
-    expect(workflow.runScript).not.toHaveBeenCalled();
-  });
+      expect(result.exitCode).not.toBe(0);
+      expect(sdk.prompt.confirm).not.toHaveBeenCalled();
+      expect(sdk.truncate).not.toHaveBeenCalled();
+      expect(workflow.runScript).not.toHaveBeenCalled();
+    },
+  );
 
   test("does not check for running executions without --truncate", async () => {
     await runApply(["--yes"]);
@@ -594,6 +601,34 @@ describe("seedApplyCommand", () => {
     expect(result.error).toBe(refusal);
     expect(sdk.truncate).not.toHaveBeenCalled();
     expect(logger.out).not.toHaveBeenCalled();
+  });
+
+  test("seeds the _User rows after a namespace fails", async () => {
+    jsonl.loadSeedData.mockImplementation((_dataDir: string, typeNames: string[]) =>
+      Object.fromEntries(typeNames.map((typeName) => [typeName, [{ id: "1" }]])),
+    );
+    sdk.bundleSeedScript.mockResolvedValue({
+      namespace: "tailordb",
+      bundledCode: "code",
+      typesIncluded: [],
+    });
+    sdk.chunkSeedData.mockImplementation(({ data, order }: { data: unknown; order: string[] }) => [
+      { data, order, total: 1, index: 0 },
+    ]);
+    workflow.runScript.mockImplementation(({ name }: { name: string }) =>
+      Promise.resolve(
+        name === "tailor-seed-tailordb--tailordb"
+          ? { error: "boom", logs: "", result: "", success: false }
+          : { error: undefined, logs: "", result: idpScriptResult(name, []), success: true },
+      ),
+    );
+
+    const result = await runApplyCommand(["--machine-user", "manager"]);
+
+    expect(result.exitCode).toBe(1);
+    expect(workflow.runScript).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "tailor-seed-idp-seed--idp" }),
+    );
   });
 
   test("does not print a success line when every _User row fails", async () => {
