@@ -2,6 +2,7 @@ import { configIssuesError } from "#/cli/errors/validation-errors";
 import { type FlatIssue } from "#/cli/errors/zod-issues";
 import { type TailorDBService, tailorDBNamespacesDefining } from "#/cli/services/tailordb/service";
 import { type AuthConfigSchema } from "#/parser/service/auth/index";
+import { processRelationMetadata } from "#/parser/service/tailordb/relation";
 import { assertDefined } from "#/utils/assert";
 import type { AuthConnectionConfig } from "#/types/auth-connection.generated";
 import type { z } from "zod";
@@ -29,62 +30,82 @@ type TenantIdFieldCheckInput = {
   configKeyPath: readonly (string | number)[];
 };
 
-function collectTenantIdFieldIssues(input: TenantIdFieldCheckInput): FlatIssue[] {
+type TenantIdFieldIssue = FlatIssue & { suggestion: string };
+
+function collectTenantIdFieldIssues(input: TenantIdFieldCheckInput): TenantIdFieldIssue[] {
   const { config, configKeyPath } = input;
-  const tenantIdFieldIssues: FlatIssue[] = [];
-  if (config.tenantProvider && !config.userProfile) {
-    tenantIdFieldIssues.push({
-      path: [...configKeyPath, "userProfile"],
-      message: "tenantProvider is set, but userProfile is missing",
-    });
+  const { tenantProvider, userProfile } = config;
+  const issues: TenantIdFieldIssue[] = [];
+  const reportAt = (path: string[], message: string, suggestion: string) => {
+    issues.push({ path: [...configKeyPath, ...path], message, suggestion });
+  };
+
+  if (tenantProvider && !userProfile) {
+    reportAt(
+      ["userProfile"],
+      "tenantProvider is set, but userProfile is missing",
+      "Set `userProfile` with `tenantIdField`, or remove `tenantProvider`.",
+    );
   }
-  if (config.userProfile) {
-    if (config.tenantProvider && !config.userProfile.tenantIdField) {
-      tenantIdFieldIssues.push({
-        path: [...configKeyPath, "userProfile", "tenantIdField"],
-        message: "tenantProvider is set, but userProfile.tenantIdField is missing",
-      });
+  if (!userProfile) {
+    return issues;
+  }
+
+  const { tenantIdField, type } = userProfile;
+  const fieldPath = ["userProfile", "tenantIdField"];
+  if (tenantProvider && !tenantIdField) {
+    reportAt(
+      fieldPath,
+      "tenantProvider is set, but userProfile.tenantIdField is missing",
+      "Set `userProfile.tenantIdField` to the user table field that holds the tenant ID.",
+    );
+  }
+  if (tenantIdField && !tenantProvider) {
+    reportAt(
+      fieldPath,
+      "userProfile.tenantIdField is set, but tenantProvider is missing",
+      "Set `tenantProvider`, or remove `userProfile.tenantIdField`.",
+    );
+  }
+  if (tenantProvider && tenantIdField) {
+    const field = type.fields[tenantIdField];
+    if (field?.type !== "uuid" || field.metadata.required === false || field.metadata.array) {
+      reportAt(
+        fieldPath,
+        `userProfile.tenantIdField "${tenantIdField}" must be a required, non-array uuid field`,
+        "Declare the field as a required, non-array uuid, such as `db.uuid()`.",
+      );
     }
-    if (config.userProfile.tenantIdField && !config.tenantProvider) {
-      tenantIdFieldIssues.push({
-        path: [...configKeyPath, "userProfile", "tenantIdField"],
-        message: "userProfile.tenantIdField is set, but tenantProvider is missing",
-      });
+    const relation =
+      field?.rawRelation &&
+      processRelationMetadata(
+        field.rawRelation,
+        { tableName: type.name, fieldName: tenantIdField, rawTypes: {} },
+        field.metadata,
+      );
+    if (relation?.unique) {
+      reportAt(
+        fieldPath,
+        `userProfile.tenantIdField "${tenantIdField}" must not be unique or a one-to-one relation, since many users belong to one tenant`,
+        'Declare the relation as `{ type: "n-1" }` and remove `unique` from the field.',
+      );
     }
-    if (config.tenantProvider && config.userProfile.tenantIdField) {
-      const { tenantIdField, type } = config.userProfile;
-      const field = type.fields[tenantIdField];
-      if (field?.type !== "uuid" || field.metadata.required === false || field.metadata.array) {
-        tenantIdFieldIssues.push({
-          path: [...configKeyPath, "userProfile", "tenantIdField"],
-          message: `userProfile.tenantIdField "${tenantIdField}" must be a required, non-array uuid field`,
-        });
-      }
-      const relationType = field?.rawRelation?.type;
-      if (field?.metadata.unique || relationType === "1-1" || relationType === "oneToOne") {
-        tenantIdFieldIssues.push({
-          path: [...configKeyPath, "userProfile", "tenantIdField"],
-          message: `userProfile.tenantIdField "${tenantIdField}" must not be unique or a one-to-one relation, since many users belong to one tenant`,
-        });
-      }
-      const toward = field?.rawRelation?.toward;
-      const targetTable = toward?.table === "self" ? type.name : toward?.table;
-      if (targetTable !== config.tenantProvider.type || (toward?.key ?? "id") !== "id") {
-        tenantIdFieldIssues.push({
-          path: [...configKeyPath, "userProfile", "tenantIdField"],
-          message: `userProfile.tenantIdField "${tenantIdField}" must be a relation to the id of "${config.tenantProvider.type}", the table of tenantProvider`,
-        });
-      }
-    }
-    if (config.userProfile.tenantIdField && config.userProfile.attributes?.tenantId) {
-      tenantIdFieldIssues.push({
-        path: [...configKeyPath, "userProfile", "attributes", "tenantId"],
-        message:
-          "attributes.tenantId is reserved for userProfile.tenantIdField; remove it from attributes",
-      });
+    if (relation?.foreignKeyType !== tenantProvider.type || relation.foreignKeyField !== "id") {
+      reportAt(
+        fieldPath,
+        `userProfile.tenantIdField "${tenantIdField}" must be a relation to the id of "${tenantProvider.type}", the table of tenantProvider`,
+        `Declare the field as a relation to "${tenantProvider.type}", such as \`db.uuid().relation({ type: "n-1", toward: { table: tenant } })\`.`,
+      );
     }
   }
-  return tenantIdFieldIssues;
+  if (tenantIdField && userProfile.attributes?.tenantId) {
+    reportAt(
+      ["userProfile", "attributes", "tenantId"],
+      "attributes.tenantId is reserved for userProfile.tenantIdField",
+      "Remove `tenantId` from `userProfile.attributes`.",
+    );
+  }
+  return issues;
 }
 
 /**
@@ -191,8 +212,8 @@ export function createAuthService(
       const tenantIdFieldIssues = collectTenantIdFieldIssues({ config, configKeyPath });
       if (tenantIdFieldIssues.length > 0) {
         throw invalidConfig(
-          tenantIdFieldIssues,
-          "Set `userProfile.tenantIdField` to the user table field that holds the tenant ID, and leave `tenantId` out of `userProfile.attributes`.",
+          tenantIdFieldIssues.map(({ path, message }) => ({ path, message })),
+          [...new Set(tenantIdFieldIssues.map(({ suggestion }) => suggestion))].join("\n"),
         );
       }
 

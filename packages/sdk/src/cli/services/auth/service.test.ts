@@ -388,6 +388,70 @@ describe("createAuthService tenantIdField", () => {
     ).resolves.toBe("users-db");
   });
 
+  test.each([
+    {
+      name: "tenantProvider without userProfile",
+      config: () => authConfig({ tenantProvider }),
+      suggestion: "Set `userProfile` with `tenantIdField`, or remove `tenantProvider`.",
+    },
+    {
+      name: "tenantProvider without tenantIdField",
+      config: () => authConfig({ tenantProvider, userProfile: userProfile() }),
+      suggestion:
+        "Set `userProfile.tenantIdField` to the user table field that holds the tenant ID.",
+    },
+    {
+      name: "tenantIdField without tenantProvider",
+      config: () => authConfig({ userProfile: tenantUserProfile() }),
+      suggestion: "Set `tenantProvider`, or remove `userProfile.tenantIdField`.",
+    },
+    {
+      name: "a tenantIdField that is optional",
+      config: () =>
+        authConfig({
+          tenantProvider,
+          userProfile: tenantUserProfile({
+            ...tenantRelation(),
+            metadata: { required: false },
+          }),
+        }),
+      suggestion: "Declare the field as a required, non-array uuid, such as `db.uuid()`.",
+    },
+    {
+      name: "a unique tenantIdField",
+      config: () =>
+        authConfig({
+          tenantProvider,
+          userProfile: tenantUserProfile(tenantRelation("Tenant", undefined, "1-1")),
+        }),
+      suggestion: 'Declare the relation as `{ type: "n-1" }` and remove `unique` from the field.',
+    },
+    {
+      name: "a tenantIdField that is not a relation to the tenant table",
+      config: () =>
+        authConfig({
+          tenantProvider,
+          userProfile: tenantUserProfile({ type: "uuid", metadata: {} }),
+        }),
+      suggestion:
+        'Declare the field as a relation to "Tenant", such as `db.uuid().relation({ type: "n-1", toward: { table: tenant } })`.',
+    },
+    {
+      name: "tenantId in attributes next to tenantIdField",
+      config: () =>
+        authConfig({
+          tenantProvider,
+          userProfile: tenantUserProfile(tenantRelation(), { attributes: { tenantId: true } }),
+        }),
+      suggestion: "Remove `tenantId` from `userProfile.attributes`.",
+    },
+  ])("suggests how to fix $name", async ({ config, suggestion }) => {
+    await expect(resolvedNamespace(config(), services())).rejects.toMatchObject({
+      code: "CONFIG_INVALID",
+      suggestion,
+    });
+  });
+
   test("rejects an attributes key tenantId next to tenantIdField", async () => {
     await expect(
       resolvedNamespace(
@@ -403,8 +467,7 @@ describe("createAuthService tenantIdField", () => {
         issues: [
           {
             path: ["auth", "corp-auth", "userProfile", "attributes", "tenantId"],
-            message:
-              "attributes.tenantId is reserved for userProfile.tenantIdField; remove it from attributes",
+            message: "attributes.tenantId is reserved for userProfile.tenantIdField",
           },
         ],
       },
