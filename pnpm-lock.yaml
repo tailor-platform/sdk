@@ -6569,7 +6569,7 @@ snapshots:
 				},
 				"typescript": {
 					"specifier": "*",
-					"version": "6.0.3",
+					"version": "7.1.2",
 					"optional": true,
 				},
 				"vitest": {
