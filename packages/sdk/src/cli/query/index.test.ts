@@ -652,6 +652,7 @@ describe("query", () => {
     ).rejects.toMatchObject({
       code: "MACHINE_USER_NOT_FOUND",
       message: "Machine user missing-user not found.",
+      context: { authNamespace: "auth", machineUser: "missing-user" },
     });
   });
 

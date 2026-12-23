@@ -22,5 +22,6 @@ test("fails with the documented code when the Platform does not find the organiz
   expect(result.error).toMatchObject({
     code: "ORGANIZATION_NOT_FOUND",
     message: `Organization "${organizationId}" not found.`,
+    context: { organizationId },
   });
 });

@@ -27,5 +27,6 @@ test("fails with the documented code when the Platform does not find the folder"
   expect(result.error).toMatchObject({
     code: "FOLDER_NOT_FOUND",
     message: `Folder "${folderId}" not found.`,
+    context: { organizationId, folderId },
   });
 });

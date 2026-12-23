@@ -73,6 +73,7 @@ describe("getMachineUserToken", () => {
     await expect(getMachineUserTokenWith(deps, { name: "missing-bot" })).rejects.toMatchObject({
       code: "MACHINE_USER_NOT_FOUND",
       message: "Machine user missing-bot not found.",
+      context: { authNamespace: "auth-ns", machineUser: "missing-bot" },
     });
   });
 

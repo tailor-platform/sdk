@@ -370,7 +370,10 @@ describe("executeMigrationAsWorkflow", () => {
 
     await expect(run(client)).rejects.toMatchObject({
       code: "MIGRATION_OUTCOME_UNKNOWN",
-      cause: expect.objectContaining({ code: "WORKFLOW_EXECUTION_NOT_FOUND" }),
+      cause: expect.objectContaining({
+        code: "WORKFLOW_EXECUTION_NOT_FOUND",
+        context: { executionId: "exec-1" },
+      }),
     });
     expect(deletesAfter(calls, "startWorkflow")).toEqual([]);
   });

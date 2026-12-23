@@ -44,6 +44,7 @@ describe("getWorkspace", () => {
     await expect(getWorkspaceWith(fakeCliDeps({ client }), { workspaceId })).rejects.toMatchObject({
       code: "WORKSPACE_NOT_FOUND",
       message: `Workspace "${workspaceId}" not found.`,
+      context: { workspaceId },
     });
   });
 
