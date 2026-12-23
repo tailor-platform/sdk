@@ -155,6 +155,12 @@
       "matchManagers": ["npm"],
       "matchPackageNames": ["react", "react-dom", "@types/react", "@types/react-dom"],
       "groupName": "react"
+    },
+    {
+      "description": "Keep madge's typescript peer override a range instead of pinning it",
+      "matchManagers": ["npm"],
+      "matchDepNames": ["madge@8>typescript"],
+      "enabled": false
     }
   ]
 }
