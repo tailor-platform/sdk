@@ -14,6 +14,7 @@ import { CLIError, formatCommandHint } from "#/cli/errors/errors";
 import { cliDeps, type CliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { loadFilesWithIgnores } from "#/cli/services/file-loader";
+import { loadTailorDBTypes } from "#/cli/services/project-loader";
 import { getNamespacesWithMigrations, selectTargetNamespace } from "#/cli/tailordb/migrate/config";
 import { formatMigrationDiff, hasChanges } from "#/cli/tailordb/migrate/diff-calculator";
 import { captureFileState, captureMigrationFileState } from "#/cli/tailordb/migrate/file-state";
@@ -165,11 +166,8 @@ async function rebaseline(deps: CliDeps, options: RebaselineOptions): Promise<Re
     reconstructSnapshotFromMigrations(target.migrationsDir, 0)?.rebaseline?.historyId ?? null;
   const initialFileState = captureMigrationFileState([target])[target.namespace];
 
-  const application = await defineConfigFileServices(loaded);
-  for (const service of application.tailorDBServices) {
-    await service.loadTypes();
-    await service.processNamespacePlugins();
-  }
+  const { services: application } = await defineConfigFileServices(loaded);
+  await loadTailorDBTypes(application.tailorDBServices, { checkTypeNamesOf: undefined });
   const targetService = application.tailorDBServices.find(
     (service) => service.namespace === target.namespace,
   );

@@ -62,13 +62,11 @@ vi.mock("#/cli/services/application", () => ({
     ],
     executorService: {
       loadExecutors: vi.fn(() => Promise.resolve({})),
-      loadPluginExecutorFiles: vi.fn(() => Promise.resolve(undefined)),
       get executors() {
         return {};
       },
     },
   })),
-  generatePluginFilesIfNeeded: vi.fn(() => []),
 }));
 
 function createClient() {

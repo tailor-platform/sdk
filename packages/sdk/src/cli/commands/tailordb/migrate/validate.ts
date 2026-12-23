@@ -5,7 +5,7 @@ import { z } from "zod";
 import { deploymentArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { configOf, defineConfigFileServices } from "#/cli/config/config-file";
-import { loadConfigFile, tailorDBTypeNameGroupsOf } from "#/cli/config/config-loader";
+import { loadConfigFile } from "#/cli/config/config-loader";
 import {
   assertPendingMigrationsRunnable,
   isScriptBundleFailure,
@@ -26,7 +26,7 @@ import { serializeError, type errorToJson } from "#/cli/errors/error-json";
 import { CLIError, errorSummary, isCLIError } from "#/cli/errors/errors";
 import { cliDeps, type CliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
-import { assertUniqueLocalTailorDBTypeNames } from "#/cli/services/tailordb/type-name-validation";
+import { loadTailorDBTypes } from "#/cli/services/project-loader";
 import {
   getNamespacesWithMigrations,
   migrationConfigNotFoundError,
@@ -665,17 +665,10 @@ async function collectValidationReports(
     });
   }
 
-  const application = await defineConfigFileServices(loaded);
+  const { services: application } = await defineConfigFileServices(loaded);
   // Load every namespace (not just the targets): plugins registered while
   // types load may contribute types to the target namespaces.
-  for (const service of application.tailorDBServices) {
-    await service.loadTypes();
-    await service.processNamespacePlugins();
-  }
-  assertUniqueLocalTailorDBTypeNames({
-    tailorDBServices: application.tailorDBServices,
-    groups: tailorDBTypeNameGroupsOf(config),
-  });
+  await loadTailorDBTypes(application.tailorDBServices, { checkTypeNamesOf: config });
   for (const { namespace } of targetNamespaces) {
     if (!application.tailorDBServices.some((s) => s.namespace === namespace)) {
       throw CLIError({

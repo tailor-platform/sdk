@@ -1,3 +1,4 @@
+import { defineConfigFileServices } from "#/cli/config/config-file";
 import {
   loadConfig,
   loadConfigFile,
@@ -13,6 +14,7 @@ import {
   type Application,
   type ConfigServices,
 } from "#/cli/services/application";
+import { loadTailorDBTypes } from "#/cli/services/project-loader";
 import { PluginManager } from "#/plugin/manager";
 import type { TailorDBService } from "#/cli/services/tailordb/service";
 import type { Plugin, TailorDBNamespaceData } from "#/plugin/types";
@@ -166,18 +168,13 @@ export async function loadWorkspaceNamespaces(
 async function loadNamespaceData(
   services: ReadonlyArray<TailorDBService>,
 ): Promise<TailorDBNamespaceData[]> {
-  const namespaces: TailorDBNamespaceData[] = [];
-  for (const db of services) {
-    await db.loadTypes();
-    await db.processNamespacePlugins();
-    namespaces.push({
-      namespace: db.namespace,
-      tables: { ...db.types },
-      sourceInfo: new Map(Object.entries(db.typeSourceInfo)),
-      pluginAttachments: db.pluginAttachments,
-    });
-  }
-  return namespaces;
+  await loadTailorDBTypes(services, { checkTypeNamesOf: undefined });
+  return services.map((db) => ({
+    namespace: db.namespace,
+    tables: { ...db.types },
+    sourceInfo: new Map(Object.entries(db.typeSourceInfo)),
+    pluginAttachments: db.pluginAttachments,
+  }));
 }
 
 /**
@@ -219,15 +216,16 @@ export async function loadConfigFileNamespaces(
   options: Pick<LoadTailorDBNamespacesOptions, "configPath"> = {},
 ): Promise<LoadedConfigFileNamespaces> {
   const loaded = await loadConfigFile(options.configPath);
-  if (loaded.kind === "config") {
-    const { config, plugins } = loaded;
-    const typeDefinitions = await generateUserTypes({ config, configPath: config.path });
-    const { application, namespaces } = await loadConfigNamespaces(config, plugins);
-    return { loaded, services: application, namespaces, typeDefinitions };
-  }
-  const services = defineWorkspaceServices({
-    workspace: loaded.workspace,
-    pluginManager: loaded.plugins.length > 0 ? new PluginManager(loaded.plugins) : undefined,
-  });
-  return { loaded, services, namespaces: await loadNamespaceData(services.tailorDBServices) };
+  const typeDefinitions =
+    loaded.kind === "config"
+      ? await generateUserTypes({ config: loaded.config, configPath: loaded.config.path })
+      : undefined;
+  const { services } = await defineConfigFileServices(loaded);
+  const namespaces = await loadNamespaceData(services.tailorDBServices);
+  return {
+    loaded,
+    services,
+    namespaces,
+    ...(typeDefinitions !== undefined && { typeDefinitions }),
+  };
 }
