@@ -123,6 +123,8 @@ userProfile: {
 
 ## Attribute List
 
+> **Deprecated:** `attributeList` is removed in v3. Use `attributes` instead: list the fields you need in `userProfile.attributes` and read them by name. The one exception is the ID of the tenant a user signed in to with `tenantProvider`, which `attributeList` still carries and `attributes` does not replace yet, so code that reads it cannot move to v3 until a replacement exists.
+
 In addition to `attributes` (key-value map), you can configure `attributeList` to put UUIDs stored on the user's record, such as the IDs of the roles or groups the user belongs to, into the runtime principal's `attributeList`.
 
 ```typescript
@@ -151,7 +153,7 @@ export const user = db.table("User", {
 });
 ```
 
-The runtime principal's `attributeList` is typed as `string[]`:
+The runtime principal's `attributeList` is deprecated like the setting above, and is typed as `string[]`:
 
 - For a signed-in user (`type: "user"`), it holds the UUIDs stored in those fields of the user's record, merged into one list in no fixed order. With `tenantProvider`, it also holds the ID of the tenant the user signed in to.
 - For a machine user, it is the machine user's own [`attributeList`](#machine-users).
@@ -244,7 +246,7 @@ category: db.string({ optional: true }).hooks({
 })
 ```
 
-**attributeList** (optional): UUIDs for the machine user's `attributeList`. Any number of valid UUIDs, whether or not `userProfile.attributeList` lists fields:
+**attributeList** (optional, **deprecated**; removed in v3, use `attributes` instead): UUIDs for the machine user's `attributeList`. Any number of valid UUIDs, whether or not `userProfile.attributeList` lists fields:
 
 ```typescript
 machineUsers: {

@@ -28,7 +28,11 @@ export type TailorPrincipal = {
   workspaceId: string;
   /** A map of the principal's attributes. */
   attributes: InferredAttributes;
-  /** A list of the principal's attribute IDs. */
+  /**
+   * A list of the principal's attribute IDs.
+   *
+   * @deprecated since NEXT_RELEASE — use `attributes` instead: enable the field in `userProfile.attributes` and read it by name. codemod: v3/attribute-list-to-attributes
+   */
   attributeList: string[];
 };
 
