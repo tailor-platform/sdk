@@ -428,11 +428,20 @@ export interface ReadOutcomeParams {
   deadline?: number | undefined;
   /** Names a job function in the logs of a run that started other jobs (default: its name) */
   jobLabel?: ((jobFunctionName: string) => string) | undefined;
+  /** Receives each job execution that was read */
+  onJobRead?: ((executionId: string, job: JobOutput) => void) | undefined;
   /**
    * Stops reading when it aborts, rejecting with its reason. A read bounded by `deadline` is sent
    * with the deadline's signal alone.
    */
   signal: AbortSignal | undefined;
+}
+
+/** What one job execution logged and returned, unmarked. */
+export interface JobOutput {
+  logs: string;
+  /** Result as JSON text */
+  result: string;
 }
 
 /** What a finished run reported, and which job it was read from. */
@@ -523,6 +532,7 @@ export async function readOutcome(params: ReadOutcomeParams): Promise<ScriptWork
     for (const [index, row] of rows.entries()) {
       const rowJob = rowJobs[index];
       const text = rowJob ? joinFunctionLogMessages(rowJob.logEntries) : "";
+      if (rowJob) params.onJobRead?.(row.executionId, { logs: text, result: rowJob.result });
       if (!text) continue;
       const name = row.kind.case === "jobFunction" ? row.kind.value.name : row.executionId;
       const label = params.jobLabel?.(name) ?? name;
@@ -536,6 +546,7 @@ export async function readOutcome(params: ReadOutcomeParams): Promise<ScriptWork
     logs = blocks.join("\n");
   } else {
     logs = job ? joinFunctionLogMessages(job.logEntries) : "";
+    if (executionId && job) params.onJobRead?.(executionId, { logs, result: job.result });
   }
   const result = job?.result ?? "";
 

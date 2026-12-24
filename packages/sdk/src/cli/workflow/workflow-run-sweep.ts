@@ -1,4 +1,4 @@
-import { logger } from "#/cli/ui/logger";
+import { reportWarning } from "#/cli/errors/warnings";
 import { pruneHint, reclaimFinishedWorkflowRuns } from "#/cli/workflow/workflow-run";
 import type { OperatorClient } from "#/cli/platform/client";
 
@@ -22,9 +22,12 @@ export async function sweepBeforeRun(params: SweepBeforeRunParams): Promise<void
     now: new Date(),
   });
   if (swept && swept.keptUnlabeled.length > 0) {
-    logger.warn(
-      `${swept.keptUnlabeled.length} resource(s) named \`tmp-run-…\` or \`tmp-fn-…\` carry no run label and were left in place. ` +
+    reportWarning({
+      type: "unlabeledRunResourcesKept",
+      message:
+        `${swept.keptUnlabeled.length} resource(s) named \`tmp-run-…\` or \`tmp-fn-…\` carry no run label and were left in place. ` +
         `If they are leftovers of an interrupted run, ${pruneHint({ workspaceId, profile, includeUnlabeled: true })} removes them.`,
-    );
+      context: { resources: swept.keptUnlabeled.map(({ kind, name }) => ({ kind, name })) },
+    });
   }
 }

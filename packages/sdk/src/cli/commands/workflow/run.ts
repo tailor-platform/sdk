@@ -1,8 +1,4 @@
-import * as fs from "node:fs";
-import { create } from "@bufbuild/protobuf";
 import { arg } from "@politty/zod";
-import { AuthInvokerSchema } from "@tailor-platform/tailor-proto/auth_resource_pb";
-import * as path from "pathe";
 import { z } from "zod";
 import {
   configArg,
@@ -13,40 +9,25 @@ import {
 } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { assertWritable } from "#/cli/args/readonly-guard";
-import { configOf } from "#/cli/config/config-file";
-import { loadConfigFile } from "#/cli/config/config-loader";
-import { CLIError, isCLIError } from "#/cli/errors/errors";
-import { detectFunctionType } from "#/cli/function/detect";
-import { resolveArgOptions, resolveRunMachineUser } from "#/cli/function/run";
-import {
-  argumentToSend,
-  executionRecord,
-  type FunctionRunTarget,
-  type PreparedFunction,
-  printExecutionDetails,
-} from "#/cli/function/run-function";
+import { collectWarnings } from "#/cli/errors/warnings";
+import { resolveArgOptions } from "#/cli/function/run";
+import { executionRecord, printExecutionDetails } from "#/cli/function/run-function";
 import { cliDeps } from "#/cli/platform/deps";
-import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { exitAfterOutput } from "#/cli/process/exit-after-output";
 import { logger } from "#/cli/ui/logger";
 import {
   assertPollInterval,
   assertWaitTimeout,
   assertWorkflowArg,
-  awaitWorkflowRun,
-  startWorkflowRun,
   workflowRunHints,
 } from "#/cli/workflow/workflow-run";
+import { workflowRunJobFunctionName } from "#/cli/workflow/workflow-run-labels";
 import {
-  createRunId,
-  createRunIdSuffix,
-  workflowRunJobFunctionName,
-} from "#/cli/workflow/workflow-run-labels";
-import { sweepBeforeRun } from "#/cli/workflow/workflow-run-sweep";
-import { KyselyGeneratorID } from "#/plugin/builtin/kysely-type/index";
-import { resolvePluginConfig } from "#/plugin/get-plugin-config";
-import { assertDefined } from "#/utils/assert";
-import { bundleWorkflowRunJobs } from "./run-jobs";
+  assertJobSource,
+  executeWorkflowJobRun,
+  type RunSource,
+  type WorkflowJobRunProgressEvent,
+} from "./run-job";
 
 const PRUNE_COMMAND = "tailor workflow prune";
 
@@ -112,15 +93,6 @@ When the wait stops (\`--timeout\` elapsed), the run keeps going and its tempora
     const timeoutMs =
       args.timeout === undefined ? Number.POSITIVE_INFINITY : parseDuration(args.timeout);
     assertWaitTimeout(timeoutMs);
-    const { client, workspaceId } = await loadOperatorWorkspaceContext(cliDeps(args), {
-      profile: args.profile,
-      workspaceId: args["workspace-id"],
-    });
-
-    const filePath = path.resolve(args.file);
-    if (!fs.existsSync(filePath)) {
-      throw CLIError({ code: "FILE_NOT_FOUND", message: `File not found: ${filePath}` });
-    }
     const { arg: functionArg } = resolveArgOptions({
       arg: args.arg,
       argFile: args["arg-file"],
@@ -129,135 +101,51 @@ When the wait stops (\`--timeout\` elapsed), the run keeps going and its tempora
     });
     assertWorkflowArg(functionArg?.value);
 
-    const loaded = await loadConfigFile(args.config);
-    const config = configOf(loaded);
-    const { plugins } = loaded;
-    const { authNamespace, machineUser } = await resolveRunMachineUser({
-      client,
-      workspaceId,
-      loaded,
-      cliMachineUser: args["machine-user"],
-      cliMachineUserSource: resolveMachineUserInputSource(args["machine-user"]),
-      profile: args.profile,
-    });
-    assertJobSource({ filePath, job: args.job });
-    const workflowRequired = (found?: string) =>
-      CLIError({
-        code: "WORKFLOW_RUN_WORKFLOW_REQUIRED",
-        message: `${filePath} defines no workflow job${found === undefined ? "" : ` (found: ${found})`}.`,
-        suggestion:
-          "Export a workflow job created with createWorkflowJob; `tailor workflow scaffold` scaffolds one.",
-        command: "workflow run",
+    let onInterrupt: (() => void) | undefined;
+    const report = (event: WorkflowJobRunProgressEvent) => {
+      if (event.type === "bundling") {
+        logger.info(`Bundling job "${event.jobName}" with the jobs it starts...`);
+      }
+      if (event.type !== "started") return;
+      logger.info(`Run ID: ${event.runId}  Execution ID: ${event.executionId}`);
+      const hints = workflowRunHints({
+        executionId: event.executionId,
+        workspaceId: event.workspaceId,
+        profile: args.profile,
       });
-    const detected = await detectFunctionType({
-      filePath,
-      jobName: args.job,
-      jobFlag: "--job",
-      useWorkflowMainJob: true,
-    }).catch((error: unknown) => {
-      throw isCLIError(error) && error.code === "FUNCTION_TYPE_UNDETECTED"
-        ? workflowRequired()
-        : error;
-    });
-    if (detected.type !== "workflow-job") throw workflowRequired(detected.type);
-    const target: FunctionRunTarget = {
-      filePath,
-      jobName: detected.name,
-      config,
-      kyselyTemporal: resolvePluginConfig(plugins, KyselyGeneratorID)?.temporal ?? false,
-      kyselyDecimal: resolvePluginConfig(plugins, KyselyGeneratorID)?.decimal ?? false,
-      client,
-      workspaceId,
-      authNamespace,
-      machineUser,
+      onInterrupt = () => {
+        logger.warn(
+          `Stopped waiting. Run ${event.runId} keeps running; read it with ${hints.inspect}, then ${hints.prune}.`,
+        );
+        process.exit(130);
+      };
+      process.once("SIGINT", onInterrupt);
     };
-    const runId = createRunId(new Date(), createRunIdSuffix());
-    const progress = (message: string) => logger.info(message);
-    progress(`Bundling job "${detected.name}" with the jobs it starts...`);
-    const bundled = await bundleWorkflowRunJobs({ target, runId, jobName: detected.name });
-    const main = assertDefined(
-      bundled.jobs.find((job) => job.jobName === bundled.mainJobName),
-      "main job missing from the bundle",
-    );
-    const prepared: PreparedFunction = {
-      scriptName: workflowRunJobFunctionName(runId, main.jobName),
-      bundledCode: main.code,
-      functionType: "workflow-job",
-      functionName: main.jobName,
-      acceptsArg: true,
-      sourceFiles: [filePath],
-    };
-    const source: RunSource = {
-      mainJobName: bundled.mainJobName,
-      jobs: bundled.jobs,
-    };
-
-    await sweepBeforeRun({ client, workspaceId, profile: args.profile });
-
-    const started = await startWorkflowRun({
-      ...source,
-      client,
-      workspaceId,
-      profile: args.profile,
-      runId,
-      description: `tailor workflow run ${path.basename(filePath)}`,
-      invoker: create(AuthInvokerSchema, {
-        namespace: authNamespace,
-        machineUserName: machineUser.name,
+    const { value, warnings } = await collectWarnings(() =>
+      executeWorkflowJobRun(cliDeps(args), {
+        file: args.file,
+        job: args.job,
+        arg: functionArg,
+        machineUser: args["machine-user"],
+        machineUserSource: resolveMachineUserInputSource(args["machine-user"]),
+        configPath: args.config,
+        profile: args.profile,
+        workspaceId: args["workspace-id"],
+        pollInterval,
+        timeoutMs,
+        report,
       }),
-      arg: argumentToSend(prepared, functionArg),
+    ).finally(() => {
+      if (onInterrupt) process.off("SIGINT", onInterrupt);
     });
-    logger.info(`Run ID: ${started.runId}  Execution ID: ${started.executionId}`);
+    const { result, started, prepared, source } = value;
 
-    const hints = workflowRunHints({
-      executionId: started.executionId,
-      workspaceId,
-      profile: args.profile,
-    });
-    const onInterrupt = () => {
-      logger.warn(
-        `Stopped waiting. Run ${started.runId} keeps running; read it with ${hints.inspect}, then ${hints.prune}.`,
-      );
-      process.exit(130);
-    };
-    process.once("SIGINT", onInterrupt);
-    const outcome = await awaitWorkflowRun({
-      client,
-      workspaceId,
-      profile: args.profile,
-      started,
-      pollInterval,
-      timeoutMs,
-    }).finally(() => process.off("SIGINT", onInterrupt));
-
-    if (outcome.state === "timedOut") {
-      throw CLIError({
-        code: "WORKFLOW_RUN_WAIT_TIMEOUT",
-        message: `Stopped waiting for run ${started.runId}; the run is still going.`,
-        suggestion: `Read the outcome with ${hints.inspect}. Afterwards, ${hints.prune} removes the temporary resources.`,
-        context: { runId: started.runId, executionId: started.executionId },
-      });
-    }
-
-    if (outcome.state === "outcomeUnavailable") {
-      throw CLIError({
-        code: "WORKFLOW_RUN_OUTCOME_UNAVAILABLE",
-        message: outcome.workflowRemoved
-          ? `The temporary workflow of run ${started.runId} was removed, so its result could not be read: ${outcome.reason}`
-          : `Run ${started.runId} finished, but its result could not be read: ${outcome.reason}`,
-        suggestion: outcome.workflowRemoved
-          ? "The jobs themselves run to their end, but the execution can no longer be read through the workflow."
-          : `Read it with ${hints.inspect}. Afterwards, ${hints.prune} removes the temporary resources.`,
-        context: { runId: started.runId, executionId: started.executionId },
-      });
-    }
-
-    const { result } = outcome;
     if (logger.jsonMode) {
       logger.out({
         ...executionRecord(prepared, result),
         runId: started.runId,
         executionId: started.executionId,
+        ...(warnings.length > 0 ? { warnings } : {}),
       });
     } else {
       if (result.success) logger.success("Execution succeeded");
@@ -278,11 +166,6 @@ When the wait stops (\`--timeout\` elapsed), the run keeps going and its tempora
     if (!result.success) await exitAfterOutput(1);
   },
 });
-
-type RunSource = {
-  mainJobName: string;
-  jobs: Array<{ jobName: string; code: string }>;
-};
 
 interface OutcomeBundleParams {
   /** What the run registered */
@@ -307,23 +190,4 @@ export function outcomeBundle(params: OutcomeBundleParams): string {
   return match?.code ?? params.fallback;
 }
 
-interface JobSourceParams {
-  /** Absolute path of the file */
-  filePath: string;
-  /** `--job` value, when given */
-  job: string | undefined;
-}
-
-/**
- * Refuse a pre-bundled file, which holds no workflow job source to run.
- * @param params - File and `--job`
- */
-export function assertJobSource(params: JobSourceParams): void {
-  if (!params.filePath.endsWith(".js")) return;
-  throw CLIError({
-    code: "WORKFLOW_RUN_BUNDLED_FILE",
-    message: `${params.filePath} is a pre-bundled file, which holds no workflow job source to run${params.job === undefined ? "" : ` ("${params.job}")`}.`,
-    suggestion: "Pass the TypeScript source (.ts) that exports the workflow job.",
-    command: "workflow run",
-  });
-}
+export { assertJobSource };

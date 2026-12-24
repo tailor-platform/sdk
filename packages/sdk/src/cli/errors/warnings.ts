@@ -185,7 +185,9 @@ type WarningContexts = CheckedWarningContexts<{
   tsconfigCwdFallback: { baseDir: string };
   typeDefinitionsFailed: { configPath: string; error: WarningError };
   typeDefinitionsStale: { configPath: string; path: string };
+  unlabeledRunResourcesKept: { resources: { kind: string; name: string }[] };
   workflowFileNotParsed: { file: string; errors: string[] };
+  workflowRunStartUnconfirmed: { runId: string };
   workflowLogsNotFetched: {
     workflowExecutionId: string;
     functionExecutionId?: string | undefined;

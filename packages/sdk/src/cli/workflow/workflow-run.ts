@@ -20,6 +20,7 @@ import { WorkflowExecution_Status } from "@tailor-platform/tailor-proto/workflow
 import { recoveryContextArgs } from "#/cli/args/args";
 import { resourceTrn, sdkAppIdLabelKey, sdkNameLabelKey } from "#/cli/deploy/label";
 import { CLIError, formatCommandHint, isCLIError } from "#/cli/errors/errors";
+import { reportWarning } from "#/cli/errors/warnings";
 import {
   activeFunctionExecutionFilter,
   isFunctionExecutionTerminalStatus,
@@ -34,6 +35,7 @@ import {
   isSuspendedCallRecord,
   liveMainJobExecutionId,
   readOutcome,
+  type JobOutput,
   type ScriptWorkflowOutcome,
 } from "#/cli/workflow/script-workflow";
 import {
@@ -48,6 +50,10 @@ import {
   uploadTemporaryFunction,
   type CreatedTemporaryWorkflow,
 } from "#/cli/workflow/temporary-workflow";
+import {
+  toWorkflowJobExecutionInfo,
+  type WorkflowJobExecutionInfo,
+} from "#/cli/workflow/transform";
 import {
   functionRunResourceName,
   isFunctionRunResourceName,
@@ -225,10 +231,13 @@ export async function startWorkflowRun(
     return { runId, name, functionNames, jobNames, workflowId, executionId };
   } catch (error) {
     if (startSent && !isStartRefused(error)) {
-      logger.warn(
-        `Could not confirm that run ${runId} was not started, so its resources were kept. ` +
+      reportWarning({
+        type: "workflowRunStartUnconfirmed",
+        message:
+          `Could not confirm that run ${runId} was not started, so its resources were kept. ` +
           `${pruneHint({ workspaceId, profile })} removes them once the run has finished.`,
-      );
+        context: { runId },
+      });
       throw error;
     }
     await teardownTemporaryWorkflow({
@@ -245,6 +254,8 @@ export async function startWorkflowRun(
   }
 }
 
+type FinishedJobExecution = WorkflowJobExecutionInfo & JobOutput;
+
 export interface AwaitWorkflowRunParams {
   client: OperatorClient;
   workspaceId: string;
@@ -256,7 +267,11 @@ export interface AwaitWorkflowRunParams {
   /** Longest wait in milliseconds; `Number.POSITIVE_INFINITY` waits until the run ends */
   timeoutMs: number;
   /** Called with each poll that finds the run still going */
-  onActive?: (() => void) | undefined;
+  onActive?: ((jobExecutions: WorkflowJobExecutionInfo[]) => void) | undefined;
+  /** Called with the job executions of a finished run, their logs, and their results */
+  onFinished?: ((jobExecutions: FinishedJobExecution[]) => void) | undefined;
+  /** Stops waiting when it aborts, rejecting with its reason; the run keeps going */
+  signal?: AbortSignal | undefined;
   /** Longest time in milliseconds to spend reading the result of a finished run */
   outcomeTimeoutMs?: number | undefined;
 }
@@ -293,11 +308,11 @@ export async function awaitWorkflowRun(
       pollInterval,
       subject: "Script",
       deadline,
-      signal: undefined,
+      signal: params.signal,
       options: {
         onActive: (active) => {
           jobExecutionId = liveMainJobExecutionId(active);
-          params.onActive?.();
+          params.onActive?.(active.jobExecutions.map(toWorkflowJobExecutionInfo));
         },
       },
     });
@@ -312,11 +327,13 @@ export async function awaitWorkflowRun(
         jobExecutionId,
         pollInterval,
         deadline,
+        signal: params.signal,
       });
     }
     throw error;
   }
   const jobPrefix = `${started.name}-`;
+  const outputs = new Map<string, JobOutput>();
   let result: ScriptWorkflowOutcome;
   try {
     result = await readOutcome({
@@ -328,9 +345,11 @@ export async function awaitWorkflowRun(
         started.jobNames[name] ??
         (name.startsWith(jobPrefix) ? name.slice(jobPrefix.length) : name),
       deadline: Date.now() + (params.outcomeTimeoutMs ?? OUTCOME_READ_TIMEOUT_MS),
-      signal: undefined,
+      signal: params.signal,
+      onJobRead: (executionId, output) => outputs.set(executionId, output),
     });
   } catch (error) {
+    params.signal?.throwIfAborted();
     return {
       state: "outcomeUnavailable",
       reason: error instanceof Error ? error.message : String(error),
@@ -345,6 +364,12 @@ export async function awaitWorkflowRun(
       workflowRemoved: false,
     };
   }
+  params.onFinished?.(
+    execution.jobExecutions.map((job) => ({
+      ...toWorkflowJobExecutionInfo(job),
+      ...(outputs.get(job.executionId) ?? { logs: "", result: "" }),
+    })),
+  );
   await teardownTemporaryWorkflow({
     client,
     workspaceId,
@@ -366,6 +391,7 @@ interface OutcomeAfterRemovalParams {
   pollInterval: number;
   /** Epoch milliseconds after which reading stops; none when the wait is unlimited */
   deadline: number | undefined;
+  signal: AbortSignal | undefined;
 }
 
 /**
@@ -389,6 +415,7 @@ async function outcomeAfterWorkflowRemoved(
   return await pollUntil<WorkflowRunOutcome>({
     pollInterval,
     deadline,
+    signal: params.signal,
     onTimeout: (stage) =>
       unavailable(
         stage === "read"
@@ -831,7 +858,7 @@ export function assertPollInterval(
     code: "WORKFLOW_RUN_INTERVAL_TOO_LONG",
     message: `The poll interval must not exceed ${MAX_POLL_INTERVAL_MS / 1000}s.`,
     suggestion:
-      "Use a shorter --interval: a finished run is only kept for a few minutes, " +
+      `Use a shorter --interval${command === "workflow run" ? " (`pollIntervalMs`)" : ""}: a finished run is only kept for a few minutes, ` +
       "so a waiter polling less often could lose its result.",
     command,
   });
@@ -850,7 +877,7 @@ export function assertWaitTimeout(
   throw CLIError({
     code: "WORKFLOW_RUN_TIMEOUT_TOO_LONG",
     message: `--timeout must not exceed ${MAX_DEADLINE_DELAY_MS} ms (about 24 days).`,
-    suggestion: "Use a shorter --timeout, or omit it to wait without a limit.",
+    suggestion: `Use a shorter --timeout${command === "workflow run" ? " (`timeoutMs`)" : ""}, or omit it to wait without a limit.`,
     command,
   });
 }
@@ -867,7 +894,7 @@ export function assertWorkflowArg(value: Jsonifiable | undefined): void {
     code: "WORKFLOW_RUN_ARG_NOT_OBJECT",
     message: "The argument of a workflow run must be a JSON object.",
     suggestion:
-      "Wrap the value in an object, for example --arg '{\"value\":5}'. " +
+      "Wrap the value in an object, for example --arg '{\"value\":5}' (`arg`). " +
       "`function run` accepts any JSON value; `workflow run` does not.",
     command: "workflow run",
   });

@@ -126,7 +126,8 @@ export async function bundleWorkflowRunJobs(
       code: "WORKFLOW_JOB_NOT_FOUND",
       message: `Workflow job "${jobName}" not found in ${path.basename(ownFile)}.`,
       details: available.length > 0 ? `Available jobs:\n${available.join("\n")}` : undefined,
-      suggestion: "Export a createWorkflowJob with that name from the file, or run without --job.",
+      suggestion:
+        "Export a createWorkflowJob with that name from the file, or run without --job (`job`).",
       command: "workflow run",
     });
   }

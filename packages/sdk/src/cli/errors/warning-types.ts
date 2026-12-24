@@ -304,6 +304,11 @@ export const cliWarningTypes = {
       "a type definitions file the content mapper replaces is still there and no longer updated, so it keeps names removed from the config. `context.configPath` names the config and `context.path` the file.",
     beta: true,
   },
+  unlabeledRunResourcesKept: {
+    description:
+      "before starting a run, `tailor function run`, `tailor workflow run`, or `runWorkflowJob()` found temporary resources with no run label and left them in place. `context.resources` names them.",
+    beta: true,
+  },
   unmanaged: {
     description:
       'the deploy plan found a resource that no application or workspace config manages, which applying takes over. The warning has `resourceType` and `name` instead of a `message`, and `managedBy: "workspace"` when a workspace config manages the resource.',
@@ -315,6 +320,11 @@ export const cliWarningTypes = {
   workflowLogsNotFetched: {
     description:
       "the logs of a workflow execution, or of the function execution of one of its jobs, could not be read, so the result leaves them out. `context.workflowExecutionId` names the workflow execution, `context.functionExecutionId` the job's function execution when only its logs are missing, and `context.error` holds the failure in the form `--json` prints an error.",
+  },
+  workflowRunStartUnconfirmed: {
+    description:
+      "`tailor function run`, `tailor workflow run`, or `runWorkflowJob()` could not tell whether its run started, so it kept the temporary resources. `context.runId` names the run.",
+    beta: true,
   },
   workspaceFolderNameUnresolved: {
     description:

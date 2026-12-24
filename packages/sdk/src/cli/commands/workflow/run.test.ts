@@ -299,6 +299,22 @@ describe("workflow run", () => {
     });
   });
 
+  test("on SIGINT during the wait, names the run that keeps going and exits 130", async () => {
+    const listeners = process.listenerCount("SIGINT");
+    vi.mocked(awaitWorkflowRun).mockImplementation(async () => {
+      process.emit("SIGINT");
+      return { state: "finished", result: { success: true, logs: "", result: "" } };
+    });
+    using _stdout = captureStdout();
+    using stderr = captureStderr();
+
+    await invoke(runCommand, [scriptPath, "-m", "admin"], { deps });
+
+    expect(stderr.output).toContain(`Run ${started.runId} keeps running`);
+    expect(exit).toHaveBeenCalledWith(130);
+    expect(process.listenerCount("SIGINT")).toBe(listeners);
+  });
+
   test("tells how to read the result, with its logs, when a finished run cannot be read", async () => {
     vi.mocked(awaitWorkflowRun).mockResolvedValue({
       state: "outcomeUnavailable",

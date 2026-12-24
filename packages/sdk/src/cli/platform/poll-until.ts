@@ -1,5 +1,5 @@
 import { readWithinDeadline } from "#/cli/platform/read-within-deadline";
-import { isRetryableWaitError } from "#/cli/platform/wait-error";
+import { isRetryableWaitError, sleep } from "#/cli/platform/wait-error";
 
 export interface PollUntilParams<T> {
   /** Wait between reads in milliseconds */
@@ -17,6 +17,8 @@ export interface PollUntilParams<T> {
   onError: (error: unknown) => T;
   /** Called with each retryable failure */
   onRetry?: ((error: unknown) => void) | undefined;
+  /** Stops polling when it aborts, rejecting with its reason */
+  signal?: AbortSignal | undefined;
 }
 
 /**
@@ -25,19 +27,21 @@ export interface PollUntilParams<T> {
  * @returns What ended polling
  */
 export async function pollUntil<T>(params: PollUntilParams<T>): Promise<T> {
-  const { pollInterval, deadline } = params;
+  const { pollInterval, deadline, signal } = params;
   while (true) {
+    signal?.throwIfAborted();
     try {
       if (deadline !== undefined && Date.now() >= deadline) return params.onTimeout("deadline");
       const outcome = await readWithinDeadline(deadline, params.read);
       if (outcome.timedOut) return params.onTimeout("read");
       if (outcome.value !== undefined) return outcome.value;
     } catch (error) {
+      signal?.throwIfAborted();
       if (!isRetryableWaitError(error)) return params.onError(error);
       params.onRetry?.(error);
     }
     const remaining = deadline === undefined ? pollInterval : deadline - Date.now();
     if (remaining <= 0) return params.onTimeout("deadline");
-    await new Promise((resolve) => setTimeout(resolve, Math.min(pollInterval, remaining)));
+    await sleep(Math.min(pollInterval, remaining), signal);
   }
 }

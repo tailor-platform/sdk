@@ -509,6 +509,112 @@ describe("awaitWorkflowRun", () => {
   });
 });
 
+describe("awaitWorkflowRun following a run", () => {
+  const params = (client: ReturnType<typeof createClient>) => ({
+    client,
+    workspaceId: "ws",
+    profile: undefined,
+    started,
+    pollInterval: 1,
+    timeoutMs: 1000,
+  });
+
+  test("hands over the job executions of each poll that finds the run going", async () => {
+    const client = createClient();
+    client.getWorkflowExecution.mockResolvedValueOnce({
+      execution: {
+        status: WorkflowExecution_Status.RUNNING,
+        jobExecutions: [
+          {
+            id: "job-1",
+            executionId: "fn-1",
+            status: WorkflowJobExecution_Status.RUNNING,
+            kind: { case: "jobFunction" as const, value: { name: "job" } },
+          },
+        ],
+      },
+    });
+    const onActive = vi.fn();
+
+    await awaitWorkflowRun({ ...params(client), onActive });
+
+    expect(onActive).toHaveBeenCalledExactlyOnceWith([
+      expect.objectContaining({ id: "job-1", executionId: "fn-1", status: "RUNNING" }),
+    ]);
+  });
+
+  test("hands over each job execution with its logs and result before removing the resources", async () => {
+    const client = createClient();
+    const onFinished = vi.fn(() => {
+      expect(client.deleteWorkflow).not.toHaveBeenCalled();
+    });
+
+    await awaitWorkflowRun({ ...params(client), onFinished });
+
+    expect(onFinished).toHaveBeenCalledExactlyOnceWith([
+      expect.objectContaining({ logs: "hello", result: '{"ok":true}' }),
+    ]);
+  });
+
+  test("rejects with the signal's reason when it aborts while the run is going", async () => {
+    const client = createClient({ status: WorkflowExecution_Status.RUNNING });
+    const controller = new AbortController();
+    const reason = new Error("stop");
+
+    await expect(
+      awaitWorkflowRun({
+        ...params(client),
+        signal: controller.signal,
+        onActive: () => controller.abort(reason),
+      }),
+    ).rejects.toBe(reason);
+    expect(client.deleteWorkflow).not.toHaveBeenCalled();
+  });
+
+  test("rejects with the signal's reason when it aborts while the result is read", async () => {
+    const client = createClient();
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    client.getFunctionExecution.mockImplementation(async () => {
+      controller.abort(reason);
+      throw reason;
+    });
+
+    await expect(awaitWorkflowRun({ ...params(client), signal: controller.signal })).rejects.toBe(
+      reason,
+    );
+    expect(client.deleteWorkflow).not.toHaveBeenCalled();
+  });
+
+  test("rejects with the signal's reason when it aborts while following a removed workflow", async () => {
+    const client = createClient();
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    client.getWorkflowExecution
+      .mockResolvedValueOnce({
+        execution: {
+          status: WorkflowExecution_Status.RUNNING,
+          jobExecutions: [
+            {
+              executionId: "fn-main",
+              kind: { case: "jobFunction" as const, value: { name: "job" } },
+              position: { depth: 0, parentWorkflowJobExecutionId: "" },
+            },
+          ],
+        },
+      })
+      .mockRejectedValue(new ConnectError("gone", Code.NotFound));
+    client.getFunctionExecution.mockImplementation(async () => {
+      controller.abort(reason);
+      return { execution: { status: FunctionExecution_Status.RUNNING } };
+    });
+
+    await expect(awaitWorkflowRun({ ...params(client), signal: controller.signal })).rejects.toBe(
+      reason,
+    );
+  });
+});
+
 describe("awaitWorkflowRun when removing the resources is slow", () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -2160,7 +2266,7 @@ describe("assertWaitTimeout", () => {
       expect.objectContaining({
         code: "WORKFLOW_RUN_TIMEOUT_TOO_LONG",
         message: "--timeout must not exceed 2147483647 ms (about 24 days).",
-        suggestion: "Use a shorter --timeout, or omit it to wait without a limit.",
+        suggestion: "Use a shorter --timeout (`timeoutMs`), or omit it to wait without a limit.",
       }),
     );
   });
