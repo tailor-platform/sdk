@@ -123,7 +123,7 @@ userProfile: {
 
 ## Attribute List
 
-> **Deprecated:** `attributeList` is removed in v3. Use `attributes` instead: list the fields you need in `userProfile.attributes` and read them by name.
+> **Deprecated:** `attributeList` is removed in v3. Use `attributes` instead: list the fields you need in `userProfile.attributes` and read them by name. The one exception is the ID of the tenant a user signed in to with `tenantProvider`, which `attributeList` still carries and `attributes` does not replace yet.
 
 In addition to `attributes` (key-value map), you can configure `attributeList` to put UUIDs stored on the user's record, such as the IDs of the roles or groups the user belongs to, into the runtime principal's `attributeList`.
 

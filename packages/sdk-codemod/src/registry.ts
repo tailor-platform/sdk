@@ -2796,6 +2796,7 @@ export const allCodemods: CodemodPackage[] = [
     description: [
       "In v3, `attributeList` is removed from `userProfile`, from machine users, and from the runtime principal.",
       "Put what you read from a signed-in user's `attributeList` into `attributes` instead: list a field of the user table in `userProfile.attributes`, and read it from the runtime principal's `attributes` by name.",
+      "With `tenantProvider`, `attributeList` also ends with the ID of the tenant the user signed in to; `attributes` has no replacement for that ID yet, so leave that read as it is.",
       "A machine user's `attributeList` has no `attributes` counterpart that keeps its order, so give each value a name in the machine user's `attributes` and read it by that name. With `userProfile`, a machine user's `attributes` accepts only the user table fields enabled in `userProfile.attributes`, so enable a field there for each name; any other name fails to compile.",
       "No transform rewrites this: which name each position gets is yours to choose, so the codemod only flags the places that use `attributeList`.",
     ].join(" "),
@@ -2806,9 +2807,9 @@ export const allCodemods: CodemodPackage[] = [
     sourceStringSuspiciousPatterns: ["attributeList"],
     examples: [
       {
-        caption: "A role ID read from a signed-in user's `attributeList`, by position:",
-        before: "const roleId = context.caller?.attributeList[0];",
-        after: "const roleId = context.caller?.attributes.roleId;",
+        caption: "Whether a signed-in user holds a role, read from `attributeList`:",
+        before: "const isAdmin = context.caller?.attributeList.includes(ADMIN_ROLE_ID);",
+        after: "const isAdmin = context.caller?.attributes.roleIds?.includes(ADMIN_ROLE_ID);",
       },
       {
         caption:
@@ -2816,15 +2817,15 @@ export const allCodemods: CodemodPackage[] = [
         before:
           '  userProfile: { type: user, usernameField: "email", attributeList: ["roleIds"] },',
         after:
-          '  userProfile: { type: user, usernameField: "email", attributes: { roleId: true } },',
+          '  userProfile: { type: user, usernameField: "email", attributes: { roleIds: true } },',
       },
     ],
     prompt: [
       "In Tailor SDK v3, `attributeList` is removed from `userProfile`, from machine users, and",
       "from the runtime principal. The codemod only flagged where it is used.",
       "",
-      "- `userProfile.attributeList`: it never held a signed-in user's scalar UUID fields, and",
-      "  array fields came back in no fixed order. List the user-table fields you need in",
+      "- `userProfile.attributeList`: it held only UUID array fields, merged in no fixed order.",
+      "  List the user-table fields you need in",
       "  `userProfile.attributes` and read them by name from `attributes`.",
       "- A machine user's `attributeList`: name each UUID in the machine user's `attributes` and",
       "  read it by that name. With `userProfile`, the machine user's `attributes` accepts only the",
@@ -2832,6 +2833,9 @@ export const allCodemods: CodemodPackage[] = [
       "  or the config fails to compile.",
       "- Code that reads the runtime principal's `attributeList` by position or with `includes`:",
       "  switch it to the named attribute it stands for.",
+      "- With `tenantProvider`, `attributeList` also ends with the ID of the tenant the user signed in",
+      "  to. `userProfile.attributes` exposes only fields of the user table, so it has no replacement",
+      "  for that ID yet: leave that read as it is and review it again once one is available.",
     ].join("\n"),
   },
   {
