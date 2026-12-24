@@ -47,6 +47,7 @@ import {
   type DeletedResources,
   type MigrationPhaseSettings,
   type RestrictedTables,
+  warnRecordEventsNotPublished,
 } from "./migration-execution";
 import {
   deployCommandContext,
@@ -66,7 +67,9 @@ import {
   releaseRecordedMaintenanceModes,
   applyChangesBeforeMigrations,
   preconditionViolationSuggestions,
+  schemasAtDeployStart,
   settingsAtCheckpoint,
+  withDiffsForResume,
 } from "./migration-preparation";
 import {
   clearRecordAfterRelease,
@@ -537,16 +540,17 @@ async function applyWithMigrations(
   input: MigrationApplyInput,
 ): Promise<MaintenanceReport | undefined> {
   const { holdMaintenanceMode, ...flowInput } = input;
-  const { client, changeSet, migrationContext, phaseSettings, validation, tracking } = input;
+  const { client, changeSet, migrationContext, phaseSettings, tracking } = input;
   // Migration flow: Execute each migration sequentially (pre -> script -> post)
   // This ensures intermediate states are properly handled when scripts depend on them
 
-  const migratingNamespaces = new Set(validation.pendingMigrations.map((m) => m.namespace));
+  const migratingNamespaces = new Set(input.validation.pendingMigrations.map((m) => m.namespace));
   const restrictionState = await captureMigrationRestrictionState(
     client,
     migrationContext.workspaceId,
     migratingNamespaces,
   );
+  const validation = withDiffsForResume(input.validation, restrictionState);
 
   // Create/update services once at the beginning (services don't need per-migration handling)
   await executeServicesCreation(client, changeSet);
@@ -555,6 +559,7 @@ async function applyWithMigrations(
   const preMigrationSnapshots = loadPreMigrationSnapshots(pending.firstByNamespace);
   const flow: MigrationFlow = {
     ...flowInput,
+    validation,
     migratingNamespaces,
     pending,
     preMigrationSnapshots,
@@ -663,9 +668,13 @@ async function runPendingMigrations(
     flow.timeline?.enter("restrict");
     // A committed checkpoint drops its migration from the next run's pending set.
     if (flow.phaseSettings.restricted) {
+      warnRecordEventsNotPublished(
+        flow.settingsBeforeMaintenanceMode,
+        migrationContext.config.maintenanceMode === "deploy",
+      );
       await applyMigrationRestrictions(
         client,
-        flow.preMigrationSnapshots,
+        schemasAtDeployStart(flow),
         flow.restrictionState,
         migrationContext.tailorDBInputs,
         migrationContext.executorUsedTables,

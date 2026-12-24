@@ -313,9 +313,7 @@ async function collectMigrationStatuses(
       });
       continue;
     }
-    const pendingNumbers = availableNumbers.filter(
-      (n) => n > (checkpointRepair?.to ?? currentMigration),
-    );
+    const pendingNumbers = availableNumbers.filter((n) => n > location.pendingAfter);
 
     const pendingMigrations = pendingNumbers.map((num) => ({
       number: num,

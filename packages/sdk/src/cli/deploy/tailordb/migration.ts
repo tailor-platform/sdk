@@ -51,6 +51,7 @@ import {
   type MigrationResolution,
   type RemoteMigrationState,
 } from "#/cli/tailordb/migrate/remote-state";
+import { locateRemoteCheckpoint } from "#/cli/tailordb/migrate/schema-checks";
 import {
   analyzeMigrationScript,
   countUnresolvedTodosInFile,
@@ -62,6 +63,7 @@ import {
   getMigrationFiles,
   getMigrationFilePath,
   formatMigrationNumber,
+  type RebaselineMarker,
 } from "#/cli/tailordb/migrate/snapshot";
 import {
   type MigrationInProgress,
@@ -177,17 +179,21 @@ interface ExecutionResult {
 // ============================================================================
 
 /**
- * Get the current migration label from TailorDB Service metadata
+ * Read the migration after which a namespace's migrations are pending from TailorDB Service metadata
  * @param {OperatorClient} client - Operator client instance
  * @param {string} workspaceId - Workspace ID
  * @param {string} namespace - TailorDB namespace
+ * @param migrationsDir - Migrations directory of the namespace
+ * @param rebaseline - Rebaseline the local migration history starts from
  * @param remoteStates - Collects the namespace's full migration state when given
- * @returns {Promise<number>} Current migration number (0 if none)
+ * @returns Migration number (0 if none, or if a rebaseline replaced the namespace's checkpoint)
  */
-async function getCurrentMigrationNumber(
+async function fetchPendingAfter(
   client: OperatorClient,
   workspaceId: string,
   namespace: string,
+  migrationsDir: string,
+  rebaseline: RebaselineMarker | undefined,
   remoteStates: Map<string, RemoteMigrationState> | undefined,
 ): Promise<number> {
   const state = await fetchRemoteMigrationState(
@@ -195,7 +201,7 @@ async function getCurrentMigrationNumber(
     resourceTrn(workspaceId, "tailordb", namespace),
   );
   remoteStates?.set(namespace, state);
-  return state.number ?? 0;
+  return locateRemoteCheckpoint(state, migrationsDir, rebaseline).pendingAfter;
 }
 
 /**
@@ -268,6 +274,7 @@ export function pendingMigrationsAfter(
  * @param {string} [configPath] - Config file path, included in remediation guidance when provided
  * @param {ReadonlyMap<string, number>} [currentMigrationOverrides] - Confirmed current migration numbers to use instead of remote metadata
  * @param [remoteStates] - Collects the remote migration state of each namespace read from metadata
+ * @param [rebaselines] - Rebaseline each namespace's local migration history starts from
  * @returns {Promise<PendingMigration[]>} List of pending migrations
  */
 export async function detectPendingMigrations(
@@ -277,16 +284,23 @@ export async function detectPendingMigrations(
   configPath?: string,
   currentMigrationOverrides?: ReadonlyMap<string, number>,
   remoteStates?: Map<string, RemoteMigrationState>,
+  rebaselines?: ReadonlyMap<string, RebaselineMarker | undefined>,
 ): Promise<PendingMigration[]> {
   const pendingMigrations: PendingMigration[] = [];
 
   for (const { namespace, migrationsDir } of namespacesWithMigrations) {
-    // Get current applied migration number
-    const currentMigration =
+    const pendingAfter =
       currentMigrationOverrides?.get(namespace) ??
-      (await getCurrentMigrationNumber(client, workspaceId, namespace, remoteStates));
+      (await fetchPendingAfter(
+        client,
+        workspaceId,
+        namespace,
+        migrationsDir,
+        rebaselines?.get(namespace),
+        remoteStates,
+      ));
 
-    for (const migrationNumber of migrationNumbersAfter(migrationsDir, currentMigration)) {
+    for (const migrationNumber of migrationNumbersAfter(migrationsDir, pendingAfter)) {
       const migration = readPendingMigration(namespace, migrationsDir, migrationNumber);
       const { diff, scriptPath, hasScript } = migration;
 

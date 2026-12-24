@@ -326,7 +326,7 @@ async function sync(deps: CliDeps, options: SyncOptions): Promise<SyncResult> {
     handlePreconditionViolation(error, {
       requiredFieldHasNullValues:
         "The target snapshot marks a field as required, but existing remote records have no value for it. " +
-        "Fill in those records first (for example with a migration script applied via `tailor deploy`), then run the sync again.",
+        "Fill in those records first (for example with `tailor query --engine sql`), then run the sync again.",
       enumValueInUse:
         "The target snapshot removes enum values that existing remote records still hold. " +
         "Change those records to a value the field keeps first (for example with `tailor query --engine sql`), then run the sync again.",

@@ -318,6 +318,7 @@ describe("verifyRemoteSchema", () => {
       {
         namespace: "tailordb",
         remoteMigrationNumber: 0,
+        pendingAfter: 0,
         drifts: [],
         hasDrift: false,
         checkpointUnset: true,
@@ -343,6 +344,7 @@ describe("verifyRemoteSchema", () => {
       {
         namespace: "tailordb",
         remoteMigrationNumber: 0,
+        pendingAfter: 0,
         drifts: [],
         hasDrift: false,
         skipped: "not_deployed",
@@ -508,6 +510,45 @@ describe("verifyRemoteSchema", () => {
         }),
       ]);
     });
+
+    describe("a required field the migration removes, which the remote table has as optional", () => {
+      const legacy = snapshotField("string", { required: true });
+      const optionalDrift = expect.objectContaining({
+        fieldName: "legacy",
+        details: "required: remote=false, expected=true",
+      });
+
+      test.each([
+        {
+          outcome: "accepted while a steps run is in progress",
+          labels: inProgress("m0001").labels,
+          drifts: [],
+        },
+        {
+          outcome: "drift while a `main` run is in progress",
+          labels: inProgress("m0001-main").labels,
+          drifts: [optionalDrift],
+        },
+        {
+          outcome: "drift while no run is in progress",
+          labels: { "sdk-migration": "m0000" },
+          drifts: [optionalDrift],
+        },
+      ])("is $outcome", async ({ labels, drifts }) => {
+        const user = snapshotType("User");
+        const dir = migrationsDirWith({ User: { ...user, fields: { ...user.fields, legacy } } });
+        writeDiff(dir, 1, [
+          { kind: "field_removed", tableName: "User", fieldName: "legacy", before: legacy },
+        ]);
+        const client = remoteClient({ labels }, [
+          remoteType("User", ["id", "name", "legacy"], ["legacy"]),
+        ]);
+
+        const [result] = await verify(client, dir);
+
+        expect(result?.drifts).toEqual(drifts);
+      });
+    });
   });
 
   describe("a namespace a deploy left after the Pre-phase of the next migration", () => {
@@ -560,6 +601,7 @@ describe("verifyRemoteSchema", () => {
           {
             namespace: "tailordb",
             remoteMigrationNumber: 0,
+            pendingAfter: 0,
             drifts: [],
             hasDrift: false,
             interruptedMigration: 1,
@@ -828,6 +870,7 @@ describe("formatRemoteVerificationResults", () => {
       {
         namespace: "tailordb",
         remoteMigrationNumber: 0,
+        pendingAfter: 0,
         drifts: [scriptsDifferDrift],
         hasDrift: true,
         checkpointUnset: true,

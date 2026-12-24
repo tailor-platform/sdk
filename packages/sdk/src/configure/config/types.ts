@@ -360,7 +360,9 @@ export interface AppConfig<
    * into maintenance mode while it applies them. In maintenance mode, the
    * generated GraphQL create, update, delete, and bulk upsert operations of
    * every table in those namespaces are disabled and record events are not
-   * published; `read` keeps its setting.
+   * published; `read` keeps its setting. Rows that resolvers, executors, and
+   * workflows create, update, or delete meanwhile never publish an event, even
+   * after maintenance mode ends.
    *
    * **Beta:** This API may change in future releases.
    *
