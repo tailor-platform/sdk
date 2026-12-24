@@ -785,7 +785,7 @@ export const cliErrorCodes = {
   },
   MIGRATION_IN_PROGRESS: {
     description:
-      "`tailor tailordb migration rebaseline`, `sync`, or `test` found a migration in progress in the namespace: steps that a deploy partially applied, a script run that an earlier deploy did not settle, or an in-progress record that cannot be read, does not follow the checkpoint, or names a migration the checkpoint already covers.",
+      "`tailor tailordb migration rebaseline`, `sync`, or `test` found a migration in progress in the namespace: steps that a deploy partially applied, a script run that an earlier deploy did not settle, or an in-progress record that cannot be read or does not follow the checkpoint. `rebaseline` and `test` also report the leftover record of a migration the checkpoint already covers.",
     beta: true,
   },
   MIGRATION_IN_PROGRESS_CONFLICT: {

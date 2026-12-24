@@ -181,7 +181,7 @@ describe("assertNoMigrationInProgress", () => {
     );
   });
 
-  test("names only a deploy for a record the checkpoint already covers", () => {
+  test("names a deploy, with sync for a drifted schema, for a record the checkpoint already covers", () => {
     expect(() =>
       assertNoMigrationInProgress(state({ number: 3, kind: "steps" }, 3), "tailordb", {
         configPath: "custom.config.ts",
@@ -193,7 +193,8 @@ describe("assertNoMigrationInProgress", () => {
         message:
           'Namespace "tailordb" still holds the in-progress record of migration 0003, which its checkpoint 0003 already covers.',
         suggestion:
-          "Run `tailor deploy --config=custom.config.ts --workspace-id=ws-1` first, which removes the record.",
+          "Run `tailor deploy --config=custom.config.ts --workspace-id=ws-1` first, which removes the record. " +
+          "If the deploy stops with MIGRATION_REMOTE_DRIFT, run `tailor tailordb migration sync 0003 --namespace tailordb --config=custom.config.ts --workspace-id=ws-1` instead, which also removes the record.",
       }),
     );
   });
@@ -211,8 +212,8 @@ describe("the way out assertNoMigrationInProgress suggests", () => {
   };
 
   test("is a deploy, not the resolve that refuses it, for a `main` run the checkpoint covers", () => {
-    expect(suggestionFor({ record: 2, kind: "main" })).toBe(
-      "Run `tailor deploy` first, which removes the record.",
+    expect(suggestionFor({ record: 2, kind: "main" })).toMatch(
+      /^Run `tailor deploy` first, .*`tailor tailordb migration sync 0002 --namespace tailordb`/,
     );
   });
 
@@ -233,13 +234,17 @@ describe("the way out assertNoMigrationInProgress suggests", () => {
 });
 
 describe("maintenanceModeReleaseAction", () => {
-  test("offers no sync next to an in-progress record, which sync refuses", () => {
+  test("offers sync as the fallback next to a record the checkpoint covers", () => {
     const state = remoteMigrationState({ maintenance: 1, record: 2 });
 
     expect(maintenanceModeReleaseAction(state, "tailordb", {})).toEqual({
       via: "deploy",
       command: "tailor",
       args: ["deploy"],
+      fallback: {
+        command: "tailor",
+        args: ["tailordb", "migration", "sync", "0002", "--namespace", "tailordb"],
+      },
     });
   });
 });

@@ -191,6 +191,8 @@ Tables that a deploy left in [maintenance mode](#maintenance-mode) stay in it wh
 
 If `sync` stops partway for another reason, run the same command again.
 
+`sync` refuses to run while a [migration is in progress](./migration.md#settling-a-migration-that-stays-in-progress). It accepts the leftover in-progress record of a migration the checkpoint already covers, and removes the record.
+
 This check, in `sync` and in `tailor tailordb migration resolve`, does not cover a required member inside a `db.object()` field when the deployed table lacks that member. The command succeeds, and a GraphQL query that selects the member then returns an error, with `null` for the object, for each record whose object has no value for it. Run `sync` with a migration that does not have the member to make the object readable again. Nor does it cover a field the deployed table already has as required: run `sync` with a migration that does not have the field first.
 
 `sync` refuses to run when the namespace records another migration history ID, or one that cannot be read, before it reads or changes any table, unless the namespace has neither a checkpoint nor a history ID yet. Run it from a checkout of the migration history deployed to the workspace. To write the local history over another one on purpose, for example after `migration rebaseline` re-baselined the local history but could not update the workspace, pass `--force`: it overwrites the tables with those of the local history and replaces the history ID with the local one, or removes it when the local history has none, and still asks for confirmation unless you pass `--yes`.

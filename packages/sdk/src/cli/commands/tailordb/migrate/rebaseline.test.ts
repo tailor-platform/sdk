@@ -298,6 +298,23 @@ describe("tailordb migration rebaseline", () => {
     expect(fs.readFileSync(schemaPath, "utf-8")).toBe(before);
   });
 
+  test("refuses to re-baseline with the leftover record of a migration the checkpoint covers", async () => {
+    const schemaPath = path.join(state.migrationsDir, "0000", "schema.json");
+    const before = fs.readFileSync(schemaPath, "utf-8");
+    client.getMetadata.mockResolvedValue({
+      metadata: { labels: { "sdk-migration": "m0001", "sdk-migration-in-progress": "m0001" } },
+    });
+
+    const result = await runCommand(rebaselineCommand, ["--yes"], { deps });
+
+    expect(result.success).toBe(false);
+    expect(result.error).toMatchObject({
+      code: "MIGRATION_IN_PROGRESS",
+      message: expect.stringContaining("already covers"),
+    });
+    expect(fs.readFileSync(schemaPath, "utf-8")).toBe(before);
+  });
+
   test("refuses to re-baseline while a deploy's maintenance mode record remains", async () => {
     const schemaPath = path.join(state.migrationsDir, "0000", "schema.json");
     const before = fs.readFileSync(schemaPath, "utf-8");

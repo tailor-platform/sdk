@@ -14,7 +14,7 @@ describe("decideMigrationRecovery", () => {
     ["no record", {}, "none"],
     ["the record of the next migration's steps", { record: 3 }, "resumeOrSettle"],
     ["the record of the next migration's `main` run", { record: 3, kind: "main" }, "settle"],
-    ["a record the checkpoint covers", { record: 2, kind: "main" }, "deploy"],
+    ["a record the checkpoint covers", { record: 2, kind: "main" }, "deployOrSync"],
     ["a record that skips past the next migration", { record: 5 }, "restoreRecord"],
     ["a record that cannot be read", { record: "unreadable" }, "restoreRecord"],
   ] as const)("answers %s with %s", (_label, records, way) => {
@@ -38,7 +38,11 @@ describe("decideMigrationRecovery", () => {
       "deploy",
     ],
     ["another checkpoint", { maintenance: 1 }, "deployOrSync"],
-    ["another checkpoint next to a record sync refuses", { maintenance: 1, record: 2 }, "deploy"],
+    [
+      "another checkpoint next to a record the checkpoint covers",
+      { maintenance: 1, record: 2 },
+      "deployOrSync",
+    ],
     [
       "the current checkpoint while a migration is in progress",
       { maintenance: 2, record: 3 },

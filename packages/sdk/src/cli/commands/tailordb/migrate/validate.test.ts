@@ -1376,7 +1376,7 @@ describe("tailordb migration validate", () => {
         error: expect.objectContaining({
           code: "MIGRATION_IN_PROGRESS_INVALID",
           message:
-            "Migration tailordb/0002 is in progress, but the next pending migration is 0001.",
+            "Migration tailordb/0002 is in progress, but the migration after checkpoint 0000 is 0001.",
         }),
       });
     });
@@ -1431,6 +1431,23 @@ describe("tailordb migration validate", () => {
         valid: false,
         error: expect.objectContaining({ code: "MIGRATION_IN_PROGRESS_INVALID" }),
       });
+    });
+
+    test("asks to restore the changed label for a `main` record that skips past the next migration, which resolve refuses", async () => {
+      using stdout = captureStdout();
+      using _json = jsonMode();
+      writeStepsMigration();
+      recordLabels({ "sdk-migration": "m0000", "sdk-migration-in-progress": "m0002-main" });
+
+      const result = await runCommand(validateCommand, [], { deps });
+
+      expect(result.success).toBe(false);
+      const [report] = JSON.parse(stdout.output);
+      expect(report.migrationInProgress.error).toMatchObject({
+        code: "MIGRATION_IN_PROGRESS_INVALID",
+        suggestion: expect.stringContaining("restore the changed label"),
+      });
+      expect(report.migrationInProgress.error).not.toHaveProperty("next");
     });
 
     test("reports a `main` run whose outcome an earlier deploy did not settle", async () => {

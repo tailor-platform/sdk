@@ -11,9 +11,10 @@ import {
   migrationCommandContext,
   type MigrationCommandContext,
 } from "#/cli/tailordb/migrate/hints";
-import { isStaleMigrationInProgress } from "#/cli/tailordb/migrate/recovery-decision";
+import { decideMigrationRecovery } from "#/cli/tailordb/migrate/recovery-decision";
 import {
   COMPLETED_STEPS_ON_RESUME,
+  describeInProgressWayOut,
   describeMainRunSettlement,
   formatMigrationResolveHint,
   migrationResolveArgs,
@@ -136,24 +137,34 @@ const RUN_STATUS_DESCRIPTIONS: Record<MigrationRunStatus, string> = {
 };
 
 /**
- * Refuse to deploy while a namespace records a `main` run that is not settled, naming the way to
- * settle it that fits how the run stands. Run before reporting the schema the run left as drift,
- * whose remedies the record refuses.
+ * Refuse to deploy while a namespace's in-progress record cannot be read, does not follow the
+ * checkpoint, or names a `main` run that is not settled, naming the way to settle it that fits how
+ * the run stands. Run before reporting a schema drift, whose remedies such a record refuses.
  * @param client - Operator client instance
  * @param workspaceId - Workspace ID
  * @param namespace - TailorDB namespace
  * @param state - Checkpoint and in-progress record of the namespace
  * @param commandContext - Config and workspace selection of the deploy, kept in the suggested commands
  */
-async function assertMainRunSettled(
+async function assertRecordContinuable(
   client: OperatorClient,
   workspaceId: string,
   namespace: string,
-  state: Pick<RemoteMigrationState, "number" | "inProgress">,
+  state: RemoteMigrationState,
   commandContext: MigrationCommandContext,
 ): Promise<void> {
+  if (state.inProgressInvalid) throw inProgressRecordUnreadableError(namespace);
   const record = state.inProgress;
-  if (record?.kind !== "main" || isStaleMigrationInProgress(state)) return;
+  const { deploy, settle } = decideMigrationRecovery(state);
+  if (!record || deploy === "accepted") return;
+  if (settle === "detached") {
+    const checkpoint = state.number ?? 0;
+    throw CLIError({
+      code: "MIGRATION_IN_PROGRESS_INVALID",
+      message: `Migration ${namespace}/${formatMigrationNumber(record.number)} is in progress, but the migration after checkpoint ${formatMigrationNumber(checkpoint)} is ${formatMigrationNumber(checkpoint + 1)}.`,
+      suggestion: describeInProgressWayOut(state, namespace, commandContext),
+    });
+  }
   const runStatus = await readMigrationRunStatus(client, workspaceId, namespace, record);
   const migrationLabel = `${namespace}/${formatMigrationNumber(record.number)}`;
   const workflowName = migrationWorkflowResourceName(namespace, record.number);
@@ -224,7 +235,7 @@ export interface MigrationInProgressCheck {
   workspaceId: string;
   namespace: string;
   /** Checkpoint and in-progress record of the namespace. */
-  state: Pick<RemoteMigrationState, "number" | "inProgress" | "inProgressInvalid">;
+  state: RemoteMigrationState;
   /** The namespace's first pending migration, if any. */
   next: Pick<PendingMigration, "number" | "scriptForm"> | undefined;
   /** Config and workspace selection of the command, kept in the suggested commands. */
@@ -248,14 +259,13 @@ export async function checkMigrationInProgress(
   check: MigrationInProgressCheck,
 ): Promise<MigrationInProgressOutcome> {
   const { client, workspaceId, namespace, state, next, commandContext } = check;
-  if (state.inProgressInvalid) throw inProgressRecordUnreadableError(namespace);
+  await assertRecordContinuable(client, workspaceId, namespace, state, commandContext);
   const inProgress = state.inProgress;
   if (!inProgress) return { kind: "none" };
-  if (isStaleMigrationInProgress(state)) {
+  if (decideMigrationRecovery(state).settle === "notInProgress") {
     return { kind: "stale", migrationNumber: inProgress.number };
   }
   const migrationLabel = `${namespace}/${formatMigrationNumber(inProgress.number)}`;
-  await assertMainRunSettled(client, workspaceId, namespace, state, commandContext);
   if (next?.number !== inProgress.number) {
     throw CLIError({
       code: "MIGRATION_IN_PROGRESS_INVALID",
@@ -496,14 +506,14 @@ export async function validateAndDetectMigrations(
 
       if (hasRemoteDrift) {
         for (const result of remoteVerificationResults) {
-          await assertMainRunSettled(
+          await assertRecordContinuable(
             client,
             workspaceId,
             result.namespace,
-            {
-              number: result.remoteMigrationNumber,
-              inProgress: result.migrationInProgress ?? null,
-            },
+            assertDefined(
+              verifiedStates.get(result.namespace),
+              "the verification read every namespace",
+            ),
             commandContext,
           );
         }

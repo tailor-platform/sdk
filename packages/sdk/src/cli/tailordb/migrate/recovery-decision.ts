@@ -30,9 +30,11 @@ type MaintenanceWay = (typeof maintenanceWays)[number];
 const Recovery = c.object({
   deploy: c.enum(["accepted", "refused"]),
   sync: c.enum(["accepted", "refused"]),
+  /** Also answers for `migration test`, which reads the namespace as a source. */
+  rebaseline: c.enum(["accepted", "refused"]),
   settle: c.enum(["accepted", "notInProgress", "detached", "unreadable"]),
   maintenance: c.enum(maintenanceAnswers),
-  recordWay: c.enum(["none", "resumeOrSettle", "settle", "deploy", "restoreRecord"]),
+  recordWay: c.enum(["none", "resumeOrSettle", "settle", "deployOrSync", "restoreRecord"]),
   maintenanceWay: c.enum(maintenanceWays),
 });
 
@@ -56,8 +58,11 @@ const decideRecovery = c.behavior("decide-migration-recovery", {
       clause.always("deploy goes on unless a run is unsettled or the record is broken", (r, a) =>
         c.iff(c.eq(a.deploy, "accepted"), takesDeploy(r)),
       ),
-      clause.always("sync needs a namespace without an in-progress record", (r, a) =>
-        c.iff(c.eq(a.sync, "accepted"), c.eq(r.record, "none")),
+      clause.always("sync overwrites no migration in progress", (r, a) =>
+        c.iff(c.eq(a.sync, "accepted"), settled(r)),
+      ),
+      clause.always("rebaseline and test need a namespace without an in-progress record", (r, a) =>
+        c.iff(c.eq(a.rebaseline, "accepted"), c.eq(r.record, "none")),
       ),
       clause.always("resolve settles only the migration after the checkpoint", (r, a) =>
         c.iff(c.eq(a.settle, "accepted"), c.eq(r.record, "next")),
@@ -69,7 +74,7 @@ const decideRecovery = c.behavior("decide-migration-recovery", {
         c.implies(
           c.or(
             c.eq(a.recordWay, "resumeOrSettle"),
-            c.eq(a.recordWay, "deploy"),
+            c.eq(a.recordWay, "deployOrSync"),
             c.eq(a.maintenanceWay, "deploy"),
             c.eq(a.maintenanceWay, "deployOrSync"),
           ),
@@ -86,7 +91,10 @@ const decideRecovery = c.behavior("decide-migration-recovery", {
         c.implies(c.eq(a.maintenanceWay, "resolve"), takesMaintenance(r)),
       ),
       clause.always("a suggested sync is accepted", (r, a) =>
-        c.implies(c.eq(a.maintenanceWay, "deployOrSync"), c.eq(r.record, "none")),
+        c.implies(
+          c.or(c.eq(a.recordWay, "deployOrSync"), c.eq(a.maintenanceWay, "deployOrSync")),
+          settled(r),
+        ),
       ),
       clause.always("every in-progress record has a way out", (r, a) =>
         c.implies(c.ne(r.record, "none"), c.ne(a.recordWay, "none")),
@@ -101,8 +109,34 @@ const decideRecovery = c.behavior("decide-migration-recovery", {
   },
 });
 
+type MaintenanceRecords = { maintenance: "none" | "current" | "other"; cleanupPending: boolean };
+type MaintenanceRecordTerms = Parameters<
+  Parameters<typeof c.model<MaintenanceRecords, unknown, never>>[1]
+>[0];
+
+const whileSettled = (records: MaintenanceRecordTerms) => ({
+  deploy: "accepted" as const,
+  sync: "accepted" as const,
+  settle: "notInProgress" as const,
+  maintenance: c.choose<MaintenanceAnswer>(
+    c.ne(records.maintenance, "current"),
+    "notRecorded",
+    c.choose<MaintenanceAnswer>(c.eq(records.cleanupPending, true), "cleanupPending", "accepted"),
+  ),
+  maintenanceWay: c.choose<MaintenanceWay>(
+    c.eq(records.maintenance, "none"),
+    "none",
+    c.choose<MaintenanceWay>(
+      c.eq(records.cleanupPending, true),
+      "deploy",
+      c.choose<MaintenanceWay>(c.eq(records.maintenance, "current"), "resolve", "deployOrSync"),
+    ),
+  ),
+});
+
 const whileInProgress = {
   sync: "refused",
+  rebaseline: "refused",
   maintenance: "inProgress",
   maintenanceWay: "none",
 } as const;
@@ -111,58 +145,16 @@ export const migrationRecoveryImplementation = c.implement(decideRecovery, {
   cases: {
     none: c.model("nothing-in-progress", (records) => ({
       result: {
-        deploy: "accepted",
-        sync: "accepted",
-        settle: "notInProgress",
-        maintenance: c.choose<MaintenanceAnswer>(
-          c.ne(records.maintenance, "current"),
-          "notRecorded",
-          c.choose<MaintenanceAnswer>(
-            c.eq(records.cleanupPending, true),
-            "cleanupPending",
-            "accepted",
-          ),
-        ),
+        ...whileSettled(records),
+        rebaseline: "accepted",
         recordWay: "none",
-        maintenanceWay: c.choose<MaintenanceWay>(
-          c.eq(records.maintenance, "none"),
-          "none",
-          c.choose<MaintenanceWay>(
-            c.eq(records.cleanupPending, true),
-            "deploy",
-            c.choose<MaintenanceWay>(
-              c.eq(records.maintenance, "current"),
-              "resolve",
-              "deployOrSync",
-            ),
-          ),
-        ),
       },
     })),
     covered: c.model("record-the-checkpoint-covers", (records) => ({
       result: {
-        deploy: "accepted",
-        sync: "refused",
-        settle: "notInProgress",
-        maintenance: c.choose<MaintenanceAnswer>(
-          c.ne(records.maintenance, "current"),
-          "notRecorded",
-          c.choose<MaintenanceAnswer>(
-            c.eq(records.cleanupPending, true),
-            "cleanupPending",
-            "accepted",
-          ),
-        ),
-        recordWay: "deploy",
-        maintenanceWay: c.choose<MaintenanceWay>(
-          c.eq(records.maintenance, "none"),
-          "none",
-          c.choose<MaintenanceWay>(
-            c.and(c.eq(records.maintenance, "current"), c.eq(records.cleanupPending, false)),
-            "resolve",
-            "deploy",
-          ),
-        ),
+        ...whileSettled(records),
+        rebaseline: "refused",
+        recordWay: "deployOrSync",
       },
     })),
     next: c.model("migration-in-progress", (records) => ({
