@@ -118,7 +118,7 @@ all-added or all-removed viewer artifacts. Re-run `setup ci branch` after adding
 removing TailorDB namespaces. `setup check` reports drift when the recorded ERD
 preview namespaces no longer match the current config.
 
-##### Publishing to the pull request's Artifacts tab
+#### Publishing to the pull request's Artifacts tab
 
 Also pass `--pr-artifacts` to publish each viewer, and a Markdown summary of
 its changes, to the pull request's **Artifacts** tab:
@@ -238,7 +238,7 @@ is still removed when the step times out. A step that is stopped at its limit
 (or a job cancelled at the job limit) gives the command no chance to clean up:
 delete the leftover temporary workspace with `tailor workspace delete`.
 
-##### Choosing the source workspace
+#### Choosing the source workspace
 
 `migration test` reads the source workspace (it is not modified), builds a
 temporary workspace from it in the same organization and folder, and deletes
