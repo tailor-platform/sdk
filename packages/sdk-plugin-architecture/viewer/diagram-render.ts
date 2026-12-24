@@ -535,8 +535,11 @@ export function flowDiagram(
     }
     rest();
   };
+  // A link cannot be a pressed button, so whether its lines are kept lit is said here.
+  const said = h("span", { class: "flow-sr", role: "status" });
   unpick = () => {
     if (!picked) return;
+    said.textContent = "No lines kept lit";
     picked = undefined;
     section.querySelector(".flow-head [role=status]")?.remove();
     mark();
@@ -554,6 +557,9 @@ export function flowDiagram(
       // In place, as a redraw would take the card away before its second click.
       section.querySelector(".flow-head [role=status]")?.remove();
       mark();
+      if (el instanceof HTMLAnchorElement) {
+        said.textContent = picked ? `Lines of ${card.name} kept lit` : "No lines kept lit";
+      }
     };
     if (el instanceof HTMLAnchorElement) {
       el.addEventListener("click", (event) => {
@@ -644,6 +650,7 @@ export function flowDiagram(
       { class: "flow-sr", "aria-label": "Connections in the diagram" },
       ...connections(diagram).map((words) => h("li", {}, words)),
     ),
+    said,
   );
   return section;
 }
