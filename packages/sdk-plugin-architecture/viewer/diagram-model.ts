@@ -161,17 +161,30 @@ function jobsOf(g: GraphIndex, workflow: GraphNode): string[] {
  * The steps an edge stands for. An executor on the job events of a workflow runs after any of its
  * jobs, not only after the one the workflow starts with.
  */
-function stepsFrom(g: GraphIndex, edge: GraphEdge): Step[] {
+function stepsFrom(g: GraphIndex, edge: GraphEdge, shared: Set<string>): Step[] {
   const executor = g.nodes.get(edge.from);
   const workflow = g.nodes.get(edge.to);
   const detail = executor?.attrs?.triggerDetail;
-  const onJobs =
-    edge.relation === "trigger" &&
-    workflow?.kind === "workflow" &&
-    typeof detail === "string" &&
-    detail.includes(".job_execution.");
-  if (!onJobs) return [stepOf(g, edge) ?? []].flat();
-  return jobsOf(g, workflow).map((job) => ({ from: job, to: edge.from, verb: "after" }));
+  const onWorkflow = edge.relation === "trigger" && workflow?.kind === "workflow";
+  const onJobs = onWorkflow && typeof detail === "string" && detail.includes(".job_execution.");
+  const steps: Step[] = onJobs
+    ? jobsOf(g, workflow).map((job) => ({ from: job, to: edge.from, verb: "after" }))
+    : [stepOf(g, edge) ?? []].flat();
+  // A job another workflow runs too does not set the executor off when that one runs it.
+  return onWorkflow
+    ? steps.map((step) => (shared.has(step.from) ? { ...step, maybe: true } : step))
+    : steps;
+}
+
+/** The jobs that more than one workflow runs. */
+function sharedJobs(g: GraphIndex): Set<string> {
+  const seen = new Set<string>();
+  const shared = new Set<string>();
+  for (const node of g.nodes.values()) {
+    if (node.kind !== "workflow") continue;
+    for (const job of jobsOf(g, node)) (seen.has(job) ? shared : seen).add(job);
+  }
+  return shared;
 }
 
 /**
@@ -522,7 +535,8 @@ export function buildDiagram(
       )?.id;
   if (root === undefined) return { cards: [], lines: [], tables: [], columns: 0, rows: 0 };
 
-  const all = g.edges.flatMap((edge) => stepsFrom(g, edge));
+  const shared = sharedJobs(g);
+  const all = g.edges.flatMap((edge) => stepsFrom(g, edge, shared));
   const dispatchers = dispatchersOf(g, all);
   const isLeftOut = (id: string) =>
     id !== root && g.nodes.get(id)?.kind === "tailordbType" && leftOut.has(tableKey(id));
@@ -547,7 +561,7 @@ export function buildDiagram(
   const seen = new Set<string>();
   const usable = all
     .filter((step) => !aside(step) && !handedOn(step))
-    .map((step): Step => ({ ...step, maybe: picks(step) }))
+    .map((step): Step => ({ ...step, maybe: step.maybe === true || picks(step) }))
     // A step also taken for certain is drawn as that.
     .toSorted((a, b) => Number(a.maybe) - Number(b.maybe))
     .filter((step) => {

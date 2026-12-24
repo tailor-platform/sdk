@@ -897,6 +897,34 @@ describe("buildDiagram executors on workflow events", () => {
   });
 });
 
+describe("buildDiagram executors on a workflow that shares a job", () => {
+  const workflow = (name: string) => ({
+    id: `workflow:${name}`,
+    kind: "workflow" as const,
+    name,
+    attrs: { mainJob: "workflowJob:main" },
+  });
+
+  test.each([
+    "workflow.workflow_execution.completed",
+    "workflow.workflow_execution.job_execution.completed",
+  ])("dashes %s, as the job also runs in another workflow", (events) => {
+    const shared = graph(
+      [
+        workflow("ship"),
+        workflow("restock"),
+        fn("workflowJob", "main"),
+        fn("executor", "watch", { attrs: { triggerDetail: events } }),
+      ],
+      [edge("executor:watch", "workflow:ship", "trigger")],
+    );
+
+    const diagram = buildDiagram(shared, "workflowJob:main", new Set(), UNLIMITED);
+
+    expect(diagram.lines.map((line) => line.maybe)).toEqual([true]);
+  });
+});
+
 describe("buildDiagram left-out tables", () => {
   const g = graph(
     [table("Order"), table("RunLog"), table("Invoice"), fn("executor", "a"), fn("executor", "b")],
