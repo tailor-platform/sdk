@@ -1,6 +1,8 @@
 import {
   arrivals,
   waysOf,
+  isBare,
+  connections,
   noteLines,
   LABEL_START,
   route,
@@ -408,7 +410,7 @@ export function flowDiagram(
     ? new Map(Object.entries(state.open))
     : (opened.get(table) ?? new Map<string, number>());
   const diagram = build(leftOut, expanded);
-  if (diagram.cards.length < 2 && diagram.tables.length === 0) return false;
+  if (isBare(diagram)) return false;
   if (expanded.size > 0 && !state.open) {
     state.open = Object.fromEntries(expanded);
     keepInHash(state);
@@ -544,20 +546,24 @@ export function flowDiagram(
     el.addEventListener("pointerleave", rest);
     el.addEventListener("focus", () => light(canvas, [card.id]));
     el.addEventListener("blur", rest);
+    const pick = () => {
+      picked = picked?.node === card.node ? undefined : { table, node: card.node };
+      // In place, as a redraw would take the card away before its second click.
+      section.querySelector(".flow-head [role=status]")?.remove();
+      mark();
+    };
     if (el instanceof HTMLAnchorElement) {
       el.addEventListener("click", (event) => {
         // A click from the keyboard counts none, and opens the link as there is no double one.
         if (!isPlainClick(event) || event.detail === 0) return;
         event.preventDefault();
-        if (event.detail > 1) return;
-        picked = picked?.node === card.node ? undefined : { table, node: card.node };
-        // In place, as a redraw would take the card away before its second click.
-        section.querySelector(".flow-head [role=status]")?.remove();
-        mark();
+        if (event.detail === 1) pick();
       });
       el.addEventListener("dblclick", (event) => {
         if (isPlainClick(event)) location.hash = el.hash;
       });
+    } else {
+      el.addEventListener("click", pick);
     }
     const more = moreEl(card, SIZE, x, toggle, PAGE);
     if (!card.selected) {
@@ -621,6 +627,11 @@ export function flowDiagram(
         }),
     ),
     scroller,
+    h(
+      "ul",
+      { class: "flow-sr", "aria-label": "Connections in the diagram" },
+      ...connections(diagram).map((words) => h("li", {}, words)),
+    ),
   );
   return section;
 }

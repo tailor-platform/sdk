@@ -396,7 +396,7 @@ function detail(view: FlowView, state: FlowHash, diagram: BuildDiagram): HTMLEle
       (leftOut, expanded) => diagram(table.key, leftOut, expanded),
       state,
     ),
-    "No function reads or writes it.",
+    "The analysis found no function that reads or writes it.",
   );
 }
 
@@ -587,7 +587,7 @@ function functionDetail(view: FunctionsView, state: FlowHash, diagram: BuildDiag
         ),
     ),
     flowDiagram(view.app, fn.key, (leftOut, expanded) => diagram(fn.key, leftOut, expanded), state),
-    "It reads and writes no table, and starts nothing.",
+    "The analysis found no table it reads or writes, and nothing it starts.",
   );
 }
 

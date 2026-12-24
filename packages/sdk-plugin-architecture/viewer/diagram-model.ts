@@ -798,12 +798,36 @@ const LABEL_CHARACTER = 6.5;
  * What each line says: lines from one box to another are drawn as one, so they are named together.
  */
 export function waysOf(lines: Diagram["lines"]): string[] {
-  const labels = new Map<string, Set<string>>();
+  const pairs = new Map<string, Map<string, boolean>>();
   const pair = (line: Diagram["lines"][number]) => `${line.from}\n${line.to}`;
   for (const line of lines) {
-    labels.set(pair(line), (labels.get(pair(line)) ?? new Set()).add(line.label));
+    const labels = pairs.get(pair(line)) ?? new Map<string, boolean>();
+    pairs.set(pair(line), labels.set(line.label, line.maybe && (labels.get(line.label) ?? true)));
   }
-  return lines.map((line) => [...labels.get(pair(line))!].toSorted().join(", "));
+  return lines.map((line) => {
+    const labels = [...pairs.get(pair(line))!].toSorted(([a], [b]) => a.localeCompare(b));
+    // Drawn over a solid line, a dashed one does not show, so the words have to say it.
+    const mixed = labels.some(([, maybe]) => !maybe);
+    return labels.map(([label, maybe]) => (mixed && maybe ? `${label} (maybe)` : label)).join(", ");
+  });
+}
+
+/** Whether a diagram is one box with nothing to say about it, or nothing at all. */
+export function isBare(diagram: Diagram): boolean {
+  return (
+    diagram.cards.length < 2 &&
+    diagram.tables.length === 0 &&
+    diagram.cards.every((card) => card.notes.length === 0 && !card.before && !card.after)
+  );
+}
+
+/** What each line joins, in words, for those who cannot see the lines. */
+export function connections(diagram: Diagram): string[] {
+  const names = new Map(diagram.cards.map((card) => [card.id, card.name]));
+  return diagram.lines.map(
+    (line) =>
+      `${names.get(line.from)} ${line.label} ${names.get(line.to)}${line.maybe ? " (maybe)" : ""}`,
+  );
 }
 
 /**
@@ -954,7 +978,9 @@ export function route(diagram: Diagram, size: DiagramSize) {
     for (const target of new Set([...buses.values()].flatMap((bus) => [...bus.targets]))) {
       const into = [...trunks.values()].filter((o) => o.buses[0]!.targets.has(target));
       const level = into.find((trunk) => trunk.buses.some((bus) => bus.row === target));
-      const step = Math.min(ENTRY_STEP, Math.floor((size.height / 2 - 4) / into.length));
+      const room = size.height / 2 - 4;
+      // Never nothing, or looking for a free height would not end.
+      const step = Math.min(ENTRY_STEP, Math.floor(room / into.length) || room / into.length);
       const free = into.filter((trunk) => trunk !== level);
       for (const trunk of into) {
         // Entering at a height another trunk runs at would draw the two as one line.

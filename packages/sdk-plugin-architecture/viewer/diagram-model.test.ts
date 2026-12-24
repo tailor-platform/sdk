@@ -7,6 +7,8 @@ import {
   linesOf,
   waysOf,
   route,
+  isBare,
+  connections,
   type Diagram,
   type DiagramCard,
   type DiagramSize,
@@ -1053,6 +1055,45 @@ describe("route", () => {
     expect(byHeight.map((i) => lines[i]!.label)).toEqual(["starts", "starts", "read by"]);
   });
 
+  test("gives every line its own way into a box that more lines reach than it has pixels for", () => {
+    const rows = Array.from({ length: 40 }, (_, row) => row);
+    const lines = rows.map((row) => ({
+      from: `writer${row}`,
+      to: "Stock",
+      label: `writes ${row}`,
+      maybe: false,
+      slots: [
+        { column: 0, row },
+        { column: 1, row: 0 },
+      ],
+    }));
+
+    const { ends } = route(
+      { cards: [], tables: [], columns: 2, rows: rows.length, lines },
+      { ...size, height: 80 },
+    );
+
+    expect(new Set(ends).size).toBe(rows.length);
+  });
+
+  test("marks which of the steps named together is not certain", () => {
+    const line = (label: string, maybe: boolean) => ({
+      from: "Stock",
+      to: "sync",
+      label,
+      maybe,
+      slots: [
+        { column: 0, row: 0 },
+        { column: 1, row: 0 },
+      ],
+    });
+
+    expect(waysOf([line("read by", false), line("on create", true)])[0]).toBe(
+      "on create (maybe), read by",
+    );
+    expect(waysOf([line("on create", true)])).toEqual(["on create"]);
+  });
+
   test("names lines drawn as one, from one box to another, in one label", () => {
     const line = (label: string) => ({
       from: "Stock",
@@ -1337,6 +1378,39 @@ describe("buildDiagram of a function", () => {
     expect(diagram.lines.filter((l) => l.label === "runs one of").map((l) => l.maybe)).toEqual([
       true,
       true,
+    ]);
+  });
+});
+
+describe("isBare", () => {
+  const selfStarting = graph(
+    [fn("workflowJob", "retry")],
+    [edge("workflowJob:retry", "workflowJob:retry", "start")],
+  );
+
+  test("is false for one box that says it starts itself", () => {
+    expect(isBare(buildDiagram(selfStarting, "workflowJob:retry", new Set(), UNLIMITED))).toBe(
+      false,
+    );
+  });
+
+  test("is true for one box with nothing to say", () => {
+    const alone = graph([table("Order")], []);
+
+    expect(isBare(draw(alone, "Order"))).toBe(true);
+  });
+});
+
+describe("connections", () => {
+  test("says in words what each line joins, and which are not certain", () => {
+    const watched = graph(
+      [table("Order"), recordExecutor("watch", "created"), fn("resolver", "place")],
+      [writes("resolver:place", "Order"), onChange("executor:watch", "Order")],
+    );
+
+    expect(connections(draw(watched, "Order")).toSorted()).toEqual([
+      "Order on create watch (maybe)",
+      "place writes Order",
     ]);
   });
 });
