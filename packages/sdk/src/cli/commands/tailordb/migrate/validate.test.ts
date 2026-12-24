@@ -1485,6 +1485,16 @@ describe("tailordb migration validate", () => {
         error: { code: "MIGRATION_IN_PROGRESS_CONFLICT" },
       },
       {
+        record: "the leftover record of a migration the checkpoint covers",
+        inProgressLabel: "m0005-main",
+        error: {
+          code: "MIGRATION_IN_PROGRESS_CONFLICT",
+          suggestion: expect.stringContaining(
+            "run 'tailor deploy' first, which finishes a multi-step migration and removes the record",
+          ),
+        },
+      },
+      {
         record: "a record it cannot read",
         inProgressLabel: "not-a-migration",
         error: {

@@ -341,8 +341,7 @@ async function sync(deps: CliDeps, options: SyncOptions): Promise<SyncResult> {
   if (removesMaintenanceRecord) {
     await clearMaintenanceModeRecord(client, workspaceId, target.namespace);
   }
-  // Not after the label update: once the checkpoint moves back, another deploy can run the same
-  // migration, whose resources have the same names.
+  // Not after the label update, which lets another deploy create resources with the same names.
   if (currentState.inProgress) {
     await removeRunResources(client, workspaceId, target.namespace, currentState.inProgress.number);
   }
