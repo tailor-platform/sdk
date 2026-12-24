@@ -134,6 +134,53 @@ describe("buildConfigGraph", () => {
   });
 });
 
+describe("buildConfigGraph descriptions", () => {
+  const application = applicationWith({
+    tailorDBServices: [
+      {
+        namespace: "main",
+        config: {},
+        types: {
+          Order: { description: "Orders of customers", settings: {} },
+          Invoice: { description: "", settings: {} },
+        },
+      },
+    ],
+    resolverServices: [
+      {
+        namespace: "api",
+        resolvers: {
+          "resolvers/bill.ts": {
+            name: "billOrder",
+            operation: "mutation",
+            description: "Bill an order",
+          },
+        },
+      },
+    ],
+    executorService: {
+      executors: {
+        "executors/notify.ts": {
+          name: "notify",
+          description: "Notify the customer",
+          trigger: { kind: "schedule", cron: "0 0 * * *", timezone: "UTC" },
+          operation: { kind: "function" },
+        },
+      },
+    },
+  });
+
+  test.each([
+    ["tailordbType:main/Order", "Orders of customers"],
+    ["resolver:api/billOrder", "Bill an order"],
+    ["executor:notify", "Notify the customer"],
+    ["tailordbType:main/Invoice", undefined],
+  ])("gives %s the description its definition has", (id, description) => {
+    const { nodes } = buildConfigGraph(application, "/app");
+    expect(nodes.find((node) => node.id === id)?.description).toBe(description);
+  });
+});
+
 describe("buildConfigGraph with two Auth services", () => {
   type Invoker = string | { namespace: string; machineUserName: string };
 

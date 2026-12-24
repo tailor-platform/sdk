@@ -71,6 +71,8 @@ export interface GraphNode {
    * application defines, `order` is its position among them in config order.
    */
   attrs?: Record<string, string | number | boolean>;
+  /** The `description` of a TailorDB type, resolver or executor that has one. */
+  description?: string;
   source?: SourceRef;
   /** Functions only: locations of references that could not be resolved. */
   unresolved?: SourceRef[];

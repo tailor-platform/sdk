@@ -7,7 +7,12 @@ import type { Executor } from "#/types/executor.generated";
 
 type Attrs = NonNullable<GraphNode["attrs"]>;
 
-type NodeOptions = { parent?: string; attrs?: Attrs; file?: string };
+type NodeOptions = {
+  parent?: string;
+  attrs?: Attrs;
+  description?: string | undefined;
+  file?: string;
+};
 
 const SUBGRAPH_NODE_KINDS = {
   tailordb: "tailordb",
@@ -78,6 +83,7 @@ export function buildConfigGraph(
       name,
       ...(options.parent !== undefined && { parent: options.parent }),
       ...(options.attrs !== undefined && { attrs: options.attrs }),
+      ...(options.description && { description: options.description }),
       ...(options.file !== undefined && { source: { file: path.relative(baseDir, options.file) } }),
     });
     return id;
@@ -171,6 +177,7 @@ export function buildConfigGraph(
       gqlOperations: enabledGqlOperations(
         type.settings.gqlOperations ?? service.config.gqlOperations,
       ),
+      description: type.description,
     }));
     const accessible = new Set(types.flatMap(({ gqlOperations }) => gqlOperations.split(",")));
     const id = addNode("tailordb", [service.namespace], {
@@ -179,10 +186,11 @@ export function buildConfigGraph(
         order,
       },
     });
-    for (const { typeName, gqlOperations } of types) {
+    for (const { typeName, gqlOperations, description } of types) {
       addNode("tailordbType", [service.namespace, typeName], {
         parent: id,
         attrs: { gqlOperations },
+        description,
       });
     }
   }
@@ -230,6 +238,7 @@ export function buildConfigGraph(
       const id = addNode("resolver", [service.namespace, resolver.name], {
         parent: namespaceId,
         attrs: { operation: resolver.operation },
+        description: resolver.description,
         file,
       });
       const machineUserId = machineUserIdOf(resolver.invoker);
@@ -275,6 +284,7 @@ export function buildConfigGraph(
         operation: operation.kind,
         runsCode: operation.kind === "function" || operation.kind === "jobFunction",
       },
+      description: executor.description,
       file,
     });
 
