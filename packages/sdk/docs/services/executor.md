@@ -239,7 +239,7 @@ export default createExecutor({
 });
 ```
 
-The available workflow events are `started`, `completed`, `retried`, `resumed`, `wait_started`, and `wait_resolved`; their single-event helpers are `workflowExecutionStartedTrigger()`, `workflowExecutionCompletedTrigger()`, `workflowExecutionRetriedTrigger()`, `workflowExecutionResumedTrigger()`, `workflowExecutionWaitStartedTrigger()`, and `workflowExecutionWaitResolvedTrigger()`. To observe job-level events, use `workflowJobExecutionStartedTrigger()`, `workflowJobExecutionCompletedTrigger()`, `workflowJobExecutionWaitStartedTrigger()`, `workflowJobExecutionWaitResolvedTrigger()`, or `workflowJobExecutionTrigger()`.
+The available workflow events are `started`, `completed`, `retried`, `resumed`, `wait_started`, and `wait_resolved`. Each has a single-event helper, such as `workflowExecutionWaitStartedTrigger()` for `wait_started`. To observe job-level events, use `workflowJobExecutionStartedTrigger()`, `workflowJobExecutionCompletedTrigger()`, `workflowJobExecutionWaitStartedTrigger()`, `workflowJobExecutionWaitResolvedTrigger()`, or `workflowJobExecutionTrigger()`.
 
 `completed` events include `success`; when it is `false`, `error` contains the failure message. A job released from a wait point emits `wait_resolved` instead of `completed`.
 
@@ -260,6 +260,7 @@ export default createExecutor({
   trigger: recordTrigger({
     type: user,
     events: ["created", "updated"],
+    condition: (args) => args.event === "created" || args.newRecord.name !== args.oldRecord.name,
   }),
   operation: {
     kind: "function",
@@ -301,7 +302,7 @@ workflowExecutionTrigger({ workflow: orderWorkflow, events: ["started", "complet
 workflowJobExecutionTrigger({ workflow: orderWorkflow, events: ["started", "wait_resolved"] });
 ```
 
-The `event` field on args matches the short event name, enabling type narrowing. Record triggers use names such as `"created"`, auth token triggers use `"issued"`, and workflow triggers use `"started"`, `"completed"`, and `"wait_resolved"`. The `rawEvent` field contains the full event type string (e.g., `"tailordb.type_record.created"`).
+The `event` field on args holds the short event name, so checking it narrows the args in `body`, and in the `condition` that record and workflow triggers take. The `rawEvent` field contains the full event type string (e.g., `"tailordb.type_record.created"`).
 
 ## Operation Types
 
@@ -499,7 +500,7 @@ export default createExecutor({
 
 ### Incoming Webhook Payload
 
-`IncomingWebhookArgs` types `body` and `headers` from the type argument of `incomingWebhookTrigger()`. Header names are in lower case. `accept`, `via` and the other headers a client may send on several lines are `string | string[]`; any other header is a `string`.
+`IncomingWebhookArgs` types `body` and `headers` from the type argument of `incomingWebhookTrigger()`. Header names are in lower case. `accept`, `via` and the other headers a client may send on several lines are `string | string[]`; any other header is typed `string`, but is an array too when sent on several lines.
 
 **Usage Example:**
 
@@ -539,9 +540,7 @@ The webhook URL is public, so verify the signature over the unparsed request bod
 
 The operation runs after the caller has received the response, so throwing on an invalid signature stops the event from being processed but does not change the response the caller received. For the same reason, a sender does not redeliver an event whose processing fails, so do not rely on the operation's errors to get it resent. List the failed jobs with [`tailor executor jobs stripe-webhook --status FAILED`](../cli/executor.md#executor-jobs), and see why one failed with `tailor executor jobs stripe-webhook <job-id> --attempts`. With a `workflow` operation, the job succeeds once the workflow starts, so list the failed runs with [`tailor workflow executions --workflow-name <name> --status FAILED`](../cli/workflow.md#workflow-executions) instead.
 
-Recover the events that failed from the sender, for example by resending them from its dashboard or fetching them from its API. A sender may also deliver the same event more than once, so make processing idempotent, for example by recording each event's `id` and skipping the IDs already processed.
-
-A header sent on one line is a string, and a header sent on more than one line is an array of strings.
+Recover the events that failed from the sender, for example by resending them from its dashboard or fetching them from its API. A sender may also deliver the same event more than once, so make processing idempotent, for example by recording each event's `id` and skipping the IDs already processed. Jobs can also start in another order than their requests arrived, and the args have no field for the arrival time. When the latest event must win, compare a sequence number or time that the sender puts in `body` with the stored one, in a transaction that [locks the row](./tailordb/sql.md#transactions-and-row-locks).
 
 When an executor is triggered manually with [`tailor executor trigger`](../cli/executor.md#executor-trigger) or `triggerExecutor` from `@tailor-platform/sdk/cli`, it receives the headers passed with `--header` or the `headers` option, and no `rawBody`. A header passed once is a string, and a header passed more than once is an array. To test an executor that verifies a signature over `rawBody`, send a request to its webhook URL, which [`tailor executor webhook list`](../cli/executor.md#executor-webhook-list) shows.
 

@@ -569,6 +569,8 @@ describe("add resolver", () => {
 });
 ```
 
+`.body()` does not run the input's `.validate()` functions. Test those through the field, here `age` of the [Input Validation](./services/resolver.md#input-validation) example: `resolver.input?.age.parse({ value: -1, data: {}, invoker: null })` returns the errors as `issues`, which is `undefined` when the value passes.
+
 **Use when:** calculations, data transformations, anything that does not hit the database.
 
 #### Mocking the TailorDB client

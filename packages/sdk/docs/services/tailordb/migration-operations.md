@@ -33,7 +33,7 @@ This split is what allows existing rows to be backfilled before the database sta
 | `"migration"` (default) | From before the first pending migration runs until the last one completes.                                                                                                             |
 | `"deploy"`              | From before the first pending migration runs until the deploy has applied every other change, including resolvers, executors, and workflows, and has removed the resources it deletes. |
 
-A deploy without pending migrations never enters maintenance mode. When `maintenanceMode` is unset, it behaves as `"migration"`, preserving the existing deployment behavior. The value is read from the config like any other, so it can differ per environment (see [Multi-Environment Configuration](../../multi-environment.md#varying-config-values-per-environment)):
+A deploy without pending migrations never enters maintenance mode. The value is read from the config like any other, so it can differ per environment (see [Multi-Environment Configuration](../../multi-environment.md#varying-config-values-per-environment)):
 
 ```typescript
 export default defineConfig({
@@ -51,7 +51,7 @@ Maintenance mode restricts GraphQL writes and record events only. Resolvers, exe
 - They publish no record events, and the events are not sent later either, so executors with a record trigger never run for those rows. When maintenance mode starts, `tailor deploy` names the namespace's tables that publish record events in a [`migrationRecordEventsNotPublished`](../../cli/error-codes.md#warning-types) warning. With `"deploy"`, a table that a migration adds is restricted too, but the warning does not name it.
 - `migrate.ts` does not process a row written after it has read the table. The migration fails when such a row does not fit its schema, for example when the row has no value for a field the migration makes required. This also happens with `maintenanceMode: false`.
 
-To avoid them, stop what writes to the namespace's tables before you deploy the migration, and start it again after the deploy.
+To avoid them, stop what writes to the namespace's tables before you deploy the migration, and start it again after the deploy. When a writer cannot stop, catch up after the deploy with a one-off script, started with [`tailor function run`](../../cli/function.md#function-run). It does the executor's work, under the same `condition`, for the rows whose `updatedAt` is later than just before the deploy. These include every row `migrate.ts` updated, unless it [keeps their `updatedAt`](./migration.md#migration-script-anatomy), so have the executor record the values it handled, starting before the deploy, and skip those. Deleted rows and the values before an update (`oldRecord`) are lost.
 
 **When a deploy stops early:**
 
@@ -73,7 +73,7 @@ Maintenance mode lasts for the whole migration job, including the time the platf
 
 ### Time spent in maintenance mode
 
-When [maintenance mode](#maintenance-mode) is on, `tailor deploy` reports how long the migrating namespaces' tables were restricted, split into phases. With `"deploy"`, the window also includes the remaining deployment changes and ends when their restrictions are lifted. No maintenance report is emitted with `maintenanceMode: false`.
+When [maintenance mode](#maintenance-mode) is on, `tailor deploy` reports how long the migrating namespaces' tables were restricted, split into phases. No maintenance report is emitted with `maintenanceMode: false`.
 
 | Phase              | Covers                                                                                                                             |
 | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
@@ -326,15 +326,7 @@ The migration script runs in a single transaction. For tables with many rows:
 
 ### Migrations that take longer than a minute
 
-Migration scripts run as workflow jobs, so they are not bound by the 60-second
-limit that applies to synchronous script execution. `tailor deploy` waits for
-the migration and reports its logs as usual. Execution time is still bounded —
-a workflow job has its own execution-time limit.
-
-A `main` script still runs in a single transaction, so the guidance above about
-locks and transaction size continues to apply. When a migration's work does not
-fit one job, split it into [steps](./migration.md#splitting-a-migration-into-steps): each step
-runs as its own job and transaction.
+Migration scripts run as workflow jobs, so the 60-second limit of synchronous script execution does not apply, but a workflow job has its own execution-time limit. When a migration's work does not fit one job, split it into [steps](./migration.md#splitting-a-migration-into-steps): each step runs as its own job and transaction.
 
 ## Environment-Specific Strategies
 
