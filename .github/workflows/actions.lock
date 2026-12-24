@@ -10,7 +10,7 @@ workflows:
     '.github/workflows/check-license.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
         - 'pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1'
-        - 'tailor-platform/actions@72e1af9e74b46c146562e34512e295ae047daa8b'
+        - 'tailor-platform/actions@d44cfade165fb7d165d182e47451106671075b0f'
     '.github/workflows/check-workspace-regions.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
         - 'pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1'
@@ -34,7 +34,7 @@ workflows:
     '.github/workflows/erd-schema.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
         - 'pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1'
-        - 'tailor-platform/actions@72e1af9e74b46c146562e34512e295ae047daa8b'
+        - 'tailor-platform/actions@d44cfade165fb7d165d182e47451106671075b0f'
     '.github/workflows/generate.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
         - 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9'
@@ -44,7 +44,7 @@ workflows:
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
         - 'aquaproj/aqua-installer@966f80266c2191b1b85ff936343ebb7b6d5b9ac1'
         - 'pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1'
-        - 'tailor-platform/actions@72e1af9e74b46c146562e34512e295ae047daa8b'
+        - 'tailor-platform/actions@d44cfade165fb7d165d182e47451106671075b0f'
     '.github/workflows/link-check.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
         - 'lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8'
@@ -52,11 +52,11 @@ workflows:
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
         - 'actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce'
         - 'pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115'
-        - 'tailor-platform/actions@72e1af9e74b46c146562e34512e295ae047daa8b'
+        - 'tailor-platform/actions@d44cfade165fb7d165d182e47451106671075b0f'
     '.github/workflows/lockfile-audit.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
         - 'pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1'
-        - 'tailor-platform/actions@72e1af9e74b46c146562e34512e295ae047daa8b'
+        - 'tailor-platform/actions@d44cfade165fb7d165d182e47451106671075b0f'
     '.github/workflows/migration-model-seeds.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
         - 'pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1'
@@ -217,9 +217,14 @@ dependencies:
         commit: 'sha1-731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1'
         owner_id: 21320719
         repo_id: 1235693694
-    'tailor-platform/actions@72e1af9e74b46c146562e34512e295ae047daa8b':
-        ref: 'v2.12.0'
-        commit: 'sha1-72e1af9e74b46c146562e34512e295ae047daa8b'
+    'tailor-platform/actions@bed6c5a2dc015d45d78931d9e8989109ec27fc28':
+        ref: 'main'
+        commit: 'sha1-bed6c5a2dc015d45d78931d9e8989109ec27fc28'
+        owner_id: 127912421
+        repo_id: 1191288549
+    'tailor-platform/actions@d44cfade165fb7d165d182e47451106671075b0f':
+        ref: 'v2.13.0'
+        commit: 'sha1-d44cfade165fb7d165d182e47451106671075b0f'
         owner_id: 127912421
         repo_id: 1191288549
         uses:
@@ -228,11 +233,6 @@ dependencies:
             - 'tailor-platform/actions@bed6c5a2dc015d45d78931d9e8989109ec27fc28'
             - 'tailor-platform/actions@ee77773a7d5f7ae8aaef1359a08ef3e6c6d51da1'
             - 'zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1'
-    'tailor-platform/actions@bed6c5a2dc015d45d78931d9e8989109ec27fc28':
-        ref: 'main'
-        commit: 'sha1-bed6c5a2dc015d45d78931d9e8989109ec27fc28'
-        owner_id: 127912421
-        repo_id: 1191288549
     'tailor-platform/actions@ee77773a7d5f7ae8aaef1359a08ef3e6c6d51da1':
         ref: 'main'
         commit: 'sha1-ee77773a7d5f7ae8aaef1359a08ef3e6c6d51da1'

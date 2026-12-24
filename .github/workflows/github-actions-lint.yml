@@ -45,7 +45,7 @@ jobs:
         run: ghalint run-action
 
       - name: Run zizmor
-        uses: tailor-platform/actions/lint-github-actions@72e1af9e74b46c146562e34512e295ae047daa8b # v2.12.0
+        uses: tailor-platform/actions/lint-github-actions@d44cfade165fb7d165d182e47451106671075b0f # v2.13.0
         with:
           paths: |
             .github/workflows/
