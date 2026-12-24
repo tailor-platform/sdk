@@ -1,6 +1,6 @@
 /**
  * E2E check that redeploying an unchanged config plans no changes, for the resources that the
- * Workspace Deploy Test's example/ does not configure: a tenant provider and an Auth connection.
+ * Workspace Deploy Test's example/ does not configure: an Auth connection.
  * src/cli/deploy/drift-check-coverage.test.ts lists which config covers each resource type.
  */
 
@@ -45,7 +45,7 @@ describe("E2E: redeploying an unchanged config", { concurrent: false }, () => {
   }, WORKSPACE_CREATION_ALLOWANCE_MS);
 
   test(
-    "plans no changes for a tenant provider and an Auth connection",
+    "plans no changes for an Auth connection",
     async ({ signal }) => {
       const deployArgs = ["deploy", "--config", "tailor.config.ts", "--workspace-id", workspaceId];
       await runCli([...deployArgs, "--yes"], {

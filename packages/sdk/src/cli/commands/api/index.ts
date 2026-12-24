@@ -27,7 +27,7 @@ export { apiCall, type ApiCallOptions, type ApiCallResult } from "./api-call";
 type NamespacedService = "auth" | "idp" | "db" | "resolver";
 
 function namespacedServiceOf(methodName: string): NamespacedService | undefined {
-  if (/Auth|Tenant|UserProfile/.test(methodName)) return "auth";
+  if (/Auth|UserProfile/.test(methodName)) return "auth";
   if (/IdP/.test(methodName)) return "idp";
   if (/TailorDB/.test(methodName)) return "db";
   if (/Pipeline/.test(methodName)) return "resolver";
@@ -204,7 +204,7 @@ The request body is inferred from the target endpoint's request schema, and comm
 
 - \`workspaceId\` — resolved from \`-w\` / \`TAILOR_PLATFORM_WORKSPACE_ID\` / the selected profile.
 - \`namespaceName\` — resolved from \`tailor.config.ts\` based on the endpoint's service:
-  - Auth / Tenant / UserProfile endpoints use \`auth.name\`.
+  - Auth / UserProfile endpoints use \`auth.name\`.
   - IdP / TailorDB / Pipeline endpoints use the sole configured namespace when exactly one is defined.
 
 Values already present in \`--body\` are never overridden. If a value cannot be resolved (e.g. no config found), injection is silently skipped and the server-side validation error takes precedence.

@@ -61,10 +61,6 @@ const COVERAGE: Record<ManagedResourceType, Coverage> = {
     configures: (config) => (ownAuth(config)?.scim?.resources.length ?? 0) > 0,
   },
   "auth.service": { target: "example", configures: (config) => ownAuth(config) !== undefined },
-  "auth.tenant_config": {
-    target: "redeploy e2e",
-    configures: (config) => ownAuth(config)?.tenantProvider !== undefined,
-  },
   "auth.user_profile_config": {
     target: "example",
     configures: (config) => ownAuth(config)?.userProfile !== undefined,

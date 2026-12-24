@@ -758,7 +758,6 @@ export const RETRY_SAFE_CREATE_METHODS: ReadonlySet<string> = new Set([
   "CreateTailorDBReplicationDestination",
   "CreateTailorDBService",
   "CreateTailorDBType",
-  "CreateTenantConfig",
   "CreateUserProfileConfig",
   "CreateWorkflow",
   "CreateWorkflowJobFunctionExecutionPolicy",
@@ -878,7 +877,6 @@ export const REPEATABLE_METHODS: ReadonlySet<string> = new Set([
   "DeleteTailorDBReplicationDestination",
   "DeleteTailorDBService",
   "DeleteTailorDBType",
-  "DeleteTenantConfig",
   "DeleteUserProfileConfig",
   "DeleteWorkflow",
   "DeleteWorkflowJobFunction",
@@ -916,7 +914,6 @@ export const REPEATABLE_METHODS: ReadonlySet<string> = new Set([
   "UpdateTailorDBGQLPermission",
   "UpdateTailorDBReplication",
   "UpdateTailorDBType",
-  "UpdateTenantConfig",
   "UpdateUserProfileConfig",
   "UpdateWorkflow",
   "UpdateWorkflowJobFunction", // the CLI uses the repeat's version

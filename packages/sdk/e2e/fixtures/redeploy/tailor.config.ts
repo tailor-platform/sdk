@@ -1,10 +1,8 @@
 import { defineAuth, defineConfig } from "@tailor-platform/sdk";
-import { tenant } from "./tailordb/tenant";
 import { user } from "./tailordb/user";
 
 const auth = defineAuth("redeploy-auth", {
   userProfile: { type: user, usernameField: "email" },
-  tenantProvider: { namespace: "redeploy-db", type: tenant.name, signatureField: "signature" },
   connections: {
     "redeploy-connection": {
       type: "oauth2",

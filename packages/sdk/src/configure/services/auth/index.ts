@@ -61,7 +61,6 @@ export type {
   SCIMAttributeMapping,
   SCIMResource,
   SCIMConfig,
-  TenantProvider as TenantProviderConfig,
 } from "#/types/auth.generated";
 export type {
   OAuth2ClientGrantType,

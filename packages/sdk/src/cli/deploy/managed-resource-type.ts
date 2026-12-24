@@ -13,7 +13,6 @@ export type ManagedResourceType =
   | "auth.scim"
   | "auth.scim_resource"
   | "auth.service"
-  | "auth.tenant_config"
   | "auth.user_profile_config"
   | "executor"
   | "function_registry"
@@ -47,7 +46,6 @@ export const MANAGED_RESOURCE_LABELS = {
   "auth.scim": "Auth SCIM config",
   "auth.scim_resource": "Auth SCIM resource",
   "auth.service": "Auth service",
-  "auth.tenant_config": "Auth tenant config",
   "auth.user_profile_config": "Auth user profile config",
   executor: "Executor",
   function_registry: "Function",

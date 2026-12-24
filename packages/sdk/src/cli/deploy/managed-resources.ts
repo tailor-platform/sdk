@@ -287,13 +287,6 @@ export const MANAGED_RESOURCES = {
       inUseChecked: true,
     },
   ),
-  "auth.tenant_config": managedResource(
-    {
-      changeSetOf: (results) => results.auth.changeSet.tenantConfig,
-      namespace: { owner: "auth.service", of: (item) => item.request.namespaceName },
-    },
-    { globalNames: false, confirms: false, claimedAcrossConfigs: true, inUseChecked: false },
-  ),
   "auth.user_profile_config": managedResource(
     {
       changeSetOf: (results) => results.auth.changeSet.userProfileConfig,

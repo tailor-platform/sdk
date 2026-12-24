@@ -44,7 +44,6 @@ const CASES = {
   "auth.scim": NO_SDK_LABELS,
   "auth.scim_resource": NO_SDK_LABELS,
   "auth.service": WRITES_EVERY_UNCHANGED_ITEM,
-  "auth.tenant_config": NO_SDK_LABELS,
   "auth.user_profile_config": NO_SDK_LABELS,
   executor: {
     plan: (results) => results.executor.changeSet.unchanged.push(item),

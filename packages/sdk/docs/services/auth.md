@@ -113,9 +113,9 @@ userProfile: {
 },
 ```
 
-`deploy` and `generate` stop when the table is not defined in its namespace, whether `namespace` names it or it is auto-resolved. A namespace declared `external: true`, or one your `db` configuration does not declare, is not checked. The same check applies to `tenantProvider`'s `namespace` and `type`.
+`deploy` and `generate` stop when the table is not defined in its namespace, whether `namespace` names it or it is auto-resolved. A namespace declared `external: true`, or one your `db` configuration does not declare, is not checked.
 
-`deploy` and `remove` stop with `SERVICE_IN_USE` instead of deleting the table while `userProfile` still names it, including when another application's config defines the table. The same holds for the table that `tenantProvider` or a SCIM resource names.
+`deploy` and `remove` stop with `SERVICE_IN_USE` instead of deleting the table while `userProfile` still names it, including when another application's config defines the table. The same holds for the table that a SCIM resource names.
 
 **usernameField**: The field in the TailorDB table used as the username. This field must have a unique constraint (`.unique()`) since it is used to uniquely identify users.
 
@@ -123,7 +123,7 @@ userProfile: {
 
 ## Attribute List
 
-> **Deprecated:** `attributeList` is removed in v3. Use `attributes` instead: list the fields you need in `userProfile.attributes` and read them by name. The one exception is the ID of the tenant a user signed in to with `tenantProvider`, which `attributeList` still carries and `attributes` does not replace yet, so code that reads it cannot move to v3 until a replacement exists.
+> **Deprecated:** `attributeList` is removed in v3. Use `attributes` instead: list the fields you need in `userProfile.attributes` and read them by name.
 
 In addition to `attributes` (key-value map), you can configure `attributeList` to put UUIDs stored on the user's record, such as the IDs of the roles or groups the user belongs to, into the runtime principal's `attributeList`.
 
@@ -155,7 +155,7 @@ export const user = db.table("User", {
 
 The runtime principal's `attributeList` is deprecated like the setting above, and is typed as `string[]`:
 
-- For a signed-in user (`type: "user"`), it holds the UUIDs stored in those fields of the user's record, merged into one list in no fixed order. With `tenantProvider`, it also holds the ID of the tenant the user signed in to.
+- For a signed-in user (`type: "user"`), it holds the UUIDs stored in those fields of the user's record, merged into one list in no fixed order.
 - For a machine user, it is the machine user's own [`attributeList`](#machine-users).
 
 Check whether the list contains an ID instead of reading it by position:

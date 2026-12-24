@@ -19,7 +19,6 @@ import type {
   OAuth2ClientInput,
   SCIMAttribute,
   SCIMConfig,
-  TenantProvider as TenantProviderConfig,
 } from "#/types/auth.generated";
 import type { NullableToOptional, output, TypeLevelError } from "#/types/helpers";
 import type { IsAny, JsonObject, JsonValue, KeysOfUnion } from "type-fest";
@@ -355,7 +354,6 @@ export type AuthServiceInput<
   idProvider?: IdProviderInput;
   /** Let an external identity provider provision users into a TailorDB table through SCIM 2.0. */
   scim?: SCIMConfig;
-  tenantProvider?: TenantProviderConfig;
   connections?: Record<ConnectionNames, AuthConnectionConfig>;
   /**
    * Enable publishing access token events, letting executors with an
