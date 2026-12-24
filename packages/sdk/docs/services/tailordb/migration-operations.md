@@ -49,7 +49,7 @@ export default defineConfig({
 Maintenance mode restricts GraphQL writes and record events only. Resolvers, executors (including scheduled and webhook triggers), and workflows keep running, and the writes they make through Kysely are not blocked. Those writes can cause problems, including these:
 
 - They publish no record events, and the events are not sent later either, so executors with a record trigger never run for those rows. When maintenance mode starts, `tailor deploy` names the namespace's tables that publish record events in a [`migrationRecordEventsNotPublished`](../../cli/error-codes.md#warning-types) warning. With `"deploy"`, a table that a migration adds is restricted too, but the warning does not name it.
-- `migrate.ts` does not process a row written after it has read the table. The migration fails when such a row does not fit its schema, for example when the row has no value for a field the migration makes required.
+- `migrate.ts` does not process a row written after it has read the table. The migration fails when such a row does not fit its schema, for example when the row has no value for a field the migration makes required. This also happens with `maintenanceMode: false`.
 
 To avoid them, stop what writes to the namespace's tables before you deploy the migration, and start it again after the deploy.
 
