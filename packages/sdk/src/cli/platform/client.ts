@@ -953,12 +953,15 @@ const CONNECTION_NOT_OPENED_ERROR_CODES: ReadonlySet<string> = new Set([
 
 /**
  * Whether the request failed before it reached the server: the connection could not
- * be opened, or it closed before the TLS handshake completed.
+ * be opened, or not in time, or it closed before the TLS handshake completed.
  * @param error - Error thrown by the request
- * @returns True if the error's cause chain carries such a Node error
+ * @returns True if the error is connect-node's connect timeout, or its cause chain carries
+ * such a Node error
  */
 function isUnsentRequest(error: unknown): boolean {
   if (!(error instanceof ConnectError)) return false;
+  // `errorHandlingInterceptor` puts the operation before connect-node's message.
+  if (error.rawMessage.endsWith("connection establishment timed out")) return true;
   const seen = new Set<unknown>();
   for (let cause = error.cause; cause instanceof Error && !seen.has(cause); cause = cause.cause) {
     seen.add(cause);
