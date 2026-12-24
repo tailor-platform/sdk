@@ -1024,6 +1024,16 @@ describe("words for a step that runs something afterwards", () => {
   });
 });
 
+describe("buildDiagram a function whose code was not analyzed", () => {
+  const unknown = graph([fn("workflowJob", "cleanup", { attrs: { analyzed: false } })], []);
+  const diagram = buildDiagram(unknown, "workflowJob:cleanup", new Set(), UNLIMITED);
+
+  test("says so on its box, rather than that it uses no table", () => {
+    expect(card(diagram, "cleanup")?.notes).toEqual(["not analyzed"]);
+    expect(isBare(diagram)).toBe(false);
+  });
+});
+
 describe("buildDiagram left-out tables", () => {
   const g = graph(
     [table("Order"), table("RunLog"), table("Invoice"), fn("executor", "a"), fn("executor", "b")],

@@ -735,6 +735,10 @@ export function buildDiagram(
       (source) => `${source.file.slice(source.file.lastIndexOf("/") + 1)}:${source.line}`,
     );
     if (unknown.length > 0) note("tables unknown at", unknown, "line");
+    if (node.attrs?.analyzed === false) {
+      notes.push("not analyzed");
+      briefs.push("not analyzed");
+    }
     return {
       id,
       node: node.id,
