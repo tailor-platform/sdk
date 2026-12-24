@@ -623,16 +623,6 @@ async function scimConfigUses(params: WorkspaceUsesParams): Promise<ResourceUse[
   });
 }
 
-type TailorDBProvider =
-  | { case: "tailordb"; value: { namespace?: string | undefined; type?: string | undefined } }
-  | { case: undefined; value?: undefined };
-
-function providerTableRefs(provider: TailorDBProvider | undefined): ResourceRef[] {
-  return provider?.case === "tailordb"
-    ? [tableRef(provider.value.namespace, provider.value.type)]
-    : [];
-}
-
 async function authTableUses(params: WorkspaceUsesParams): Promise<ResourceUse[]> {
   const { deployments, client, workspaceId } = params;
   const services = remainingAuthServices(deployments);
@@ -660,9 +650,12 @@ async function authTableUses(params: WorkspaceUsesParams): Promise<ResourceUse[]
     recordedSCIMResources,
   );
   return [
-    ...usesOf(userProfiles, "auth.user_profile_config", (userProfile) =>
-      providerTableRefs(userProfile.config?.config),
-    ),
+    ...usesOf(userProfiles, "auth.user_profile_config", (userProfile) => {
+      const provider = userProfile.config?.config;
+      return provider?.case === "tailordb"
+        ? [tableRef(provider.value.namespace, provider.value.type)]
+        : [];
+    }),
     ...usesOf(scimResources, "auth.scim_resource", (resource) => [
       tableRef(resource.tailorDbNamespace, resource.tailorDbType),
     ]),
