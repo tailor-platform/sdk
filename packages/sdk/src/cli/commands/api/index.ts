@@ -27,7 +27,7 @@ export { apiCall, type ApiCallOptions, type ApiCallResult } from "./api-call";
 type NamespacedService = "auth" | "idp" | "db" | "resolver";
 
 function namespacedServiceOf(methodName: string): NamespacedService | undefined {
-  if (/Auth|Tenant|UserProfile/.test(methodName)) return "auth";
+  if (/Auth|UserProfile/.test(methodName)) return "auth";
   if (/IdP/.test(methodName)) return "idp";
   if (/TailorDB/.test(methodName)) return "db";
   if (/Pipeline/.test(methodName)) return "resolver";
