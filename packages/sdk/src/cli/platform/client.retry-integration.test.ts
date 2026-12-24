@@ -1,5 +1,6 @@
 import * as net from "node:net";
 import { Code, createClient, type Interceptor } from "@connectrpc/connect";
+import { createConnectTransport } from "@connectrpc/connect-node";
 import { OperatorService } from "@tailor-platform/tailor-proto/service_pb";
 import { describe, expect, test } from "vitest";
 import { createTransport, errorHandlingInterceptor, retryInterceptor } from "./client";
@@ -19,18 +20,31 @@ async function listenOnFreePort(server: net.Server): Promise<number> {
 }
 
 describe("retryInterceptor against a real connection", () => {
-  test("retries CreateWorkspace when the server closes the connection before the TLS handshake", async () => {
+  test.each([
+    {
+      when: "the server closes the connection before the TLS handshake",
+      onConnection: (socket: net.Socket) => void socket.end(),
+      connectTimeoutMs: 20_000,
+    },
+    {
+      when: "the connection is not established in time",
+      onConnection: () => {},
+      connectTimeoutMs: 200,
+    },
+  ])("retries CreateWorkspace when $when", async ({ onConnection, connectTimeoutMs }) => {
     const sockets = new Set<net.Socket>();
     const server = net.createServer((socket) => {
       sockets.add(socket);
-      socket.end();
+      onConnection(socket);
     });
     const port = await listenOnFreePort(server);
     try {
-      const transport = await createTransport(`https://127.0.0.1:${port}`, [
-        retryInterceptor(),
-        errorHandlingInterceptor(),
-      ]);
+      const transport = createConnectTransport({
+        httpVersion: "2",
+        baseUrl: `https://127.0.0.1:${port}`,
+        interceptors: [retryInterceptor(), errorHandlingInterceptor()],
+        connectTimeoutMs,
+      });
 
       await expect(
         createClient(OperatorService, transport).createWorkspace({ workspaceName: "ws" }),
