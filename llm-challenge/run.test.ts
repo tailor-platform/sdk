@@ -141,6 +141,18 @@ test("tells a timeout from another kill", () => {
   assert.equal(isTimeout({ exitCode: 0, durationMs: 60_000, maxSeconds: 60 }), false);
 });
 
+test("the checks that wait for executors carry the same jobs.mjs", async () => {
+  const directory = path.join(import.meta.dirname, "problems");
+  const copies = [];
+  for (const problem of await readdir(directory)) {
+    const check = await readFile(path.join(directory, problem, "check.sh"), "utf8");
+    const copy = check.split(`cat > "$work/jobs.mjs" <<'EOF'\n`)[1]?.split("\nEOF\n")[0];
+    if (copy !== undefined) copies.push(copy);
+  }
+  assert.ok(copies.length > 1);
+  assert.equal(new Set(copies).size, 1);
+});
+
 test("exits 1 when a run fails, or when check.sh fails with --solution", () => {
   assert.equal(runExitCode({ solution: undefined, checkExitCode: 1 }), 0);
   assert.equal(runExitCode({ solution: undefined, checkExitCode: 0, failure: "x" }), 1);

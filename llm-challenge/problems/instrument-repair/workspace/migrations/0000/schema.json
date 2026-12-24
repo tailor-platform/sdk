@@ -1,0 +1,440 @@
+{
+  "version": 8,
+  "namespace": "shop",
+  "createdAt": "2026-12-23T14:24:17.554Z",
+  "tables": {
+    "Customer": {
+      "name": "Customer",
+      "pluralForm": "Customers",
+      "fields": {
+        "id": {
+          "type": "uuid",
+          "required": true
+        },
+        "name": {
+          "type": "string",
+          "required": true
+        },
+        "email": {
+          "type": "string",
+          "required": true,
+          "index": true,
+          "unique": true
+        },
+        "createdAt": {
+          "type": "datetime",
+          "required": true,
+          "description": "Record creation timestamp",
+          "default": "now"
+        },
+        "updatedAt": {
+          "type": "datetime",
+          "required": true,
+          "description": "Record update timestamp",
+          "hooks": {
+            "update": {
+              "expr": "(({ input, now }) => input ?? now)({ input: _value, oldValue: _oldValue, invoker: _principal, now: _now })"
+            }
+          },
+          "default": "now"
+        }
+      },
+      "settings": {},
+      "backwardRelationships": {
+        "repairs": {
+          "targetType": "Repair",
+          "targetField": "customerId",
+          "sourceField": "id",
+          "isArray": true,
+          "description": ""
+        }
+      },
+      "permissions": {
+        "record": {
+          "create": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "read": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "update": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "delete": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ]
+        },
+        "gql": [
+          {
+            "conditions": [
+              [
+                {
+                  "user": "_loggedIn"
+                },
+                "eq",
+                true
+              ]
+            ],
+            "actions": ["all"],
+            "permit": "allow"
+          }
+        ]
+      }
+    },
+    "Message": {
+      "name": "Message",
+      "pluralForm": "Messages",
+      "fields": {
+        "id": {
+          "type": "uuid",
+          "required": true
+        },
+        "repairId": {
+          "type": "uuid",
+          "required": true,
+          "index": true,
+          "foreignKey": true,
+          "foreignKeyType": "Repair",
+          "foreignKeyField": "id"
+        },
+        "kind": {
+          "type": "enum",
+          "required": true,
+          "allowedValues": [
+            {
+              "value": "QUOTE"
+            },
+            {
+              "value": "PARTS_ORDERED"
+            },
+            {
+              "value": "READY"
+            }
+          ]
+        },
+        "createdAt": {
+          "type": "datetime",
+          "required": true,
+          "description": "Record creation timestamp",
+          "default": "now"
+        },
+        "updatedAt": {
+          "type": "datetime",
+          "required": true,
+          "description": "Record update timestamp",
+          "hooks": {
+            "update": {
+              "expr": "(({ input, now }) => input ?? now)({ input: _value, oldValue: _oldValue, invoker: _principal, now: _now })"
+            }
+          },
+          "default": "now"
+        }
+      },
+      "settings": {},
+      "forwardRelationships": {
+        "repair": {
+          "targetType": "Repair",
+          "targetField": "repairId",
+          "sourceField": "id",
+          "isArray": false,
+          "description": ""
+        }
+      },
+      "permissions": {
+        "record": {
+          "create": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "read": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "update": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "delete": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ]
+        },
+        "gql": [
+          {
+            "conditions": [
+              [
+                {
+                  "user": "_loggedIn"
+                },
+                "eq",
+                true
+              ]
+            ],
+            "actions": ["all"],
+            "permit": "allow"
+          }
+        ]
+      }
+    },
+    "Repair": {
+      "name": "Repair",
+      "pluralForm": "Repairs",
+      "fields": {
+        "id": {
+          "type": "uuid",
+          "required": true
+        },
+        "customerId": {
+          "type": "uuid",
+          "required": true,
+          "index": true,
+          "foreignKey": true,
+          "foreignKeyType": "Customer",
+          "foreignKeyField": "id"
+        },
+        "instrument": {
+          "type": "string",
+          "required": true
+        },
+        "partCode": {
+          "type": "string",
+          "required": true
+        },
+        "quantity": {
+          "type": "integer",
+          "required": true
+        },
+        "status": {
+          "type": "enum",
+          "required": true,
+          "allowedValues": [
+            {
+              "value": "NEW"
+            },
+            {
+              "value": "QUOTED"
+            },
+            {
+              "value": "DECLINED"
+            },
+            {
+              "value": "PARTS_ORDERED"
+            },
+            {
+              "value": "DONE"
+            }
+          ],
+          "default": "NEW"
+        },
+        "quote": {
+          "type": "decimal",
+          "required": false,
+          "scale": 2
+        },
+        "answerBy": {
+          "type": "datetime",
+          "required": false
+        },
+        "note": {
+          "type": "string",
+          "required": false
+        },
+        "createdAt": {
+          "type": "datetime",
+          "required": true,
+          "description": "Record creation timestamp",
+          "default": "now"
+        },
+        "updatedAt": {
+          "type": "datetime",
+          "required": true,
+          "description": "Record update timestamp",
+          "hooks": {
+            "update": {
+              "expr": "(({ input, now }) => input ?? now)({ input: _value, oldValue: _oldValue, invoker: _principal, now: _now })"
+            }
+          },
+          "default": "now"
+        }
+      },
+      "settings": {},
+      "forwardRelationships": {
+        "customer": {
+          "targetType": "Customer",
+          "targetField": "customerId",
+          "sourceField": "id",
+          "isArray": false,
+          "description": ""
+        }
+      },
+      "backwardRelationships": {
+        "messages": {
+          "targetType": "Message",
+          "targetField": "repairId",
+          "sourceField": "id",
+          "isArray": true,
+          "description": ""
+        }
+      },
+      "permissions": {
+        "record": {
+          "create": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "read": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "update": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "delete": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ]
+        },
+        "gql": [
+          {
+            "conditions": [
+              [
+                {
+                  "user": "_loggedIn"
+                },
+                "eq",
+                true
+              ]
+            ],
+            "actions": ["all"],
+            "permit": "allow"
+          }
+        ]
+      }
+    }
+  }
+}
