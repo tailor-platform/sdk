@@ -441,7 +441,7 @@ async function outcomeAfterWorkflowRemoved(
   if (!jobExecutionId) {
     return unavailable("the workflow was removed before the job of the run was seen");
   }
-  return await pollUntil<WorkflowRunOutcome>({
+  const outcome = await pollUntil<WorkflowRunOutcome>({
     pollInterval,
     deadline,
     signal: params.signal,
@@ -485,6 +485,8 @@ async function outcomeAfterWorkflowRemoved(
       return undefined;
     },
   });
+  params.signal?.throwIfAborted();
+  return outcome;
 }
 
 export interface ReclaimWorkflowRunsParams {

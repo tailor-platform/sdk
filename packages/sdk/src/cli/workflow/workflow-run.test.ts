@@ -828,6 +828,36 @@ describe("awaitWorkflowRun following a run", () => {
       reason,
     );
   });
+
+  test("rejects with the signal's reason when it aborts while the last read of a removed workflow's job returns", async () => {
+    const client = createClient();
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    client.getWorkflowExecution
+      .mockResolvedValueOnce({
+        execution: {
+          status: WorkflowExecution_Status.RUNNING,
+          jobExecutions: [
+            {
+              executionId: "fn-main",
+              kind: { case: "jobFunction" as const, value: { name: "job" } },
+              position: { depth: 0, parentWorkflowJobExecutionId: "" },
+            },
+          ],
+        },
+      })
+      .mockRejectedValue(new ConnectError("gone", Code.NotFound));
+    client.getFunctionExecution.mockImplementation(async () => {
+      controller.abort(reason);
+      return {
+        execution: { status: FunctionExecution_Status.SUCCESS, logEntries: [], result: "1" },
+      };
+    });
+
+    await expect(awaitWorkflowRun({ ...params(client), signal: controller.signal })).rejects.toBe(
+      reason,
+    );
+  });
 });
 
 describe("awaitWorkflowRun when removing the resources is slow", () => {
