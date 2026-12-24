@@ -1056,7 +1056,39 @@ describe("workspace create with user defaults", () => {
 
     expect(result.success).toBe(false);
     const error = result.success ? undefined : result.error;
-    expect(getErrorDiagnostics(error as Error).suggestion ?? "").not.toContain("user update");
+    const suggestion = getErrorDiagnostics(error as Error).suggestion ?? "";
+    expect(suggestion).not.toContain("user update");
+    expect(suggestion).not.toContain("--folder-id");
+  });
+
+  test("names the folder option when creating without a folder is refused", async () => {
+    const client = stubClient();
+    client.createWorkspace.mockRejectedValue(
+      new ConnectError("need folder access", Code.PermissionDenied),
+    );
+
+    const result = await runCreateWithDefaults("--organization-id", otherOrganizationId);
+
+    const suggestion = getErrorDiagnostics(result.error as Error).suggestion;
+    expect(suggestion).toContain("`folderId` / `--folder-id`");
+    expect(suggestion).toContain("`tailor workspace get`");
+    expect(suggestion).toContain("`tailor auth status`");
+  });
+
+  test("keeps the general suggestion when creating in a given folder is refused", async () => {
+    const client = stubClient();
+    client.createWorkspace.mockRejectedValue(new ConnectError("denied", Code.PermissionDenied));
+
+    const result = await runCreateWithDefaults(
+      "--organization-id",
+      otherOrganizationId,
+      "--folder-id",
+      defaultFolderId,
+    );
+
+    const suggestion = getErrorDiagnostics(result.error as Error).suggestion;
+    expect(suggestion).toContain("`tailor auth status`");
+    expect(suggestion).not.toContain("--folder-id");
   });
 
   test("uses the same user defaults for programmatic createWorkspace()", async () => {
