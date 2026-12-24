@@ -719,6 +719,10 @@ describe("explicitProfileFromArgs", () => {
     [["deploy", "--profile"], undefined],
     [["deploy", "--profile", "--json"], undefined],
     [["deploy", "--", "--profile", "staging"], undefined],
+    [["-pstaging", "deploy"], "staging"],
+    [["-jp", "staging", "deploy"], "staging"],
+    [["-jpstaging", "deploy"], "staging"],
+    [["deploy", "--profile="], undefined],
   ])("extracts profile from %j", (args, expected) => {
     expect(explicitProfileFromArgs(args)).toBe(expected);
   });
