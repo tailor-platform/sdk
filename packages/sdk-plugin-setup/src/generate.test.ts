@@ -990,16 +990,42 @@ describe("ERD preview artifacts per GitHub host", () => {
   });
 
   test.each(["ghes", "prArtifacts"] as const)(
-    "renders the default workflow when %s is false, or set without erdPreview",
+    "renders the default workflow when %s is false",
     (option) => {
       expect(renderBranchWorkflow({ ...branchBase, erdPreview, [option]: false })).toEqual(
         renderBranchWorkflow({ ...branchBase, erdPreview }),
       );
-      expect(renderBranchWorkflow({ ...branchBase, [option]: true })).toEqual(
-        renderBranchWorkflow(branchBase),
-      );
     },
   );
+
+  test("renders the default workflow when ghes is set without erdPreview", () => {
+    expect(renderBranchWorkflow({ ...branchBase, ghes: true })).toEqual(
+      renderBranchWorkflow(branchBase),
+    );
+  });
+
+  test("with prArtifacts and no erdPreview, only publishes the plan and keeps one plan comment", () => {
+    const planStep = (workflow: GeneratedWorkflow) => {
+      const step = workflow.jobs["tailor-plan"]?.steps.find(({ id }) => id === "tailor-plan");
+      if (!step) throw new Error("no tailor-plan step");
+      return step;
+    };
+    const baseRender = renderBranchWorkflow(branchBase);
+    const publishedRender = renderBranchWorkflow({ ...branchBase, prArtifacts: true });
+    const base = parseYAML(baseRender.content) as GeneratedWorkflow;
+    const published = parseYAML(publishedRender.content) as GeneratedWorkflow;
+
+    const {
+      "pr-artifact": prArtifact,
+      sticky,
+      ...inputs
+    } = planStep(published).with as Record<string, unknown>;
+
+    expect({ prArtifact, sticky }).toEqual({ prArtifact: "true", sticky: "true" });
+    planStep(published).with = inputs;
+    expect(published).toEqual(base);
+    expect(publishedRender.generatedIds).toEqual(baseRender.generatedIds);
+  });
 
   describe("with prArtifacts", () => {
     const diff = {
@@ -1993,6 +2019,9 @@ describe("renderPreviewWorkflow", () => {
       "app-urls": "${{ steps.tailor-preview-deploy.outputs.app-urls }}",
       "console-urls": "${{ steps.tailor-preview-deploy.outputs.console-urls }}",
     });
+    expect(comment?.with).not.toHaveProperty("pr-artifact");
+    expect(comment?.with).not.toHaveProperty("sticky");
+    expect(comment?.with).not.toHaveProperty("deploy-result");
   });
 
   test("deploy job exposes the preview workspace id, name, and application URL maps to user jobs", () => {
@@ -3634,26 +3663,79 @@ export default defineConfig({
         ...overrides,
       });
 
-    test("records the choice and publishes from the comment job", async () => {
-      await setupTarget(options({ prArtifacts: true }));
+    test.each([
+      {
+        target: "branch with --erd-preview",
+        setup: () => options({ prArtifacts: true }),
+        file: ".github/workflows/tailor-my-app.yml",
+        job: "tailor-plan",
+        step: "tailor-plan",
+        inputs: { "pr-artifact": "true", sticky: "true" },
+        erdComment: true,
+      },
+      {
+        target: "branch without --erd-preview",
+        setup: () => options({ prArtifacts: true, erdPreview: false }),
+        file: ".github/workflows/tailor-my-app.yml",
+        job: "tailor-plan",
+        step: "tailor-plan",
+        inputs: { "pr-artifact": "true", sticky: "true" },
+        erdComment: false,
+      },
+      {
+        target: "preview",
+        setup: () => previewOptions({ workspaceName: "my-app", prArtifacts: true }),
+        file: ".github/workflows/tailor-my-app-preview.yml",
+        job: "tailor-preview-deploy",
+        step: "tailor-preview-comment",
+        inputs: {
+          "pr-artifact": "true",
+          sticky: "true",
+          "deploy-result": "${{ steps.tailor-preview-deploy.outputs.result }}",
+        },
+        erdComment: false,
+      },
+    ])(
+      "$target: records the choice and publishes from the comment step",
+      async ({ setup, file, job, step, inputs, erdComment }) => {
+        await setupTarget(setup());
 
-      expect(
-        fs.readFileSync(path.join(testDir, ".github/workflows/tailor-my-app.yml"), "utf-8"),
-      ).toContain("id: tailor-download-erd-viewers");
-      expect(readLock(testDir)?.targets[0]?.inputs).toMatchObject({ prArtifacts: true });
-    });
+        const content = fs.readFileSync(path.join(testDir, file), "utf-8");
+        const workflow = parseYAML(content) as GeneratedWorkflow;
+        expect(
+          workflow.jobs[job]?.steps.find((candidate) => candidate.id === step)?.with,
+        ).toMatchObject(inputs);
+        expect(content.includes("id: tailor-download-erd-viewers")).toBe(erdComment);
+        expect(readLock(testDir)?.targets[0]?.inputs).toMatchObject({ prArtifacts: true });
+      },
+    );
 
     test.each([
-      ["without --erd-preview", { erdPreview: false }, /--pr-artifacts .*--erd-preview/],
-      [
-        "with --ghes, even without --erd-preview",
-        { ghes: true, erdPreview: false },
-        /--pr-artifacts .*--ghes/,
-      ],
-    ])("is rejected %s, before anything is written", async (_case, overrides, message) => {
-      await expect(setupTarget(options({ prArtifacts: true, ...overrides }))).rejects.toThrow(
-        message,
-      );
+      { prArtifacts: true, sticky: "true" },
+      { prArtifacts: false, sticky: undefined },
+    ])(
+      "preview with prArtifacts $prArtifacts: closing the pull request sets sticky to $sticky",
+      async ({ prArtifacts, sticky }) => {
+        await setupTarget(previewOptions({ workspaceName: "my-app", prArtifacts }));
+
+        const workflow = parseYAML(
+          fs.readFileSync(
+            path.join(testDir, ".github/workflows/tailor-my-app-preview-cleanup.yml"),
+            "utf-8",
+          ),
+        ) as GeneratedWorkflow;
+        const inputs = workflow.jobs["tailor-preview-cleanup"]?.steps.find(
+          ({ id }) => id === "tailor-preview-cleanup",
+        )?.with as Record<string, unknown>;
+        expect(inputs["prune-expired"]).toBe("true");
+        expect(inputs.sticky).toBe(sticky);
+      },
+    );
+
+    test("is rejected with --ghes, even without --erd-preview, before anything is written", async () => {
+      await expect(
+        setupTarget(options({ prArtifacts: true, ghes: true, erdPreview: false })),
+      ).rejects.toThrow(/--pr-artifacts .*--ghes/);
 
       expect(fs.existsSync(path.join(testDir, ".github/workflows/tailor-my-app.yml"))).toBe(false);
       expect(readLock(testDir)).toBeNull();

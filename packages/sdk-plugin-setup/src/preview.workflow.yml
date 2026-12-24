@@ -102,6 +102,7 @@ jobs:
           app-urls: ${{ steps.tailor-preview-deploy.outputs.app-urls }}
           console-urls: ${{ steps.tailor-preview-deploy.outputs.console-urls }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
+          # __PREVIEW_PR_ARTIFACT__
 
   tailor-preview-result:
     name: tailor-preview-result (__WORKSPACE_NAME__)

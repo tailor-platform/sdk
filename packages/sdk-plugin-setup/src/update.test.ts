@@ -375,6 +375,7 @@ describe("setupUpdate", () => {
       extraPaths: ["modules/**"],
       region: "asia-northeast",
       require: "label",
+      prArtifacts: true,
     } satisfies Required<PreviewSetupInputs>,
   ];
 

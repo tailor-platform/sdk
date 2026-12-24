@@ -212,6 +212,7 @@ export function renderedTemplates(): RenderedTemplate[] {
       region: "us-west",
       require: "label",
       seed: { datasets: ["preview"] },
+      prArtifacts: true,
     }),
   );
   add(
@@ -226,7 +227,11 @@ export function renderedTemplates(): RenderedTemplate[] {
       renderPreviewWorkflow({ ...root, branch: "main", region: "us-west", require }),
     );
   }
-  add("preview-cleanup", "full", renderPreviewCleanupWorkflow({ ...full, branch: "main" }));
+  add(
+    "preview-cleanup",
+    "full",
+    renderPreviewCleanupWorkflow({ ...full, branch: "main", prArtifacts: true }),
+  );
   const apps = [
     { dir: "apps/erp/backend", seedValidate: true, migrationDriftCheck: true },
     { dir: "apps/users/backend" },

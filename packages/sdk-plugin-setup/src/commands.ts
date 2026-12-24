@@ -113,7 +113,7 @@ const branchCommand = defineAppCommand({
     }),
     "pr-artifacts": arg(z.boolean().default(false), {
       description:
-        "Also publish each ERD viewer and a summary of its changes to the pull request's Artifacts tab, a GitHub.com preview feature (requires --erd-preview, not with --ghes)",
+        "Also publish the plan, and with --erd-preview each ERD viewer and a summary of its changes, to the pull request's Artifacts tab, a GitHub.com preview feature, and keep one plan comment updated in place (not with --ghes)",
     }),
     "architecture-preview": arg(z.boolean().default(false), {
       description:
@@ -250,6 +250,10 @@ const previewCommand = defineAppCommand({
     environment: arg(z.string().min(1).optional(), {
       description: "GitHub Environment for the preview jobs (defaults to the workspace name)",
     }),
+    "pr-artifacts": arg(z.boolean().default(false), {
+      description:
+        "Also publish, to the pull request's Artifacts tab, a GitHub.com preview feature, the URLs of each successful preview and the changes its deploy applied, and update the preview comment in place",
+    }),
     "package-manager": packageManagerArg,
     paths: arg(z.array(z.string().min(1)).default([]), {
       description:
@@ -274,6 +278,7 @@ const previewCommand = defineAppCommand({
       branch: args.branch,
       region: args.region,
       require: args.require,
+      prArtifacts: args["pr-artifacts"],
       environment: args.environment,
       packageManager: args["package-manager"],
       dir: args.dir,

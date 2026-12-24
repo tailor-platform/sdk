@@ -131,6 +131,7 @@ export function planUpdate(target: LockTarget, common: SetupOutput): SetupTarget
           inputs.require === undefined
             ? legacyPreviewRequirement(inputs)
             : (inputs.require ?? undefined),
+        prArtifacts: inputs.prArtifacts ?? false,
       } satisfies Record<keyof PreviewSetupInputs, unknown>;
   }
 }
