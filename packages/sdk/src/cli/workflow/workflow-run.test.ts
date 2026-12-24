@@ -536,6 +536,7 @@ describe("startWorkflowRun with a signal that aborts while registering", () => {
     expect(client.startWorkflow).not.toHaveBeenCalled();
     expect(client.deleteFunctionRegistry).toHaveBeenCalledWith(
       expect.objectContaining({ workspaceId: "ws" }),
+      expect.anything(),
     );
   });
 });
