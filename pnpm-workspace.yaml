@@ -35,7 +35,7 @@ allowBuilds:
 
 overrides:
   esbuild@>=0.17.0 <0.28.1: 0.28.2
-  tar@<8.0.0: 8.1.10
+  tar@<8.0.0: 8.1.12
   # madge@8 declares typescript ^5.4.4 and fails on 7 when given a `tsConfig`
   # path, which scripts/measure-bundle-size-sonda.js does not pass.
   # Renovate cannot parse this key with a `:peer` suffix.
