@@ -23,6 +23,8 @@ type ValueArgs = { value: string };
 type NowArgs = { now: string };
 type InputArgs = { input: Record<string, unknown> };
 
+const DEFAULT_VALUE = "unused";
+
 vi.mock("rolldown", async (importOriginal) => {
   const original = await importOriginal<RolldownModule>();
   return {
@@ -258,12 +260,41 @@ describe("precompileTailorDBTypeScripts", () => {
     expect(getPrecompiledScriptExpr(createHook, "hooks.create")).toContain("module.exports.main");
   });
 
+  test.each([
+    [
+      "a destructuring default",
+      ({ input }: InputArgs) => {
+        const { limit = DEFAULT_VALUE } = input;
+        return limit;
+      },
+    ],
+    [
+      "code after a block that declares the same name",
+      () => {
+        for (const DEFAULT_VALUE of [""]) void DEFAULT_VALUE;
+        return DEFAULT_VALUE;
+      },
+    ],
+  ])("bundles a source constant that the script reads in %s", async (_, createHook) => {
+    using tmp = tempDir("tailordb-script-outside-name-");
+    const sourceFile = join(tmp.dir, "type.ts");
+    writeFileSync(sourceFile, 'const DEFAULT_VALUE = "configured";\n');
+    const type = {
+      name: "SharedType",
+      fields: { value: { type: "string", metadata: { hooks: { create: createHook } } } },
+      metadata: {},
+    } as unknown as TailorDBTypeRaw;
+
+    await precompileTailorDBTypeScripts(type, sourceFile, undefined);
+
+    expect(getPrecompiledScriptExpr(createHook, "hooks.create")).toContain("configured");
+  });
+
   test("bundles a source constant that the script reads behind a typeof ternary guard", async () => {
     using tmp = tempDir("tailordb-script-typeof-guard-");
     const dir = tmp.dir;
     const sourceFile = join(dir, "type.ts");
     writeFileSync(sourceFile, 'const DEFAULT_VALUE = "configured";\n');
-    const DEFAULT_VALUE = "unused";
     const createHook = () => (typeof DEFAULT_VALUE !== "undefined" ? DEFAULT_VALUE : "fallback");
     const type = {
       name: "SharedType",

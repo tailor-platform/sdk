@@ -36,6 +36,56 @@ describe("findUndefinedReferences", () => {
     expect([...findUndefinedReferences(`(${code})`)]).toEqual(names);
   });
 
+  test.each([
+    ["an object pattern's default", "(x) => { const { a = OUTER } = x; return a; }"],
+    ["a nested pattern's default", "(x) => { const { a: [b = OUTER] } = x; return b; }"],
+    ["an array pattern's default", "(x) => { var [a = OUTER] = x; return a; }"],
+    ["a pattern's computed key", "(x) => { const { [OUTER]: a } = x; return a; }"],
+    ["a pattern's default in a for head", "(x) => { for (const { a = OUTER } of x) return a; }"],
+    ["a catch parameter's default", "() => { try {} catch ({ a = OUTER }) { return a; } }"],
+    ["a name an inner block declares", "() => { { const OUTER = 1; } return OUTER; }"],
+    ["a name an inner block's class has", "() => { { class OUTER {} } return OUTER; }"],
+    ["a name a for head declares", "() => { for (let OUTER = 0; ; ) break; return OUTER; }"],
+    ["a name a for-of head declares", "(x) => { for (const OUTER of x) {} return OUTER; }"],
+    ["a name a for-in head declares", "(x) => { for (const OUTER in x) {} return OUTER; }"],
+    ["a name a switch declares", "(x) => { switch (x) { case 1: let OUTER; } return OUTER; }"],
+    ["a name a catch clause binds", "() => { try {} catch (OUTER) {} return OUTER; }"],
+    ["a class expression's own name", "() => { const C = class OUTER {}; return OUTER; }"],
+    ["a var of a static block", "() => { class C { static { var OUTER; } } return OUTER; }"],
+    ["a var of an inner function", "() => { const f = () => { var OUTER; }; return OUTER; }"],
+    ["a parameter's default", "(x = OUTER) => x"],
+    ["a class declaration's superclass", "() => { class A extends OUTER {} }"],
+    ["a class expression's superclass", "() => class extends OUTER {}"],
+    ["a name a class expression's field reads", "() => class { a = OUTER; }"],
+    ["a name read in the catch body", "() => { try {} catch { OUTER; } }"],
+    ["a switch's value", "() => { switch (OUTER) {} }"],
+    ["a switch case's value", "(x) => { switch (x) { case OUTER: } }"],
+    ["a name read in a static block", "() => { class A { static { OUTER; } } }"],
+  ])("reports %s when it is read outside", (_, code) => {
+    expect([...findUndefinedReferences(`(${code})`)]).toEqual(["OUTER"]);
+  });
+
+  test.each([
+    ["a var of an inner block", "() => { { var a = 1; } return a; }"],
+    ["a var of a for head", "() => { for (var a = 0; ; ) break; return a; }"],
+    ["a function declared in an inner block", "() => { { function a() {} } return a; }"],
+    ["a function read before its declaration", "() => { return a(); function a() {} }"],
+    ["a rest parameter", "(x, ...a) => a"],
+    ["a name in a rest parameter's pattern", "(...[, a]) => a"],
+    ["the rest of an object parameter", "({ x, ...a }) => a"],
+    ["a function declaration's arguments", "() => { function a() { return arguments; } }"],
+    ["a function expression that reads its own name", "() => function a() { return a; }"],
+    ["a named function expression's arguments", "() => function a() { return arguments; }"],
+    ["a name read in the block that declares it", "() => { { const a = 1; return () => a; } }"],
+    ["a name read in the for body", "(x) => { for (const a of x) { return a; } }"],
+    ["a name read in another case", "(x) => { switch (x) { case 1: let a = 1; default: a = 2; } }"],
+    ["a name read in the catch body", "() => { try {} catch ({ a }) { return a; } }"],
+    ["a class expression that reads its own name", "() => class A { static b = A; }"],
+    ["a static block that reads its own name", "() => { class A { static { let a = A; a; } } }"],
+  ])("does not report %s", (_, code) => {
+    expect([...findUndefinedReferences(`(${code})`)]).toEqual([]);
+  });
+
   test("does not flag module-level references after an early throw guarded by typeof", () => {
     expect(
       findUndefinedReferences(
@@ -307,6 +357,13 @@ describe("findUndefinedReferences", () => {
       'import { process } from "./local-shim";\nconst __fn = () => process.env.X;',
     );
     expect(vars).toEqual(new Set());
+  });
+
+  test("reads only the local names of an export", () => {
+    const vars = findUndefinedReferences(
+      'export const f = OUTER;\nexport { MISSING as a };\nexport { b, c as d } from "./other";\nexport * as e from "./other";',
+    );
+    expect(vars).toEqual(new Set(["OUTER", "MISSING"]));
   });
 
   test("still flags an unrelated free variable alongside a bound import", () => {
