@@ -1,14 +1,21 @@
 import { createHash } from "node:crypto";
+import * as fs from "node:fs";
 import { Code, ConnectError } from "@connectrpc/connect";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
+import * as path from "pathe";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { errorToJson } from "#/cli/errors/error-json";
 import { collectWarnings } from "#/cli/errors/warnings";
-import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { createMockMigrationDiff } from "#/cli/tailordb/migrate/test-helpers/migration-diff";
+import { mockOperatorClient, withOperatorClientMocks } from "#/cli/test-helpers/operator-client";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { applyRemainingResources, type PlannedDeployment } from "./apply-phases";
 import { deployCall, withDeploySignal } from "./signal";
-import { applyTailorDB } from "./tailordb";
+import { applyTailorDB, planTailorDB } from "./tailordb";
 import { applyTailorDBReplication } from "./tailordb-replication";
+import type { LoadedConfig } from "#/cli/config/config-loader";
+import type { OperatorClient } from "#/cli/platform/client";
+import type { Application } from "#/cli/services/application";
 import type { MigrationCheckpointRepair } from "#/cli/tailordb/migrate/types";
 import type { ApplyTailorDBOptions } from "./tailordb/apply";
 
@@ -173,6 +180,60 @@ function deployment(name: string, options: DeploymentOptions = {}): PlannedDeplo
       },
     },
   } as unknown as PlannedDeployment;
+}
+
+async function planPendingMigration(
+  client: OperatorClient,
+  migrationsDir: string,
+  script: string | undefined,
+): Promise<PlannedDeployment["tailorDB"]> {
+  const namespace = "app-db";
+  const writeMigrationFile = (migration: string, file: string, content: string) => {
+    fs.mkdirSync(path.join(migrationsDir, migration), { recursive: true });
+    fs.writeFileSync(path.join(migrationsDir, migration, file), content);
+  };
+  const createdAt = "2026-01-01T00:00:00.000Z";
+  writeMigrationFile(
+    "0000",
+    "schema.json",
+    JSON.stringify({ version: 1, namespace, createdAt, types: {} }),
+  );
+  writeMigrationFile(
+    "0001",
+    "diff.json",
+    JSON.stringify(createMockMigrationDiff({ namespace, createdAt })),
+  );
+  if (script !== undefined) {
+    writeMigrationFile("0001", "migrate.ts", script);
+    writeMigrationFile(".", "tsconfig.json", "{}");
+  }
+  return await planTailorDB({
+    client: withOperatorClientMocks(client, {
+      listTailorDBServices: { tailordbServices: [], nextPageToken: "" },
+      listTailorDBTypes: { tailordbTypes: [], nextPageToken: "" },
+      listTailorDBGQLPermissions: { permissions: [], nextPageToken: "" },
+      getWorkflowByName: { workflow: { id: "wf-1" } },
+      listWorkflowExecutions: { executions: [], nextPageToken: "" },
+    }),
+    workspaceId: "ws",
+    application: {
+      name: "app",
+      env: {},
+      tailorDBServices: [
+        { namespace, config: {}, types: {}, typeSourceInfo: {}, loadTypes: async () => ({}) },
+      ],
+      authServices: [{ config: { name: "auth", machineUsers: { migrator: {} } } }],
+    } as unknown as Application,
+    applications: [],
+    owner: { kind: "application", name: "app", id: undefined },
+    forRemoval: false,
+    config: {
+      path: path.join(migrationsDir, "tailor.config.ts"),
+      name: "app",
+      db: { [namespace]: { migration: { directory: "." } } },
+    } as unknown as LoadedConfig,
+    noSchemaCheck: true,
+  });
 }
 
 type TailorDBRun = (functions: ApplyTailorDBOptions["previousFunctions"]) => Promise<void>;
@@ -781,11 +842,6 @@ describe("functions of a deploy whose TailorDB migrations fail", () => {
       labels: { "sdk-migration": "m0002", "sdk-migration-in-progress": "m0001" },
       context: appliedMigration2,
     },
-    {
-      state: "the migration in progress that it planned to resume",
-      labels: { "sdk-migration": "m0000", "sdk-migration-in-progress": "m0001" },
-      context: { inProgressMigrations: { "app-db": { number: 1 } } } as never,
-    },
   ])(
     "restores a config that ran no migration when the namespace still has $state",
     async ({ labels, context }) => {
@@ -797,6 +853,32 @@ describe("functions of a deploy whose TailorDB migrations fail", () => {
 
       const { kept } = await failedDeploy(client, [deployment("app", { pending: [3], context })]);
 
+      expect(runs()).toEqual({ "resolver--app--a": "v1 resolver--app--a" });
+      expect(kept).toEqual([]);
+    },
+  );
+
+  test.each<{ state: string; labels: Record<string, string>; script?: string }>([
+    { state: "a pending migration", labels: { "sdk-migration": "m0000" } },
+    {
+      state: "a migration in progress to resume",
+      labels: { "sdk-migration": "m0000", "sdk-migration-in-progress": "m0001" },
+      script: "export const steps = { fill: { run: async () => {} } };\n",
+    },
+  ])(
+    "restores a config planned with $state when the deploy fails before it runs",
+    async ({ labels, script }) => {
+      using tmp = tempDir("previous-functions-");
+      const { client, runs, state } = createWorkspace();
+      state.labels = labels;
+      const tailorDB = await planPendingMigration(client, tmp.dir, script);
+      mockTailorDBSteps(async () => {
+        throw migrationError;
+      });
+
+      const { error, kept } = await failedDeploy(client, [{ ...deployment("app"), tailorDB }]);
+
+      expect(error).toBe(migrationError);
       expect(runs()).toEqual({ "resolver--app--a": "v1 resolver--app--a" });
       expect(kept).toEqual([]);
     },
