@@ -461,8 +461,8 @@ async function executeSingleMigrationPrePhase(
 
 /**
  * List the GraphQL permissions a migration's Pre-phase writes: those its snapshot defines for the
- * tables the migration changes and for the tables whose permission the plan changes. Writing the
- * permission of a later migration instead would leave a schema that the next deploy takes for
+ * tables the migration changes, those this deploy created, and those whose permission the plan
+ * changes. Writing the permission of a later migration instead would leave a schema that the next deploy takes for
  * drift when this one dies before that migration.
  * @param tracking - What this apply has done so far
  * @param changeSet - TailorDB change set
@@ -491,11 +491,14 @@ function gqlPermissionWrites(
   const hasLocalDefinitions = phaseSettings.tailorDBInputs.some(
     (input) => input.namespace === migration.namespace,
   );
+  const { tables } = tracking.migrationSnapshots.load(migration);
   const candidates = new Set([
     ...planned.map((entry) => entry.name),
     ...(hasLocalDefinitions ? affectedTables : []),
+    ...Object.keys(tables).filter((tableName) =>
+      tracking.processedTables.created.has(namespacedTableKey(migration.namespace, tableName)),
+    ),
   ]);
-  const { tables } = tracking.migrationSnapshots.load(migration);
   const writes = new Map<string, GqlPermission | undefined>();
   for (const tableName of candidates) {
     const table = tables[tableName];

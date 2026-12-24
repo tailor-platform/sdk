@@ -34,6 +34,15 @@ const table = (name: string, action: Action): TailorDBSnapshotType => ({
 const user = { User: table("User", "all") };
 const memo = (action: Action) => ({ ...user, Memo: table("Memo", action) });
 
+const withoutPermission = ({ permissions: _, ...rest }: TailorDBSnapshotType) => rest;
+
+interface DeployOptions {
+  /** Tables of the local definitions, deployed with `--no-schema-check`. */
+  local?: Tables;
+  /** Told of each write; throwing reports that write as failed. */
+  onWrite?: (name: string) => void;
+}
+
 interface Write {
   name: string;
   state: RemoteNamespace;
@@ -77,7 +86,7 @@ function migratedNamespace(dir: string, versions: Tables[]) {
   platform.reset(structuredClone(EMPTY_WORKSPACE));
   return {
     platform,
-    async deploy(latest: number): Promise<Write[]> {
+    async deploy(latest: number, { local, onWrite }: DeployOptions = {}): Promise<Write[]> {
       write(0, "schema.json", snapshotAt(versions, 0));
       for (let number = 1; number <= latest; number++) {
         write(
@@ -87,7 +96,11 @@ function migratedNamespace(dir: string, versions: Tables[]) {
         );
       }
       const writes: Write[] = [];
-      platform.wrote = (name) => writes.push({ name, state: structuredClone(platform.read()) });
+      platform.wrote = (name) => {
+        writes.push({ name, state: structuredClone(platform.read()) });
+        onWrite?.(name);
+      };
+      const latestSnapshot = snapshotAt(versions, latest);
       const plan = await planTailorDB({
         client,
         workspaceId: "test-workspace",
@@ -96,8 +109,10 @@ function migratedNamespace(dir: string, versions: Tables[]) {
         owner: { kind: "application", name: APP_NAME, id: undefined },
         forRemoval: false,
         config,
-        noSchemaCheck: false,
-        migrationTestSnapshots: new Map([[NAMESPACE, snapshotAt(versions, latest)]]),
+        noSchemaCheck: local !== undefined,
+        migrationTestSnapshots: new Map([
+          [NAMESPACE, { ...latestSnapshot, tables: local ?? latestSnapshot.tables }],
+        ]),
       });
       const releases: MaintenanceModeRelease[] = [];
       await applyTailorDB(client, plan, "create-update", {
@@ -181,5 +196,87 @@ describe("the GraphQL permission a migration writes", () => {
     expect(died!.state.tables.Memo?.permission).toBeNull();
     expect(permissionsAtCheckpoints(rerun)).toMatchObject({ m0001: holds("all") });
     expect(namespace.platform.read()).toEqual(settled);
+  });
+
+  test("is written for a table the deploy created that only a later migration changes", async () => {
+    using _logger = silenceLogger("info", "success", "warn", "log", "newline");
+    using dir = tempDir("migration-gql-permission-");
+    const userWith = (...fields: string[]) => ({
+      ...user.User,
+      fields: {
+        ...user.User.fields,
+        ...Object.fromEntries(fields.map((name) => [name, { type: "string", required: false }])),
+      },
+    });
+    const permitted = table("Memo", "all");
+    const namespace = migratedNamespace(dir.dir, [
+      { User: userWith(), Memo: permitted },
+      { User: userWith("a"), Memo: permitted },
+      { User: userWith("a", "b"), Memo: permitted },
+      { User: userWith("a", "b"), Memo: withoutPermission(permitted) },
+    ]);
+    const writes = await namespace.deploy(3);
+    const settled = structuredClone(namespace.platform.read());
+    const died = writes.find(({ state }) => checkpointOf(state) === "m0001");
+
+    namespace.platform.reset(structuredClone(died!.state));
+    await namespace.deploy(3);
+
+    expect(namespace.platform.read()).toEqual(settled);
+  });
+
+  test("is taken away before maintenance mode ends when the local definition has none", async () => {
+    using _logger = silenceLogger("info", "success", "warn", "log", "newline");
+    using dir = tempDir("migration-gql-permission-");
+    const unpermitted = { ...user, Memo: withoutPermission(table("Memo", "all")) };
+    const namespace = migratedNamespace(dir.dir, [unpermitted, memo("all")]);
+    await namespace.deploy(0);
+
+    const names = (await namespace.deploy(1, { local: unpermitted })).map(({ name }) => name);
+
+    expect(namespace.platform.read().tables.Memo?.permission).toBeNull();
+    expect(names).toContain("revoke Memo");
+    expect(names.lastIndexOf("update Memo")).toBeGreaterThan(names.indexOf("revoke Memo"));
+  });
+
+  test("does not keep the tables restricted when it cannot be taken away", async () => {
+    using _logger = silenceLogger("info", "success", "warn", "log", "newline");
+    using dir = tempDir("migration-gql-permission-");
+    const unpermitted = { ...user, Memo: withoutPermission(table("Memo", "all")) };
+    const namespace = migratedNamespace(dir.dir, [unpermitted, memo("all")]);
+    await namespace.deploy(0);
+    const unrestricted = structuredClone(namespace.platform.read().tables.Memo!.type);
+
+    const deploy = namespace.deploy(1, {
+      local: unpermitted,
+      onWrite: (name) => {
+        if (name === "revoke Memo") throw new Error("connection lost");
+      },
+    });
+
+    await expect(deploy).rejects.toThrow("connection lost");
+    expect(namespace.platform.read().tables.Memo?.type).toEqual(unrestricted);
+  });
+
+  test("gives way on failure to the one the workspace had, not to a wider one of the checkpoint", async () => {
+    using _logger = silenceLogger("info", "success", "warn", "log", "newline");
+    using dir = tempDir("migration-gql-permission-");
+    const namespace = migratedNamespace(dir.dir, [memo("all"), memo("create")]);
+    await namespace.deploy(0);
+    const narrowed = protoGqlPermission(gqlPermission("read"));
+    namespace.platform.read().tables.Memo!.permission = narrowed;
+
+    let failed = false;
+    const deploy = namespace.deploy(1, {
+      local: memo("create"),
+      onWrite: (name) => {
+        if (failed || name !== "change permission of Memo") return;
+        failed = true;
+        throw new Error("connection lost");
+      },
+    });
+
+    await expect(deploy).rejects.toThrow("connection lost");
+    expect(namespace.platform.read().tables.Memo?.permission).toMatchObject(narrowed);
   });
 });

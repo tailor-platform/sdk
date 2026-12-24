@@ -605,7 +605,10 @@ async function applyWithMigrations(
   const verified = await verifyRestorationCheckpoints(flow, restoration, runLog, runFailure);
   if (runFailure) await restoreUnreachedCheckpointPermissions(flow, restoration, runLog);
   const { restorationFailures } = verified;
-  const failure = verified.failure ?? (await applyLocalDefinitions(flow, restoration));
+  const failure =
+    verified.failure ??
+    (await applyLocalDefinitions(flow, restoration)) ??
+    (await applyDeferredGqlPermissions(flow, deferredGqlPermissionKeys));
   keepPartialMigrationsRestricted(flow, restoration, runLog);
 
   const held = failure ? undefined : holdMaintenanceMode;
@@ -632,7 +635,6 @@ async function applyWithMigrations(
   }
   const maintenance = held ? undefined : finishMaintenance(flow);
 
-  await applyDeferredGqlPermissions(flow, deferredGqlPermissionKeys);
   await applyRemainingDeletions(client, changeSet, tracking.deletedResources, (del) =>
     excludeFromRestoration(restoration, del),
   );

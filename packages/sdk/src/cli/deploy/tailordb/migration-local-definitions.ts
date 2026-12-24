@@ -19,6 +19,7 @@ import { isRequestUnchanged } from "../compare";
 import { reportDeployProgress } from "../progress";
 import { isSameGqlPermission, tailordbTypeComparison } from "./compare";
 import {
+  awaitAllSettledOrThrow,
   generateMigrationPhaseManifest,
   type GqlPermission,
   namespacedTableKey,
@@ -256,28 +257,29 @@ export async function applyLocalDefinitions(
 interface LocalGqlPermission {
   namespace: string;
   tableName: string;
-  permission: GqlPermission;
+  permission: GqlPermission | undefined;
 }
 
 /**
  * Give the tables of the migrating namespaces the GraphQL permissions of the local definitions,
- * where the migrations left another: one outside the last snapshot, or one that differs from it
- * with `--no-schema-check`.
+ * or none, where the migrations left another: one outside the last snapshot, or one that differs
+ * from it with `--no-schema-check`. Runs before maintenance mode ends, so that no request is served
+ * under a permission the local definitions do not give.
  * @param flow - Migration flow
  * @param deferredKeys - `<namespace>/<table>` of the permissions no migration writes
+ * @returns The failure of a write
  */
 export async function applyDeferredGqlPermissions(
   flow: MigrationFlow,
   deferredKeys: ReadonlySet<string>,
-): Promise<void> {
+): Promise<MigrationFailure | undefined> {
   const { client, changeSet, tracking, migrationContext } = flow;
   const local = new Map<string, LocalGqlPermission>();
   // The plan names a permission it leaves unchanged without its value, and a migration may have
   // changed it since.
   for (const { namespace, types } of migrationContext.tailorDBInputs) {
     for (const [tableName, { permissions }] of Object.entries(types)) {
-      if (!permissions?.gql) continue;
-      const permission = protoGqlPermission(permissions.gql);
+      const permission = permissions?.gql && protoGqlPermission(permissions.gql);
       local.set(namespacedTableKey(namespace, tableName), { namespace, tableName, permission });
     }
   }
@@ -289,15 +291,17 @@ export async function applyDeferredGqlPermissions(
     if (!namespace || !permission) continue;
     local.set(namespacedTableKey(namespace, name), { namespace, tableName: name, permission });
   }
-  await Promise.all(
-    [...local]
-      .filter(
-        ([key, { namespace, permission }]) =>
-          flow.migratingNamespaces.has(namespace) &&
-          (deferredKeys.has(key) ||
-            !isSameGqlPermission(tracking.gqlPermissions.get(key), permission)),
-      )
-      .map(([, { namespace, tableName, permission }]) =>
+  const writes = [...local].filter(
+    ([key, { namespace, permission }]) =>
+      flow.migratingNamespaces.has(namespace) &&
+      (deferredKeys.has(key) || !isSameGqlPermission(tracking.gqlPermissions.get(key), permission)),
+  );
+  if (writes.length === 0) return undefined;
+
+  flow.timeline?.enter("postMigration");
+  try {
+    await awaitAllSettledOrThrow(
+      writes.map(([, { namespace, tableName, permission }]) =>
         writeGqlPermission(
           tracking,
           client,
@@ -307,5 +311,11 @@ export async function applyDeferredGqlPermissions(
           permission,
         ),
       ),
-  );
+    );
+    return undefined;
+  } catch (error) {
+    return { error };
+  } finally {
+    flow.timeline?.enter("restore");
+  }
 }

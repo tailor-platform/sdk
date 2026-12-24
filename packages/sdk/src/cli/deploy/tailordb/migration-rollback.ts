@@ -11,6 +11,7 @@ import {
 import { protoGqlPermission } from "#/cli/tailordb/migrate/snapshot-manifest";
 import { logger } from "#/cli/ui/logger";
 import { resourceTrn } from "../label";
+import { isSameGqlPermission } from "./compare";
 import {
   clearMigrationInProgress,
   isMigrationStartRefused,
@@ -121,9 +122,11 @@ export async function rollbackMigration(
 /**
  * Read what the rollback has to undo beyond what this attempt recorded: the GraphQL permission each
  * table had at the prior checkpoint, and for a resumed migration also the tables an earlier deploy's
- * Pre-phase wrote. The snapshot-derived permissions replace this deploy's undo records, because a
- * permission an earlier deploy's Pre-phase installed is what this deploy recorded as the one to
- * restore. A failure to read the prior checkpoint is logged, so the rollback of this deploy's own
+ * Pre-phase wrote. A snapshot-derived permission replaces this deploy's undo record only where an
+ * earlier deploy's Pre-phase may have installed the recorded one: the migration is resumed, or the
+ * record is the permission of the last pending migration, which SDK versions up to 2.58.0 installed
+ * in every Pre-phase. Any other recorded permission is what the workspace had, and the checkpoint's
+ * could allow more. A failure to read the prior checkpoint is logged, so the rollback of this deploy's own
  * writes and the original error go ahead.
  * @param migrationSnapshots - Migration snapshots of this apply
  * @param migration - The migration being rolled back
@@ -146,6 +149,7 @@ function readRollbackScope(
       ? getPreMigrationTargetTableNames(migrationSnapshots, migration)
       : new Set<string>();
     const recordedTables = resumed ? new Set(gqlPermissionUndo.keys()) : undefined;
+    const finalTables = migrationSnapshots.load(finalMigration).tables;
     for (const [tableName, undo] of gqlPermissionUndoFromSnapshots(
       migrationSnapshots,
       migration,
@@ -153,7 +157,14 @@ function readRollbackScope(
       recordedTables,
       createdTables,
     )) {
-      gqlPermissionUndo.set(tableName, undo);
+      const recorded = gqlPermissionUndo.get(tableName);
+      const finalGql = finalTables[tableName]?.permissions?.gql;
+      const isWorkspacePermission =
+        recorded !== undefined &&
+        !resumed &&
+        !createdTables.has(tableName) &&
+        !isSameGqlPermission(recorded.previous, finalGql && protoGqlPermission(finalGql));
+      if (!isWorkspacePermission) gqlPermissionUndo.set(tableName, undo);
     }
     return tables;
   } catch (error) {
