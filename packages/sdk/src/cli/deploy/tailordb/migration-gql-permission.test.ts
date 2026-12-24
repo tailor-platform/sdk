@@ -325,4 +325,26 @@ describe("the GraphQL permission a migration writes", () => {
     expect(namespace.platform.read().tables.Memo?.type.schema?.fields).not.toHaveProperty("note");
     expect(namespace.platform.read().tables.Memo?.permission).toMatchObject(narrowed);
   });
+
+  test("gives way on failure to none when neither the workspace nor the last migration has one", async () => {
+    using _logger = silenceLogger("info", "success", "warn", "log", "newline");
+    using dir = tempDir("migration-gql-permission-");
+    const unpermitted = { ...user, Memo: withoutPermission(table("Memo", "all")) };
+    const namespace = migratedNamespace(dir.dir, [memo("all"), memo("read"), unpermitted]);
+    await namespace.deploy(0);
+    namespace.platform.read().tables.Memo!.permission = null;
+
+    let failed = false;
+    const deploy = namespace.deploy(2, {
+      local: unpermitted,
+      onWrite: (name) => {
+        if (failed || name !== "permit Memo") return;
+        failed = true;
+        throw new Error("connection lost");
+      },
+    });
+
+    await expect(deploy).rejects.toThrow("connection lost");
+    expect(namespace.platform.read().tables.Memo?.permission).toBeNull();
+  });
 });

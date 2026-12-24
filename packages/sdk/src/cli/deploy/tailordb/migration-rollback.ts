@@ -168,7 +168,7 @@ function readRollbackScope(
       const isWorkspacePermission =
         !resumed &&
         !createdTables.has(tableName) &&
-        !isSameGqlPermission(found, finalGql && protoGqlPermission(finalGql));
+        !(finalGql && isSameGqlPermission(found, protoGqlPermission(finalGql)));
       if (!isWorkspacePermission) gqlPermissionUndo.set(tableName, undo);
     }
     return tables;
