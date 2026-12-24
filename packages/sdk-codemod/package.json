@@ -28,7 +28,7 @@
   },
   "dependencies": {
     "@ast-grep/napi": "0.51.4",
-    "@politty/zod": "0.10.1",
+    "@politty/zod": "0.10.2",
     "diff": "9.0.0",
     "get-tsconfig": "4.14.8",
     "pathe": "2.0.3",
