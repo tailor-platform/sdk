@@ -35,10 +35,10 @@ import {
   migrationContextArgs,
   type MigrationCommandContext,
 } from "#/cli/tailordb/migrate/hints";
+import { decideMigrationRecovery } from "#/cli/tailordb/migrate/recovery-decision";
 import {
   fetchRemoteMigrationState,
   formatMigrationResolveHint,
-  isStaleMigrationInProgress,
   matchesLocalMigrationHistory,
   migrationHistoryMismatchError,
   type MigrationResolution,
@@ -248,14 +248,15 @@ async function releaseMaintenanceMode(
   const { namespace } = target;
   const checkpoint = state.number ?? 0;
 
-  if (state.inProgress !== null && !isStaleMigrationInProgress(state)) {
+  const { maintenance } = decideMigrationRecovery(state);
+  if (state.inProgress !== null && maintenance === "inProgress") {
     throw CLIError({
       code: "MIGRATION_RESOLVE_MAINTENANCE_IN_PROGRESS",
       message: `Migration ${formatMigrationNumber(state.inProgress.number)} of namespace "${namespace}" is recorded as in progress.`,
       suggestion: `Settle it with ${formatMigrationResolveHint("rollback", namespace, commandContext)} or ${formatMigrationResolveHint("complete", namespace, commandContext)}, which also take the tables out of maintenance mode.`,
     });
   }
-  if (state.maintenanceModeCheckpoint !== checkpoint) {
+  if (maintenance === "notRecorded") {
     throw CLIError({
       code: "MIGRATION_RESOLVE_NO_MAINTENANCE_RECORD",
       message: `Namespace "${namespace}" has no record of tables left in maintenance mode at checkpoint ${formatMigrationNumber(checkpoint)}.`,
@@ -267,7 +268,7 @@ async function releaseMaintenanceMode(
   assertValidMigrationFiles(target.migrationsDir, namespace, config.path);
   assertLocalMigrationHistoryMatches(state, target);
 
-  if (state.cleanupCheckpoint === checkpoint) {
+  if (maintenance === "cleanupPending") {
     throw CLIError({
       code: "MIGRATION_RESOLVE_MAINTENANCE_CLEANUP_PENDING",
       message: `A table that migration ${formatMigrationNumber(checkpoint)} of namespace "${namespace}" removes is not deleted yet.`,
@@ -397,7 +398,8 @@ async function resolve(deps: CliDeps, options: ResolveOptions): Promise<ResolveR
     client,
     resourceTrn(workspaceId, "tailordb", namespace),
   );
-  if (state.inProgressInvalid) {
+  const { settle } = decideMigrationRecovery(state);
+  if (settle === "unreadable") {
     throw CLIError({
       code: "MIGRATION_RESOLVE_RECORD_UNREADABLE",
       message: `Namespace "${namespace}" records a partially applied migration that cannot be read.`,
@@ -418,8 +420,8 @@ async function resolve(deps: CliDeps, options: ResolveOptions): Promise<ResolveR
   }
   const currentCheckpoint = state.number ?? 0;
   const nextMigrationNumber = currentCheckpoint + 1;
-  const staleRecord = isStaleMigrationInProgress(state) ? state.inProgress : null;
-  const record = staleRecord ? null : state.inProgress;
+  const record = settle === "notInProgress" ? null : state.inProgress;
+  const staleRecord = settle === "notInProgress" ? state.inProgress : null;
   const verification =
     !record && options.resolution === "rollback"
       ? (
@@ -442,7 +444,7 @@ async function resolve(deps: CliDeps, options: ResolveOptions): Promise<ResolveR
     });
   }
 
-  if (record && record.number !== nextMigrationNumber) {
+  if (record && settle === "detached") {
     throw CLIError({
       code: "MIGRATION_RESOLVE_RECORD_INVALID",
       message: `Namespace "${namespace}" records migration ${formatMigrationNumber(record.number)} as in progress, but its checkpoint is ${formatMigrationNumber(currentCheckpoint)}; the next migration to run would be ${formatMigrationNumber(nextMigrationNumber)}.`,

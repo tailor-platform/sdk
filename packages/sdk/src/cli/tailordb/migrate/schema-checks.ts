@@ -32,10 +32,10 @@ import {
   getTablesDeletedAfterCheckpoint,
   includeTablesDeletedAfterCheckpoint,
 } from "./pre-migration-schema";
+import { isStaleMigrationInProgress } from "./recovery-decision";
 import {
   describeMigrationCheckpoint,
   fetchRemoteMigrationState,
-  isStaleMigrationInProgress,
   matchesLocalMigrationHistory,
   type RemoteMigrationState,
 } from "./remote-state";

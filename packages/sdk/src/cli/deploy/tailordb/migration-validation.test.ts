@@ -1,9 +1,17 @@
 import { describe, expect, test, vi } from "vitest";
+import { isCLIError } from "#/cli/errors/errors";
 import { collectWarnings } from "#/cli/errors/warnings";
+import { decideMigrationRecovery } from "#/cli/tailordb/migrate/recovery-decision";
+import { remoteMigrationState } from "#/cli/tailordb/migrate/test-helpers/remote-migration-states";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { logger } from "#/cli/ui/logger";
 import { withDeployProgress } from "../progress";
-import { logMigrationPlanNotices, type ValidateAndDetectResult } from "./migration-validation";
+import {
+  checkMigrationInProgress,
+  logMigrationPlanNotices,
+  type ValidateAndDetectResult,
+} from "./migration-validation";
 import type { DeployProgressEvent } from "../progress-events";
 
 function validated(overrides: Partial<ValidateAndDetectResult>): ValidateAndDetectResult {
@@ -66,6 +74,37 @@ describe("logMigrationPlanNotices", () => {
       expect(progress.mock.calls).toEqual([
         [{ type: "migrationNotice", namespace: "main-db", migrationNumber: 2, level, ...said }],
       ]);
+    },
+  );
+});
+
+describe("checkMigrationInProgress", () => {
+  const records = [undefined, 1, 2, 3, 4, "unreadable"] as const;
+
+  test.each(
+    [null, 2].flatMap((checkpoint) =>
+      records.flatMap((record) =>
+        (["main", "steps"] as const).map((kind) => ({ checkpoint, record, kind })),
+      ),
+    ),
+  )(
+    "lets a deploy go on exactly when the recovery decision does, for checkpoint $checkpoint and a $kind record of $record",
+    async ({ checkpoint, record, kind }) => {
+      const state = remoteMigrationState({ checkpoint, record, kind });
+
+      const outcome = await checkMigrationInProgress({
+        client: mockOperatorClient({}),
+        workspaceId: "ws-1",
+        namespace: "main-db",
+        state,
+        next: { number: (checkpoint ?? 0) + 1, scriptForm: { kind: "steps", order: [] } },
+        commandContext: {},
+      }).then(
+        () => "accepted",
+        (error: unknown) => (isCLIError(error) ? "refused" : error),
+      );
+
+      expect(outcome).toBe(decideMigrationRecovery(state).deploy);
     },
   );
 });

@@ -45,10 +45,8 @@ import {
   migrationCommandContext,
   type MigrationCommandContext,
 } from "#/cli/tailordb/migrate/hints";
-import {
-  isStaleMigrationInProgress,
-  type RemoteMigrationState,
-} from "#/cli/tailordb/migrate/remote-state";
+import { isStaleMigrationInProgress } from "#/cli/tailordb/migrate/recovery-decision";
+import { type RemoteMigrationState } from "#/cli/tailordb/migrate/remote-state";
 import {
   checkMigrationDiffs,
   logRebaselinePendingGuidance,

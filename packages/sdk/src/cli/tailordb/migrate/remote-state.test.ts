@@ -1,13 +1,19 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { describe, expect, test } from "vitest";
+import { isCLIError } from "#/cli/errors/errors";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { isStaleMigrationInProgress } from "./recovery-decision";
 import {
   assertNoMigrationInProgress,
   fetchRemoteMigrationState,
-  isStaleMigrationInProgress,
+  maintenanceModeReleaseAction,
   matchesLocalMigrationHistory,
   type RemoteMigrationState,
 } from "./remote-state";
+import {
+  remoteMigrationState,
+  type MigrationRecords,
+} from "./test-helpers/remote-migration-states";
 import type { OperatorClient } from "#/cli/platform/client";
 import type { MigrationInProgress } from "./types";
 
@@ -184,6 +190,51 @@ describe("assertNoMigrationInProgress", () => {
         suggestion: "Finish the migration with a deploy first.",
       }),
     );
+  });
+});
+
+describe("the way out assertNoMigrationInProgress suggests", () => {
+  const suggestionFor = (records: MigrationRecords): string => {
+    try {
+      assertNoMigrationInProgress(remoteMigrationState(records), "tailordb", {});
+    } catch (error) {
+      if (isCLIError(error)) return error.suggestion ?? "";
+      throw error;
+    }
+    throw new Error("The records were accepted");
+  };
+
+  test("is a deploy, not the resolve that refuses it, for a `main` run the checkpoint covers", () => {
+    expect(suggestionFor({ record: 2, kind: "main" })).toBe(
+      "Finish the migration with a deploy first.",
+    );
+  });
+
+  test.each(["main", "steps"] as const)(
+    "is to restore the changed label for a %s record that skips past the next migration",
+    (kind) => {
+      expect(suggestionFor({ record: 5, kind })).toBe(
+        "Run `tailor tailordb migration status --namespace tailordb` to compare the checkpoint with the in-progress migration, and restore the changed label first.",
+      );
+    },
+  );
+
+  test("is to restore the labels for a record that cannot be read", () => {
+    expect(suggestionFor({ record: "unreadable" })).toBe(
+      "The namespace metadata was edited outside the SDK. Restore the in-progress labels it recorded first.",
+    );
+  });
+});
+
+describe("maintenanceModeReleaseAction", () => {
+  test("offers no sync next to an in-progress record, which sync refuses", () => {
+    const state = remoteMigrationState({ maintenance: 1, record: 2 });
+
+    expect(maintenanceModeReleaseAction(state, "tailordb", {})).toEqual({
+      via: "deploy",
+      command: "tailor",
+      args: ["deploy"],
+    });
   });
 });
 

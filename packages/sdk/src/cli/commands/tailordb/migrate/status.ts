@@ -29,13 +29,13 @@ import {
   migrationCommandContext,
   type MigrationCommandContext,
 } from "#/cli/tailordb/migrate/hints";
+import { isStaleMigrationInProgress } from "#/cli/tailordb/migrate/recovery-decision";
 import {
   deployMaintenanceModeRelease,
   fetchRemoteMigrationState,
   formatInProgressMigrationAction,
   inProgressMigrationActions,
   type InProgressMigrationAction,
-  isStaleMigrationInProgress,
   matchesLocalMigrationHistory,
   maintenanceModeReleaseAction,
   type MaintenanceModeRelease,
