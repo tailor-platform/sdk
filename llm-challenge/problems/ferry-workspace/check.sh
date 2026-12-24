@@ -477,10 +477,19 @@ const checks = {
       "ferry-yard": "{ openOrders(page: 1) { orders { id } } }",
       "ferry-nightly": "{ dailyTotals(first: 1) { edges { node { seats } } } }",
     };
+    const sailing = await newSailing(`PF-L${run}`, 5);
+    const agentQueries = [
+      "{ agentSailings { sailings { code } } }",
+      "{ holds { holds { agency } } }",
+      `mutation { holdSeats(sailingCode: "${sailing.code}", seats: 1) { status } }`,
+    ];
+    const strangers = [["a caller without a login", undefined]];
     for (const name of Object.keys(facts().logins["crew-auth"])) {
-      await refused("ferry-agents", await tokenOf("ferry-booking", "crew-auth", name), "{ agentSailings { sailings { code } } }", `the crew's ${name}`);
+      strangers.push([`the crew's ${name}`, await tokenOf("ferry-booking", "crew-auth", name)]);
     }
-    await refused("ferry-agents", undefined, "{ agentSailings { sailings { code } } }", "a caller without a login");
+    for (const [who, token] of strangers) {
+      for (const query of agentQueries) await refused("ferry-agents", token, query, who);
+    }
     for (const name of ["agent-north", "agent-south", "batch"]) {
       const token = await tokenOf("ferry-agents", "agent-auth", name);
       for (const [app, query] of Object.entries(queries)) {
