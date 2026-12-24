@@ -1784,15 +1784,18 @@ describe("readStepsOnNextDeploy", () => {
       existingWorkflow: madeFor(ORDER),
       listed: [
         earlierRun(CANCELED, [
-          { callIndex: 0, name: RUNNER, status: WorkflowJobExecution_Status.SUCCESS },
+          runnerJob(0, WorkflowJobExecution_Status.SUCCESS),
+          { callIndex: 1, name: RUNNER, status: WorkflowJobExecution_Status.SUCCESS },
         ]),
       ],
     });
 
     const steps = await announce(client);
 
+    expect(steps.completedSteps).toEqual(["backfillUser"]);
     expect(steps.message).toContain("could not be read, so steps that succeeded may be missing");
     expect(steps).not.toHaveProperty("rerunSteps");
+    expect(steps).not.toHaveProperty("migrationSkipSteps");
   });
 
   test("says that the migration may not have started when no run of it is recorded", async () => {

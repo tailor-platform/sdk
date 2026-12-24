@@ -141,7 +141,10 @@ export interface InProgressMigration {
   message: string;
   /** What to do about what `message` says, when there is something to do. */
   suggestion?: string | undefined;
-  /** Steps the earlier run completed, by their names in it; for a `resume`, and a `rerun` whose earlier run is available. */
+  /**
+   * Steps the earlier run completed, by their names in it; for a `resume`, and a `rerun` whose
+   * earlier run is available. Some may be missing from a `rerun` without `rerunSteps`.
+   */
   completedSteps?: string[] | undefined;
   /** The step a `resume` goes on from; absent when every step completed. */
   resumesAt?: string | undefined;
@@ -154,10 +157,10 @@ export interface InProgressMigration {
    */
   rerunSteps?: string[] | undefined;
   /**
-   * Steps to skip so that no completed step runs again, with the ones already requested: the entry
-   * of `namespace` in the `migrationSkipSteps` option, or `<namespace>/<step>` for each in
+   * Steps to skip so that none of `rerunSteps` runs again, with the ones already requested: the
+   * entry of `namespace` in the `migrationSkipSteps` option, or `<namespace>/<step>` for each in
    * `--migration-skip-steps`. Leave out the steps that are safe to run twice: a skipped step does
-   * not process rows written since it completed.
+   * not process rows written since it completed. Absent when `rerunSteps` is absent or empty.
    */
   migrationSkipSteps?: string[] | undefined;
 }

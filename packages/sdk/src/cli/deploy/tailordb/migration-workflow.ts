@@ -1411,7 +1411,8 @@ export async function readStepsOnNextDeploy(
       nextDeploy: "rerun",
       ...(execution && { completedSteps }),
       ...(execution && succeeded.unreadable === 0 && { rerunSteps: rerun.rerunSteps }),
-      ...(skippable && { migrationSkipSteps: [...skipped, ...rerun.rerunSteps] }),
+      ...(skippable &&
+        succeeded.unreadable === 0 && { migrationSkipSteps: [...skipped, ...rerun.rerunSteps] }),
       message: rerun.message,
       suggestion: skippable
         ? skipCompletedStepsAdvice(rerun.rerunSteps, rerun.skipSteps)
