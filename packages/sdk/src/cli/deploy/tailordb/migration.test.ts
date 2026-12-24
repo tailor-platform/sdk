@@ -101,6 +101,7 @@ vi.mock("./migration-workflow", async (importOriginal) => {
   return {
     formatMigrationExecutionsHint: actual.formatMigrationExecutionsHint,
     keepStepsFromRunningAgainAdvice: actual.keepStepsFromRunningAgainAdvice,
+    skipCompletedStepsAdvice: actual.skipCompletedStepsAdvice,
     executeMigrationAsWorkflow: (...args: unknown[]) => executeMigrationAsWorkflowMock(...args),
     executeMigrationStepsAsWorkflow: (...args: unknown[]) =>
       executeMigrationStepsAsWorkflowMock(...args),
@@ -1650,7 +1651,7 @@ describe("migration", () => {
         failedSteps: ["recompute"],
         stepsMayHaveCommitted: true,
         suggestion:
-          /^The run was canceled, so the next deploy runs every step again\. To keep backfill from running again, pass tailordb\/backfill as `migrationSkipSteps` \/ `--migration-skip-steps` to that deploy; every other step must be safe to run twice\./,
+          /^The run was canceled, so the next deploy runs every step again\. To keep backfill from running again, pass tailordb\/backfill as `migrationSkipSteps` \/ `--migration-skip-steps` when you deploy; every other step must be safe to run twice\./,
       },
       {
         outcome: "that each step must be safe to run twice when none completed",

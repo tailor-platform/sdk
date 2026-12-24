@@ -1,4 +1,5 @@
 import * as fs from "node:fs";
+import { stripVTControlCharacters } from "node:util";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { runCommand } from "@politty/zod";
 import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
@@ -9,6 +10,7 @@ import {
 import * as path from "pathe";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { loadConfigFile } from "#/cli/config/config-loader";
+import { migrationPlanFingerprint } from "#/cli/deploy/tailordb/migration-workflow";
 import {
   bundleMigrationScript,
   bundleMigrationSteps,
@@ -49,7 +51,9 @@ const client = mockOperatorClient({
   listTailorDBTypes: {},
   listTailorDBGQLPermissions: {},
   getMetadata: {},
+  getWorkflowByName: { workflow: { id: "wf-1" } },
   getWorkflowExecution: {},
+  listWorkflowExecutions: { executions: [], nextPageToken: "" },
   getFunctionExecution: {},
 });
 
@@ -1302,8 +1306,14 @@ describe("tailordb migration validate", () => {
       writeMigrationFile(1, "migrate.ts", STEPS_SCRIPT);
     }
 
-    function recordLabels(labels: Record<string, string>): void {
-      client.getMetadata.mockResolvedValue({ metadata: { labels } });
+    function recordLabels(
+      labels: Record<string, string>,
+      earlierOrder: readonly string[] = ["backfill", "recompute"],
+    ): void {
+      const plan = { "sdk-migration-plan": migrationPlanFingerprint(earlierOrder) };
+      client.getMetadata.mockImplementation(async (request) => ({
+        metadata: { labels: request.trn?.includes(":workflow:") ? plan : labels },
+      }));
     }
 
     function earlierRunWithFailedRecompute(): void {
@@ -1325,9 +1335,28 @@ describe("tailordb migration validate", () => {
         },
       });
       client.getFunctionExecution.mockImplementation(async (request) => ({
-        execution: { result: JSON.stringify({ step: request.executionId?.slice("fn-".length) }) },
+        execution:
+          request.executionId === "fn-recompute"
+            ? { error: { message: "Error: division by zero" }, logEntries: [] }
+            : { result: JSON.stringify({ step: "backfill" }) },
       }));
     }
+
+    const IN_PROGRESS_LABELS = {
+      "sdk-migration": "m0000",
+      "sdk-migration-in-progress": "m0001",
+      "sdk-migration-execution": EXECUTION_LABEL,
+    };
+    const RESUMES_AT_RECOMPUTE = {
+      namespace: "tailordb",
+      migrationNumber: 1,
+      nextDeploy: "resume",
+      completedSteps: ["backfill"],
+      resumesAt: "recompute",
+      error: "Error: division by zero",
+      message:
+        "Migration tailordb/0001 is in progress and resumes at recompute. Completed, not run again: backfill. recompute failed in the earlier run: Error: division by zero",
+    };
 
     test("reports a record that names a migration other than the next pending one", async () => {
       using stdout = captureStdout();
@@ -1475,18 +1504,23 @@ describe("tailordb migration validate", () => {
       expect(report).not.toHaveProperty("migrationInProgress");
     });
 
-    test("accepts a multi-step migration the next deploy resumes", async () => {
+    test("accepts a multi-step migration the next deploy resumes, with the step it resumes at", async () => {
       using stdout = captureStdout();
       using _json = jsonMode();
       writeStepsMigration();
-      recordLabels({ "sdk-migration": "m0000", "sdk-migration-in-progress": "m0001" });
+      recordLabels(IN_PROGRESS_LABELS);
+      earlierRunWithFailedRecompute();
 
       const result = await runCommand(validateCommand, [], { deps });
 
       expect(result.success).toBe(true);
       const [report] = JSON.parse(stdout.output);
       expect(report.valid).toBe(true);
-      expect(report.migrationInProgress).toEqual({ valid: true, migrationNumber: 1 });
+      expect(report.migrationInProgress).toEqual({
+        valid: true,
+        migrationNumber: 1,
+        steps: RESUMES_AT_RECOMPUTE,
+      });
     });
 
     test("ignores a record of a migration the checkpoint already covers", async () => {
@@ -1507,12 +1541,29 @@ describe("tailordb migration validate", () => {
     test("shows the migration the next deploy resumes", async () => {
       using stderr = captureStderr();
       writeStepsMigration();
-      recordLabels({ "sdk-migration": "m0000", "sdk-migration-in-progress": "m0001" });
+      recordLabels(IN_PROGRESS_LABELS);
+      earlierRunWithFailedRecompute();
 
       const result = await runCommand(validateCommand, [], { deps });
 
       expect(result.success).toBe(true);
-      expect(stderr.output).toContain("Migration in progress: OK (the next deploy resumes 0001)");
+      expect(stripVTControlCharacters(stderr.output)).toContain(
+        `Migration in progress: OK (the next deploy resumes 0001)\n    ${RESUMES_AT_RECOMPUTE.message}\n`,
+      );
+    });
+
+    test("passes but does not call it OK when the next deploy runs completed steps again", async () => {
+      using stderr = captureStderr();
+      writeStepsMigration();
+      recordLabels(IN_PROGRESS_LABELS, ["backfill"]);
+      earlierRunWithFailedRecompute();
+
+      const result = await runCommand(validateCommand, [], { deps });
+
+      expect(result.success).toBe(true);
+      expect(stripVTControlCharacters(stderr.output)).toContain(
+        "Migration in progress: Migration tailordb/0001 cannot be resumed because its steps changed since its earlier run; every step runs again, including backfill, which already succeeded.\n    To keep backfill from running again, pass tailordb/backfill as `migrationSkipSteps` / `--migration-skip-steps` when you deploy; every other step must be safe to run twice.\n",
+      );
     });
 
     test("shows why the next deploy cannot resume the migration and what to do", async () => {
@@ -1535,17 +1586,14 @@ describe("tailordb migration validate", () => {
     describe("--migration-skip-steps", () => {
       beforeEach(() => {
         writeStepsMigration();
-        recordLabels({
-          "sdk-migration": "m0000",
-          "sdk-migration-in-progress": "m0001",
-          "sdk-migration-execution": EXECUTION_LABEL,
-        });
+        recordLabels(IN_PROGRESS_LABELS);
         earlierRunWithFailedRecompute();
       });
 
-      test("accepts a step that succeeded in the earlier run", async () => {
+      test("accepts a step that succeeded in the earlier run, and counts it out of the rerun", async () => {
         using stdout = captureStdout();
         using _json = jsonMode();
+        recordLabels(IN_PROGRESS_LABELS, ["backfill"]);
 
         const result = await runCommand(
           validateCommand,
@@ -1555,7 +1603,11 @@ describe("tailordb migration validate", () => {
 
         expect(result.success).toBe(true);
         const [report] = JSON.parse(stdout.output);
-        expect(report.migrationInProgress).toEqual({ valid: true, migrationNumber: 1 });
+        expect(report.migrationInProgress).toMatchObject({
+          valid: true,
+          migrationNumber: 1,
+          steps: { nextDeploy: "rerun", completedSteps: ["backfill"], rerunSteps: [] },
+        });
         expect(report.pendingMigrationScripts).toEqual({
           valid: true,
           migrationNumbers: [1],
@@ -1575,7 +1627,7 @@ describe("tailordb migration validate", () => {
 
         expect(result.success).toBe(false);
         const [report] = JSON.parse(stdout.output);
-        expect(report.migrationInProgress).toEqual({ valid: true, migrationNumber: 1 });
+        expect(report.migrationInProgress).toMatchObject({ valid: true, migrationNumber: 1 });
         expect(report.pendingMigrationScripts).toEqual({
           valid: false,
           migrationNumbers: [1],
@@ -1649,7 +1701,11 @@ describe("tailordb migration validate", () => {
           hasDrift: false,
           drifts: [],
         });
-        expect(report.migrationInProgress).toEqual({ valid: true, migrationNumber: 1 });
+        expect(report.migrationInProgress).toMatchObject({
+          valid: true,
+          migrationNumber: 1,
+          steps: { nextDeploy: "unknown", message: expect.stringContaining("boom") },
+        });
         expect(report.pendingMigrationScripts).toEqual({
           valid: false,
           migrationNumbers: [1],

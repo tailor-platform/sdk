@@ -43,6 +43,7 @@ import { applicationOwner, resourceTrn, sdkNameLabelKey } from "../label";
 import { withDeployProgress } from "../progress";
 import { tailorDBPlanResultContext } from "../test-helpers/plan-results";
 import { logMigrationPlanNotices } from "./migration-validation";
+import { migrationPlanFingerprint } from "./migration-workflow";
 import {
   gqlPermissionDeletion,
   trackRemoteTables,
@@ -1709,10 +1710,11 @@ describe("planTailorDB (service level)", () => {
         authService: unknown,
         migration: PlanWithScriptMigration = {},
         migrationMachineUserOverride?: string,
+        client: OperatorClient = createMockClient([]),
       ): ReturnType<typeof planTailorDB> {
         return planTailorDB({
           ...(migrationMachineUserOverride !== undefined && { migrationMachineUserOverride }),
-          client: createMockClient([]),
+          client,
           workspaceId,
           application: {
             ...createMockApplication([createMockTailorDBService("test-tailordb")]),
@@ -1792,6 +1794,106 @@ describe("planTailorDB (service level)", () => {
             plannedPendingMigrations: [{ namespace: "test-tailordb", migrationNumber: 1 }],
             pendingMigrations: [],
           },
+        });
+      });
+
+      describe("while an earlier deploy left its steps in progress", () => {
+        const machineUsers = { config: { name: "auth", machineUsers: { migrator: {} } } };
+        const planInProgress = (
+          getWorkflowExecution: OperatorClientMocks<"getWorkflowExecution">["getWorkflowExecution"],
+          serviceLabels: Record<string, string> = {
+            "sdk-migration": "m0000",
+            "sdk-migration-in-progress": "m0001",
+            "sdk-migration-execution": "e0190f3a27c1e7d4b9a6f1b2c3d4e5f60",
+          },
+        ) => {
+          fs.writeFileSync(
+            path.join(migrationsDir, "0001", "migrate.ts"),
+            "export const steps = { backfill: { run: async () => {} }, recompute: { run: async () => {} } };\n",
+          );
+          const client = createMockClient([], {
+            getMetadata: async (request) => {
+              const labels: Record<string, string> = request.trn?.includes(":workflow:")
+                ? { "sdk-migration-plan": migrationPlanFingerprint(["backfill", "recompute"]) }
+                : serviceLabels;
+              return { metadata: { labels } };
+            },
+            getWorkflowByName: { workflow: { id: "wf-old" } },
+            getWorkflowExecution,
+            getFunctionExecution: {},
+          });
+          return planWithScript(machineUsers, {}, undefined, client);
+        };
+
+        test("reports where it resumes and keeps it for the plan's JSON", async () => {
+          const progress = vi.fn<(event: DeployProgressEvent) => void>();
+
+          const readRun = vi.fn(async (_request: unknown) => ({
+            execution: {
+              id: "exec-old",
+              status: WorkflowExecution_Status.FAILED,
+              jobExecutions: [],
+            },
+          }));
+          const result = await withDeployProgress(progress, () =>
+            planInProgress((request) => readRun(request)),
+          );
+
+          expect(readRun).toHaveBeenCalledWith(expect.objectContaining({ workspaceId }));
+
+          const message = "Migration test-tailordb/0001 is in progress and resumes at backfill.";
+          expect(result.context.stepsInProgress).toEqual([
+            {
+              namespace: "test-tailordb",
+              migrationNumber: 1,
+              nextDeploy: "resume",
+              completedSteps: [],
+              resumesAt: "backfill",
+              message,
+            },
+          ]);
+          expect(progress.mock.calls.map(([event]) => event)).toEqual([
+            expect.objectContaining({ type: "pendingMigrationsFound" }),
+            {
+              type: "migrationNotice",
+              namespace: "test-tailordb",
+              migrationNumber: 1,
+              level: "info",
+              message,
+            },
+          ]);
+        });
+
+        test("reads no run and keeps nothing when no earlier deploy left steps in progress", async () => {
+          const readRun = vi.fn(async () => ({}) as never);
+
+          const result = await planInProgress(() => readRun(), { "sdk-migration": "m0000" });
+
+          expect(readRun).not.toHaveBeenCalled();
+          expect(result.context).not.toHaveProperty("stepsInProgress");
+        });
+
+        test("names this deploy's workspace in what to do once the earlier run is gone", async () => {
+          const result = await planInProgress(() =>
+            Promise.reject(new ConnectError("gone", Code.NotFound)),
+          );
+
+          expect(result.context.stepsInProgress).toMatchObject([
+            {
+              nextDeploy: "rerun",
+              suggestion: expect.stringContaining(`--workspace-id=${workspaceId}`),
+            },
+          ]);
+        });
+
+        test("plans without the answer when the earlier run cannot be read", async () => {
+          const result = await planInProgress(() =>
+            Promise.reject(new ConnectError("boom", Code.Unavailable)),
+          );
+
+          expect(result.context.stepsInProgress).toMatchObject([
+            { nextDeploy: "unknown", message: expect.stringContaining("boom") },
+          ]);
         });
       });
 

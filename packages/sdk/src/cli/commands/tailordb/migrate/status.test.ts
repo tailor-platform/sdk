@@ -3,9 +3,11 @@ import { stripVTControlCharacters } from "node:util";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { runCommand } from "@politty/zod";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
+import { WorkflowExecution_Status } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { loadConfigFile } from "#/cli/config/config-loader";
+import { migrationPlanFingerprint } from "#/cli/deploy/tailordb/migration-workflow";
 import { MAX_SUPPORTED_MIGRATION_FILE_VERSION } from "#/cli/tailordb/migrate/diff-calculator";
 import {
   writeDiff,
@@ -25,7 +27,12 @@ const state = vi.hoisted(() => ({
   migrationsDir: "",
 }));
 
-const client = mockOperatorClient({ getMetadata: {} });
+const client = mockOperatorClient({
+  getMetadata: {},
+  getWorkflowByName: { workflow: { id: "wf-1" } },
+  getWorkflowExecution: {},
+  getFunctionExecution: {},
+});
 
 vi.mock("#/cli/config/config-loader", () => ({
   loadConfigFile: vi.fn(),
@@ -361,6 +368,110 @@ describe("tailordb migration status --json", () => {
       ["tailordb", "migration", "resolve", "--rollback", "--namespace", "tailordb", ...context],
       ["tailordb", "migration", "resolve", "--complete", "--namespace", "tailordb", ...context],
     ]);
+  });
+
+  describe("when the migration in progress has steps", () => {
+    const STEPS_SCRIPT =
+      'export const steps = { backfill: { run: async () => {} }, recompute: { dependsOn: ["backfill"], run: async () => {} } };';
+    const RESUMES = "Migration tailordb/0002 is in progress and resumes at backfill.";
+    const failedBeforeAnyStep = {
+      execution: { id: "exec-old", status: WorkflowExecution_Status.FAILED, jobExecutions: [] },
+    };
+    const recordInProgress = (
+      script: string,
+      { earlierOrder = ["backfill", "recompute"], checkpoint = "m0001" } = {},
+    ) => {
+      fs.writeFileSync(path.join(state.migrationsDir, "0002", "migrate.ts"), script);
+      const labels = {
+        "sdk-migration": checkpoint,
+        "sdk-migration-in-progress": "m0002",
+        "sdk-migration-execution": "e0190f3a27c1e7d4b9a6f1b2c3d4e5f60",
+      };
+      const plan = { "sdk-migration-plan": migrationPlanFingerprint(earlierOrder) };
+      client.getMetadata.mockImplementation(async (request) => ({
+        metadata: { labels: request.trn?.includes(":workflow:") ? plan : labels },
+      }));
+    };
+
+    test.each([
+      {
+        when: "the earlier run failed at a step",
+        script: STEPS_SCRIPT,
+        steps: {
+          nextDeploy: "resume",
+          completedSteps: [],
+          resumesAt: "backfill",
+          message: RESUMES,
+        },
+      },
+      {
+        when: "its script cannot be parsed",
+        script: "export const steps = {",
+        steps: {
+          namespace: "tailordb",
+          migrationNumber: 2,
+          nextDeploy: "unknown",
+          message: expect.stringContaining("Failed to parse"),
+        },
+      },
+    ])("says what the next deploy does with them when $when", async ({ script, steps }) => {
+      recordInProgress(script);
+      client.getWorkflowExecution.mockResolvedValue(failedBeforeAnyStep);
+      using stdout = captureStdout();
+      using _stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+      using _json = jsonMode();
+
+      const result = await runCommand(statusCommand, [], { deps });
+
+      expect(result.success).toBe(true);
+      const [row] = JSON.parse(stdout.output) as Record<string, unknown>[];
+      expect(row?.inProgressMigrationSteps).toMatchObject(steps);
+    });
+
+    test("does not answer for a record the next deploy refuses", async () => {
+      recordInProgress(STEPS_SCRIPT, { checkpoint: "m0000" });
+      client.getWorkflowExecution.mockResolvedValue(failedBeforeAnyStep);
+      using stdout = captureStdout();
+      using _stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+      using _json = jsonMode();
+
+      await runCommand(statusCommand, [], { deps });
+
+      const [row] = JSON.parse(stdout.output) as Record<string, unknown>[];
+      expect(row).toMatchObject({ inProgressMigration: 2 });
+      expect(row).not.toHaveProperty("inProgressMigrationSteps");
+    });
+
+    test("prints it with what to do above the commands", async () => {
+      recordInProgress(STEPS_SCRIPT);
+      client.getWorkflowExecution.mockRejectedValue(new ConnectError("gone", Code.NotFound));
+      using stderr = captureStderr();
+
+      await runCommand(statusCommand, [], { deps });
+
+      expect(client.getWorkflowExecution).toHaveBeenCalledWith(
+        expect.objectContaining({ workspaceId: expect.any(String) }),
+      );
+
+      expect(stripVTControlCharacters(stderr.output)).toMatch(
+        / {2}In progress: 0002 \(partially applied\)\n {4}Migration tailordb\/0002 cannot be resumed because its earlier run is no longer available; every step runs again\.\n {4}To keep a step .* --workspace-id=.*\n {4}Resume: `tailor deploy .*` \(runs every step again\)\n/,
+      );
+    });
+
+    test.each([
+      { change: "exports `main` instead of steps", script: "export async function main() {}" },
+      { change: "is gone", script: undefined },
+    ])("leaves a script that $change to `migration validate`", async ({ script }) => {
+      recordInProgress(script ?? STEPS_SCRIPT);
+      if (script === undefined) fs.rmSync(path.join(state.migrationsDir, "0002", "migrate.ts"));
+      using stdout = captureStdout();
+      using _stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+      using _json = jsonMode();
+
+      await runCommand(statusCommand, [], { deps });
+
+      expect(JSON.parse(stdout.output)[0]).not.toHaveProperty("inProgressMigrationSteps");
+    });
   });
 
   test("tells the user to settle a `main` run whose outcome is not settled", async () => {

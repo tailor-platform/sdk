@@ -1,8 +1,12 @@
 import { CLIError } from "#/cli/errors/errors";
-import { assertSkippableSteps } from "./migration-workflow";
+import { assertSkippableSteps, readStepsOnNextDeploy } from "./migration-workflow";
 import type { OperatorClient } from "#/cli/platform/client";
 import type { MigrationCommandContext } from "#/cli/tailordb/migrate/hints";
-import type { MigrationInProgress, PendingMigration } from "#/cli/tailordb/migrate/types";
+import type {
+  InProgressMigration,
+  MigrationInProgress,
+  PendingMigration,
+} from "#/cli/tailordb/migrate/types";
 
 /** The deploy option that skips steps, named for `deploy()` and the CLI alike. */
 export const MIGRATION_SKIP_STEPS_OPTION = "`migrationSkipSteps` / `--migration-skip-steps`";
@@ -118,6 +122,33 @@ export async function assertMigrationSkipSteps(check: MigrationSkipStepsCheck): 
       commandContext: check.commandContext,
     });
   }
+}
+
+/**
+ * Read what the next deploy does with each multi-step migration in progress. Requests nothing when
+ * there is none.
+ * @param check - The pending migrations, the requested skips, and what earlier deploys recorded
+ * @returns One entry per multi-step migration in progress
+ */
+export async function readInProgressMigrations(
+  check: MigrationSkipStepsCheck,
+): Promise<InProgressMigration[]> {
+  const reads = check.pendingMigrations.map(async ({ namespace, number, scriptForm }) => {
+    const inProgress = check.inProgressByNamespace[namespace];
+    if (inProgress?.number !== number || scriptForm?.kind !== "steps") return [];
+    const { client, workspaceId, commandContext } = check;
+    return await readStepsOnNextDeploy({
+      client,
+      workspaceId,
+      namespace,
+      migrationNumber: number,
+      order: scriptForm.order,
+      inProgress,
+      requested: check.requested.get(namespace) ?? [],
+      commandContext,
+    });
+  });
+  return (await Promise.all(reads)).flat();
 }
 
 /**

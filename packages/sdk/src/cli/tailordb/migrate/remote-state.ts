@@ -17,6 +17,7 @@ import {
   parseInProgressLabel,
   parseMigrationHistoryId,
   parseMigrationLabelNumber,
+  type InProgressMigration,
   type MigrationInProgress,
 } from "./types";
 import type { CLIErrorCode } from "#/cli/errors/codes";
@@ -299,6 +300,8 @@ export type InProgressMigrationAction = CLIErrorNextAction & {
 type InProgressMigrationActionsParams = MigrationCommandContext & {
   state: Pick<RemoteMigrationState, "number" | "inProgress">;
   namespace: string;
+  /** What the next deploy does with the steps, when it was read. */
+  nextDeploy?: InProgressMigration["nextDeploy"] | undefined;
 };
 
 /**
@@ -312,7 +315,7 @@ type InProgressMigrationActionsParams = MigrationCommandContext & {
 export function inProgressMigrationActions(
   params: InProgressMigrationActionsParams,
 ): InProgressMigrationAction[] {
-  const { state, namespace, ...context } = params;
+  const { state, namespace, nextDeploy, ...context } = params;
   const record = state.inProgress;
   if (!record || record.number !== (state.number ?? 0) + 1) return [];
   const label = formatMigrationNumber(record.number);
@@ -338,7 +341,7 @@ export function inProgressMigrationActions(
   return [
     {
       action: "resume",
-      description: COMPLETED_STEPS_ON_RESUME,
+      description: nextDeploy === "rerun" ? "runs every step again" : COMPLETED_STEPS_ON_RESUME,
       command: "tailor",
       args: ["deploy", ...migrationContextArgs(context)],
     },

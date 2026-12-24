@@ -450,7 +450,7 @@ A script with a single step runs like a `main` script: one job and one transacti
 Because steps commit separately, a failure does not undo the steps that already completed:
 
 - If the first step fails before any other step has completed, the migration fails like a `main` script: the pre-migration schema changes are rolled back.
-- If a step fails after another step has completed, `tailor deploy` stops and leaves the migration **in progress**. The pre-migration schema stays in place and the checkpoint is not advanced. With [maintenance mode](./migration-operations.md#maintenance-mode) on, the namespace's tables stay in it, as while the migration runs: GraphQL create, update, and delete operations, bulk upsert, and record events remain disabled, while `read` keeps its setting. `tailor tailordb migration status` reports the migration as in progress.
+- If a step fails after another step has completed, `tailor deploy` stops and leaves the migration **in progress**. The pre-migration schema stays in place and the checkpoint is not advanced. With [maintenance mode](./migration-operations.md#maintenance-mode) on, the namespace's tables stay in it, as while the migration runs: GraphQL create, update, and delete operations, bulk upsert, and record events remain disabled, while `read` keeps its setting. `tailor tailordb migration status` reports the migration as in progress, with the step the next deploy resumes at.
 - If `tailor deploy` cannot confirm whether the steps started, for example because the connection dropped while starting them, the migration also stays in progress. Run `tailor deploy` again; it checks whether the steps ran before continuing.
 - Fix the failing step and run `tailor deploy` again. The deploy resumes the migration: completed steps do not run again, and the failed step and the steps after it run with the updated script. A completed step is treated like an applied migration — editing it afterwards does not run it again.
 - If the steps changed since the earlier run, or that run was canceled or is no longer available, every step runs again from the beginning. See [Editing steps of a migration in progress](#editing-steps-of-a-migration-in-progress).
@@ -469,6 +469,15 @@ When `tailor deploy` finds a migration in progress, what you changed in `migrate
 | The code of a step that already completed                                  | Resumes, but the change takes no effect: that step does not run again.                                                      |
 | A step added, removed, or renamed, or the order the steps run in           | Runs every step again from the beginning, and warns about it first. The warning lists the steps that had already succeeded. |
 | Nothing, but the earlier run was canceled or is no longer available        | Runs every step again from the beginning, and warns about it first.                                                         |
+
+To see before you deploy whether the next one resumes the migration or runs every step again, run `tailor deploy --dry-run`, `tailor tailordb migration status`, or `tailor tailordb migration validate`. Each of them says one of the following:
+
+- The migration resumes: the step it resumes at, the steps that completed, and the error the earlier run failed with. When every step completed, a deploy finishes the migration without running one again. The plan that a [generated GitHub Actions workflow](../../github-actions.md) posts as a pull request comment quotes that error too, so keep record values out of the errors your steps throw.
+- Every step runs again: the completed steps among them, and the `--migration-skip-steps` value that keeps those from running again. When the earlier run is no longer available, the commands cannot name its completed steps; they say how to finish the migration without a deploy instead.
+- The earlier run is still running: a deploy waits for it, finishes the migration if it succeeds, and stops if it fails. If you changed the steps, every step runs again after the wait. Steps can still complete until then, so wait until the run has ended and run `tailor tailordb migration status` again before you choose the steps to skip.
+- The earlier run could not be read. Check again with `tailor tailordb migration status` before you deploy.
+
+The plan also lists the workflow, job functions, and function of the earlier run, whose names start with `tailordb-migration--<namespace>--`, as deletions. They do not mean that the migration starts over: the deploy that finishes the migration removes them.
 
 Running every step again runs completed steps a second time, which breaks a step that is not safe to run twice. To keep specific steps from running again, pass them to `--migration-skip-steps` as comma-separated `<namespace>/<step>` entries:
 

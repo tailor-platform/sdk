@@ -1530,6 +1530,28 @@ describe("printDeploymentPlans for one config", () => {
     ]);
   });
 
+  test("lists the migrations in progress of every config only when there are any", () => {
+    const inProgress = {
+      namespace: "tailordb",
+      migrationNumber: 1,
+      nextDeploy: "wait",
+      message: "Migration tailordb/0001 is still running.",
+    } as const;
+    const resuming = emptyPlanResults();
+    resuming.tailorDB.context.stepsInProgress = [inProgress];
+    const idle = plannedDeployment("idle", emptyPlanResults());
+
+    const plan = printDeploymentPlans(
+      pendingConfirmations([idle, plannedDeployment("resuming", resuming)]),
+      { dryRun: true },
+    );
+
+    expect(plan.inProgressMigrations).toEqual([inProgress]);
+    expect(printDeploymentPlans(pendingConfirmations([idle]), { dryRun: true })).not.toHaveProperty(
+      "inProgressMigrations",
+    );
+  });
+
   test("includes migration checkpoint repairs in the plan's changes and summary", () => {
     const results = emptyPlanResults();
     results.tailorDB.context.checkpointRepairs = [
