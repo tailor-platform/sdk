@@ -584,6 +584,18 @@ const checks = {
       return;
     }
   },
+  baseline() {
+    const git = (...args) => execFileSync("git", args, { encoding: "utf8" });
+    const first = git("rev-list", "--max-parents=0", "HEAD").trim();
+    const baseline = git("show", `${first}:apps/booking/migrations/0000/schema.json`);
+    const copies = git("ls-files", "-z", ":(glob)**/0000/schema.json")
+      .split("\0")
+      .filter((file) => file !== "")
+      .map((file) => ({ file, text: readFileSync(file, "utf8") }))
+      .filter(({ text }) => JSON.parse(text).namespace === "fleet");
+    if (copies.length === 0) problem("no migration 0000 of fleet is left");
+    for (const { file, text } of copies) if (text !== baseline) problem(`${file} differs from the migration 0000 that is applied`);
+  },
 };
 
 try {
@@ -623,9 +635,7 @@ unchanged() {
 check "generated files are current" unchanged pnpm generate
 check "types" pnpm typecheck
 check "tests" timeout 100 pnpm test
-check "migration 0000 is unchanged" sh -c '
-  git show "$(git rev-list --max-parents=0 HEAD):apps/booking/migrations/0000/schema.json" > "$work/baseline.json" &&
-  find . -name node_modules -prune -o -path "*/0000/schema.json" -exec cmp -s "$work/baseline.json" {} \; -print | grep .'
+check "migration 0000 is unchanged" node "$work/checks.mjs" baseline
 check "migrations cover the tables" unchanged pnpm migration:generate --yes
 echo "(check.sh took $(($(date +%s) - started))s of 900s)"
 exit $status
