@@ -555,6 +555,33 @@ export function releaseRecordedMaintenanceMode(
 }
 
 /**
+ * Warn about the tables whose record events maintenance mode withholds.
+ * @param settings - Table settings from before maintenance mode, by namespace
+ * @param heldUntilDeployEnds - Whether maintenance mode outlasts the migrations
+ */
+export function warnRecordEventsNotPublished(
+  settings: MigrationRestrictionState,
+  heldUntilDeployEnds: boolean,
+): void {
+  const end = heldUntilDeployEnds ? "this deploy finishes" : "the pending migrations finish";
+  for (const [namespace, settingsByTable] of settings) {
+    const tables = [...settingsByTable]
+      .filter(([, { publishRecordEvents }]) => publishRecordEvents)
+      .map(([tableName]) => tableName);
+    if (tables.length === 0) continue;
+    reportWarning({
+      type: "migrationRecordEventsNotPublished",
+      message:
+        `Namespace '${namespace}' publishes no record events until ${end}. ` +
+        `Rows that resolvers, executors, or workflows create, update, or delete in these tables before that never publish an event: ${tables.join(", ")}.`,
+      suggestion:
+        "Check whether those changes need handling after this deploy. To avoid them, stop what writes to these tables before you deploy migrations.",
+      context: { namespace, tables },
+    });
+  }
+}
+
+/**
  * Stop record event publishing and GraphQL mutations across each migrating namespace.
  *
  * The per-migration phases only rewrite tables some pending diff names, so a

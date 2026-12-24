@@ -47,6 +47,7 @@ import {
   type DeletedResources,
   type MigrationPhaseSettings,
   type RestrictedTables,
+  warnRecordEventsNotPublished,
 } from "./migration-execution";
 import {
   deployCommandContext,
@@ -667,6 +668,10 @@ async function runPendingMigrations(
     flow.timeline?.enter("restrict");
     // A committed checkpoint drops its migration from the next run's pending set.
     if (flow.phaseSettings.restricted) {
+      warnRecordEventsNotPublished(
+        flow.settingsBeforeMaintenanceMode,
+        migrationContext.config.maintenanceMode === "deploy",
+      );
       await applyMigrationRestrictions(
         client,
         flow.preMigrationSnapshots,

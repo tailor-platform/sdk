@@ -1643,6 +1643,42 @@ describe("migration flow: namespace restrictions while migrations run", () => {
       expect(holdMaintenanceMode).not.toHaveBeenCalled();
     });
 
+    test.each([
+      {
+        maintenanceMode: "migration",
+        publishing: true,
+        ends: ["until the pending migrations finish"],
+      },
+      { maintenanceMode: "deploy", publishing: true, ends: ["until this deploy finishes"] },
+      { maintenanceMode: "migration", publishing: false, ends: [] },
+      { maintenanceMode: false, publishing: true, ends: [] },
+    ] as const)(
+      "warns about tables whose record events it withholds: %j",
+      async ({ maintenanceMode, publishing, ends }) => {
+        const client = createMockClient({
+          existingTableNames: ["Order", "Drift"],
+          existingSettings: { Drift: { publishRecordEvents: publishing } },
+        });
+        const planResult = createMockPlanResult({ creates: [], maintenanceMode });
+        snapshotState.tablesByVersion = { 0: { Order: orderTable() }, 1: { Order: orderTable() } };
+        planResult.context.pendingMigrations = checkpoint.mockPending([mkPendingMigration([])]);
+
+        const { warnings } = await collectWarnings(() =>
+          applyTailorDB(client, planResult, "create-update", { holdMaintenanceMode: vi.fn() }),
+        );
+
+        expect(warnings).toEqual(
+          ends.map((end) =>
+            expect.objectContaining({
+              type: "migrationRecordEventsNotPublished",
+              message: expect.stringMatching(new RegExp(`${end}\\..*: Drift\\.$`)),
+              context: { namespace: "test-ns", tables: ["Drift"] },
+            }),
+          ),
+        );
+      },
+    );
+
     test("writes a checkpoint table that opts out of publishing while an executor subscribes", async () => {
       const client = createMockClient();
       const planResult = createMockPlanResult({
@@ -1861,7 +1897,7 @@ describe("migration flow: namespace restrictions while migrations run", () => {
       expect(checkpoint.state.maintenanceModeChanges).toEqual(["m0001", "m0002", null]);
     });
 
-    test("releases tables an earlier deploy left in maintenance mode when the next migration fails", async () => {
+    test("warns about and releases tables an earlier deploy left in maintenance mode when the next migration fails", async () => {
       const client = createMockClient({
         existingSettings: {
           Order: {
@@ -1891,10 +1927,21 @@ describe("migration flow: namespace restrictions while migrations run", () => {
         new Error("script failed"),
       );
 
-      await expect(applyTailorDB(client, planResult, "create-update")).rejects.toThrow(
-        /script failed/,
-      );
+      const error = await collectWarnings(() =>
+        applyTailorDB(client, planResult, "create-update"),
+      ).catch((failure: unknown) => failure);
 
+      expect(errorToJson(error).error).toMatchObject({
+        message: expect.stringContaining("script failed"),
+        context: {
+          warnings: expect.arrayContaining([
+            expect.objectContaining({
+              type: "migrationRecordEventsNotPublished",
+              context: { namespace: "test-ns", tables: ["Order"] },
+            }),
+          ]),
+        },
+      });
       expect(lastOrderSettings(client)).toEqual(expect.objectContaining(released));
       expect(lastOrderSettings(client)).not.toHaveProperty("disableGqlOperations");
     });
