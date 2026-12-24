@@ -2796,7 +2796,7 @@ export const allCodemods: CodemodPackage[] = [
     description: [
       "In v3, `attributeList` is removed from `userProfile`, from machine users, and from the runtime principal.",
       "Put what you read from a signed-in user's `attributeList` into `attributes` instead: list a field of the user table in `userProfile.attributes`, and read it from the runtime principal's `attributes` by name.",
-      "With `tenantProvider`, `attributeList` also ends with the ID of the tenant the user signed in to; `attributes` has no replacement for that ID yet, so that read cannot be migrated until one exists, and the upgrade to v3 is blocked for any project that has it.",
+      "With `tenantProvider`, `attributeList` also ends with the ID of the tenant the user signed in to; `attributes` has no replacement for that ID yet, so that read cannot be migrated until one exists. A project that has it should stay on v2, because the read stops working once v3 removes `attributeList`.",
       "A machine user's `attributeList` has no `attributes` counterpart that keeps its order, so give each value a name in the machine user's `attributes` and read it by that name. With `userProfile`, a machine user's `attributes` accepts only the user table fields enabled in `userProfile.attributes`, so enable a field there for each name; any other name fails to compile.",
       "No transform rewrites this: which name each position gets is yours to choose, so the codemod only flags the places that use `attributeList`.",
     ].join(" "),
@@ -2835,8 +2835,9 @@ export const allCodemods: CodemodPackage[] = [
       "  switch it to the named attribute it stands for.",
       "- With `tenantProvider`, `attributeList` also ends with the ID of the tenant the user signed in",
       "  to. `userProfile.attributes` exposes only fields of the user table, so it has no replacement",
-      "  for that ID yet, so that read cannot be migrated until one exists. Tell the user that the",
-      "  upgrade to v3 is blocked for this code, and do not rewrite it.",
+      "  for that ID yet, so that read cannot be migrated until one exists. Do not rewrite it. Tell",
+      "  the user that this project should stay on v2 until a replacement exists, because the read",
+      "  stops working once v3 removes `attributeList`.",
     ].join("\n"),
   },
   {
