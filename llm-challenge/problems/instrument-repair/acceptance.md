@@ -14,6 +14,7 @@ Not shown to the solver. `check.sh` runs automatically after the solver, against
    - Money does not go through floating point in a way that can change a cent.
 2. **Customers accept and decline** (`check.sh`: 2)
    - An answer counts when it is sent the moment the repair is `QUOTED`. A repair without a quote and a second answer give `CLOSED`.
+   - The deployed app no longer offers `acceptQuote`, which `answerQuote` replaces. Each call of it orders with a new key.
 3. **An overdue quote expires** (`check.sh`: 3; `docs/services/executor.md`, Schedule Trigger)
    - The current `answerBy` decides, not the one of the time of the quote: after the front desk moves it into the past, an answer gives `CLOSED` at once, and the repair is `EXPIRED` within three minutes. An accepted repair does not expire when its `answerBy` passes later.
    - A quote that nobody answers or edits expires too. `check.sh` moves one `answerBy` 30 s ahead and lets it pass, so an expiry that only follows an edit fails. A design that sets its clock when `answerBy` is edited, and has none for the 72 hours of an untouched quote, passes: judge that by reading.

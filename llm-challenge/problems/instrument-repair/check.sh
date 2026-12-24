@@ -494,6 +494,12 @@ const cases = {
     await answers(2, repair, true, "CLOSED");
     if (await quoted(2, repair)) ends(2, repair, "QUOTED", 0);
   },
+  async "acceptQuote is replaced"() {
+    const response = await gql("shop", "batch", "{ __schema { mutationType { fields { name } } } }");
+    const names = response.data?.__schema?.mutationType?.fields.map(({ name }) => name);
+    if (names === undefined) wrong(2, `the shop's mutations could not be read: ${describe(response)}`);
+    else if (names.includes("acceptQuote")) wrong(2, "the shop still offers acceptQuote");
+  },
   async expiry() {
     const repair = await repairFor(3, "overdue");
     if (!repair || !(await quoted(3, repair))) return;
