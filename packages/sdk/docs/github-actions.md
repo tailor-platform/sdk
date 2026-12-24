@@ -464,9 +464,10 @@ its failure in a separate comment. `setup update` keeps `--pr-artifacts`; pass
 it again whenever you re-run `setup ci preview`, or the workflow stops
 publishing.
 
-The comment loses the link when a later run fails or the pull request closes.
-The last published version stays in the tab, but its URLs stop working once the
-workspace is deleted.
+The comment loses the link when the pull request closes, or when a later run
+fails after it has a preview workspace. A run that fails earlier leaves the
+comment and any link in it unchanged. The last published version stays in the
+tab, but its URLs stop working once the workspace is deleted.
 
 As with the [branch target](#publishing-to-the-pull-requests-artifacts-tab),
 only people who enabled the feature preview see the tab, a self-hosted runner
