@@ -2,6 +2,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { assert, vi } from "vitest";
 import { captureMigrationFileState } from "#/cli/tailordb/migrate/file-state";
 import { formatMigrationNumber } from "#/cli/tailordb/migrate/migration-number";
+import { protoGqlPermission } from "#/cli/tailordb/migrate/snapshot-manifest";
 import { createMockMigrationDiff } from "#/cli/tailordb/migrate/test-helpers/migration-diff";
 import { sanitizeMigrationLabel, type PendingMigration } from "#/cli/tailordb/migrate/types";
 import {
@@ -31,6 +32,7 @@ import type {
   SnapshotSettings,
   TailorDBSnapshotType,
 } from "#/cli/tailordb/migrate/snapshot";
+import type { SnapshotGqlPermission } from "#/cli/tailordb/migrate/snapshot-types";
 import type { TailorDBChangeSet, TailorDBPlanResult } from "../plan";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type {
@@ -526,14 +528,18 @@ export function typeDeletion(tableName: string, namespace = NAMESPACE) {
   };
 }
 
-export function gqlPermissionEntry(tableName: string, namespace = NAMESPACE) {
+export function gqlPermissionEntry(
+  tableName: string,
+  namespace = NAMESPACE,
+  permission: SnapshotGqlPermission = [],
+) {
   return {
     name: tableName,
     request: {
       workspaceId: WORKSPACE_ID,
       namespaceName: namespace,
       typeName: tableName,
-      permission: {},
+      permission: protoGqlPermission(permission),
     },
   };
 }

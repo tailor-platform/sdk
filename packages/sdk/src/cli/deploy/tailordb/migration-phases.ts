@@ -8,6 +8,7 @@ import {
   createPreMigrationSnapshotType,
 } from "#/cli/tailordb/migrate/pre-migration-schema";
 import { formatMigrationNumber } from "#/cli/tailordb/migrate/snapshot";
+import { protoGqlPermission } from "#/cli/tailordb/migrate/snapshot-manifest";
 import {
   handlePreconditionViolation,
   type PendingMigration,
@@ -18,6 +19,7 @@ import { logger } from "#/cli/ui/logger";
 import { assertDefined } from "#/utils/assert";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { isDeployAbortReason } from "../signal";
+import { isSameGqlPermission } from "./compare";
 import {
   executeMigrations,
   isMigrationOutcomeUnknown,
@@ -36,6 +38,8 @@ import {
   type MigrationPhaseSettings,
   getAffectedTableNames,
   entriesOfNamespace,
+  type GqlPermission,
+  writeGqlPermission,
 } from "./migration-execution";
 import { rollbackMigration } from "./migration-rollback";
 import { formatMigrationSkipSteps, MIGRATION_SKIP_STEPS_OPTION } from "./migration-skip-steps";
@@ -414,74 +418,96 @@ async function executeSingleMigrationPrePhase(
     });
   }
 
-  const currentTableNames = new Set(Object.keys(migrationSnapshots.load(migration).tables));
-  const gqlPermissionCreatesForNamespace = entriesOfNamespace(
-    changeSet.gqlPermission.creates,
-    migration.namespace,
-  ).filter(
-    (create) =>
-      currentTableNames.has(create.name) &&
-      !processedTables.gqlPermissionsProcessed.has(tableKey(create.name)),
+  const permissionWrites = gqlPermissionWrites(
+    tracking,
+    changeSet,
+    migration,
+    affectedTables,
+    phaseSettings,
   );
-  const gqlPermissionUpdatesForNamespace = entriesOfNamespace(
-    changeSet.gqlPermission.updates,
-    migration.namespace,
-  ).filter(
-    (update) =>
-      currentTableNames.has(update.name) &&
-      !processedTables.gqlPermissionsProcessed.has(tableKey(update.name)),
-  );
-  if (gqlPermissionCreatesForNamespace.length + gqlPermissionUpdatesForNamespace.length > 0) {
-    const gqlPermissionTypeNames = new Set(
-      gqlPermissionCreatesForNamespace.map((create) => create.name),
+  for (const create of typeCreates) {
+    const tableName = create.request.tailordbType?.name;
+    if (
+      !tableName ||
+      !permissionWrites.has(tableName) ||
+      processedTables.created.has(tableKey(tableName))
+    ) {
+      continue;
+    }
+    const snapshotType = buildSnapshotTypeManifest(
+      migrationSnapshots,
+      migration,
+      tableName,
+      phaseSettings,
     );
-    const missingTypeCreates = typeCreates.filter((create) => {
-      const tableName = create.request.tailordbType?.name;
-      return (
-        tableName &&
-        gqlPermissionTypeNames.has(tableName) &&
-        !processedTables.created.has(tableKey(tableName))
-      );
-    });
-    for (const create of missingTypeCreates) {
-      const tableName = create.request.tailordbType?.name;
-      if (!tableName) continue;
-      const snapshotType = buildSnapshotTypeManifest(
-        migrationSnapshots,
-        migration,
-        tableName,
-        phaseSettings,
-      );
-      if (!snapshotType) continue;
-      processedTables.created.add(tableKey(tableName));
-      attemptedTables.add(tableName);
-      const clonedRequest = structuredClone(create.request);
-      clonedRequest.tailordbType = snapshotType;
-      await client.createTailorDBType(clonedRequest);
-    }
-    for (const create of gqlPermissionCreatesForNamespace) {
-      gqlPermissionUndo.set(create.name, {});
-    }
-    for (const update of gqlPermissionUpdatesForNamespace) {
-      if (update.previousPermission) {
-        gqlPermissionUndo.set(update.name, { previous: update.previousPermission });
-      }
-    }
-    await awaitAllSettledOrThrow([
-      ...gqlPermissionCreatesForNamespace.map((create) =>
-        client.createTailorDBGQLPermission(create.request),
-      ),
-      ...gqlPermissionUpdatesForNamespace.map((update) =>
-        client.updateTailorDBGQLPermission(update.request),
-      ),
-    ]);
-    for (const typeName of [
-      ...gqlPermissionCreatesForNamespace.map((create) => create.name),
-      ...gqlPermissionUpdatesForNamespace.map((update) => update.name),
-    ]) {
-      processedTables.gqlPermissionsProcessed.add(tableKey(typeName));
-    }
+    if (!snapshotType) continue;
+    processedTables.created.add(tableKey(tableName));
+    attemptedTables.add(tableName);
+    const clonedRequest = structuredClone(create.request);
+    clonedRequest.tailordbType = snapshotType;
+    await client.createTailorDBType(clonedRequest);
   }
+  for (const tableName of permissionWrites.keys()) {
+    if (gqlPermissionUndo.has(tableName)) continue;
+    const previous = tracking.gqlPermissions.get(tableKey(tableName));
+    gqlPermissionUndo.set(tableName, previous ? { previous } : {});
+  }
+  await awaitAllSettledOrThrow(
+    [...permissionWrites].map(([tableName, permission]) =>
+      writeGqlPermission(tracking, client, workspaceId, migration.namespace, tableName, permission),
+    ),
+  );
+}
+
+/**
+ * List the GraphQL permissions a migration's Pre-phase writes: those its snapshot defines for the
+ * tables the migration changes and for the tables whose permission the plan changes. Writing the
+ * permission of a later migration instead would leave a schema that the next deploy takes for
+ * drift when this one dies before that migration.
+ * @param tracking - What this apply has done so far
+ * @param changeSet - TailorDB change set
+ * @param migration - The migration about to run
+ * @param affectedTables - Tables the migration changes
+ * @param phaseSettings - How this deploy's migration phases write table settings
+ * @returns Per table, the permission to write, or undefined to take it away
+ */
+function gqlPermissionWrites(
+  tracking: ApplyTracking,
+  changeSet: TailorDBChangeSet,
+  migration: PendingMigration,
+  affectedTables: ReadonlySet<string>,
+  phaseSettings: MigrationPhaseSettings,
+): Map<string, GqlPermission | undefined> {
+  const { creates, updates } = changeSet.gqlPermission;
+  const planned = [
+    ...entriesOfNamespace(creates, migration.namespace),
+    ...entriesOfNamespace(updates, migration.namespace),
+  ];
+  const forced = new Set(
+    entriesOfNamespace(updates, migration.namespace)
+      .filter((update) => update.forcedBySdkVersion)
+      .map((update) => update.name),
+  );
+  const hasLocalDefinitions = phaseSettings.tailorDBInputs.some(
+    (input) => input.namespace === migration.namespace,
+  );
+  const candidates = new Set([
+    ...planned.map((entry) => entry.name),
+    ...(hasLocalDefinitions ? affectedTables : []),
+  ]);
+  const { tables } = tracking.migrationSnapshots.load(migration);
+  const writes = new Map<string, GqlPermission | undefined>();
+  for (const tableName of candidates) {
+    const table = tables[tableName];
+    if (!table) continue;
+    const key = namespacedTableKey(migration.namespace, tableName);
+    const permission = table.permissions?.gql && protoGqlPermission(table.permissions.gql);
+    const isForced =
+      forced.has(tableName) && !tracking.processedTables.gqlPermissionsProcessed.has(key);
+    if (!isForced && isSameGqlPermission(tracking.gqlPermissions.get(key), permission)) continue;
+    writes.set(tableName, permission);
+  }
+  return writes;
 }
 
 /**

@@ -19,7 +19,10 @@ import type { TailorDBDeployInput } from "#/cli/tailordb/migrate/schema-checks";
 import type { PendingMigration } from "#/cli/tailordb/migrate/types";
 import type { NamespacedNames } from "#/cli/tailordb/publish-events";
 import type { NamespacedEntry, TailorDBChangeSet } from "./plan";
-import type { TailorDBTypeSchema } from "@tailor-platform/tailor-proto/tailordb_resource_pb";
+import type {
+  TailorDBGQLPermissionSchema,
+  TailorDBTypeSchema,
+} from "@tailor-platform/tailor-proto/tailordb_resource_pb";
 
 type MigrationTableSettings = {
   bulkUpsert: boolean;
@@ -132,13 +135,12 @@ export type GqlPermissionUndoEntry = {
 };
 
 /**
- * Tables and GraphQL permissions an apply created, wrote, or took over (step 2), and the
- * permissions its cleanup removed, keyed by {@link namespacedTableKey}.
+ * Tables and GraphQL permissions an apply created, wrote, or took over (step 2), keyed by
+ * {@link namespacedTableKey}.
  */
 interface ProcessedTables {
   created: Set<string>;
   gqlPermissionsProcessed: Set<string>;
-  gqlPermissionsRemovedByCleanup: Set<string>;
 }
 
 /** Tables and GraphQL permissions an apply deleted, keyed by {@link namespacedTableKey}. */
@@ -188,19 +190,51 @@ function createMigrationSnapshotCache(): MigrationSnapshotCache {
 export interface ApplyTracking {
   processedTables: ProcessedTables;
   deletedResources: DeletedResources;
+  /** GraphQL permissions the workspace holds, keyed by {@link namespacedTableKey}. */
+  gqlPermissions: Map<string, GqlPermission>;
   migrationSnapshots: MigrationSnapshotCache;
+}
+
+export type GqlPermission = MessageInitShape<typeof TailorDBGQLPermissionSchema>;
+
+function plannedGqlPermissions(
+  changeSet: TailorDBChangeSet,
+  tailorDBInputs: ReadonlyArray<TailorDBDeployInput>,
+): Map<string, GqlPermission> {
+  const held = new Map<string, GqlPermission>();
+  const keyOf = ({ name, request }: NamespacedEntry) =>
+    namespacedTableKey(request.namespaceName ?? "", name);
+  // The plan lists a permission it leaves unchanged by table name alone, so start from every
+  // local one and correct those the plan changes.
+  for (const { namespace, types } of tailorDBInputs) {
+    for (const [tableName, { permissions }] of Object.entries(types)) {
+      if (!permissions?.gql) continue;
+      held.set(namespacedTableKey(namespace, tableName), protoGqlPermission(permissions.gql));
+    }
+  }
+  for (const create of changeSet.gqlPermission.creates) held.delete(keyOf(create));
+  // Last, since the plan both deletes and creates the permission of a table it recreates.
+  for (const entry of [...changeSet.gqlPermission.updates, ...changeSet.gqlPermission.deletes]) {
+    held.set(keyOf(entry), entry.previousPermission ?? {});
+  }
+  return held;
 }
 
 /**
  * Start tracking one apply.
- * @returns Tracking with nothing recorded
+ * @param changeSet - TailorDB change set
+ * @param tailorDBInputs - Definitions the change set was planned from
+ * @returns Tracking with nothing recorded but the GraphQL permissions the plan read
  */
-export function createApplyTracking(): ApplyTracking {
+export function createApplyTracking(
+  changeSet: TailorDBChangeSet,
+  tailorDBInputs: ReadonlyArray<TailorDBDeployInput>,
+): ApplyTracking {
   return {
+    gqlPermissions: plannedGqlPermissions(changeSet, tailorDBInputs),
     processedTables: {
       created: new Set(),
       gqlPermissionsProcessed: new Set(),
-      gqlPermissionsRemovedByCleanup: new Set(),
     },
     deletedResources: { types: new Set(), gqlPermissions: new Set() },
     migrationSnapshots: createMigrationSnapshotCache(),
@@ -269,15 +303,52 @@ export async function createSnapshotGqlPermission(
   permission: SnapshotGqlPermission | undefined,
 ): Promise<void> {
   if (!permission) return;
-  const key = namespacedTableKey(namespaceName, tableName);
-  tracking.processedTables.gqlPermissionsProcessed.add(key);
-  tracking.deletedResources.gqlPermissions.delete(key);
-  await client.createTailorDBGQLPermission({
+  await writeGqlPermission(
+    tracking,
+    client,
     workspaceId,
     namespaceName,
-    typeName: tableName,
-    permission: protoGqlPermission(permission),
-  });
+    tableName,
+    protoGqlPermission(permission),
+  );
+}
+
+/**
+ * Give a table a GraphQL permission, or take away the one it has.
+ * @param tracking - What this apply has done so far
+ * @param client - Operator client instance
+ * @param workspaceId - Workspace ID
+ * @param namespaceName - Namespace of the table
+ * @param tableName - Table to write
+ * @param permission - Permission the table gets, or undefined for none
+ */
+export async function writeGqlPermission(
+  tracking: ApplyTracking,
+  client: OperatorClient,
+  workspaceId: string,
+  namespaceName: string,
+  tableName: string,
+  permission: GqlPermission | undefined,
+): Promise<void> {
+  const { processedTables, deletedResources, gqlPermissions } = tracking;
+  const key = namespacedTableKey(namespaceName, tableName);
+  const target = { workspaceId, namespaceName, typeName: tableName };
+  if (!permission) {
+    if (!gqlPermissions.has(key)) return;
+    await client.deleteTailorDBGQLPermission(target);
+    gqlPermissions.delete(key);
+    processedTables.gqlPermissionsProcessed.delete(key);
+    deletedResources.gqlPermissions.add(key);
+    return;
+  }
+  if (gqlPermissions.has(key)) {
+    await client.updateTailorDBGQLPermission({ ...target, permission });
+  } else {
+    await client.createTailorDBGQLPermission({ ...target, permission });
+  }
+  gqlPermissions.set(key, permission);
+  processedTables.gqlPermissionsProcessed.add(key);
+  deletedResources.gqlPermissions.delete(key);
 }
 
 /**

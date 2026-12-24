@@ -121,12 +121,10 @@ export async function rollbackMigration(
 /**
  * Read what the rollback has to undo beyond what this attempt recorded: the GraphQL permission each
  * table had at the prior checkpoint, and for a resumed migration also the tables an earlier deploy's
- * Pre-phase wrote. A resumed migration's snapshot-derived permissions replace this deploy's undo
- * records, because a forced update after an SDK upgrade, or a write over a permission the earlier
- * Pre-phase already set, records the permission that Pre-phase installed as the one to restore. So
- * do those of a table this deploy created from the checkpoint: the workspace held no permission of
- * it to record, and the checkpoint defines the one it returns to. A failure to read the prior
- * checkpoint is logged, so the rollback of this deploy's own writes and the original error go ahead.
+ * Pre-phase wrote. The snapshot-derived permissions replace this deploy's undo records, because a
+ * permission an earlier deploy's Pre-phase installed is what this deploy recorded as the one to
+ * restore. A failure to read the prior checkpoint is logged, so the rollback of this deploy's own
+ * writes and the original error go ahead.
  * @param migrationSnapshots - Migration snapshots of this apply
  * @param migration - The migration being rolled back
  * @param finalMigration - The last pending migration of the namespace
@@ -155,9 +153,7 @@ function readRollbackScope(
       recordedTables,
       createdTables,
     )) {
-      if (resumed || createdTables.has(tableName) || !gqlPermissionUndo.has(tableName)) {
-        gqlPermissionUndo.set(tableName, undo);
-      }
+      gqlPermissionUndo.set(tableName, undo);
     }
     return tables;
   } catch (error) {
@@ -522,17 +518,17 @@ async function restoreGqlPermission(
 }
 
 /**
- * Derive how to undo a migration's GraphQL permission changes from its snapshots. A Pre-phase
- * installs the permission of the final deployment for every table of its snapshot, so the
- * permission to undo is the one that differs between the prior checkpoint and the last pending
- * migration, not only between two adjacent snapshots. This covers a run an earlier deploy wrote,
- * which left no undo record here, and a permission an earlier migration of this deploy installed.
+ * Derive how to undo a migration's GraphQL permission changes from its snapshots. This covers a run
+ * an earlier deploy wrote, which left no undo record here. SDK versions up to 2.58.0 installed the
+ * permission of the last pending migration in every Pre-phase, so a permission that differs between
+ * the prior checkpoint and that migration is undone too, not only one the two adjacent snapshots
+ * change.
  * @param migrationSnapshots - Migration snapshots of this apply
  * @param migration - The migration to roll back
  * @param finalMigration - The last pending migration of the namespace, whose snapshot the
  * deployment ends at
  * @param recordedTables - Set only for a resumed migration: the tables whose permission this deploy
- * recorded. An earlier Pre-phase installed the final settings of the migration's tables, so a
+ * recorded. An earlier Pre-phase may have written the migration's tables, so a
  * resumed migration also undoes a table whose own snapshot differs from the checkpoint, and a
  * recorded table gets the checkpoint's permission even when it equals the final one.
  * @param createdTables - Tables of the prior checkpoint that this deploy created, which get the

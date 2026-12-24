@@ -484,15 +484,9 @@ async function applyCreateUpdate(
     );
   }
 
-  const tracking = createApplyTracking();
+  const tracking = createApplyTracking(changeSet, migrationContext.tailorDBInputs);
   for (const [namespace, { tableNames }] of unfinishedRemovals) {
-    await deletePlannedTables(
-      tracking.deletedResources,
-      client,
-      changeSet,
-      namespace,
-      new Set(tableNames),
-    );
+    await deletePlannedTables(tracking, client, changeSet, namespace, new Set(tableNames));
     await clearCleanupRecord(client, migrationContext.workspaceId, namespace);
   }
 

@@ -14,7 +14,7 @@ import type { OperatorClient } from "#/cli/platform/client";
 
 /**
  * Delete the tables that have a planned deletion, each with its GraphQL permission first, and record them in `deletedResources`.
- * @param deletedResources - What this apply has deleted so far
+ * @param tracking - What this apply has done so far
  * @param client - Operator client instance
  * @param changeSet - TailorDB change set
  * @param namespace - Namespace of the tables
@@ -23,13 +23,14 @@ import type { OperatorClient } from "#/cli/platform/client";
  * @returns The tables this call deleted
  */
 export async function deletePlannedTables(
-  deletedResources: DeletedResources,
+  tracking: Pick<ApplyTracking, "deletedResources" | "gqlPermissions">,
   client: OperatorClient,
   changeSet: TailorDBChangeSet,
   namespace: string,
   tableNames: ReadonlySet<string>,
   permissionsDeletedByDeploy: ReadonlySet<string> = new Set(),
 ): Promise<ReadonlySet<string>> {
+  const { deletedResources, gqlPermissions } = tracking;
   const tableKey = (tableName: string) => namespacedTableKey(namespace, tableName);
   const isKept = (name: string) => isRecreated(changeSet, namespace, name);
   // The closing deletions skip a planned permission deletion the deploy's own cleanup already
@@ -46,10 +47,12 @@ export async function deletePlannedTables(
     (del) =>
       tableNames.has(del.name) &&
       !permissionsDeletedByDeploy.has(del.name) &&
+      gqlPermissions.has(tableKey(del.name)) &&
       !deletedResources.gqlPermissions.has(tableKey(del.name)),
   );
   for (const del of gqlPermissionsToDelete) {
     await client.deleteTailorDBGQLPermission(del.request);
+    gqlPermissions.delete(tableKey(del.name));
     deletedResources.gqlPermissions.add(tableKey(del.name));
   }
 
@@ -94,15 +97,20 @@ export async function deleteRemovedTables(
   namespace: string,
   tableNames: ReadonlySet<string>,
 ): Promise<void> {
-  const { processedTables, deletedResources } = tracking;
+  const { processedTables, deletedResources, gqlPermissions } = tracking;
   const tableKey = (tableName: string) => namespacedTableKey(namespace, tableName);
   const createdByDeploy = [...tableNames].filter((tableName) =>
     processedTables.created.has(tableKey(tableName)),
   );
 
+  const plannedPermissions = new Set(
+    entriesOfNamespace(changeSet.gqlPermission.deletes, namespace).map((del) => del.name),
+  );
   const permissionsDeleted = new Set<string>();
-  for (const tableName of createdByDeploy) {
+  for (const tableName of tableNames) {
     if (!processedTables.gqlPermissionsProcessed.has(tableKey(tableName))) continue;
+    // The plan deletes the permission of a table the workspace already had, unless it had none.
+    if (!createdByDeploy.includes(tableName) && plannedPermissions.has(tableName)) continue;
     if (!deletedResources.gqlPermissions.has(tableKey(tableName))) {
       await client.deleteTailorDBGQLPermission({
         workspaceId,
@@ -111,12 +119,12 @@ export async function deleteRemovedTables(
       });
       permissionsDeleted.add(tableName);
     }
+    gqlPermissions.delete(tableKey(tableName));
     processedTables.gqlPermissionsProcessed.delete(tableKey(tableName));
-    processedTables.gqlPermissionsRemovedByCleanup.add(tableKey(tableName));
   }
 
   const typesDeleted = await deletePlannedTables(
-    deletedResources,
+    tracking,
     client,
     changeSet,
     namespace,

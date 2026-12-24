@@ -4586,7 +4586,7 @@ describe("applyTailorDB migration label reconciliation", () => {
 
   test("deletes a table and its permission at every removal of a repeated remove and re-add after an unfinished deletion", async () => {
     using _stderr = captureStderr();
-    const userType = userSnapshotType();
+    const userType = { ...userSnapshotType(), permissions: { gql: [] } };
     writeUserSchemaSnapshot(userType);
     writeUserRemovalMigration(userType);
     writeMigrationDiff(2, [{ kind: "table_added", tableName: "User", after: userType }]);
@@ -4639,7 +4639,7 @@ describe("applyTailorDB migration label reconciliation", () => {
 
   test("deletes the permission the deploy created for a table at every removal when the plan deletes only the table", async () => {
     using _stderr = captureStderr();
-    const userType = userSnapshotType();
+    const userType = { ...userSnapshotType(), permissions: { gql: [] } };
     writeUserSchemaSnapshot(userType);
     writeUserRemovalMigration(userType);
     writeMigrationDiff(2, [{ kind: "table_added", tableName: "User", after: userType }]);

@@ -6,13 +6,9 @@ import {
   type DeleteTailorDBGQLPermissionRequestSchema,
   type DeleteTailorDBServiceRequestSchema,
   type DeleteTailorDBTypeRequestSchema,
-  UpdateTailorDBGQLPermissionRequestSchema,
+  type UpdateTailorDBGQLPermissionRequestSchema,
   type UpdateTailorDBTypeRequestSchema,
 } from "@tailor-platform/tailor-proto/tailordb_pb";
-import {
-  TailorDBGQLPermission_ConditionSchema,
-  TailorDBGQLPermission_PolicySchema,
-} from "@tailor-platform/tailor-proto/tailordb_resource_pb";
 import * as path from "pathe";
 import { CLIError } from "#/cli/errors/errors";
 import { byName } from "#/cli/platform/apply-concurrency";
@@ -39,7 +35,7 @@ import {
 } from "#/cli/tailordb/publish-events";
 import { namesSharedAcrossNamespaces } from "#/utils/tailordb-type-names";
 import { createChangeSet } from "../change-set";
-import { defineRequestComparison, isRequestUnchanged } from "../compare";
+import { isRequestUnchanged } from "../compare";
 import { applicationsListing } from "../deploy-application";
 import { localTailorDBTriggerNamespace } from "../executor";
 import { diffKeyed, labeledResourceChecks } from "../keyed-diff";
@@ -54,7 +50,7 @@ import {
   tailorDBTypeTrn,
 } from "../label";
 import { createOwnershipTracker, fetchExistingResourcesWithLabels } from "../owned-resource";
-import { sortPermissionPolicies, tailordbTypeComparison } from "./compare";
+import { gqlPermissionComparison, tailordbTypeComparison } from "./compare";
 import { assertPendingMigrationsRunnable } from "./migration";
 import { selectSkipStepsOfNamespaces } from "./migration-skip-steps";
 import {
@@ -600,6 +596,7 @@ type UpdateGqlPermission = {
 type DeleteGqlPermission = {
   name: string;
   request: MessageInitShape<typeof DeleteTailorDBGQLPermissionRequestSchema>;
+  previousPermission?: UpdateGqlPermission["previousPermission"];
 };
 
 type DesiredGqlPermission = {
@@ -607,24 +604,6 @@ type DesiredGqlPermission = {
   request: MessageInitShape<typeof CreateTailorDBGQLPermissionRequestSchema> &
     MessageInitShape<typeof UpdateTailorDBGQLPermissionRequestSchema>;
 };
-
-const gqlPermissionComparison = defineRequestComparison({
-  schema: UpdateTailorDBGQLPermissionRequestSchema,
-  excluded: ["workspaceId", "namespaceName", "typeName"],
-  normalize: ({ permission }) => {
-    if (!permission) return;
-    // The platform assigns the id.
-    permission.id = "";
-    for (const policy of permission.policies) {
-      policy.actions.sort((left, right) => left - right);
-    }
-    sortPermissionPolicies({
-      policySchema: TailorDBGQLPermission_PolicySchema,
-      conditionSchema: TailorDBGQLPermission_ConditionSchema,
-      policies: permission.policies,
-    });
-  },
-});
 
 async function planGqlPermissions(
   client: OperatorClient,
@@ -687,13 +666,18 @@ async function planGqlPermissions(
         previousPermission: existing.permission,
       }),
       unchanged: ({ name }) => ({ name }),
-      delete: (typeName) => ({ name: typeName, request: { workspaceId, namespaceName, typeName } }),
+      delete: (typeName, existing) => ({
+        name: typeName,
+        request: { workspaceId, namespaceName, typeName },
+        previousPermission: existing.permission,
+      }),
     });
     for (const entry of remoteGqlPermissions) {
       if (!recreated?.has(entry.typeName)) continue;
       changeSet.deletes.push({
         name: entry.typeName,
         request: { workspaceId, namespaceName, typeName: entry.typeName },
+        previousPermission: entry.permission,
       });
     }
   }

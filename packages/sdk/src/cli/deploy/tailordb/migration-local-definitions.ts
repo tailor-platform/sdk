@@ -5,7 +5,10 @@ import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/errors/error-di
 import { toError } from "#/cli/errors/errors";
 import { formatMigrationGenerateHint } from "#/cli/tailordb/migrate/hints";
 import { formatMigrationNumber, type TailorDBSnapshotType } from "#/cli/tailordb/migrate/snapshot";
-import { generateTailorDBTypeManifestFromSnapshot } from "#/cli/tailordb/migrate/snapshot-manifest";
+import {
+  generateTailorDBTypeManifestFromSnapshot,
+  protoGqlPermission,
+} from "#/cli/tailordb/migrate/snapshot-manifest";
 import { adoptRecordedScripts } from "#/cli/tailordb/migrate/snapshot-script-compatibility";
 import {
   isEnumValueInUseError,
@@ -14,14 +17,16 @@ import {
 import { assertDefined } from "#/utils/assert";
 import { isRequestUnchanged } from "../compare";
 import { reportDeployProgress } from "../progress";
-import { tailordbTypeComparison } from "./compare";
+import { isSameGqlPermission, tailordbTypeComparison } from "./compare";
 import {
   generateMigrationPhaseManifest,
+  type GqlPermission,
   namespacedTableKey,
   resolveMigrationSnapshotSettings,
+  writeGqlPermission,
 } from "./migration-execution";
 import type { MigrationFlow, RestorationState, MigrationFailure } from "./migration-flow";
-import type { NamespacedEntry, TailorDBChangeSet } from "./plan";
+import type { TailorDBChangeSet } from "./plan";
 
 interface LocalDefinitionWrites {
   /** Planned creates that the migrations did not perform, by namespace. */
@@ -248,26 +253,59 @@ export async function applyLocalDefinitions(
   return undefined;
 }
 
+interface LocalGqlPermission {
+  namespace: string;
+  tableName: string;
+  permission: GqlPermission;
+}
+
+/**
+ * Give the tables of the migrating namespaces the GraphQL permissions of the local definitions,
+ * where the migrations left another: one outside the last snapshot, or one that differs from it
+ * with `--no-schema-check`.
+ * @param flow - Migration flow
+ * @param deferredKeys - `<namespace>/<table>` of the permissions no migration writes
+ */
 export async function applyDeferredGqlPermissions(
   flow: MigrationFlow,
   deferredKeys: ReadonlySet<string>,
 ): Promise<void> {
-  const { client, changeSet } = flow;
-  const { processedTables } = flow.tracking;
-  const isDue = (entry: NamespacedEntry) => {
-    const key = `${entry.request.namespaceName}/${entry.name}`;
-    return (
-      deferredKeys.has(key) ||
-      (processedTables.gqlPermissionsRemovedByCleanup.has(key) &&
-        !processedTables.gqlPermissionsProcessed.has(key))
-    );
-  };
-  await Promise.all([
-    ...changeSet.gqlPermission.creates
-      .filter(isDue)
-      .map((create) => client.createTailorDBGQLPermission(create.request)),
-    ...changeSet.gqlPermission.updates
-      .filter(isDue)
-      .map((update) => client.updateTailorDBGQLPermission(update.request)),
-  ]);
+  const { client, changeSet, tracking, migrationContext } = flow;
+  const local = new Map<string, LocalGqlPermission>();
+  // The plan names a permission it leaves unchanged without its value, and a migration may have
+  // changed it since.
+  for (const { namespace, types } of migrationContext.tailorDBInputs) {
+    for (const [tableName, { permissions }] of Object.entries(types)) {
+      if (!permissions?.gql) continue;
+      const permission = protoGqlPermission(permissions.gql);
+      local.set(namespacedTableKey(namespace, tableName), { namespace, tableName, permission });
+    }
+  }
+  for (const { name, request } of [
+    ...changeSet.gqlPermission.creates,
+    ...changeSet.gqlPermission.updates,
+  ]) {
+    const { namespaceName: namespace, permission } = request;
+    if (!namespace || !permission) continue;
+    local.set(namespacedTableKey(namespace, name), { namespace, tableName: name, permission });
+  }
+  await Promise.all(
+    [...local]
+      .filter(
+        ([key, { namespace, permission }]) =>
+          flow.migratingNamespaces.has(namespace) &&
+          (deferredKeys.has(key) ||
+            !isSameGqlPermission(tracking.gqlPermissions.get(key), permission)),
+      )
+      .map(([, { namespace, tableName, permission }]) =>
+        writeGqlPermission(
+          tracking,
+          client,
+          migrationContext.workspaceId,
+          namespace,
+          tableName,
+          permission,
+        ),
+      ),
+  );
 }

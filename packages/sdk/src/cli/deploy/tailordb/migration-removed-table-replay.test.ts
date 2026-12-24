@@ -204,7 +204,7 @@ describe("migration flow: replaying a history that removes tables", () => {
     };
     const planResult = createPlanResult({
       type: { creates: [typeEntry("A"), typeEntry("C")] },
-      gqlPermission: { creates: [gqlPermissionEntry("A")] },
+      gqlPermission: { creates: [gqlPermissionEntry("A", NAMESPACE, allowAll)] },
       local: [tableA, tableC],
     });
     planResult.context.pendingMigrations = checkpoint.mockPending([
@@ -229,16 +229,19 @@ describe("migration flow: replaying a history that removes tables", () => {
     expect(permissionCreates[1]).toBeGreaterThan(created[1]!);
     const permissionRequests = vi.mocked(client.createTailorDBGQLPermission).mock.calls;
     expect(permissionRequests[0]?.[0].permission).toEqual(protoGqlPermission(allowAll));
-    expect(permissionRequests[1]?.[0]).toEqual(gqlPermissionEntry("A").request);
+    expect(permissionRequests[1]?.[0]).toEqual(
+      gqlPermissionEntry("A", NAMESPACE, allowAll).request,
+    );
   });
 
   test("creates the plan's GraphQL permission, not the checkpoint's, for a baseline table no pending migration removes", async () => {
-    const tableA = { ...snapshotTable("A", nameField), permissions: { gql: allowAll } };
-    snapshotState.tablesByVersion = { 0: { A: tableA }, 1: { A: tableA } };
+    const before = { ...snapshotTable("A", nameField), permissions: { gql: allowAll } };
+    const after = { ...snapshotTable("A", nameField), permissions: { gql: [] } };
+    snapshotState.tablesByVersion = { 0: { A: before }, 1: { A: after } };
     const planResult = createPlanResult({
       type: { creates: [typeEntry("A")] },
       gqlPermission: { creates: [gqlPermissionEntry("A")] },
-      local: [tableA],
+      local: [after],
     });
     planResult.context.pendingMigrations = checkpoint.mockPending([mkPendingMigration([])]);
     const client = checkpoint.createMockClient();
@@ -251,7 +254,8 @@ describe("migration flow: replaying a history that removes tables", () => {
   });
 
   describe("a baseline table it created, when the first migration fails", () => {
-    const tableA = { ...snapshotTable("A", nameField), permissions: { gql: allowAll } };
+    const before = { ...snapshotTable("A", nameField), permissions: { gql: allowAll } };
+    const after = { ...snapshotTable("A", nameField), permissions: { gql: [] } };
     const checkpointPermission = {
       workspaceId: "test-workspace",
       namespaceName: NAMESPACE,
@@ -260,11 +264,11 @@ describe("migration flow: replaying a history that removes tables", () => {
     };
 
     function planCreatingA(changes: DiffChange[]) {
-      snapshotState.tablesByVersion = { 0: { A: tableA }, 1: { A: tableA } };
+      snapshotState.tablesByVersion = { 0: { A: before }, 1: { A: after } };
       const planResult = createPlanResult({
         type: { creates: [typeEntry("A")] },
         gqlPermission: { creates: [gqlPermissionEntry("A")] },
-        local: [tableA],
+        local: [after],
       });
       planResult.context.pendingMigrations = checkpoint.mockPending([
         mkPendingMigration(changes, { hasScript: true }),
@@ -755,7 +759,7 @@ describe("migration flow: replaying a history that removes tables", () => {
 
   test("deletes the GraphQL permission of a table it deletes at the removal, and applies it again at the re-add", async () => {
     const audit = snapshotTable("Audit", nameField);
-    const draft = snapshotTable("Draft", nameField);
+    const draft = { ...snapshotTable("Draft", nameField), permissions: { gql: [] } };
     snapshotState.tablesByVersion = {
       0: { Audit: audit, Draft: draft },
       1: { Audit: audit, Draft: draft },
@@ -785,7 +789,7 @@ describe("migration flow: replaying a history that removes tables", () => {
 
   test("applies the GraphQL permission again for a table the replay removed and the local definitions recreate", async () => {
     const audit = snapshotTable("Audit", nameField);
-    const draft = snapshotTable("Draft", nameField);
+    const draft = { ...snapshotTable("Draft", nameField), permissions: { gql: [] } };
     snapshotState.tablesByVersion = {
       0: { Audit: audit, Draft: draft },
       1: { Audit: audit, Draft: draft },
@@ -1037,25 +1041,26 @@ describe("migration flow: replaying a history that removes tables", () => {
     );
 
     test("deletes the GraphQL permission at the removal only after a migration applied it, when the workspace's table has none", async () => {
+      const readable = { ...tableA, permissions: { gql: [] } };
       snapshotState.tablesByVersion = {
-        0: { A: tableA },
-        1: { A: tableA },
+        0: { A: readable },
+        1: { A: readable },
         2: {},
-        3: { A: tableA },
+        3: { A: readable },
       };
       const planResult = createPlanResult({
         type: { creates: [typeEntry("A")], deletes: [typeDeletion("A")] },
         gqlPermission: { creates: [gqlPermissionEntry("A")] },
-        local: [tableA],
+        local: [readable],
       });
       const client = workspaceAtCheckpoint(0);
       planResult.context.pendingMigrations = checkpoint.mockPending([
         mkPendingMigration([], { hasScript: false }),
-        mkPendingMigration([{ kind: "table_removed", tableName: "A", before: tableA }], {
+        mkPendingMigration([{ kind: "table_removed", tableName: "A", before: readable }], {
           number: 2,
           hasScript: false,
         }),
-        mkPendingMigration([{ kind: "table_added", tableName: "A", after: tableA }], {
+        mkPendingMigration([{ kind: "table_added", tableName: "A", after: readable }], {
           number: 3,
           hasScript: false,
         }),

@@ -400,6 +400,34 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
     }
   }
 
+  /**
+   * Run with a GraphQL permission of GoodsReceipt that migration 1 changes.
+   * @param before - Permission at the checkpoint, or undefined for none
+   * @param after - Permission from migration 1 on
+   * @param run - What to run
+   */
+  async function withGoodsReceiptPermissions(
+    before: SnapshotGqlPermission | undefined,
+    after: SnapshotGqlPermission,
+    run: () => Promise<void>,
+  ) {
+    await withOverriddenSnapshot((migrationsDir, maxVersion) => {
+      const snapshot = snapshotFixtures.reconstructSnapshotFromMigrations(
+        migrationsDir,
+        maxVersion,
+      ) as SchemaSnapshot;
+      const table = snapshot.tables.GoodsReceipt as TailorDBSnapshotType;
+      const gql = maxVersion === 0 ? before : after;
+      return {
+        ...snapshot,
+        tables: {
+          ...snapshot.tables,
+          GoodsReceipt: gql ? { ...table, permissions: { gql } } : table,
+        },
+      };
+    }, run);
+  }
+
   aroundEach(async (runTest) => {
     remoteCheckpoint.number = 0;
     remoteCheckpoint.historyId = null;
@@ -548,8 +576,12 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
   });
 
   describe("GQL permissions of an existing table", () => {
-    const beforePermission = { policies: [{ description: "before" }] };
-    const afterPermission = { policies: [{ description: "after" }] };
+    const beforeGql: SnapshotGqlPermission = [
+      { conditions: [], actions: ["read"], permit: "allow" },
+    ];
+    const afterGql: SnapshotGqlPermission = [{ conditions: [], actions: ["all"], permit: "allow" }];
+    const beforePermission = protoGqlPermission(beforeGql);
+    const afterPermission = protoGqlPermission(afterGql);
 
     function planWithPermission(kind: "update" | "create") {
       const planResult = createUpdatePlanResult();
@@ -585,8 +617,10 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
       const planResult = planWithPermission("update");
       failMigration(planResult);
 
-      await expect(applyTailorDB(client, planResult, "create-update")).rejects.toThrow(
-        "migration failed",
+      await withGoodsReceiptPermissions(beforeGql, afterGql, () =>
+        expect(applyTailorDB(client, planResult, "create-update")).rejects.toThrow(
+          "migration failed",
+        ),
       );
 
       expect(client.updateTailorDBGQLPermission.mock.calls.map(([req]) => req)).toEqual([
@@ -600,8 +634,10 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
       const planResult = planWithPermission("create");
       failMigration(planResult);
 
-      await expect(applyTailorDB(client, planResult, "create-update")).rejects.toThrow(
-        "migration failed",
+      await withGoodsReceiptPermissions(undefined, afterGql, () =>
+        expect(applyTailorDB(client, planResult, "create-update")).rejects.toThrow(
+          "migration failed",
+        ),
       );
 
       expect(client.deleteTailorDBGQLPermission).toHaveBeenCalledWith(
@@ -2575,15 +2611,21 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
       test("reports a table whose GraphQL permission could not be restored even though restoration writes its definition back", async () => {
         const client = createMockClient();
         const planResult = createUpdatePlanResult();
+        const beforeGql: SnapshotGqlPermission = [
+          { conditions: [], actions: ["read"], permit: "allow" },
+        ];
+        const afterGql: SnapshotGqlPermission = [
+          { conditions: [], actions: ["all"], permit: "allow" },
+        ];
         planResult.changeSet.gqlPermission.updates.push({
           name: "GoodsReceipt",
           request: {
             workspaceId: "test-workspace",
             namespaceName: "test-ns",
             typeName: "GoodsReceipt",
-            permission: { policies: [{ description: "after" }] },
+            permission: protoGqlPermission(afterGql),
           },
-          previousPermission: { policies: [{ description: "before" }] },
+          previousPermission: protoGqlPermission(beforeGql),
         });
         planResult.context.pendingMigrations = setPendingMigrations([
           { ...mkAddFieldMigration(1, "GoodsReceipt", "note"), scriptForm: rollbackForm },
@@ -2597,8 +2639,10 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
         vi.spyOn(logger, "log").mockImplementation(() => {});
 
         const collected = await collectWarnings(() =>
-          expect(applyTailorDB(client, planResult, "create-update")).rejects.toThrow(
-            "failed at recompute",
+          withGoodsReceiptPermissions(beforeGql, afterGql, () =>
+            expect(applyTailorDB(client, planResult, "create-update")).rejects.toThrow(
+              "failed at recompute",
+            ),
           ),
         );
 
@@ -2998,6 +3042,14 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
         const checkpointGql = [{ conditions: [], actions: ["all"], permit: "allow" }];
         const finalGql = [{ conditions: [], actions: ["read"], permit: "allow" }];
         const planResult = withInputs(createUpdatePlanResult());
+        const local = planResult.context.tailorDBInputs[0]!;
+        local.types = {
+          ...local.types,
+          GoodsReceipt: {
+            ...local.types.GoodsReceipt!,
+            permissions: { gql: finalGql as SnapshotGqlPermission },
+          },
+        };
         planResult.context.pendingMigrations = setPendingMigrations([
           { ...mkAddFieldMigration(1, "GoodsReceipt", "note"), scriptForm: rollbackForm },
           mkAddFieldMigration(2, "GoodsReceipt", "extra"),
