@@ -2,7 +2,7 @@ import * as crypto from "node:crypto";
 import * as http from "node:http";
 import { openBrowser } from "@tailor-platform/shared/open-browser";
 import { z } from "zod";
-import { portArg, recoveryContextArgs, workspaceArgs } from "#/cli/args/args";
+import { recoveryContextArgs, workspaceArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { assertWritable } from "#/cli/args/readonly-guard";
 import { CLIError, formatCommandHint, toError } from "#/cli/errors/errors";
@@ -61,7 +61,14 @@ export const authorizeAuthConnectionCommand = defineAppCommand({
       .optional()
       .default(defaultScopes)
       .describe("OAuth2 scopes to request (comma-separated)"),
-    port: portArg.optional().default(defaultPort).describe("Local callback server port"),
+    port: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(65535)
+      .optional()
+      .default(defaultPort)
+      .describe("Local callback server port"),
     "no-browser": z
       .boolean()
       .optional()

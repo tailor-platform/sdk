@@ -66,34 +66,16 @@ export function parseDuration(duration: string): number {
 }
 
 /**
- * Turn a string option value into a number. `z.coerce.number()` is not used because
- * `Number("")` and `Number(" ")` are 0 and `Number(true)` is 1, which would turn a blank
- * or valueless option into a real number.
- * @param value - The raw option value
- * @returns NaN for a blank string, the number for any other string, and any non-string
- *   value unchanged so the number schema rejects it
- */
-function numberFromText(value: unknown): unknown {
-  if (typeof value !== "string") return value;
-  return value.trim() === "" ? Number.NaN : Number(value);
-}
-
-/**
  * Schema for positive integer validation (from string input)
  * Transforms the string to a number
  */
-export const positiveIntArg = z.preprocess(numberFromText, z.number().int().positive());
+export const positiveIntArg = z.coerce.number().int().positive();
 
 /**
  * Schema for non-negative integer validation (from string input).
  * Accepts 0 (used for `--limit 0` to disable the limit).
  */
-export const nonNegativeIntArg = z.preprocess(numberFromText, z.number().int().nonnegative());
-
-/**
- * Schema for the port of a server the CLI starts on this machine (from string input).
- */
-export const portArg = z.preprocess(numberFromText, z.number().int().min(1).max(65535));
+export const nonNegativeIntArg = z.coerce.number().int().nonnegative();
 
 /**
  * Schema for sort order (`asc` or `desc`).

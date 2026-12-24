@@ -10,4 +10,4 @@
 "@tailor-platform/sdk-plugin-tailordb-erd": patch
 ---
 
-Update `@politty/zod` to 0.10.2. A string or number option given without a value (`--name`, `--limit`) or with an empty number value (`--limit=`) now fails with exit code 2 before the command runs, instead of being read as `true` and converted to `1` or `0` by a coercing schema. CLI plugins built on `defineCommand` from `@tailor-platform/sdk/cli` get the same check.
+Update `@politty/zod` to 0.10.2. An option given without a value (`--name`, `--limit`) or with an empty number value (`--limit=`) now fails with exit code 2 and a clear message before the command runs. Only number options were affected before: they were read as `1` or `0` by a coercing schema, while a string option already failed with exit code 2 and only its message changes. CLI plugins built on `defineCommand` from `@tailor-platform/sdk/cli` get the same check.

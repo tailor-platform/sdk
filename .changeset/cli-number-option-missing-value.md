@@ -2,4 +2,4 @@
 "@tailor-platform/sdk": patch
 ---
 
-A number option given without a value or with an empty one is now refused as an invalid argument (`Option --limit requires a value.`). `--limit=` used to be read as `--limit 0`, which lists everything, and `--limit` with nothing after it as `--limit 1`. This applies to `--limit` on the list and log commands and on `tailor workspace prune`, where `tailor workspace prune --limit --yes` deleted one workspace, and to `tailor organization tree --depth`.
+A number option given without a value is now refused as an invalid argument (`Option --limit requires a value.`). `--limit` with nothing after it was read as `--limit 1`, so `tailor workspace prune --name "e2e-.*" --older-than 24h --limit --yes` deleted a single workspace, and `tailor organization tree --depth` ran with a depth of 1. On the list and log commands, where `--limit 0` means unlimited, `--limit=` was read as `--limit 0` and listed everything; it is refused too.

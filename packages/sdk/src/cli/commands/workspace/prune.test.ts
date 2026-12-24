@@ -529,7 +529,7 @@ describe("workspace prune command", () => {
       { deps },
     );
 
-    expectFailure(result, "limit");
+    expectFailure(result, "Option --limit requires a value.");
     expect(result.exitCode).toBe(2);
     expect(client.deleteWorkspace).not.toHaveBeenCalled();
   });

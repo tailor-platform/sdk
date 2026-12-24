@@ -19,7 +19,6 @@ import {
   durationArg,
   nonNegativeIntArg,
   parseDuration,
-  portArg,
   positiveIntArg,
   readDeployConfigPathEnv,
   recoveryContextArgs,
@@ -378,26 +377,6 @@ describe("nonNegativeIntArg", () => {
   test("parses zero and positive integers", () => {
     expect(nonNegativeIntArg.parse("0")).toBe(0);
     expect(nonNegativeIntArg.parse("50")).toBe(50);
-  });
-});
-
-describe.each([
-  ["positiveIntArg", positiveIntArg],
-  ["nonNegativeIntArg", nonNegativeIntArg],
-  ["portArg", portArg],
-])("%s on a blank or valueless option", (_name, schema) => {
-  test.each([[""], [" "], ["\t"], [true]])("rejects %j", (value) => {
-    expect(schema.safeParse(value).success).toBe(false);
-  });
-});
-
-describe("portArg", () => {
-  test.each(["1", "8080", "65535"])("parses %s", (value) => {
-    expect(portArg.parse(value)).toBe(Number(value));
-  });
-
-  test.each([["0"], ["65536"], ["-1"], ["1.5"]])("rejects %j", (value) => {
-    expect(portArg.safeParse(value).success).toBe(false);
   });
 });
 
