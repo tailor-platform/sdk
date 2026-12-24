@@ -363,6 +363,10 @@ export type MaintenanceModeRelease = CLIErrorNextAction & {
   fallback?: CLIErrorNextAction | undefined;
 };
 
+function deployAction(context: MigrationCommandContext): CLIErrorNextAction {
+  return { command: "tailor", args: ["deploy", ...migrationContextArgs(context)] };
+}
+
 /**
  * A deploy as the release of a maintenance mode record.
  * @param context - Config and workspace selection of the current run
@@ -371,7 +375,7 @@ export type MaintenanceModeRelease = CLIErrorNextAction & {
 export function deployMaintenanceModeRelease(
   context: MigrationCommandContext,
 ): MaintenanceModeRelease {
-  return { via: "deploy", command: "tailor", args: ["deploy", ...migrationContextArgs(context)] };
+  return { via: "deploy", ...deployAction(context) };
 }
 
 /**
@@ -453,7 +457,14 @@ export function assertNoMaintenanceModeRecord(
   });
 }
 
-function describeInProgressWayOut(
+/**
+ * Describe how to get a namespace out of the in-progress record it holds.
+ * @param state - Remote migration state of the namespace
+ * @param namespace - TailorDB namespace
+ * @param context - Config and workspace selection of the current run
+ * @returns The suggestion
+ */
+export function describeInProgressWayOut(
   state: RemoteMigrationState,
   namespace: string,
   context: MigrationCommandContext,
@@ -466,13 +477,30 @@ function describeInProgressWayOut(
     ].join("\n");
   }
   if (decideMigrationRecovery(state).recordWay === "deploy") {
-    return "Finish the migration with a deploy first.";
+    return `Run ${formatCommandHint(deployAction(context))} first, which removes the record.`;
   }
   if (state.inProgressInvalid) {
     return "The namespace metadata was edited outside the SDK. Restore the in-progress labels it recorded first.";
   }
   const status = formatNamespaceMigrationHint({ ...context, subcommand: ["status"], namespace });
   return `Run ${status} to compare the checkpoint with the in-progress migration, and restore the changed label first.`;
+}
+
+function describeInProgressRecord(
+  state: RemoteMigrationState,
+  namespace: string,
+  isLeftover: boolean,
+): string {
+  if (!state.inProgress) {
+    return `Namespace "${namespace}" records a partially applied migration that cannot be read.`;
+  }
+  const number = formatMigrationNumber(state.inProgress.number);
+  if (isLeftover) {
+    return `Namespace "${namespace}" still holds the in-progress record of migration ${number}, which its checkpoint ${describeMigrationCheckpoint(state.number)} already covers.`;
+  }
+  return state.inProgress.kind === "main"
+    ? `The outcome of the run of migration ${namespace}/${number} that an earlier deploy started is not settled.`
+    : `Migration ${namespace}/${number} is partially applied by an earlier deploy.`;
 }
 
 /**
@@ -489,17 +517,11 @@ export function assertNoMigrationInProgress(
   namespace: string,
   context: MigrationCommandContext,
 ): void {
-  if (decideMigrationRecovery(state).sync === "accepted") return;
-  const migrationLabel = state.inProgress
-    ? `${namespace}/${formatMigrationNumber(state.inProgress.number)}`
-    : undefined;
+  const { sync, recordWay } = decideMigrationRecovery(state);
+  if (sync === "accepted") return;
   throw CLIError({
     code: "MIGRATION_IN_PROGRESS",
-    message: !state.inProgress
-      ? `Namespace "${namespace}" records a partially applied migration that cannot be read.`
-      : state.inProgress.kind === "main"
-        ? `The outcome of the run of migration ${migrationLabel} that an earlier deploy started is not settled.`
-        : `Migration ${migrationLabel} is partially applied by an earlier deploy.`,
+    message: describeInProgressRecord(state, namespace, recordWay === "deploy"),
     suggestion: describeInProgressWayOut(state, namespace, context),
   });
 }

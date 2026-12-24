@@ -183,11 +183,17 @@ describe("assertNoMigrationInProgress", () => {
 
   test("names only a deploy for a record the checkpoint already covers", () => {
     expect(() =>
-      assertNoMigrationInProgress(state({ number: 3, kind: "steps" }, 3), "tailordb", {}),
+      assertNoMigrationInProgress(state({ number: 3, kind: "steps" }, 3), "tailordb", {
+        configPath: "custom.config.ts",
+        contextArgs: ["--workspace-id=ws-1"],
+      }),
     ).toThrow(
       expect.objectContaining({
         code: "MIGRATION_IN_PROGRESS",
-        suggestion: "Finish the migration with a deploy first.",
+        message:
+          'Namespace "tailordb" still holds the in-progress record of migration 0003, which its checkpoint 0003 already covers.',
+        suggestion:
+          "Run `tailor deploy --config=custom.config.ts --workspace-id=ws-1` first, which removes the record.",
       }),
     );
   });
@@ -206,7 +212,7 @@ describe("the way out assertNoMigrationInProgress suggests", () => {
 
   test("is a deploy, not the resolve that refuses it, for a `main` run the checkpoint covers", () => {
     expect(suggestionFor({ record: 2, kind: "main" })).toBe(
-      "Finish the migration with a deploy first.",
+      "Run `tailor deploy` first, which removes the record.",
     );
   });
 

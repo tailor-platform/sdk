@@ -274,6 +274,24 @@ describe("tailordb migration resolve", () => {
       expectNothingWritten();
     });
 
+    test("asks to restore the changed label when the record skips past the next migration, which --rollback and --complete refuse", async () => {
+      remoteLabels({
+        "sdk-migration": "m0000",
+        "sdk-migration-in-progress": "m0002",
+        "sdk-maintenance-mode": "m0000",
+      });
+
+      const result = await runCommand(resolveCommand, ["--maintenance", "--yes"], { deps });
+
+      expect(result.success).toBe(false);
+      expect(result.error).toMatchObject({
+        code: "MIGRATION_RESOLVE_MAINTENANCE_IN_PROGRESS",
+        suggestion: expect.stringContaining("restore the changed label"),
+      });
+      expect(result.error).not.toMatchObject({ suggestion: expect.stringContaining("--rollback") });
+      expectNothingWritten();
+    });
+
     test("refuses when a table differs from the checkpoint beyond the restrictions", async () => {
       leftInMaintenanceModeAt0001(["email"]);
 

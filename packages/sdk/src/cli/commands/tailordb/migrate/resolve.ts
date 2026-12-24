@@ -37,6 +37,7 @@ import {
 } from "#/cli/tailordb/migrate/hints";
 import { decideMigrationRecovery } from "#/cli/tailordb/migrate/recovery-decision";
 import {
+  describeInProgressWayOut,
   fetchRemoteMigrationState,
   formatMigrationResolveHint,
   matchesLocalMigrationHistory,
@@ -248,12 +249,15 @@ async function releaseMaintenanceMode(
   const { namespace } = target;
   const checkpoint = state.number ?? 0;
 
-  const { maintenance } = decideMigrationRecovery(state);
+  const { maintenance, settle } = decideMigrationRecovery(state);
   if (state.inProgress !== null && maintenance === "inProgress") {
     throw CLIError({
       code: "MIGRATION_RESOLVE_MAINTENANCE_IN_PROGRESS",
       message: `Migration ${formatMigrationNumber(state.inProgress.number)} of namespace "${namespace}" is recorded as in progress.`,
-      suggestion: `Settle it with ${formatMigrationResolveHint("rollback", namespace, commandContext)} or ${formatMigrationResolveHint("complete", namespace, commandContext)}, which also take the tables out of maintenance mode.`,
+      suggestion:
+        settle === "detached"
+          ? describeInProgressWayOut(state, namespace, commandContext)
+          : `Settle it with ${formatMigrationResolveHint("rollback", namespace, commandContext)} or ${formatMigrationResolveHint("complete", namespace, commandContext)}, which also take the tables out of maintenance mode.`,
     });
   }
   if (maintenance === "notRecorded") {
