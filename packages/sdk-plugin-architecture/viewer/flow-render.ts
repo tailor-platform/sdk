@@ -336,10 +336,10 @@ function kindTag(kind: NodeKind, label: string): HTMLElement {
   return tag;
 }
 
-/** CRUD with the letters of what GraphQL clients can do lit, as the diagram shows code only. */
+/** CRUD with the letters of the enabled GraphQL operations lit, as the diagram shows code only. */
 function graphqlTag(operations: { operation: string; allowed: boolean }[]): HTMLElement {
   const allowed = operations.filter((o) => o.allowed).map((o) => o.operation);
-  const label = `GraphQL: ${allowed.length > 0 ? allowed.join(", ") : "no operation"}`;
+  const label = `GraphQL operations enabled: ${allowed.length > 0 ? allowed.join(", ") : "none"}`;
   return h(
     "span",
     { class: "studio-pill gql", role: "img", "aria-label": label, title: label },

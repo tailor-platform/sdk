@@ -49,8 +49,8 @@ In `tailor studio`, the analysis starts when Studio starts, and the Architecture
 
 In `tailor studio`, a chosen resolver namespace card, or the Executors or Workflows card, links to the Data flow tab listing its functions, and a chosen TailorDB namespace card links to it listing every table of that namespace. A card for a service defined outside the project has no link. The file `export --html` writes holds both views: a chosen card opens Data flow in the same page, and the links at the top switch between the two. The Data flow tab shows one table or function at a time. For a table:
 
-- the table, with a link to it in the ERD tab (in Studio). `GraphQL CRUD` beside its name lights the operations GraphQL clients can use on it, which the diagram of the code does not show;
-- a diagram of the flow through it, drawn from left to right: on the left what writes the table, what starts those functions and the tables they read, on the right the functions that read it or run when it changes and what they write and start..
+- the table, with a link to it in the ERD tab (in Studio). `GraphQL CRUD` beside its name lights the operations `gqlOperations` enables on it, which the diagram of the code does not show (permissions still apply to each);
+- a diagram of the flow through it, drawn from left to right: on the left what writes the table, what starts those functions and the tables they read, on the right the functions that read it or run when it changes and what they write and start.
 
 In the diagram:
 

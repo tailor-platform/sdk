@@ -53,7 +53,7 @@ interface DiagramLine {
   from: string;
   to: string;
   label: string;
-  /** The step happens only for some of the writes drawn into it. */
+  /** The step may not happen: only some writes run it, or the analysis cannot tell which code does. */
   maybe: boolean;
   /** The card it leaves, an empty slot in each column it passes, and the card it reaches. */
   slots: Slot[];
@@ -174,7 +174,7 @@ function stepsFrom(g: GraphIndex, edge: GraphEdge): Step[] {
 /**
  * Functions that run the code of two or more other files that define functions, such as one that
  * picks one of several jobs by an argument, with what they run. The analysis cannot tell which one
- * a call runs, so drawing what such code does would join every input to every output.
+ * a call runs, so what such code does is drawn as a maybe.
  */
 function dispatchersOf(g: GraphIndex, steps: Step[]) {
   const definedIn = new Map<string, string[]>();
@@ -535,9 +535,12 @@ export function buildDiagram(
     borrowed(step) || (step.verb === "starts" && dispatchers.has(step.from));
   // Selected itself, a dispatcher shows what it picks between in place of what that code does.
   const ofRoot = (step: Step) => (step.verb === "read" ? step.to : step.from) === root;
+  // No card it picks between would carry a secret, so the dispatcher keeps it.
+  const handedOn = (step: Step) =>
+    picks(step) && ofRoot(step) && g.nodes.get(step.from)?.kind !== "secret";
   const seen = new Set<string>();
   const usable = all
-    .filter((step) => !aside(step) && !(picks(step) && ofRoot(step)))
+    .filter((step) => !aside(step) && !handedOn(step))
     .map((step): Step => ({ ...step, maybe: picks(step) }))
     // A step also taken for certain is drawn as that.
     .toSorted((a, b) => Number(a.maybe) - Number(b.maybe))
@@ -655,7 +658,13 @@ export function buildDiagram(
       briefs.push(`${words} ${count(names.length, noun)}`);
     };
     for (const [key, to] of targets) note(key, [...to.keys()], nounOf([...to.values()]));
-    if (both.has(id)) note("also reads", [g.nodes.get(root)!.name], "table");
+    const mayOnly = (reading: Step[]) => reading.every((step) => step.maybe);
+    if (both.has(id)) {
+      const reading = usable.filter(
+        (s) => s.from === root && s.to === node.id && s.verb === "read",
+      );
+      note(mayOnly(reading) ? "may also read" : "also reads", [g.nodes.get(root)!.name], "table");
+    }
     const runBy = [...dispatchers].filter(([by, runs]) => by !== root && runs.has(node.id));
     if (runBy.length > 0) {
       const by = runBy.map(([id]) => g.nodes.get(id)!);
@@ -666,13 +675,14 @@ export function buildDiagram(
       );
     }
     if (at > 0 && node.kind !== "tailordbType") {
-      const others = new Set(
-        usable
-          .filter((s) => s.to === node.id && s.verb === "read" && !layer.has(s.from))
-          .map((step) => step.from),
-      ).size;
+      const reading = usable.filter(
+        (s) => s.to === node.id && s.verb === "read" && !layer.has(s.from),
+      );
+      const others = new Set(reading.map((step) => step.from)).size;
       if (others > 0) {
-        notes.push(`also reads ${count(others, "table")}`);
+        notes.push(
+          `${mayOnly(reading) ? "may also read" : "also reads"} ${count(others, "table")}`,
+        );
         briefs.push(notes.at(-1)!);
       }
     }

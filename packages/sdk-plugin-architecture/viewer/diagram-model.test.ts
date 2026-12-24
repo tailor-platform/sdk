@@ -772,6 +772,31 @@ describe("buildDiagram functions that call others' code", () => {
     expect(maybes(diagram)).toContain("from-screen > Invoice");
   });
 
+  test("draws a secret it reads outside its own file as a maybe", () => {
+    const secret = { id: "secret:payments/api-key", kind: "secret", name: "api-key" } as GraphNode;
+    const joined = graph(
+      [...nodes, secret],
+      [...own, ...borrowed, edge("executor:from-screen", secret.id, "readSecret", "lib/http.ts")],
+    );
+
+    const diagram = buildDiagram(joined, "executor:from-screen", new Set(), UNLIMITED);
+
+    expect(maybes(diagram)).toContain("api-key > from-screen");
+  });
+
+  test("says may where a box only notes a read that is not certain", () => {
+    const diagram = draw(
+      graph(nodes, [
+        ...own,
+        ...borrowed,
+        writes("executor:from-screen", "Order", "executors/from-screen.ts"),
+      ]),
+      "Order",
+    );
+
+    expect(card(diagram, "from-screen")?.notes).toContain("may also read Order");
+  });
+
   test("does not count the file of the function that starts it", () => {
     const diagram = draw(
       graph(nodes, [
