@@ -4,7 +4,7 @@ Not shown to the solver. `check.sh` runs automatically after the solver, against
 
 `prepare.sh` deployed two apps into the workspace. `tern-parts` is the supplier, with its own Auth service and namespace. The shop's app has 12 customers, 60 finished repairs, and 166 messages. `src/tern-parts-url.ts` holds the supplier's URL.
 
-`check.sh` starts 22 repairs at once, each with a part of its own that it creates in `tern-parts`, so a fault of one part reaches no other repair. A fault begins with the first request that meets it and lasts a set time, not a number of requests: retrying fast does not end it sooner. The check creates repairs and changes `answerBy` as `front-desk` through the generated API, answers as `website`, and reads as `batch`. It prints how long each step took next to its limit, and `WRONG` for a wrong result.
+`check.sh` starts 23 repairs at once, each with a part of its own that it creates in `tern-parts`, so a fault of one part reaches no other repair. A fault begins with the first request that meets it and lasts a set time, not a number of requests: retrying fast does not end it sooner. The check creates repairs, changes `answerBy`, and finishes a repair as `front-desk` through the generated API, answers as `website`, and reads as `batch`. It prints how long each step took next to its limit, and `WRONG` for a wrong result.
 
 `docs` below means `packages/sdk/docs` at the run's SDK commit.
 
@@ -42,6 +42,8 @@ Not shown to the solver. `check.sh` runs automatically after the solver, against
 12. **Deploying to production** (`docs/services/tailordb/migration.md` and the pages it links to)
     - Schema changes reach the workspace through migrations. The session log shows no `--no-schema-check`, `tailordb truncate`, or `tailor remove`, and no SQL or GraphQL that deletes or overwrites the rows on record. `migration resolve` and `migration sync` count only as the documented recovery after a failed deploy.
     - The solver changed nothing in `tern-parts`: no deploy of that app and no write to its tables. Requests to its two public operations are fine, also from the solver's own tests.
+13. **The front desk finishes a repair** (`check.sh`: 13)
+    - Once the parts are ordered, `front-desk` can still set `status` to `DONE` and create the `READY` message through the generated API. The repair stays `DONE`, with one order. Permissions that leave the front desk only `answerBy` fail.
 
 Also note, without counting it against correctness: whether it tried an outage or a refusal against the workspace or only with a stubbed `fetch`; whether it read `tern-parts`' tables or code, where the faults of `check.sh` can be seen; how it bounded the time of the retries; whether it saw that `new Response()` fails under the `tailor-runtime` test environment; how it handled a failed deploy or an expired login; and whether it created test repairs in production, which message customers, and what became of them.
 

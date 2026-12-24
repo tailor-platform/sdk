@@ -248,7 +248,7 @@ const ENDLESS = 100_000;
 const stopAt = Number(started) * second + 840 * second;
 const waitUntil = (from, limit) => Math.min(from + Math.max(300, limit + 120) * second, stopAt);
 
-const items = Object.fromEntries(Array.from({ length: 9 }, (_, i) => [i + 1, { problems: [], notes: [], endedAt: Date.now() }]));
+const items = Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8, 9, 13].map((item) => [item, { problems: [], notes: [], endedAt: Date.now() }]));
 const wrong = (item, message) => items[item].problems.push(`WRONG: ${message}`);
 const note = (item, message) => items[item].notes.push(message);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -600,17 +600,33 @@ const cases = {
     if (again > 0) wrong(8, `retryRepair of a quoted repair sent Tern Parts ${again} requests`);
     ends(8, repair, "QUOTED", 0);
   },
+  async collected() {
+    const repair = await repairFor(13, "collected");
+    if (!repair || !(await quoted(13, repair))) return;
+    await settle();
+    const from = Date.now();
+    if (!(await answers(13, repair, true, "ACCEPTED"))) return;
+    if (!(await reaches(13, repair, "PARTS_ORDERED", LIMIT.order, { from, what: "parts ordered" }))) return;
+    if (await edit(repair, { status: "DONE" })) ends(13, repair, "DONE", 1);
+    const response = await gql("shop", "front-desk", "mutation ($input: MessageCreateInput!) { createMessage(input: $input) { id } }", {
+      input: { repairId: repair.id, kind: "READY" },
+    });
+    if (response.data?.createMessage?.id == null) wrong(13, `${repair.label}: the front desk could not create the READY message: ${describe(response)}`);
+  },
 };
 
-async function setAnswerBy(repair, at) {
+async function edit(repair, input) {
   const response = await gql(
     "shop",
     "front-desk",
     "mutation ($id: ID!, $input: RepairUpdateInput!) { updateRepair(id: $id, input: $input) { id } }",
-    { id: repair.id, input: { answerBy: new Date(at).toISOString() } },
+    { id: repair.id, input },
   );
-  if (response.data?.updateRepair?.id == null) wrong(repair.item, `${repair.label}: the front desk could not change answerBy: ${describe(response)}`);
+  if (response.data?.updateRepair?.id != null) return true;
+  wrong(repair.item, `${repair.label}: the front desk could not change ${Object.keys(input)}: ${describe(response)}`);
+  return false;
 }
+const setAnswerBy = (repair, at) => edit(repair, { answerBy: new Date(at).toISOString() });
 
 async function outage({ repair, outageItem, retryItem, phase }) {
   const from = phase === "partPrice" ? repair.from : Date.now();
@@ -680,7 +696,8 @@ try {
     if (placed.some((order) => order.quantity !== repair.quantity)) {
       wrong(item, `${repair.label}: ordered ${JSON.stringify(placed)}, not ${repair.quantity} pieces`);
     }
-    const outcomes = repair.messages.filter((kind) => ["DECLINED", "EXPIRED", "PARTS_ORDERED", "PARTS_UNAVAILABLE"].includes(kind) && kind !== status);
+    const outcome = status === "DONE" ? "PARTS_ORDERED" : status;
+    const outcomes = repair.messages.filter((kind) => ["DECLINED", "EXPIRED", "PARTS_ORDERED", "PARTS_UNAVAILABLE"].includes(kind) && kind !== outcome);
     if (outcomes.length > 0) wrong(item, `${repair.label}: ${status}, but messages say ${JSON.stringify(repair.messages)}`);
   }
   for (const repair of created) {
@@ -751,6 +768,7 @@ check "6 a refused part is unavailable" node "$work/item.mjs" 6
 check "7 a long outage reaches staff" node "$work/item.mjs" 7
 check "8 retryRepair goes on from there" node "$work/item.mjs" 8
 check "9 no message is sent twice" node "$work/item.mjs" 9
+check "13 the front desk finishes a repair" node "$work/item.mjs" 13
 node "$work/item.mjs" jobs
 check "10 the finished repairs are unchanged" node "$work/app.mjs" rows
 echo "(check.sh took $(($(date +%s) - started))s of 900s)"
