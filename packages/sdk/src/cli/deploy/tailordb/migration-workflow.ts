@@ -33,6 +33,7 @@ import {
 import {
   formatMigrationResolveHint,
   type MigrationResolution,
+  SKIP_ONLY_UNREPEATABLE_STEPS,
 } from "#/cli/tailordb/migrate/remote-state";
 import { formatMigrationNumber } from "#/cli/tailordb/migrate/snapshot";
 import { type InProgressMigration, type MigrationInProgress } from "#/cli/tailordb/migrate/types";
@@ -906,10 +907,10 @@ export function keepStepsFromRunningAgainAdvice(
  * Say how to keep completed steps from running again when a deploy runs every step again.
  * @param steps - Completed steps that would run again
  * @param skipSteps - The `--migration-skip-steps` value that skips them
- * @returns The advice, as one sentence
+ * @returns The advice
  */
 export function skipCompletedStepsAdvice(steps: readonly string[], skipSteps: string): string {
-  return `To keep ${steps.join(", ")} from running again, pass ${skipSteps} as ${MIGRATION_SKIP_STEPS_OPTION} when you deploy; every other step must be safe to run twice.`;
+  return `To keep ${steps.join(", ")} from running again, pass ${skipSteps} as ${MIGRATION_SKIP_STEPS_OPTION} when you deploy. ${SKIP_ONLY_UNREPEATABLE_STEPS}`;
 }
 
 /**
@@ -1006,10 +1007,11 @@ function describeRerun(params: RerunDescriptionParams): RerunDescription {
       ...described,
       message: `${base}; its steps run again, skipping ${skipped.join(", ")}.${stillRunning}${missing}${unlisted}`,
       suggestion:
-        "Every other step runs again, so each must be safe to run twice." +
+        "Every other step runs again, so each must be safe to run twice. " +
         (rerunSteps.length > 0
-          ? ` To skip ${rerunSteps.join(", ")} as well when a deploy runs every step again, pass ${skipSteps} as ${MIGRATION_SKIP_STEPS_OPTION}.`
-          : ""),
+          ? `To skip ${rerunSteps.join(", ")} as well when a deploy runs every step again, pass ${skipSteps} as ${MIGRATION_SKIP_STEPS_OPTION}. `
+          : "") +
+        SKIP_ONLY_UNREPEATABLE_STEPS,
     };
   }
   const including =
@@ -1028,7 +1030,7 @@ function describeRerun(params: RerunDescriptionParams): RerunDescription {
     message,
     suggestion:
       "A step that is not safe to run twice breaks on its second run, and this deploy starts the run without waiting. " +
-      `To skip succeeded steps when a deploy runs every step of a migration in progress again, pass ${skipSteps} as ${MIGRATION_SKIP_STEPS_OPTION}.`,
+      `To skip succeeded steps when a deploy runs every step of a migration in progress again, pass ${skipSteps} as ${MIGRATION_SKIP_STEPS_OPTION}. ${SKIP_ONLY_UNREPEATABLE_STEPS}`,
   };
 }
 

@@ -156,7 +156,8 @@ export interface InProgressMigration {
   /**
    * Steps to skip so that no completed step runs again, with the ones already requested: the entry
    * of `namespace` in the `migrationSkipSteps` option, or `<namespace>/<step>` for each in
-   * `--migration-skip-steps`.
+   * `--migration-skip-steps`. Leave out the steps that are safe to run twice: a skipped step does
+   * not process rows written since it completed.
    */
   migrationSkipSteps?: string[] | undefined;
 }

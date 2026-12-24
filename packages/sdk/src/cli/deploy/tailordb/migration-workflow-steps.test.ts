@@ -1207,7 +1207,7 @@ describe("executeMigrationStepsAsWorkflow", () => {
           "warn",
           expect.stringMatching(/canceled.*backfillUser, backfillInvoice/),
           expect.stringContaining(
-            "To skip succeeded steps when a deploy runs every step of a migration in progress again, pass tailordb/backfillUser,tailordb/backfillInvoice as `migrationSkipSteps` / `--migration-skip-steps`.",
+            "To skip succeeded steps when a deploy runs every step of a migration in progress again, pass tailordb/backfillUser,tailordb/backfillInvoice as `migrationSkipSteps` / `--migration-skip-steps`. Skip only the steps that must not run twice: a skipped step does not process rows written since it completed.",
           ),
         );
       });
@@ -1321,7 +1321,7 @@ describe("executeMigrationStepsAsWorkflow", () => {
         expect(message).toContain("skipping backfillUser");
         expect(message).toContain("backfillInvoice already succeeded but runs again");
         expect(suggestion).toContain(
-          "To skip backfillInvoice as well when a deploy runs every step again, pass tailordb/backfillUser,tailordb/backfillInvoice as `migrationSkipSteps` / `--migration-skip-steps`.",
+          "To skip backfillInvoice as well when a deploy runs every step again, pass tailordb/backfillUser,tailordb/backfillInvoice as `migrationSkipSteps` / `--migration-skip-steps`. Skip only the steps that must not run twice: a skipped step does not process rows written since it completed.",
         );
       });
 
@@ -1356,15 +1356,18 @@ describe("executeMigrationStepsAsWorkflow", () => {
             existingWorkflow: { id: "wf-old", plan: migrationPlanFingerprint(["backfillUser"]) },
             listed: [succeededThenFailed(WorkflowExecution_Status.FAILED)],
           },
-          { skipSteps: ["backfillUser"] },
+          { skipSteps: ["backfillUser", "backfillInvoice"] },
         );
 
         await result();
 
-        const [level, message] = notify.mock.calls[0]!;
+        const [level, message, suggestion] = notify.mock.calls[0]!;
         expect(level).toBe("warn");
         expect(message).not.toContain("every step runs again");
-        expect(message).toContain("skipping backfillUser");
+        expect(message).toContain("skipping backfillUser, backfillInvoice.");
+        expect(suggestion).toBe(
+          "Every other step runs again, so each must be safe to run twice. Skip only the steps that must not run twice: a skipped step does not process rows written since it completed.",
+        );
       });
     });
   });
@@ -1533,7 +1536,7 @@ describe("readStepsOnNextDeploy", () => {
     plan: migrationPlanFingerprint(order),
   });
   const SKIP_BOTH = "tailordb/backfillUser,tailordb/backfillInvoice";
-  const KEEP_BOTH = `To keep backfillUser, backfillInvoice from running again, pass ${SKIP_BOTH} as \`migrationSkipSteps\` / \`--migration-skip-steps\` when you deploy; every other step must be safe to run twice.`;
+  const KEEP_BOTH = `To keep backfillUser, backfillInvoice from running again, pass ${SKIP_BOTH} as \`migrationSkipSteps\` / \`--migration-skip-steps\` when you deploy. Skip only the steps that must not run twice: a skipped step does not process rows written since it completed.`;
 
   test.each<{
     earlier: string;
@@ -1638,7 +1641,7 @@ describe("readStepsOnNextDeploy", () => {
         message:
           "Migration tailordb/0003 cannot be resumed because its steps changed since its earlier run; every step runs again, including backfillInvoice, which already succeeded. Already succeeded, but no longer steps of this migration: backfillUser. A renamed step runs again and cannot be skipped unless you give it its earlier name back.",
         suggestion:
-          "To keep backfillInvoice from running again, pass tailordb/backfillInvoice as `migrationSkipSteps` / `--migration-skip-steps` when you deploy; every other step must be safe to run twice.",
+          "To keep backfillInvoice from running again, pass tailordb/backfillInvoice as `migrationSkipSteps` / `--migration-skip-steps` when you deploy. Skip only the steps that must not run twice: a skipped step does not process rows written since it completed.",
       },
       deployed: "starts",
     },
@@ -1720,7 +1723,7 @@ describe("readStepsOnNextDeploy", () => {
       migrationSkipSteps: ["backfillUser", "backfillInvoice"],
       message:
         "Migration tailordb/0003 cannot be resumed because its steps changed since its earlier run; its steps run again, skipping backfillUser. backfillInvoice already succeeded but runs again.",
-      suggestion: `To keep backfillInvoice from running again, pass ${SKIP_BOTH} as \`migrationSkipSteps\` / \`--migration-skip-steps\` when you deploy; every other step must be safe to run twice.`,
+      suggestion: `To keep backfillInvoice from running again, pass ${SKIP_BOTH} as \`migrationSkipSteps\` / \`--migration-skip-steps\` when you deploy. Skip only the steps that must not run twice: a skipped step does not process rows written since it completed.`,
     });
   });
 

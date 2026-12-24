@@ -7,6 +7,7 @@ import {
   buildPreMigrationIndexChangesMap,
   createPreMigrationSnapshotType,
 } from "#/cli/tailordb/migrate/pre-migration-schema";
+import { SKIP_ONLY_UNREPEATABLE_STEPS } from "#/cli/tailordb/migrate/remote-state";
 import { formatMigrationNumber } from "#/cli/tailordb/migrate/snapshot";
 import {
   handlePreconditionViolation,
@@ -256,7 +257,7 @@ function completedStepsSuggestions(migration: PendingMigration): PreconditionVio
     "Every step completed, so the next deploy retries only the schema changes and runs the steps again only when you add, remove, or rename a step, change the order the steps run in, or the earlier run is no longer available. " +
     "Editing a completed step has no effect. " +
     `To ${goal}, rename the step that should ${verb} them and update the \`dependsOn\` lists that name it, or add a step that ${verb}s them. ` +
-    `Every step then runs again from the beginning; to keep the others from running twice, pass ${skipSteps} as ${MIGRATION_SKIP_STEPS_OPTION} to that deploy, leaving out a renamed step, which cannot be skipped.`;
+    `Every step then runs again from the beginning; to keep the others from running twice, pass ${skipSteps} as ${MIGRATION_SKIP_STEPS_OPTION} to that deploy, leaving out a renamed step, which cannot be skipped. ${SKIP_ONLY_UNREPEATABLE_STEPS}`;
   return {
     requiredFieldHasNullValues: suggestion("fill in the records without a value", "fill"),
     enumValueInUse: suggestion("change the records that hold a removed enum value", "change"),

@@ -1562,7 +1562,7 @@ describe("tailordb migration validate", () => {
 
       expect(result.success).toBe(true);
       expect(stripVTControlCharacters(stderr.output)).toContain(
-        "Migration in progress: Migration tailordb/0001 cannot be resumed because its steps changed since its earlier run; every step runs again, including backfill, which already succeeded.\n    To keep backfill from running again, pass tailordb/backfill as `migrationSkipSteps` / `--migration-skip-steps` when you deploy; every other step must be safe to run twice.\n",
+        "Migration in progress: Migration tailordb/0001 cannot be resumed because its steps changed since its earlier run; every step runs again, including backfill, which already succeeded.\n    To keep backfill from running again, pass tailordb/backfill as `migrationSkipSteps` / `--migration-skip-steps` when you deploy. Skip only the steps that must not run twice: a skipped step does not process rows written since it completed.\n",
       );
     });
 

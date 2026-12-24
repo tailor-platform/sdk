@@ -291,6 +291,10 @@ export function describeMainRunSettlement(
 export const COMPLETED_STEPS_ON_RESUME =
   "steps that already completed do not run again unless you add, remove, or rename a step, change the order the steps run in, or the earlier run was canceled or is no longer available";
 
+/** Which completed steps to skip when every step runs again, as a sentence. */
+export const SKIP_ONLY_UNREPEATABLE_STEPS =
+  "Skip only the steps that must not run twice: a skipped step does not process rows written since it completed.";
+
 /** A command that continues or settles a migration left in progress, and what it does. */
 export type InProgressMigrationAction = CLIErrorNextAction & {
   action: "resume" | MigrationResolution;
