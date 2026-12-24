@@ -9,7 +9,6 @@ import {
   AuthSCIMConfig_AuthorizationType,
   AuthSCIMConfigSchema,
   AuthSCIMResourceSchema,
-  TenantProviderConfigSchema,
   UserProfileProviderConfigSchema,
 } from "@tailor-platform/tailor-proto/auth_resource_pb";
 import { ExecutorExecutorSchema } from "@tailor-platform/tailor-proto/executor_resource_pb";
@@ -1131,7 +1130,6 @@ describe("assertResourcesNotInUse for executors, resolvers, and AI gateways", ()
       getAuthSCIMConfig: {},
       listOTLPExporters: {},
       getUserProfileConfig: {},
-      getTenantConfig: {},
       getAuthSCIMResources: {},
     });
 
@@ -1179,7 +1177,6 @@ type WorkspaceAuthConfigs = {
   idpConfigs?: Record<string, ReturnType<typeof oidcConfig>[]>;
   scimConfigs?: Record<string, ReturnType<typeof bearerSCIMConfig>>;
   userProfileConfigs?: Record<string, ReturnType<typeof userProfileOn>>;
-  tenantConfigs?: Record<string, ReturnType<typeof tenantOn>>;
   scimResources?: Record<string, ReturnType<typeof scimResourceOn>[]>;
 };
 
@@ -1205,9 +1202,6 @@ function authClient(configs: WorkspaceAuthConfigs) {
     }),
     getUserProfileConfig: async (request) => ({
       userProfileProviderConfig: foundOrThrow(configs.userProfileConfigs?.[namespaceOf(request)]),
-    }),
-    getTenantConfig: async (request) => ({
-      tenantProviderConfig: foundOrThrow(configs.tenantConfigs?.[namespaceOf(request)]),
     }),
     getAuthSCIMResources: async (request) => ({
       scimResources: configs.scimResources?.[namespaceOf(request)] ?? [],
@@ -1530,14 +1524,6 @@ function userProfileOn(type: string) {
   });
 }
 
-function tenantOn(type: string) {
-  return create(TenantProviderConfigSchema, {
-    config: {
-      config: { case: "tailordb", value: { namespace: "main", type, signatureField: "signature" } },
-    },
-  });
-}
-
 function scimResourceOn(type: string) {
   return create(AuthSCIMResourceSchema, {
     name: "User",
@@ -1579,26 +1565,6 @@ const AUTH_TABLE_USERS: Array<{
     deletes: (results, namespaceName) =>
       results.auth.changeSet.userProfileConfig.deletes.push({
         name: `${namespaceName}-user-profile-config`,
-        request: { workspaceId: "ws", namespaceName },
-      }),
-  },
-  {
-    label: "tenant config",
-    user: 'tenant config of Auth service "portal-auth"',
-    usedBy: {
-      resourceType: "auth.tenant_config",
-      namespace: "portal-auth",
-      name: "portal-auth-tenant-config",
-    },
-    recorded: (tables) => ({ tenantConfigs: mapValues(tables, tenantOn) }),
-    writes: (results, namespaceName, type) =>
-      results.auth.changeSet.tenantConfig.updates.push({
-        name: `${namespaceName}-tenant-config`,
-        request: { workspaceId: "ws", namespaceName, tenantProviderConfig: tenantOn(type) },
-      }),
-    deletes: (results, namespaceName) =>
-      results.auth.changeSet.tenantConfig.deletes.push({
-        name: `${namespaceName}-tenant-config`,
         request: { workspaceId: "ws", namespaceName },
       }),
   },

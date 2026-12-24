@@ -97,19 +97,3 @@ export async function getUserProfileConfigOrNull(
   );
   return response?.userProfileProviderConfig;
 }
-
-/**
- * Fetch the tenant config of an auth namespace, treating a namespace or config that does not exist as absent.
- * @param client - Operator client
- * @param workspaceId - Workspace to query
- * @param namespaceName - Auth namespace to fetch the tenant config of
- * @returns Tenant config of the namespace, or undefined when it has none
- */
-export async function getTenantConfigOrNull(
-  client: OperatorClient,
-  workspaceId: string,
-  namespaceName: string,
-) {
-  const response = await getOrNull(() => client.getTenantConfig({ workspaceId, namespaceName }));
-  return response?.tenantProviderConfig;
-}

@@ -168,7 +168,6 @@ const REMOVAL_LISTING_ORDER: ReadonlyArray<ManagedResourceType> = [
   "auth.service",
   "auth.idp_config",
   "auth.user_profile_config",
-  "auth.tenant_config",
   "auth.machine_user",
   "auth.oauth2_client",
   "auth.hook",

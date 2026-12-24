@@ -18,7 +18,6 @@ import {
   CreateAuthSCIMConfigRequestSchema,
   CreateAuthSCIMResourceRequestSchema,
   CreateAuthServiceRequestSchema,
-  CreateTenantConfigRequestSchema,
   CreateUserProfileConfigRequestSchema,
   UpdateAuthHookRequestSchema,
   UpdateAuthIDPConfigRequestSchema,
@@ -27,7 +26,6 @@ import {
   UpdateAuthSCIMConfigRequestSchema,
   UpdateAuthSCIMResourceRequestSchema,
   UpdateAuthServiceRequestSchema,
-  UpdateTenantConfigRequestSchema,
   UpdateUserProfileConfigRequestSchema,
 } from "@tailor-platform/tailor-proto/auth_pb";
 import {
@@ -283,10 +281,6 @@ export const REQUEST_CHECKS = {
   "auth.user_profile_config": {
     creates: [requestCheck(CreateUserProfileConfigRequestSchema, (item) => item.request)],
     updates: [requestCheck(UpdateUserProfileConfigRequestSchema, (item) => item.request)],
-  },
-  "auth.tenant_config": {
-    creates: [requestCheck(CreateTenantConfigRequestSchema, (item) => item.request)],
-    updates: [requestCheck(UpdateTenantConfigRequestSchema, (item) => item.request)],
   },
   "auth.machine_user": {
     creates: [requestCheck(CreateAuthMachineUserRequestSchema, (item) => item.request)],

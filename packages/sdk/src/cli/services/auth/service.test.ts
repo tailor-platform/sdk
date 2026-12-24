@@ -150,9 +150,8 @@ describe("createAuthService userProfile namespace", () => {
 });
 
 describe("createAuthService table references", () => {
-  test("rejects tenantProvider and SCIM tables their local namespace does not define", async () => {
+  test("rejects SCIM tables their local namespace does not define", async () => {
     const config = authConfig({
-      tenantProvider: { namespace: "audit-db", type: "Tenant", signatureField: "signature" },
       scim: {
         resources: [
           { name: "User", tailorDBNamespace: "users-db", tailorDBType: "Customer" },
@@ -167,10 +166,6 @@ describe("createAuthService table references", () => {
       code: "CONFIG_INVALID",
       context: {
         issues: [
-          {
-            path: ["auth", "corp-auth", "tenantProvider", "type"],
-            message: 'Type "Tenant" is not defined in TailorDB namespace "audit-db"',
-          },
           {
             path: ["auth", "corp-auth", "scim", "resources", 1, "tailorDBType"],
             message:

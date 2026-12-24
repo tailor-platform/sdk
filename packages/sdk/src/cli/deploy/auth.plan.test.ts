@@ -10,8 +10,6 @@ import {
   AuthSCIMConfig_AuthorizationType,
   AuthSCIMConfigSchema,
   AuthSCIMResourceSchema,
-  TenantProviderConfig_TenantProviderType,
-  TenantProviderConfigSchema,
   UserProfileProviderConfig_UserProfileProviderType,
   UserProfileProviderConfigSchema,
 } from "@tailor-platform/tailor-proto/auth_resource_pb";
@@ -30,10 +28,7 @@ import type { OperatorClient } from "#/cli/platform/client";
 import type { Application } from "#/cli/services/application";
 import type { SCIMAuthorization } from "#/types/auth.generated";
 import type { PlanContext } from "./types";
-import type {
-  GetTenantConfigResponseSchema,
-  GetUserProfileConfigResponseSchema,
-} from "@tailor-platform/tailor-proto/auth_pb";
+import type { GetUserProfileConfigResponseSchema } from "@tailor-platform/tailor-proto/auth_pb";
 
 vi.mock(import("#/cli/process/package-json"), () => ({
   readPackageJson: async () => ({ version: "1.0.0" }),
@@ -316,37 +311,6 @@ function createMockApplicationWithSamlIdP(): Application {
   } as unknown as Application;
 }
 
-function createMockApplicationWithTenantProvider(): Application {
-  const application = createMockApplication();
-  return {
-    ...application,
-    authServices: [
-      {
-        ...application.authServices[0],
-        config: {
-          ...application.authServices[0]?.config,
-          tenantProvider: {
-            namespace: "tailordb",
-            type: "Tenant",
-            signatureField: "signature",
-          },
-        },
-      },
-    ],
-  } as unknown as Application;
-}
-
-const tenantProviderConfigFromPlatform = create(TenantProviderConfigSchema, {
-  provider: "TAILORDB",
-  providerType: TenantProviderConfig_TenantProviderType.TAILORDB,
-  config: {
-    config: {
-      case: "tailordb",
-      value: { namespace: "tailordb", type: "Tenant", signatureField: "signature" },
-    },
-  },
-});
-
 type MachineUserReferences = {
   machineUsers: string[];
   scimMachineUser?: string;
@@ -415,7 +379,6 @@ type MockClientOptions = {
     };
   };
   userProfileConfig?: MessageInitShape<typeof GetUserProfileConfigResponseSchema>;
-  tenantConfig?: MessageInitShape<typeof GetTenantConfigResponseSchema>;
   scimConfig?: MessageInitShape<typeof AuthSCIMConfigSchema>;
   scimResources?: Array<MessageInitShape<typeof AuthSCIMResourceSchema>>;
 };
@@ -448,7 +411,6 @@ function createMockClient(opts?: MockClientOptions): OperatorClient {
     getIdPClient: notFound,
     getUserProfileConfig: opts?.userProfileConfig ?? notFound,
     deleteUserProfileConfig: {},
-    getTenantConfig: opts?.tenantConfig ?? notFound,
     listAuthMachineUsers: { machineUsers, nextPageToken: "" },
     listAuthOAuth2Clients: { oauth2Clients, nextPageToken: "" },
     getAuthHook: () => {
@@ -654,33 +616,6 @@ describe("planAuth", () => {
     expect(result.changeSet.userProfileConfig.updates).toHaveLength(0);
   });
 
-  test("marks a tenant provider unchanged when the Platform returns it as deployed", async () => {
-    const client = createMockClient({
-      authServices: [{ name: "auth-a", publishSessionEvents: true, label: appName }],
-      tenantConfig: { tenantProviderConfig: tenantProviderConfigFromPlatform },
-    });
-
-    const result = await planAuth(createContext(client, createMockApplicationWithTenantProvider()));
-
-    expect(result.changeSet.tenantConfig.unchanged).toHaveLength(1);
-    expect(result.changeSet.tenantConfig.updates).toHaveLength(0);
-  });
-
-  test("plans an update that restores a tenant provider the Platform returns cleared", async () => {
-    const client = createMockClient({
-      authServices: [{ name: "auth-a", publishSessionEvents: true, label: appName }],
-      tenantConfig: { tenantProviderConfig: {} },
-    });
-
-    const result = await planAuth(createContext(client, createMockApplicationWithTenantProvider()));
-
-    const updates = result.changeSet.tenantConfig.updates;
-    expect(updates).toHaveLength(1);
-    expect(create(TenantProviderConfigSchema, updates[0]?.request.tenantProviderConfig)).toEqual(
-      tenantProviderConfigFromPlatform,
-    );
-  });
-
   test("marks machine user without attributes unchanged when remote attribute map is empty", async () => {
     const application = {
       name: appName,
@@ -882,8 +817,8 @@ describe("planAuth", () => {
     expect(result.changeSet.service.updates[0]).not.toHaveProperty("forcedBySdkVersion");
   });
 
-  test("marks forceApplyAll idpConfig, user profile, and tenant provider updates that match remote", async () => {
-    const application = createMockApplicationWithTenantProvider();
+  test("marks forceApplyAll idpConfig and user profile updates that match remote", async () => {
+    const application = createMockApplication();
     const samlApplication = createMockApplicationWithSamlIdP();
     const profileApplication = createMockApplicationWithUserProfile({ includeAttributes: false });
     const combined = {
@@ -909,7 +844,6 @@ describe("planAuth", () => {
       userProfileConfig: {
         userProfileProviderConfig: create(UserProfileProviderConfigSchema, userProfile),
       },
-      tenantConfig: { tenantProviderConfig: tenantProviderConfigFromPlatform },
     });
 
     const result = await planAuth({ ...createContext(client, combined), forceApplyAll: true });
@@ -917,7 +851,6 @@ describe("planAuth", () => {
     for (const updates of [
       result.changeSet.idpConfig.updates,
       result.changeSet.userProfileConfig.updates,
-      result.changeSet.tenantConfig.updates,
     ]) {
       expect(updates).toHaveLength(1);
       expect(updates[0]?.forcedBySdkVersion).toBe(true);

@@ -8,7 +8,6 @@ import {
   type CreateAuthSCIMConfigRequestSchema,
   type CreateAuthSCIMResourceRequestSchema,
   type CreateAuthServiceRequestSchema,
-  type CreateTenantConfigRequestSchema,
   type CreateUserProfileConfigRequestSchema,
   type DeleteAuthHookRequestSchema,
   type DeleteAuthIDPConfigRequestSchema,
@@ -17,7 +16,6 @@ import {
   type DeleteAuthSCIMConfigRequestSchema,
   type DeleteAuthSCIMResourceRequestSchema,
   type DeleteAuthServiceRequestSchema,
-  type DeleteTenantConfigRequestSchema,
   type DeleteUserProfileConfigRequestSchema,
   UpdateAuthHookRequestSchema,
   UpdateAuthIDPConfigRequestSchema,
@@ -26,7 +24,6 @@ import {
   UpdateAuthSCIMConfigRequestSchema,
   UpdateAuthSCIMResourceRequestSchema,
   UpdateAuthServiceRequestSchema,
-  UpdateTenantConfigRequestSchema,
   UpdateUserProfileConfigRequestSchema,
 } from "@tailor-platform/tailor-proto/auth_pb";
 import {
@@ -37,20 +34,17 @@ import {
   AuthSCIMAttribute_Uniqueness,
   AuthSCIMConfig_AuthorizationType,
   type AuthIDPConfig_ConfigSchema,
-  TenantProviderConfig_TenantProviderType,
   UserProfileProviderConfig_UserProfileProviderType,
   type AuthIDPConfigSchema,
   AuthOAuth2ClientSchema,
   type AuthSCIMAttributeSchema,
   type AuthSCIMConfigSchema,
   type AuthSCIMResourceSchema,
-  type TenantProviderConfigSchema,
   type UserProfileProviderConfigSchema,
 } from "@tailor-platform/tailor-proto/auth_resource_pb";
 import {
   getAuthSCIMConfigOrNull,
   getAuthSCIMResourcesOrEmpty,
-  getTenantConfigOrNull,
   getUserProfileConfigOrNull,
   listAuthIDPConfigsTolerant,
   listAuthMachineUsersTolerant,
@@ -100,7 +94,6 @@ import type {
   SCIMAttribute,
   SCIMConfig,
   SCIMResource,
-  TenantProvider as TenantProviderConfig,
 } from "#/types/auth.generated";
 import type { ListingApplication } from "./deploy-application";
 
@@ -203,11 +196,6 @@ export async function applyAuth(
       ...changeSet.userProfileConfig.updates.map((update) =>
         client.updateUserProfileConfig(update.request),
       ),
-    ]);
-
-    await Promise.all([
-      ...changeSet.tenantConfig.creates.map((create) => client.createTenantConfig(create.request)),
-      ...changeSet.tenantConfig.updates.map((update) => client.updateTenantConfig(update.request)),
     ]);
 
     await Promise.all([
@@ -317,11 +305,6 @@ export async function applyAuth(
       changeSet.machineUser.deletes.map((del) => client.deleteAuthMachineUser(del.request)),
     );
 
-    // TenantConfigs
-    await Promise.all(
-      changeSet.tenantConfig.deletes.map((del) => client.deleteTenantConfig(del.request)),
-    );
-
     // UserProfileConfigs
     await applyUserProfileDeletes();
 
@@ -424,7 +407,6 @@ export async function planAuth(context: PlanContext) {
   const [
     idpConfigChangeSet,
     userProfileConfigChangeSet,
-    tenantConfigChangeSet,
     machineUserChangeSet,
     authHookChangeSet,
     oauth2ClientChangeSet,
@@ -434,7 +416,6 @@ export async function planAuth(context: PlanContext) {
   ] = await Promise.all([
     planIdPConfigs(client, workspaceId, namespaces, forceApplyAll),
     planUserProfileConfigs(client, workspaceId, namespaces, forceApplyAll),
-    planTenantConfigs(client, workspaceId, namespaces, forceApplyAll),
     planMachineUsers(client, workspaceId, namespaces, forceApplyAll),
     planAuthHooks(client, workspaceId, namespaces, forceApplyAll),
     planOAuth2Clients(client, workspaceId, namespaces, expectedLocalWebsites, forceApplyAll),
@@ -447,7 +428,6 @@ export async function planAuth(context: PlanContext) {
       service: serviceChangeSet,
       idpConfig: idpConfigChangeSet,
       userProfileConfig: userProfileConfigChangeSet,
-      tenantConfig: tenantConfigChangeSet,
       machineUser: machineUserChangeSet,
       authHook: authHookChangeSet,
       oauth2Client: oauth2ClientChangeSet,
@@ -911,87 +891,6 @@ function protoUserProfileConfig(
           attributesFields: userProfile.attributeList,
           attributeMap,
         }),
-      },
-    },
-  };
-}
-
-type CreateTenantConfig = {
-  name: string;
-  request: MessageInitShape<typeof CreateTenantConfigRequestSchema>;
-};
-
-type UpdateTenantConfig = {
-  name: string;
-  request: MessageInitShape<typeof UpdateTenantConfigRequestSchema>;
-};
-
-type DeleteTenantConfig = {
-  name: string;
-  request: MessageInitShape<typeof DeleteTenantConfigRequestSchema>;
-};
-
-/**
- * Name the tenant config of an auth namespace in deploy plans.
- * @param namespaceName - Auth namespace
- * @returns Plan entry name of the namespace's tenant config
- */
-export function authTenantConfigName(namespaceName: string): string {
-  return `${namespaceName}-tenant-config`;
-}
-
-const tenantConfigComparison = defineRequestComparison({
-  schema: UpdateTenantConfigRequestSchema,
-  excluded: ["workspaceId", "namespaceName"],
-});
-
-async function planTenantConfigs(
-  client: OperatorClient,
-  workspaceId: string,
-  namespaces: ReadonlyArray<AuthNamespace>,
-  forceApplyAll = false,
-) {
-  const changeSet = createChangeSet<CreateTenantConfig, UpdateTenantConfig, DeleteTenantConfig>(
-    "Auth tenantConfigs",
-  );
-
-  for (const { namespaceName, auth } of namespaces) {
-    const name = authTenantConfigName(namespaceName);
-    const existing = await getTenantConfigOrNull(client, workspaceId, namespaceName);
-    const tenantProvider = auth?.config.tenantProvider;
-    await diffKeyed({
-      changeSet,
-      desired: tenantProvider
-        ? [{ workspaceId, namespaceName, tenantProviderConfig: protoTenantConfig(tenantProvider) }]
-        : [],
-      existing: [[name, existing] as const],
-      keyOf: () => name,
-      versionMatches: () => !forceApplyAll,
-      isConfigUnchanged: (request, existing) =>
-        isRequestUnchanged(tenantConfigComparison, request, { tenantProviderConfig: existing }),
-      create: (request) => ({ name, request }),
-      update: (request) => ({ name, request }),
-      unchanged: () => ({ name }),
-      delete: () => ({ name, request: { workspaceId, namespaceName } }),
-    });
-  }
-  return changeSet;
-}
-
-function protoTenantConfig(
-  tenantConfig: TenantProviderConfig,
-): MessageInitShape<typeof TenantProviderConfigSchema> {
-  return {
-    provider: "TAILORDB",
-    providerType: TenantProviderConfig_TenantProviderType.TAILORDB,
-    config: {
-      config: {
-        case: "tailordb",
-        value: {
-          namespace: tenantConfig.namespace,
-          type: tenantConfig.type,
-          signatureField: tenantConfig.signatureField,
-        },
       },
     },
   };

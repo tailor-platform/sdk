@@ -239,16 +239,6 @@ export type SCIMConfig = {
 };
 export type SCIMConfigInput = SCIMConfig;
 
-export type TenantProvider = {
-  /** TailorDB namespace for the tenant table */
-  namespace: string;
-  /** TailorDB table name for tenants */
-  type: string;
-  /** Field used as the tenant signature */
-  signatureField: string;
-};
-export type TenantProviderInput = TenantProvider;
-
 export type AuthConfigInput =
   | {
       /** Auth service name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit. */
@@ -424,17 +414,6 @@ export type AuthConfigInput =
                 scimPath: string;
               }[];
             }[];
-          }
-        | undefined;
-      /** Multi-tenant provider configuration */
-      tenantProvider?:
-        | {
-            /** TailorDB namespace for the tenant table */
-            namespace: string;
-            /** TailorDB table name for tenants */
-            type: string;
-            /** Field used as the tenant signature */
-            signatureField: string;
           }
         | undefined;
       /** Auth connection definitions for external OAuth2 providers */
@@ -1569,17 +1548,6 @@ export type AuthConfigInput =
             }[];
           }
         | undefined;
-      /** Multi-tenant provider configuration */
-      tenantProvider?:
-        | {
-            /** TailorDB namespace for the tenant table */
-            namespace: string;
-            /** TailorDB table name for tenants */
-            type: string;
-            /** Field used as the tenant signature */
-            signatureField: string;
-          }
-        | undefined;
       /** Auth connection definitions for external OAuth2 providers */
       connections?:
         | {
@@ -1878,17 +1846,6 @@ export type AuthConfig =
                 scimPath: string;
               }[];
             }[];
-          }
-        | undefined;
-      /** Multi-tenant provider configuration */
-      tenantProvider?:
-        | {
-            /** TailorDB namespace for the tenant table */
-            namespace: string;
-            /** TailorDB table name for tenants */
-            type: string;
-            /** Field used as the tenant signature */
-            signatureField: string;
           }
         | undefined;
       /** Auth connection definitions for external OAuth2 providers */
@@ -3088,17 +3045,6 @@ export type AuthConfig =
                 scimPath: string;
               }[];
             }[];
-          }
-        | undefined;
-      /** Multi-tenant provider configuration */
-      tenantProvider?:
-        | {
-            /** TailorDB namespace for the tenant table */
-            namespace: string;
-            /** TailorDB table name for tenants */
-            type: string;
-            /** Field used as the tenant signature */
-            signatureField: string;
           }
         | undefined;
       /** Auth connection definitions for external OAuth2 providers */

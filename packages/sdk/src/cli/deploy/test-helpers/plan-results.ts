@@ -113,7 +113,6 @@ export function emptyPlanResults(): PlanResults {
         service: createChangeSet("Auth services"),
         idpConfig: createChangeSet("Auth idpConfigs"),
         userProfileConfig: createChangeSet("Auth userProfileConfigs"),
-        tenantConfig: createChangeSet("Auth tenantConfigs"),
         machineUser: createChangeSet("Auth machineUsers"),
         oauth2Client: createChangeSet("Auth oauth2Clients"),
         authHook: createChangeSet("Auth hooks"),

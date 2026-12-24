@@ -247,7 +247,7 @@ Each config's `files` patterns (see [Service Configuration](../configuration.md#
 - An application that an executor's `graphql` operation targets: the one its `appName` names, or the executor's own application without `appName`
 - A Secret Manager secret that a `webhook` operation's `headers` name, that an Auth service's OIDC `idProvider` names as `clientSecret` or its SCIM config names as `bearerSecret`, or that an [OTLP exporter](https://docs.tailor.tech/guides/opentelemetry) authenticates with, including each secret of a vault the run deletes
 - An IdP client that an Auth service's `idProvider` names with `idp.provider()`
-- A TailorDB table that an Auth service's `userProfile`, `tenantProvider`, or SCIM resource names
+- A TailorDB table that an Auth service's `userProfile` or SCIM resource names
 
 An application in the `deploy` counts by what the `deploy` writes for it, and any other application by what the workspace has. A disabled executor or OTLP exporter counts too. The `invoker` passed to `workflow.start()` and the secrets and applications that function code reads or queries are not checked. Neither is the machine user that an Auth service's `scim.machineUserName` or `hooks.beforeLogin.invoker` names, but `deploy` stops with `AUTH_MACHINE_USER_NOT_FOUND` unless the same `defineAuth` lists it in `machineUsers`, so it is never deleted while that Auth service names it. For `deploy`, keep the resource in the config that defines it, or deploy the applications that use it so that they stop using it, first or in the same `deploy`. An application that references an Auth service as `external` switches to a renamed `idProvider` only in a `deploy` that also includes the config defining that Auth service, so deploy them together or keep the `idProvider` name. When an executor still targets its own application and its config no longer defines or references a TailorDB namespace, resolver namespace, IdP, or Auth service, add one of them back to that config or remove that executor from it. For `remove`, first remove those applications or deploy them so that they stop using it. An OTLP exporter, or an executor, resolver, AI gateway, or Auth service listed without an application, is not deployed by the SDK, so change or delete it outside the SDK.
 
@@ -621,7 +621,7 @@ The request body is inferred from the target endpoint's request schema, and comm
 
 - `workspaceId` — resolved from `-w` / `TAILOR_PLATFORM_WORKSPACE_ID` / the selected profile.
 - `namespaceName` — resolved from `tailor.config.ts` based on the endpoint's service:
-  - Auth / Tenant / UserProfile endpoints use `auth.name`.
+  - Auth / UserProfile endpoints use `auth.name`.
   - IdP / TailorDB / Pipeline endpoints use the sole configured namespace when exactly one is defined.
 
 Values already present in `--body` are never overridden. If a value cannot be resolved (e.g. no config found), injection is silently skipped and the server-side validation error takes precedence.

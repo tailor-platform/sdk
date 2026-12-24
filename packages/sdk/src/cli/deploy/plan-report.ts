@@ -237,7 +237,6 @@ function buildPlanReport(
   const authEntries: GroupedDisplayEntry[] = [
     ...namespacedEntries("auth.idp_config", "idpConfig"),
     ...namespacedEntries("auth.user_profile_config", "userProfileConfig"),
-    ...namespacedEntries("auth.tenant_config", "tenantConfig"),
     ...namespacedEntries("auth.machine_user", "machineUser"),
     ...authHookEntries,
     ...namespacedEntries("auth.oauth2_client", "oauth2Client"),

@@ -3,19 +3,13 @@ import { PipelineResolverView } from "@tailor-platform/tailor-proto/pipeline_pb"
 import {
   getAuthSCIMConfigOrNull,
   getAuthSCIMResourcesOrEmpty,
-  getTenantConfigOrNull,
   getUserProfileConfigOrNull,
   listAuthIDPConfigsTolerant,
 } from "#/cli/deploy/auth-readers";
 import { CLIError } from "#/cli/errors/errors";
 import { fetchAll, fetchAllTolerant, type OperatorClient } from "#/cli/platform/client";
 import { protoSubgraph } from "./application";
-import {
-  authSCIMConfigName,
-  authTenantConfigName,
-  authUserProfileConfigName,
-  builtinIdPClientSecret,
-} from "./auth";
+import { authSCIMConfigName, authUserProfileConfigName, builtinIdPClientSecret } from "./auth";
 import { idpClientVaultName } from "./idp";
 import { isWorkspaceManaged, sdkNameLabelKey } from "./label";
 import { MANAGED_RESOURCE_LABELS, type ManagedResourceType } from "./managed-resource-type";
@@ -34,7 +28,6 @@ import type {
   AuthInvokerSchema,
   AuthSCIMConfigSchema,
   AuthSCIMResourceSchema,
-  TenantProviderConfigSchema,
   UserProfileProviderConfigSchema,
 } from "@tailor-platform/tailor-proto/auth_resource_pb";
 import type { ExecutorExecutorSchema } from "@tailor-platform/tailor-proto/executor_resource_pb";
@@ -118,7 +111,6 @@ type UserResourceType =
       | "auth.idp_config"
       | "auth.scim"
       | "auth.user_profile_config"
-      | "auth.tenant_config"
       | "auth.scim_resource"
     >
   | "telemetryrouter.otlp_exporter";
@@ -133,7 +125,6 @@ const USER_LABELS: Record<UserResourceType, (user: ResourceUser) => string> = {
   "auth.scim": ({ namespace }) => `SCIM config of Auth service "${namespace}"`,
   "auth.user_profile_config": ({ namespace }) =>
     `user profile config of Auth service "${namespace}"`,
-  "auth.tenant_config": ({ namespace }) => `tenant config of Auth service "${namespace}"`,
   "auth.scim_resource": ({ namespace, name }) =>
     `SCIM resource "${name}" of Auth service "${namespace}"`,
   "telemetryrouter.otlp_exporter": ({ name }) => `OTLP exporter "${name}"`,
@@ -645,14 +636,10 @@ function providerTableRefs(provider: TailorDBProvider | undefined): ResourceRef[
 async function authTableUses(params: WorkspaceUsesParams): Promise<ResourceUse[]> {
   const { deployments, client, workspaceId } = params;
   const services = remainingAuthServices(deployments);
-  const [recordedUserProfiles, recordedTenants, recordedSCIMResources] = await Promise.all([
+  const [recordedUserProfiles, recordedSCIMResources] = await Promise.all([
     recordedUsers(services, async (namespace) => {
       const resource = await getUserProfileConfigOrNull(client, workspaceId, namespace);
       return resource ? [{ resource, name: authUserProfileConfigName(namespace) }] : [];
-    }),
-    recordedUsers(services, async (namespace) => {
-      const resource = await getTenantConfigOrNull(client, workspaceId, namespace);
-      return resource ? [{ resource, name: authTenantConfigName(namespace) }] : [];
     }),
     recordedUsers(services, async (namespace) => {
       const resources = await getAuthSCIMResourcesOrEmpty(client, workspaceId, namespace);
@@ -666,13 +653,6 @@ async function authTableUses(params: WorkspaceUsesParams): Promise<ResourceUse[]
       entry.request.userProfileProviderConfig ?? {},
     recordedUserProfiles,
   );
-  const tenants = finalAuthUsers(
-    deployments,
-    "auth.tenant_config",
-    (entry): MessageInitShape<typeof TenantProviderConfigSchema> =>
-      entry.request.tenantProviderConfig ?? {},
-    recordedTenants,
-  );
   const scimResources = finalAuthUsers(
     deployments,
     "auth.scim_resource",
@@ -683,7 +663,6 @@ async function authTableUses(params: WorkspaceUsesParams): Promise<ResourceUse[]
     ...usesOf(userProfiles, "auth.user_profile_config", (userProfile) =>
       providerTableRefs(userProfile.config?.config),
     ),
-    ...usesOf(tenants, "auth.tenant_config", (tenant) => providerTableRefs(tenant.config?.config)),
     ...usesOf(scimResources, "auth.scim_resource", (resource) => [
       tableRef(resource.tailorDbNamespace, resource.tailorDbType),
     ]),
@@ -736,8 +715,8 @@ type AssertResourcesNotInUseParams = {
  * service, or workflow that an executor subscribes to or runs; an application that an
  * executor's GraphQL operation targets; a Secret Manager secret that a webhook executor, an Auth
  * service's OIDC IdP or SCIM config, or an OTLP exporter names; an IdP client that an Auth
- * service's built-in IdP config uses; or a TailorDB table that an Auth service's user profile,
- * tenant, or SCIM resource config maps onto.
+ * service's built-in IdP config uses; or a TailorDB table that an Auth service's user profile
+ * or SCIM resource config maps onto.
  * A resource the plan writes counts by its planned version, a resource it deletes does not count,
  * and any other counts by the workspace's record. When the run spans several configs, call it
  * after deletes that another config in the run still claims are dropped and deletes of renamed

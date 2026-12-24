@@ -129,12 +129,6 @@ export function createAuthService(
         ...config.userProfile,
         namespace: resolveUserProfileNamespace(config.userProfile),
       };
-      if (config.tenantProvider) {
-        checkLocalTable(config.tenantProvider.namespace, config.tenantProvider.type, [
-          "tenantProvider",
-          "type",
-        ]);
-      }
       config.scim?.resources.forEach((resource, index) => {
         checkLocalTable(resource.tailorDBNamespace, resource.tailorDBType, [
           "scim",

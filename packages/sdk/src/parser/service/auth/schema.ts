@@ -279,12 +279,6 @@ export const SCIMSchema = z.strictObject({
   resources: z.array(SCIMResourceSchema).describe("SCIM resource definitions"),
 });
 
-export const TenantProviderSchema = z.strictObject({
-  namespace: z.string().describe("TailorDB namespace for the tenant table"),
-  type: z.string().describe("TailorDB table name for tenants"),
-  signatureField: z.string().describe("Field used as the tenant signature"),
-});
-
 const UserProfileSchema = z.strictObject({
   namespace: z.string().optional().describe("TailorDB namespace where the user table is defined"),
   type: z
@@ -340,7 +334,6 @@ const AuthConfigBaseSchema = z.strictObject({
     .describe("OAuth2 client definitions"),
   idProvider: IdProviderSchema.optional().describe("Identity provider configuration"),
   scim: SCIMSchema.optional().describe("SCIM provisioning configuration"),
-  tenantProvider: TenantProviderSchema.optional().describe("Multi-tenant provider configuration"),
   connections: z
     .record(requestStringSchema(AuthConnectionSchema.field.name), AuthConnectionConfigSchema)
     .optional()

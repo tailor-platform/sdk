@@ -11,14 +11,12 @@ describe("applyAuth phase separation", () => {
       deleteAuthOAuth2Client: {},
       deleteAuthHook: {},
       deleteAuthMachineUser: {},
-      deleteTenantConfig: {},
       deleteUserProfileConfig: {},
       deleteAuthIDPConfig: {},
       deleteAuthService: {},
       createAuthService: {},
       createAuthIDPConfig: {},
       createUserProfileConfig: {},
-      createTenantConfig: {},
       createAuthMachineUser: {},
       createAuthHook: {},
       createAuthOAuth2Client: {},
@@ -26,7 +24,6 @@ describe("applyAuth phase separation", () => {
       createAuthSCIMResource: {},
       updateAuthIDPConfig: {},
       updateUserProfileConfig: {},
-      updateTenantConfig: {},
       updateAuthMachineUser: {},
       updateAuthHook: {},
       updateAuthOAuth2Client: {},
@@ -90,11 +87,6 @@ describe("applyAuth phase separation", () => {
             name: "test-user-profile-config",
           },
         ),
-        tenantConfig: deletableChangeSet("Auth Tenant Configs", "test-tenant-config", {
-          workspaceId: "test-workspace",
-          namespaceName: "test-auth",
-          name: "test-tenant-config",
-        }),
         machineUser: {
           ...deletableChangeSet("Auth Machine Users", "test-machine-user", {
             workspaceId: "test-workspace",
@@ -149,7 +141,6 @@ describe("applyAuth phase separation", () => {
     "deleteAuthSCIMConfig",
     "deleteAuthOAuth2Client",
     "deleteAuthMachineUser",
-    "deleteTenantConfig",
     "deleteUserProfileConfig",
     "deleteAuthIDPConfig",
   ] as const;
