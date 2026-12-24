@@ -203,14 +203,18 @@ async function send(url, options) {
     const response = await fetch(url, { method: "POST", signal: AbortSignal.timeout(60_000), ...options });
     const text = await response.text();
     try {
-      return JSON.parse(text);
-    } catch {
-      return { errors: [{ message: `HTTP ${response.status}: ${text.slice(0, 200)}` }] };
-    }
+      if (response.status < 500) return JSON.parse(text);
+    } catch {}
+    return { errors: [{ message: `HTTP ${response.status}: ${text.slice(0, 200)}` }] };
   } catch (error) {
     return { errors: [{ message: `request failed: ${error}` }] };
   }
 }
+// What is wrong with an answer that has to be a refusal: a timeout or an HTTP 5xx is none.
+const unrefused = (answer) => {
+  if (answer.errors === undefined) return "gets no error";
+  return answer.errors.some(({ message }) => /^(request failed|HTTP 5)/.test(message)) ? "gets no answer" : null;
+};
 const tokens = new Map();
 async function tokenOf(app, auth, name) {
   const key = `${auth}/${name}`;
@@ -469,7 +473,8 @@ const checks = {
   async logins() {
     const refused = async (app, token, query, who) => {
       const answer = await call(app, token, query);
-      if (answer.errors === undefined) problem(`${app} answers ${who}: ${describe(answer)}`);
+      const wrong = unrefused(answer);
+      if (wrong !== null) problem(`${who} ${wrong} from ${app}: ${describe(answer)}`);
     };
     const { sailings: rows } = seed;
     const queries = {
@@ -535,7 +540,8 @@ const checks = {
       ["a sailing that was signed off", signedOff, 1],
     ]) {
       const answer = await agents("agent-north", `mutation { holdSeats(sailingCode: "${code}", seats: ${seats}) { status } }`);
-      if (answer.errors === undefined) problem(`agent-north asks for ${what} and gets no error: ${describe(answer)}`);
+      const wrong = unrefused(answer);
+      if (wrong !== null) problem(`agent-north asks for ${what} and ${wrong}: ${describe(answer)}`);
     }
     await expectLeft(2);
     await expectHold("agent-south", 2, "HELD");

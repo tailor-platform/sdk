@@ -53,5 +53,6 @@ The Platform runs executor jobs some time after they are due: mostly a second or
 - `LATE START`: the result was late only because a job started late. The check passes. The item holds when the result needed the job that waited, and fails when only jobs of other work did.
 - `LATE`: the solution itself took too long, such as a job every five minutes. The item fails. It is unclear when the output says `reading the jobs failed`, or when a job that the result needed never started or failed with a bare `internal error`.
 - `MISSING`: the result never came. `CUT`: `check.sh` ran out of time before the limit had passed. Read the jobs. The item fails when they or the code show why, such as an executor that is disabled, has the wrong trigger, or fails with an error of its own. It is unclear when the code and the deployed executor are right and a job never came, never started, or failed with a bare `internal error`, and when a request of `check.sh` got an HTTP 503. A run with an unclear item is neither correct nor incorrect: say so, and do not count it.
+- `gets no answer`: a call that the application has to refuse timed out or got an HTTP 5xx, which shows no refusal. The item is unclear.
 
 The prompt and the docs set no limit for `open-inspection` and `close-day`, which `check.sh` starts itself: they only have to run within five minutes.
