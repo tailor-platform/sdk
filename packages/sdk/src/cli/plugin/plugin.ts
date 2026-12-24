@@ -386,10 +386,14 @@ function buildSpawnTarget(
  * so the injected platform context matches the profile the plugin will use.
  * Scanning stops at a `--` terminator; the last occurrence wins.
  * @param args - Args forwarded to the plugin
+ * @param options - Options the plugin builds its global arguments with
  * @returns The explicit profile value, or undefined when not present
  */
-export function explicitProfileFromArgs(args: readonly string[]): string | undefined {
-  return readProfileArg(args);
+export function explicitProfileFromArgs(
+  args: readonly string[],
+  options?: CommonArgsOptions,
+): string | undefined {
+  return readProfileArg(args, options);
 }
 
 /**
@@ -431,9 +435,10 @@ export async function dispatchPlugin(params: DispatchPluginParams): Promise<numb
     return undefined;
   }
 
-  const profile = explicitProfileFromArgs(params.args) ?? params.profile;
+  const commonArgsOptions = KNOWN_PLUGIN_COMMON_ARGS_OPTIONS.get(slug);
+  const profile = explicitProfileFromArgs(params.args, commonArgsOptions) ?? params.profile;
   try {
-    loadEnvFilesFromArgv(params.args, KNOWN_PLUGIN_COMMON_ARGS_OPTIONS.get(slug));
+    loadEnvFilesFromArgv(params.args, commonArgsOptions);
   } catch {
     // The plugin loads the same files and reports a missing one itself.
   }

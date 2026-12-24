@@ -447,10 +447,14 @@ export function readEnvFileArgs(
 /**
  * Read the profile the command line names, before the command is resolved.
  * @param argv - Command-line arguments after the executable and script path
+ * @param options - Options passed to {@link createCommonArgs} for the global arguments
  * @returns The `--profile` or `-p` value, or undefined when argv gives none or an empty one
  */
-export function readProfileArg(argv: readonly string[]): string | undefined {
-  const profile = earlyGlobalArgs(argv).profile;
+export function readProfileArg(
+  argv: readonly string[],
+  options: CommonArgsOptions = {},
+): string | undefined {
+  const profile = earlyGlobalArgs(argv, options).profile;
   return typeof profile === "string" && profile !== "" ? profile : undefined;
 }
 

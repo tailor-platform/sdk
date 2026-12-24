@@ -726,4 +726,9 @@ describe("explicitProfileFromArgs", () => {
   ])("extracts profile from %j", (args, expected) => {
     expect(explicitProfileFromArgs(args)).toBe(expected);
   });
+
+  test("reads a profile bundled after the plugin's verbose alias", () => {
+    expect(explicitProfileFromArgs(["-vp", "staging"], { verboseAlias: "v" })).toBe("staging");
+    expect(explicitProfileFromArgs(["-vp", "staging"])).toBeUndefined();
+  });
 });
