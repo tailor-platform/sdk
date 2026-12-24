@@ -89,6 +89,10 @@ export const cliWarningTypes = {
     description:
       "an `env` value of the config looks like a randomly generated credential. `context.path` names the entry, and `context.configPath` the config.",
   },
+  executorCallbackNamesUnavailable: {
+    description:
+      "an executor callback that runs apart from its file, such as a trigger's `condition`, uses names it cannot use there: an import or another variable from outside the callback, or a global that these callbacks do not have, such as `performance` or `tailor`. `context.executor` and `context.file` name the executor, `context.callback` the callback (`condition`, `response.body`, `url`, `requestBody`, `variables`, or `args`), and `context.names` the names.",
+  },
   executorTriggerNamespaceAmbiguous: {
     description:
       "an executor trigger names no namespace for a resolver that several namespaces define, and the deploy subscribed to the first. `context.executor` names the executor, `context.resourceType` and `context.resource` the resolver, `context.namespaces` the namespaces that define it, and `context.namespace` the one it subscribed to.",

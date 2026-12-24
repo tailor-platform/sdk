@@ -22,6 +22,20 @@ describe("findUndefinedReferences", () => {
     ).toEqual(new Set(["process", "Buffer", "Deno"]));
   });
 
+  test.each([
+    [
+      "a loop label",
+      "() => { outer: for (;;) { for (;;) { if (a) continue outer; break outer; } } }",
+      ["a"],
+    ],
+    ["arguments in a function", "function () { return () => arguments[0]; }", []],
+    ["arguments in an arrow function", "() => arguments[0]", ["arguments"]],
+    ["new.target", "function () { return new.target; }", []],
+    ["import.meta", "() => import.meta.url", ["import", "meta"]],
+  ])("reports only the free names of %s", (_, code, names) => {
+    expect([...findUndefinedReferences(`(${code})`)]).toEqual(names);
+  });
+
   test("does not flag module-level references after an early throw guarded by typeof", () => {
     expect(
       findUndefinedReferences(

@@ -10,9 +10,8 @@ const globalsMap: GlobalsShape =
   (globals as unknown as { default?: GlobalsShape | undefined }).default ?? globals;
 
 /**
- * Runtime globals available in the PF execution environment.
- * Identifiers in this set are excluded from free variable detection
- * since they are always available in the runtime environment.
+ * Globals that free variable detection takes as defined at runtime.
+ * The Tailor Platform runtime lacks those in {@link GLOBALS_MISSING_ON_PLATFORM}.
  *
  * Combines globals.builtin (ECMAScript language builtins) and
  * globals['shared-node-browser'] (shared runtime globals like
@@ -21,6 +20,39 @@ const globalsMap: GlobalsShape =
 export const ES_BUILTINS = new Set([
   ...Object.keys(globalsMap.builtin ?? {}),
   ...Object.keys(globalsMap["shared-node-browser"] ?? {}),
+]);
+
+/** Names in {@link ES_BUILTINS} that the Tailor Platform runtime does not define. */
+const GLOBALS_MISSING_ON_PLATFORM = new Set([
+  "BroadcastChannel",
+  "CloseEvent",
+  "CustomEvent",
+  "ErrorEvent",
+  "localStorage",
+  "MessageEvent",
+  "Navigator",
+  "performance",
+  "PerformanceObserver",
+  "PerformanceObserverEntryList",
+  "PerformanceResourceTiming",
+  "QuotaExceededError",
+  "sessionStorage",
+  "Storage",
+  "WebAssembly",
+  "WebSocket",
+]);
+
+/**
+ * Globals of a script that the Tailor Platform evaluates apart from its file, such as an executor
+ * trigger's `condition`: {@link ES_BUILTINS} corrected to what the runtime defines, without its
+ * empty `Deno`.
+ */
+export const PLATFORM_SCRIPT_GLOBALS: ReadonlySet<string> = new Set([
+  ...ES_BUILTINS.difference(GLOBALS_MISSING_ON_PLATFORM),
+  "EventSource",
+  "FileReader",
+  "ImageData",
+  "self",
 ]);
 
 /**

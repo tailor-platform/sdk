@@ -82,6 +82,12 @@ type WarningContexts = CheckedWarningContexts<{
   envStaticWebsiteUrlPending: StaticWebsiteUrlContext & { envKey: string };
   envStaticWebsiteUrlUnresolved: StaticWebsiteUrlContext & { envKey: string };
   envValueLooksLikeCredential: { path: string; configPath: string };
+  executorCallbackNamesUnavailable: {
+    executor: string;
+    file: string;
+    callback: "condition" | "response.body" | "url" | "requestBody" | "variables" | "args";
+    names: string[];
+  };
   executorTriggerNamespaceAmbiguous: {
     executor: string;
     resourceType: string;

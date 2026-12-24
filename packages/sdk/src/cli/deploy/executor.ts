@@ -13,14 +13,18 @@ import {
   type ExecutorTriggerEventConfigSchema,
   ExecutorTriggerType,
 } from "@tailor-platform/tailor-proto/executor_resource_pb";
+import { parseSync } from "oxc-parser";
+import * as path from "pathe";
+import { findUndefinedReferences } from "#/cli/bundler/free-variables";
 import { buildExecutorArgsExpr } from "#/cli/bundler/runtime-exprs";
 import { type CLIError, internalError, locatedCLIError } from "#/cli/errors/errors";
-import { reportWarning } from "#/cli/errors/warnings";
+import { type CLIWarning, reportWarning } from "#/cli/errors/warnings";
 import { type OperatorClient } from "#/cli/platform/client";
 import { type ApplicationEnv } from "#/cli/services/static-website-urls";
 import { tailorDBNamespacesDefining } from "#/cli/services/tailordb/service";
 import { stringifyFunction } from "#/parser/service/tailordb/index";
 import { assertDefined } from "#/utils/assert";
+import { PLATFORM_SCRIPT_GLOBALS } from "#/utils/es-builtins";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { createChangeSet, type ChangeSet } from "./change-set";
 import { defineRequestComparison, isRequestUnchanged } from "./compare";
@@ -698,6 +702,45 @@ function resolveAuthAccessTokenNamespace(
   );
 }
 
+type ExecutorCallback = CLIWarning<"executorCallbackNamesUnavailable">["context"]["callback"];
+
+function warnUnavailableNames(
+  executor: Executor,
+  file: string,
+  callback: ExecutorCallback,
+  source: string,
+): void {
+  const code = `(${source})`;
+  // A bound function has no source to read names from.
+  if (parseSync("callback.js", code).errors.length > 0) return;
+  const names = [
+    ...findUndefinedReferences(code, {
+      includeGuardedReferences: true,
+      builtins: PLATFORM_SCRIPT_GLOBALS,
+    }),
+  ];
+  if (names.length === 0) return;
+
+  const isCondition = callback === "condition";
+  const outcome = isCondition
+    ? "the event creates no job, and nothing reports it"
+    : callback === "response.body"
+      ? "the webhook request fails"
+      : "the job fails";
+  reportWarning(
+    {
+      type: "executorCallbackNamesUnavailable",
+      message: `The \`${callback}\` of executor "${executor.name}" (${path.relative(process.cwd(), file)}) cannot use these names when it runs: ${names.join(", ")}. It runs apart from its file, with only its args and JavaScript built-ins such as \`Date\`. If reading a listed name throws, ${outcome}.`,
+      suggestion:
+        isCondition && "body" in executor.operation
+          ? "Replace them with code written inside the callback or values passed through `env`, or check an outside value in the operation's `body` instead."
+          : "Replace them with code written inside the callback or values passed through `env`.",
+      context: { executor: executor.name, file, callback, names },
+    },
+    { onceKey: `executorCallbackNamesUnavailable:${file}:${callback}:${names.join(",")}` },
+  );
+}
+
 function protoExecutor(
   context: PlanContext,
   executor: Executor,
@@ -712,6 +755,13 @@ function protoExecutor(
   let triggerConfig: MessageInitShape<typeof ExecutorTriggerConfigSchema>;
 
   const argsExpr = buildExecutorArgsExpr(trigger.kind, env);
+
+  // oxlint-disable-next-line typescript/no-unsafe-function-type
+  function callbackExpr(callback: ExecutorCallback, fn: Function): { expr: string } {
+    const source = stringifyFunction(fn);
+    warnUnavailableNames(executor, file, callback, source);
+    return { expr: `(${source})(${argsExpr})` };
+  }
 
   function typedEventTrigger(
     typedConfig: MessageInitShape<typeof ExecutorTriggerEventConfigSchema>["typedConfig"],
@@ -745,9 +795,7 @@ function protoExecutor(
             context.tailorDBTypeNamespaces,
           ),
           typeName: trigger.tableName,
-          ...(trigger.condition
-            ? { condition: { expr: `(${stringifyFunction(trigger.condition)})(${argsExpr})` } }
-            : {}),
+          ...(trigger.condition ? { condition: callbackExpr("condition", trigger.condition) } : {}),
         },
       });
       break;
@@ -764,9 +812,7 @@ function protoExecutor(
             context.resolverNamespaces,
           ),
           resolverName: trigger.resolverName,
-          ...(trigger.condition
-            ? { condition: { expr: `(${stringifyFunction(trigger.condition)})(${argsExpr})` } }
-            : {}),
+          ...(trigger.condition ? { condition: callbackExpr("condition", trigger.condition) } : {}),
         },
       });
       break;
@@ -779,11 +825,7 @@ function protoExecutor(
             ? {
                 response: {
                   ...(trigger.response.body
-                    ? {
-                        body: {
-                          expr: `(${stringifyFunction(trigger.response.body)})(${argsExpr})`,
-                        },
-                      }
+                    ? { body: callbackExpr("response.body", trigger.response.body) }
                     : {}),
                   ...(trigger.response.statusCode != null
                     ? { statusCode: trigger.response.statusCode }
@@ -822,9 +864,7 @@ function protoExecutor(
         value: {
           eventTypes: trigger.events,
           workflowName: trigger.workflowName,
-          ...(trigger.condition
-            ? { condition: { expr: `(${stringifyFunction(trigger.condition)})(${argsExpr})` } }
-            : {}),
+          ...(trigger.condition ? { condition: callbackExpr("condition", trigger.condition) } : {}),
         },
       });
       break;
@@ -843,9 +883,7 @@ function protoExecutor(
         config: {
           case: "webhook",
           value: omitUndefined({
-            url: {
-              expr: `(${stringifyFunction(target.url)})(${argsExpr})`,
-            },
+            url: callbackExpr("url", target.url),
             headers: target.headers
               ? Object.entries(target.headers).map(([key, v]) => {
                   let value: MessageInitShape<typeof ExecutorTargetWebhookHeaderSchema>["value"];
@@ -866,11 +904,7 @@ function protoExecutor(
                   return { key, value };
                 })
               : undefined,
-            body: target.requestBody
-              ? {
-                  expr: `(${stringifyFunction(target.requestBody)})(${argsExpr})`,
-                }
-              : undefined,
+            body: target.requestBody ? callbackExpr("requestBody", target.requestBody) : undefined,
           }),
         },
       };
@@ -884,11 +918,7 @@ function protoExecutor(
           value: omitUndefined({
             appName: target.appName ?? defaultGraphQLAppName(context, definition),
             query: target.query,
-            variables: target.variables
-              ? {
-                  expr: `(${stringifyFunction(target.variables)})(${argsExpr})`,
-                }
-              : undefined,
+            variables: target.variables ? callbackExpr("variables", target.variables) : undefined,
             invoker: normalizeInvoker(target.invoker, invokerScope, definition),
           }),
         },
@@ -928,7 +958,7 @@ function protoExecutor(
             variables:
               target.args !== undefined
                 ? typeof target.args === "function"
-                  ? { expr: `(${stringifyFunction(target.args)})(${argsExpr})` }
+                  ? callbackExpr("args", target.args)
                   : { expr: `(${JSON.stringify(target.args)})` }
                 : undefined,
             invoker: normalizeInvoker(target.invoker, invokerScope, definition),

@@ -2,9 +2,10 @@ import * as vm from "node:vm";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { ExecutorExecutorSchema } from "@tailor-platform/tailor-proto/executor_resource_pb";
+import * as path from "pathe";
 import { describe, test, expect, vi } from "vitest";
 import { getErrorDiagnostics } from "#/cli/errors/error-diagnostics";
-import { collectWarnings } from "#/cli/errors/warnings";
+import { collectWarnings, resetPrintedWarnings } from "#/cli/errors/warnings";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { logger, symbols } from "#/cli/ui/logger";
 import { deployApplicationOf } from "./deploy-application";
@@ -593,6 +594,224 @@ describe("planExecutor", () => {
           currentOwner: "other-app",
         },
       ]);
+    });
+  });
+
+  describe("callbacks that use names they cannot use on the Platform", () => {
+    const outside = { limit: 1 };
+
+    type Parts = Partial<Pick<Executor, "trigger" | "operation">>;
+    type Callback = (...args: never[]) => unknown;
+    type OrderEvent = { env: { min: number }; newRecord: { total: number } };
+
+    async function warningsOf(parts: Parts) {
+      const application = createMockApplication(
+        [{ ...createMockExecutor("order-created"), ...parts }],
+        { tailorDBTypes: { Order: "tailordb" }, resolverNames: { placeOrder: "resolvers" } },
+      );
+      return (await collectWarnings(() => planExecutor(buildPlanContext(application)))).warnings;
+    }
+
+    function recordCondition(condition: Callback): Parts {
+      return {
+        trigger: {
+          kind: "tailordb",
+          events: ["tailordb.type_record.created"],
+          tableName: "Order",
+          condition,
+        },
+      };
+    }
+
+    async function unavailableNames(condition: Callback): Promise<string[]> {
+      return (await warningsOf(recordCondition(condition))).flatMap((warning) =>
+        warning.type === "executorCallbackNamesUnavailable" ? warning.context.names : [],
+      );
+    }
+
+    const noJob = "the event creates no job, and nothing reports it";
+    const jobFails = "the job fails";
+    const inline =
+      "Replace them with code written inside the callback or values passed through `env`.";
+    const inlineOrBody =
+      "Replace them with code written inside the callback or values passed through `env`, or check an outside value in the operation's `body` instead.";
+
+    test.each<{
+      callback: string;
+      site: string;
+      outcome: string;
+      suggestion: string;
+      parts: Parts;
+    }>([
+      {
+        callback: "condition",
+        site: "a record trigger",
+        outcome: noJob,
+        suggestion: inlineOrBody,
+        parts: recordCondition(() => outside.limit > 0),
+      },
+      {
+        callback: "condition",
+        site: "a resolver trigger with a jobFunction operation",
+        outcome: noJob,
+        suggestion: inlineOrBody,
+        parts: {
+          trigger: {
+            kind: "resolverExecuted",
+            resolverName: "placeOrder",
+            condition: () => outside.limit > 0,
+          },
+          operation: { kind: "jobFunction", body: () => {} },
+        },
+      },
+      {
+        callback: "condition",
+        site: "a workflow trigger with an operation without a body",
+        outcome: noJob,
+        suggestion: inline,
+        parts: {
+          trigger: {
+            kind: "workflowExecution",
+            events: ["workflow.workflow_execution.completed"],
+            workflowName: "ship",
+            condition: () => outside.limit > 0,
+          },
+          operation: { kind: "workflow", workflowName: "ship" },
+        },
+      },
+      {
+        callback: "response.body",
+        site: "an incoming webhook trigger",
+        outcome: "the webhook request fails",
+        suggestion: inline,
+        parts: { trigger: { kind: "incomingWebhook", response: { body: () => outside.limit } } },
+      },
+      {
+        callback: "url",
+        site: "a webhook operation",
+        outcome: jobFails,
+        suggestion: inline,
+        parts: {
+          operation: { kind: "webhook", url: () => `https://example.com/${outside.limit}` },
+        },
+      },
+      {
+        callback: "requestBody",
+        site: "a webhook operation",
+        outcome: jobFails,
+        suggestion: inline,
+        parts: {
+          operation: {
+            kind: "webhook",
+            url: () => "https://example.com",
+            requestBody: () => ({ limit: outside.limit }),
+          },
+        },
+      },
+      {
+        callback: "variables",
+        site: "a graphql operation",
+        outcome: jobFails,
+        suggestion: inline,
+        parts: {
+          operation: {
+            kind: "graphql",
+            query: "query { orders { id } }",
+            variables: () => ({ limit: outside.limit }),
+          },
+        },
+      },
+      {
+        callback: "args",
+        site: "a workflow operation",
+        outcome: jobFails,
+        suggestion: inline,
+        parts: {
+          operation: {
+            kind: "workflow",
+            workflowName: "ship",
+            args: () => ({ limit: outside.limit }),
+          },
+        },
+      },
+    ])("warns about the $callback of $site", async ({ callback, outcome, suggestion, parts }) => {
+      const file = executorFile("order-created");
+
+      expect(await warningsOf(parts)).toEqual([
+        {
+          type: "executorCallbackNamesUnavailable",
+          message: `The \`${callback}\` of executor "order-created" (${path.relative(process.cwd(), file)}) cannot use these names when it runs: outside. It runs apart from its file, with only its args and JavaScript built-ins such as \`Date\`. If reading a listed name throws, ${outcome}.`,
+          suggestion,
+          context: { executor: "order-created", file, callback, names: ["outside"] },
+        },
+      ]);
+    });
+
+    test("lists a name behind a typeof check, which never holds on the Platform", async () => {
+      expect(
+        await unavailableNames(() => typeof outside !== "undefined" && outside.limit > 0),
+      ).toEqual(["outside"]);
+    });
+
+    test("lists a factory's parameters, also ones named like the Platform's own variables", async () => {
+      const createCondition = (args: string, user: string) => () => args === user || args === "";
+
+      expect(await warningsOf(recordCondition(createCondition("a", "b")))).toMatchObject([
+        {
+          message: expect.stringContaining("when it runs: args, user. "),
+          context: { names: ["args", "user"] },
+        },
+      ]);
+    });
+
+    test("lists the standard globals that the Platform's runtime lacks, and its empty `Deno`", async () => {
+      expect(
+        await unavailableNames(() => [
+          BroadcastChannel,
+          CloseEvent,
+          CustomEvent,
+          // @ts-expect-error -- Node.js has no `Deno`.
+          Deno,
+          ErrorEvent,
+          localStorage,
+          MessageEvent,
+          Navigator,
+          performance,
+          PerformanceObserver,
+          PerformanceObserverEntryList,
+          PerformanceResourceTiming,
+          QuotaExceededError,
+          sessionStorage,
+          Storage,
+          WebAssembly,
+          WebSocket,
+        ]),
+      ).toHaveLength(17);
+    });
+
+    test.each<[string, Callback]>([
+      ["its args and `env`", ({ env, newRecord }: OrderEvent) => newRecord.total > env.min],
+      ["built-ins", () => [Date, Math, JSON, Intl, crypto, fetch, URL, structuredClone, Temporal]],
+      [
+        "globals of the Platform's runtime that Node.js lacks",
+        () => [EventSource, FileReader, ImageData, self],
+      ],
+      ["a bound function", ((limit: number) => limit > 0).bind(null, 1)],
+    ])("does not warn about %s", async (_, condition) => {
+      expect(await warningsOf(recordCondition(condition))).toEqual([]);
+    });
+
+    test("prints the warning once when the same executor is planned again", async () => {
+      resetPrintedWarnings();
+      const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+      const parts = recordCondition(() => outside.limit > 0);
+
+      await warningsOf(parts);
+      await warningsOf(parts);
+      expect(warn).toHaveBeenCalledTimes(1);
+
+      await warningsOf(recordCondition(() => outside.limit > 0 && noJob));
+      expect(warn).toHaveBeenCalledTimes(2);
     });
   });
 

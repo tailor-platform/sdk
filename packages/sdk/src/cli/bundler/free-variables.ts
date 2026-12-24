@@ -221,13 +221,15 @@ function alwaysExits(statement: Node): boolean {
 interface FindUndefinedReferencesOptions {
   /** Include references protected by typeof checks, even though they cannot throw. */
   includeGuardedReferences?: boolean | undefined;
+  /** Names to leave out in place of `ES_BUILTINS`. */
+  builtins?: ReadonlySet<string> | undefined;
 }
 
 /**
  * Parse a code string with oxc-parser and return identifiers that are referenced
  * but never bound anywhere in the snippet (free variables), excluding ES builtins.
  * @param code - Valid JavaScript code to analyze.
- * @param options - Whether guarded references should also be returned.
+ * @param options - Whether guarded references should also be returned, and which builtins to exclude.
  * @returns Set of undefined variable names.
  */
 export function findUndefinedReferences(
@@ -293,7 +295,7 @@ export function findUndefinedReferences(
         if (node.type === "FunctionDeclaration" && node.id) {
           currentScope.bindings.add(node.id.name);
         }
-        const functionScope: Scope = { bindings: new Set(), parent: currentScope };
+        const functionScope: Scope = { bindings: new Set(["arguments"]), parent: currentScope };
         if (node.type === "FunctionExpression" && node.id) {
           functionScope.bindings.add(node.id.name);
         }
@@ -411,6 +413,14 @@ export function findUndefinedReferences(
         walk(node.body);
         return;
 
+      case "BreakStatement":
+      case "ContinueStatement":
+        return;
+
+      case "MetaProperty":
+        if (node.meta.name === "new") return;
+        break;
+
       case "Identifier":
         if (guardedNames.has(node.name)) return;
         references.push({ name: node.name, scope: currentScope });
@@ -435,9 +445,10 @@ export function findUndefinedReferences(
   walk(program);
 
   // Free variables = references not bound in their own or any enclosing scope, minus builtins
+  const builtins = options?.builtins ?? ES_BUILTINS;
   const freeVars = new Set<string>();
   for (const { name, scope } of references) {
-    if (!isBoundInScope(scope, name) && !ES_BUILTINS.has(name)) {
+    if (!isBoundInScope(scope, name) && !builtins.has(name)) {
       freeVars.add(name);
     }
   }

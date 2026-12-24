@@ -86,7 +86,7 @@ recordUpdatedTrigger({
 });
 ```
 
-`condition` receives the args of the operation's `body`, except `invoker`. It runs apart from its file, so it can use its args and JavaScript built-ins such as `Date`, but not imports or other variables of the file. `deploy` does not report a condition that uses one: the executor then never runs, and `tailor executor jobs` lists no failed job. Write the value inline, pass it through [`env`](../configuration.md#environment-variables), or check it in `body` instead.
+`condition` receives the args of the operation's `body`, except `invoker`. It runs apart from its file, so it can use its args and JavaScript built-ins such as `Date`, but not imports, other variables of the file, or globals missing there, such as `performance` and `tailor`. An event whose condition throws because it reads one runs nothing, and `tailor executor jobs` lists no failed job. `deploy`, also with `--dry-run`, warns about a condition that uses such a name (`executorCallbackNamesUnavailable`) and goes on. Write the value inline, pass it through [`env`](../configuration.md#environment-variables), or check it in `body` instead. The platform has variables of its own named `args` and `user`, so a condition that uses an import or a file variable with one of these names reads the platform's instead. The condition's own parameters are not affected.
 
 A trigger subscribes to the table in the TailorDB namespace that defines it. When several namespaces define a table with the same name, which namespaces of different applications in a [`defineWorkspace()` config](../workspace.md#services-and-applications) (Beta) can, name the namespace with `namespace`; without it, `deploy` stops with `DEPLOY_RESOURCE_NAMESPACE_AMBIGUOUS`. A table that another config defines is reached only through a namespace the config declares [`external`](../configuration.md#external-resources). `recordTrigger()` takes `namespace` too:
 
@@ -321,7 +321,7 @@ createExecutor({
 });
 ```
 
-Executor callbacks receive the trigger args, including `env` from `defineConfig({ env })`. `function` and `jobFunction` `body` args also include an `invoker` field: the principal running this function, or the machine user configured through the operation `invoker` option; `null` for anonymous calls. Other operation kinds (`graphql`, `webhook`, `workflow`) receive `env` through their callback args but do not pass `invoker` into those callbacks. The `url`, `requestBody`, `variables`, `args`, and incoming webhook `response` callbacks run apart from their file, so one that uses imports or other variables of the file fails its job or webhook request.
+Executor callbacks receive the trigger args, including `env` from `defineConfig({ env })`. `function` and `jobFunction` `body` args also include an `invoker` field: the principal running this function, or the machine user configured through the operation `invoker` option; `null` for anonymous calls. Other operation kinds (`graphql`, `webhook`, `workflow`) receive `env` through their callback args but do not pass `invoker` into those callbacks. The `url`, `requestBody`, `variables`, `args`, and incoming webhook `response` callbacks run apart from their file too, with the limits of a trigger's [`condition`](#record-triggers). One that throws because it reads such a name fails its job or webhook request, and `deploy` warns about it in the same way.
 
 ### Job Function Operation
 
