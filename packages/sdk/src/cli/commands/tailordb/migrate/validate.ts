@@ -497,24 +497,22 @@ async function checkPendingMigrations(
   const scriptReports = new Map<string, PendingMigrationScriptsReport>();
   let error: unknown;
   for (const { namespace, migrationsDir } of checks.namespaces) {
-    const remote = checks.remoteResults.find((result) => result.namespace === namespace);
+    const remote = assertDefined(
+      checks.remoteResults.find((result) => result.namespace === namespace),
+      `remote schema check result missing for namespace "${namespace}"`,
+    );
     const state = assertDefined(
       checks.remoteStates.get(namespace),
       `remote migration state missing for namespace "${namespace}"`,
     );
-    if (remote?.checkpointMissingLocal) continue;
-    const checkpointRepaired = remote?.checkpointRepair !== undefined;
-    const pending = pendingMigrationsAfter(
-      namespace,
-      migrationsDir,
-      remote?.checkpointRepair?.to ?? state.number ?? 0,
-    );
+    if (remote.checkpointMissingLocal) continue;
+    const pending = pendingMigrationsAfter(namespace, migrationsDir, remote.pendingAfter);
     const inProgress = await reportNamespaceInProgress({
       checks,
       namespace,
       state,
       pending,
-      checkpointRepaired,
+      checkpointRepaired: remote.checkpointReplaced === true,
     });
     if (inProgress.report) inProgressReports.set(namespace, inProgress.report);
     if (inProgress.report?.valid === false) continue;
@@ -610,7 +608,7 @@ function buildValidationReports(
     let warningAcknowledgments: WarningAcknowledgmentsReport | undefined;
     if (candidates !== undefined) {
       const missing = candidates.filter(
-        (candidate) => candidate.migrationNumber > remote.remoteMigrationNumber,
+        (candidate) => candidate.migrationNumber > remote.pendingAfter,
       );
       warningAcknowledgments = { valid: missing.length === 0, missing };
     }

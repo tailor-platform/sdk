@@ -4,6 +4,8 @@
  * restrictions have to remain in place until every migration has settled.
  */
 
+import { create } from "@bufbuild/protobuf";
+import { TailorDBTypeSchema } from "@tailor-platform/tailor-proto/tailordb_resource_pb";
 import { describe, test, expect, vi, beforeEach } from "vitest";
 import { errorToJson } from "#/cli/errors/error-json";
 import { collectWarnings } from "#/cli/errors/warnings";
@@ -509,6 +511,43 @@ describe("migration flow: namespace restrictions while migrations run", () => {
     expect(client.updateTailorDBGQLPermission).toHaveBeenCalledWith(
       expect.objectContaining({ typeName: "Drift" }),
     );
+  });
+
+  test("restricts and restores a table outside the snapshot that the Platform returned as a message", async () => {
+    const client = createMockClient({ existingTableNames: ["Order"] });
+    const listTables = client.listTailorDBTypes.getMockImplementation();
+    client.listTailorDBTypes.mockImplementation(async (request, options) => ({
+      tailordbTypes: [
+        ...((await listTables?.(request, options))?.tailordbTypes ?? []),
+        create(TailorDBTypeSchema, {
+          name: "Drift",
+          schema: { settings: { bulkUpsert: true, disableGqlOperations: { delete: true } } },
+        }),
+      ],
+    }));
+    const planResult = createMockPlanResult({ creates: [] });
+    const order = snapshotTable("Order", { status: { type: "string", required: true } });
+    snapshotState.tablesByVersion = { 0: { Order: order }, 1: { Order: order } };
+    planResult.context.pendingMigrations = checkpoint.mockPending([mkPendingMigration([])]);
+
+    await applyTailorDB(client, planResult, "create-update");
+
+    expect(typeSettingWrites(client).filter(([name]) => name === "Drift")).toMatchObject([
+      [
+        "Drift",
+        {
+          bulkUpsert: false,
+          disableGqlOperations: { create: true, update: true, delete: true, read: false },
+        },
+      ],
+      [
+        "Drift",
+        {
+          bulkUpsert: true,
+          disableGqlOperations: { create: false, update: false, delete: true, read: false },
+        },
+      ],
+    ]);
   });
 
   test("normalizes a captured disableGqlOperations field that is not a boolean", async () => {
@@ -1643,6 +1682,42 @@ describe("migration flow: namespace restrictions while migrations run", () => {
       expect(holdMaintenanceMode).not.toHaveBeenCalled();
     });
 
+    test.each([
+      {
+        maintenanceMode: "migration",
+        publishing: true,
+        ends: ["until the pending migrations finish"],
+      },
+      { maintenanceMode: "deploy", publishing: true, ends: ["until this deploy finishes"] },
+      { maintenanceMode: "migration", publishing: false, ends: [] },
+      { maintenanceMode: false, publishing: true, ends: [] },
+    ] as const)(
+      "warns about tables whose record events it withholds: %j",
+      async ({ maintenanceMode, publishing, ends }) => {
+        const client = createMockClient({
+          existingTableNames: ["Order", "Drift"],
+          existingSettings: { Drift: { publishRecordEvents: publishing } },
+        });
+        const planResult = createMockPlanResult({ creates: [], maintenanceMode });
+        snapshotState.tablesByVersion = { 0: { Order: orderTable() }, 1: { Order: orderTable() } };
+        planResult.context.pendingMigrations = checkpoint.mockPending([mkPendingMigration([])]);
+
+        const { warnings } = await collectWarnings(() =>
+          applyTailorDB(client, planResult, "create-update", { holdMaintenanceMode: vi.fn() }),
+        );
+
+        expect(warnings).toEqual(
+          ends.map((end) =>
+            expect.objectContaining({
+              type: "migrationRecordEventsNotPublished",
+              message: expect.stringMatching(new RegExp(`${end}\\..*: Drift\\.$`)),
+              context: { namespace: "test-ns", tables: ["Drift"] },
+            }),
+          ),
+        );
+      },
+    );
+
     test("writes a checkpoint table that opts out of publishing while an executor subscribes", async () => {
       const client = createMockClient();
       const planResult = createMockPlanResult({
@@ -1861,7 +1936,7 @@ describe("migration flow: namespace restrictions while migrations run", () => {
       expect(checkpoint.state.maintenanceModeChanges).toEqual(["m0001", "m0002", null]);
     });
 
-    test("releases tables an earlier deploy left in maintenance mode when the next migration fails", async () => {
+    test("warns about and releases tables an earlier deploy left in maintenance mode when the next migration fails", async () => {
       const client = createMockClient({
         existingSettings: {
           Order: {
@@ -1891,10 +1966,21 @@ describe("migration flow: namespace restrictions while migrations run", () => {
         new Error("script failed"),
       );
 
-      await expect(applyTailorDB(client, planResult, "create-update")).rejects.toThrow(
-        /script failed/,
-      );
+      const error = await collectWarnings(() =>
+        applyTailorDB(client, planResult, "create-update"),
+      ).catch((failure: unknown) => failure);
 
+      expect(errorToJson(error).error).toMatchObject({
+        message: expect.stringContaining("script failed"),
+        context: {
+          warnings: expect.arrayContaining([
+            expect.objectContaining({
+              type: "migrationRecordEventsNotPublished",
+              context: { namespace: "test-ns", tables: ["Order"] },
+            }),
+          ]),
+        },
+      });
       expect(lastOrderSettings(client)).toEqual(expect.objectContaining(released));
       expect(lastOrderSettings(client)).not.toHaveProperty("disableGqlOperations");
     });

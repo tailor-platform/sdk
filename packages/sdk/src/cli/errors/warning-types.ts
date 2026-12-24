@@ -159,6 +159,11 @@ export const cliWarningTypes = {
       "a TailorDB migration stopped partway, and its tables stay restricted until a deploy finishes it. `context.namespace` and `context.migrationNumber` name the migration and `context.restrictedTables` the tables.",
     beta: true,
   },
+  migrationRecordEventsNotPublished: {
+    description:
+      "`tailor deploy` or `tailor tailordb migration test` put a TailorDB namespace in maintenance mode for its pending migrations, so rows that resolvers, executors, or workflows create, update, or delete in its tables before maintenance mode ends never publish a record event. `context.namespace` names the namespace and `context.tables` the tables that publish record events otherwise, except those the deploy creates.",
+    beta: true,
+  },
   migrationRecordNotRemoved: {
     description:
       "a record that a TailorDB migration left in the namespace's metadata could not be removed, and a later deploy removes it. `context.namespace` names the namespace, `context.record` the record (`pendingDeletion` or `maintenanceMode`), and `context.error` holds the failure in the form `--json` prints an error.",

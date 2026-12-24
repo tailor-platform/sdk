@@ -462,18 +462,21 @@ async function rewriteRestrictedTables(
       if (restricted) {
         settings.bulkUpsert = false;
         settings.publishRecordEvents = false;
-        settings.disableGqlOperations = {
+        settings.disableGqlOperations = Object.assign(settings.disableGqlOperations ?? {}, {
           create: true,
           update: true,
           delete: true,
           read: activeSettings?.disableGqlOperations?.read ?? false,
-        };
+        });
       }
       if (!restricted && activeSettings) {
         settings.bulkUpsert = activeSettings.bulkUpsert;
         settings.publishRecordEvents = activeSettings.publishRecordEvents;
         if (activeSettings.disableGqlOperations) {
-          settings.disableGqlOperations = { ...activeSettings.disableGqlOperations };
+          settings.disableGqlOperations = Object.assign(
+            settings.disableGqlOperations ?? {},
+            activeSettings.disableGqlOperations,
+          );
         } else {
           delete settings.disableGqlOperations;
         }
@@ -555,14 +558,41 @@ export function releaseRecordedMaintenanceMode(
 }
 
 /**
+ * Warn about the tables whose record events maintenance mode withholds.
+ * @param settings - Table settings from before maintenance mode, by namespace
+ * @param heldUntilDeployEnds - Whether maintenance mode outlasts the migrations
+ */
+export function warnRecordEventsNotPublished(
+  settings: MigrationRestrictionState,
+  heldUntilDeployEnds: boolean,
+): void {
+  const end = heldUntilDeployEnds ? "this deploy finishes" : "the pending migrations finish";
+  for (const [namespace, settingsByTable] of settings) {
+    const tables = [...settingsByTable]
+      .filter(([, { publishRecordEvents }]) => publishRecordEvents)
+      .map(([tableName]) => tableName);
+    if (tables.length === 0) continue;
+    reportWarning({
+      type: "migrationRecordEventsNotPublished",
+      message:
+        `Namespace '${namespace}' publishes no record events until ${end}. ` +
+        `Rows that resolvers, executors, or workflows create, update, or delete in these tables before that never publish an event: ${tables.join(", ")}.`,
+      suggestion:
+        "Check whether those changes need handling after this deploy. To avoid them, stop what writes to these tables before you deploy migrations.",
+      context: { namespace, tables },
+    });
+  }
+}
+
+/**
  * Stop record event publishing and GraphQL mutations across each migrating namespace.
  *
  * The per-migration phases only rewrite tables some pending diff names, so a
  * data-only migration — an empty diff carrying only a script — would leave the
  * whole namespace unrestricted while its script runs. Restrictions therefore
- * use the schema in place before the namespace's first migration.
+ * use the schema in place when the deploy starts.
  * @param client - Operator client instance
- * @param snapshots - Schema in place before each namespace's first pending migration
+ * @param snapshots - Schema in place in each namespace when the deploy starts
  * @param restrictionState - Settings and tables active before migration writes
  * @param tailorDBInputs - TailorDB deploy inputs for the run
  * @param executorUsedTables - Tables an enabled executor subscribes to

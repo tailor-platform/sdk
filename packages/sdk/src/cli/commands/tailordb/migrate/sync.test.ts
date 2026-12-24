@@ -3,11 +3,13 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { runCommand } from "@politty/zod";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
-import { aroundEach, describe, expect, test, vi } from "vitest";
+import { aroundEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { loadConfigFile } from "#/cli/config/config-loader";
 import { errorToJson } from "#/cli/errors/error-json";
 import {
   parsedType,
+  remoteType,
+  restrictedRemoteType,
   snapshotType,
   writeDiff,
   writeInitialSchema,
@@ -21,7 +23,11 @@ import { platformLoginForTest, testAccessToken } from "#/cli/test-helpers/platfo
 import { prompt } from "#/cli/ui/prompt";
 import { syncCommand } from "./sync";
 import { migrationDbConfig } from "./test-helpers/migration-config";
-import { enumValueInUseError, requiredFieldNullValuesError } from "./test-helpers/platform-errors";
+import {
+  enumValueInUseError,
+  requiredFieldNullValuesError,
+  updateOverMissingValues,
+} from "./test-helpers/platform-errors";
 
 const state = vi.hoisted(() => ({
   migrationsDir: "",
@@ -119,7 +125,7 @@ describe("tailordb migration sync", () => {
     state.executors = {};
 
     client.listTailorDBTypes.mockResolvedValue({
-      tailordbTypes: [{ name: "User" }, { name: "Stale" }],
+      tailordbTypes: [remoteType("User", ["id", "name"]), { name: "Stale" }],
       nextPageToken: "",
     });
     client.createTailorDBType.mockResolvedValue({});
@@ -187,6 +193,111 @@ describe("tailordb migration sync", () => {
         labels: { "sdk-migration": "m0001", "sdk-name": "my-app" },
       }),
     );
+  });
+
+  describe("a table that lacks a required field of the target snapshot", () => {
+    beforeEach(() => {
+      client.listTailorDBTypes.mockResolvedValue({
+        tailordbTypes: [remoteType("User", ["id"]), { name: "Stale" }],
+        nextPageToken: "",
+      });
+    });
+
+    test("gets the field as optional, then as required before anything is deleted", async () => {
+      const result = await runCommand(syncCommand, ["1", "--yes"], { deps });
+
+      expect(result.success).toBe(true);
+      expect(client.updateTailorDBType.mock.calls.map(([request]) => request)).toMatchObject(
+        [false, true].map((required) => ({
+          workspaceId,
+          namespaceName: "tailordb",
+          tailordbType: { name: "User", schema: { fields: { name: { required } } } },
+        })),
+      );
+      expect(client.createTailorDBType).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          tailordbType: expect.objectContaining({
+            name: "Post",
+            schema: expect.objectContaining({
+              fields: { name: expect.objectContaining({ required: true }) },
+            }),
+          }),
+        }),
+      );
+      expect(client.updateTailorDBType.mock.invocationCallOrder[1]).toBeLessThan(
+        client.deleteTailorDBType.mock.invocationCallOrder[0]!,
+      );
+    });
+
+    test("keeps the checkpoint and the remote-only tables when rows have no value for the field", async () => {
+      client.updateTailorDBType.mockImplementation(updateOverMissingValues("User", "name"));
+
+      const result = await runCommand(syncCommand, ["1", "--yes"], { deps });
+
+      expect(result.success).toBe(false);
+      expect(errorToJson(result.error).error.code).toBe("TAILORDB_REQUIRED_FIELD_HAS_NULL_VALUES");
+      expect(client.deleteTailorDBType).not.toHaveBeenCalled();
+      expect(client.setMetadata).not.toHaveBeenCalled();
+    });
+  });
+
+  test("sends a table once when its own settings allow no writes and no record events", async () => {
+    const settings = { gqlOperations: { create: false, update: false, delete: false } };
+    writeInitialSchema(state.migrationsDir, { User: { ...snapshotType("User"), settings } });
+    state.localTypes = { User: { ...parsedType("User"), settings }, Post: parsedType("Post") };
+    client.listTailorDBTypes.mockResolvedValue({
+      tailordbTypes: [restrictedRemoteType("User", ["id", "name"])],
+      nextPageToken: "",
+    });
+
+    const result = await runCommand(syncCommand, ["1", "--yes"], { deps });
+
+    expect(result.success).toBe(true);
+    expect(client.updateTailorDBType).toHaveBeenCalledTimes(1);
+  });
+
+  test("sends a required member of an object field once, as the snapshot has it", async () => {
+    const user = snapshotType("User");
+    writeInitialSchema(state.migrationsDir, {
+      User: {
+        ...user,
+        fields: {
+          ...user.fields,
+          address: {
+            type: "nested",
+            required: false,
+            fields: { city: { type: "string", required: true } },
+          },
+        },
+      },
+    });
+    writeDiff(state.migrationsDir, 1, [
+      {
+        kind: "field_removed",
+        tableName: "User",
+        fieldName: "address",
+        before: {
+          type: "nested",
+          required: false,
+          fields: { city: { type: "string", required: true } },
+        },
+      },
+    ]);
+    state.localTypes = { User: parsedType("User") };
+
+    const result = await runCommand(syncCommand, ["0", "--yes"], { deps });
+
+    expect(result.success).toBe(true);
+    expect(
+      client.updateTailorDBType.mock.calls.map(([request]) => request.tailordbType),
+    ).toMatchObject([
+      {
+        name: "User",
+        schema: {
+          fields: { address: { required: false, fields: { city: { required: true } } } },
+        },
+      },
+    ]);
   });
 
   test("removes a maintenance mode record, since the schema it sends puts the tables out of maintenance mode", async () => {
@@ -612,7 +723,7 @@ describe("tailordb migration sync", () => {
       records: "records without a value",
       rejection: requiredFieldNullValuesError,
       code: "TAILORDB_REQUIRED_FIELD_HAS_NULL_VALUES",
-      remedy: /marks a field as required.*a migration script applied via `tailor deploy`/s,
+      remedy: /marks a field as required.*`tailor query --engine sql`/s,
     },
     {
       records: "records holding a removed enum value",

@@ -1,4 +1,9 @@
+import { create, type DescMessage, type MessageInitShape, toBinary } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
+import {
+  CreateTailorDBTypeRequestSchema,
+  UpdateTailorDBTypeRequestSchema,
+} from "@tailor-platform/tailor-proto/tailordb_pb";
 import { assert, vi } from "vitest";
 import { captureMigrationFileState } from "#/cli/tailordb/migrate/file-state";
 import { formatMigrationNumber } from "#/cli/tailordb/migrate/migration-number";
@@ -32,7 +37,6 @@ import type {
   TailorDBSnapshotType,
 } from "#/cli/tailordb/migrate/snapshot";
 import type { TailorDBChangeSet, TailorDBPlanResult } from "../plan";
-import type { MessageInitShape } from "@bufbuild/protobuf";
 import type {
   TailorDBType_FieldConfigSchema,
   TailorDBTypeSchema,
@@ -181,14 +185,21 @@ export function trackRemoteTables<C extends OperatorClientMock<RemoteTableWrite>
   return client;
 }
 
+function acceptSerializable<Desc extends DescMessage>(schema: Desc) {
+  return async (request: MessageInitShape<Desc>) => {
+    toBinary(schema, create(schema, request));
+    return {};
+  };
+}
+
 function untrackedMockClient() {
   return mockOperatorClient({
     createTailorDBService: {},
     getMetadata: { metadata: { labels: {} } },
     setMetadata: {},
     listTailorDBTypes: { tailordbTypes: [] },
-    createTailorDBType: {},
-    updateTailorDBType: {},
+    createTailorDBType: acceptSerializable(CreateTailorDBTypeRequestSchema),
+    updateTailorDBType: acceptSerializable(UpdateTailorDBTypeRequestSchema),
     createTailorDBGQLPermission: {},
     updateTailorDBGQLPermission: {},
     deleteTailorDBGQLPermission: {},

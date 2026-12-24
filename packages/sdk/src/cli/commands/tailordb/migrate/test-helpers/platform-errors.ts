@@ -1,5 +1,6 @@
 import { base64Decode, BinaryWriter, WireType } from "@bufbuild/protobuf/wire";
 import { Code, ConnectError } from "@connectrpc/connect";
+import type { OperatorClient } from "#/cli/platform/client";
 
 export function preconditionFailureError(
   message: string,
@@ -35,6 +36,29 @@ export function requiredFieldNullValuesError(): ConnectError {
       ],
     },
   );
+}
+
+/**
+ * Answer the updates of a table whose rows have no value for a field it lacks: the Platform accepts
+ * the field as required, and refuses to make it required once the table has it as optional.
+ * @param tableName - Table whose rows have no value
+ * @param fieldName - Field the table lacks, or has as optional
+ * @param hasAsOptional - Whether the table already has the field as optional
+ * @returns Implementation of `updateTailorDBType`
+ */
+export function updateOverMissingValues(
+  tableName: string,
+  fieldName: string,
+  hasAsOptional = false,
+): (request: Parameters<OperatorClient["updateTailorDBType"]>[0]) => Promise<object> {
+  let optional = hasAsOptional;
+  return async ({ tailordbType }) => {
+    if (tailordbType?.name !== tableName) return {};
+    const required = tailordbType.schema?.fields?.[fieldName]?.required;
+    if (required && optional) throw requiredFieldNullValuesError();
+    optional = required === false;
+    return {};
+  };
 }
 
 export function enumValueInUseError(): ConnectError {

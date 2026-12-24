@@ -148,6 +148,7 @@ import {
 import { CLIError } from "#/cli/errors/errors";
 import { reconstructSnapshotFromMigrations } from "#/cli/tailordb/migrate/snapshot";
 import { protoGqlPermission } from "#/cli/tailordb/migrate/snapshot-manifest";
+import { remoteType } from "#/cli/tailordb/migrate/test-helpers/schema-fixtures";
 import * as migrationModule from "./migration";
 import { MaintenanceTimeline, ScriptRunTimer } from "./migration-timing";
 import { assertSkippableSteps, removeMigrationWorkflowResources } from "./migration-workflow";
@@ -3594,6 +3595,97 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
       expect(settings).toBeDefined();
       expect(settings?.disableGqlOperations).not.toEqual(restrictedOperations);
     });
+
+    test("restricts a table outside maintenance mode in the schema of the resumed migration", async () => {
+      const client = createMockClient();
+      const planResult = withInputs(createUpdatePlanResult());
+      planResult.context.pendingMigrations = mockPendingMigrations(
+        [{ ...mkAddFieldMigration(1, "GoodsReceipt", "note"), scriptForm: stepsForm }],
+        () => ({
+          number: 0,
+          historyId: null,
+          inProgress: { number: 1, executionId: "exec-1", kind: "steps" },
+        }),
+      );
+      vi.mocked(migrationModule.executeMigrations).mockResolvedValue(undefined);
+
+      await applyTailorDB(client, planResult, "create-update");
+
+      const [restriction] = client.updateTailorDBType.mock.calls;
+      expect(restriction?.[0].tailordbType).toMatchObject({
+        name: "GoodsReceipt",
+        schema: {
+          fields: { code: { required: true }, note: { required: false } },
+          settings: { disableGqlOperations: { create: true, update: true, delete: true } },
+        },
+      });
+    });
+
+    const legacy = { type: "string", required: true };
+    const removed = {
+      kind: "field_removed",
+      tableName: "GoodsReceipt",
+      fieldName: "legacy",
+      before: legacy,
+    } as const;
+    const renamed = {
+      kind: "field_renamed",
+      tableName: "GoodsReceipt",
+      fieldName: "note",
+      previousFieldName: "legacy",
+      before: legacy,
+      after: { type: "string", required: false },
+    } as const;
+
+    test.each([
+      { field: "removed", change: removed, state: "lacks", remote: [], sentAs: "optional" },
+      {
+        field: "removed",
+        change: removed,
+        state: "has optional",
+        remote: ["legacy"],
+        optional: ["legacy"],
+        sentAs: "optional",
+      },
+      {
+        field: "removed",
+        change: removed,
+        state: "has required",
+        remote: ["legacy"],
+        sentAs: "required",
+      },
+      { field: "renamed", change: renamed, state: "lacks", remote: [], sentAs: "required" },
+    ])(
+      "a resumed migration sends the $field required field the remote table $state as $sentAs",
+      async ({ change, remote, optional, sentAs }) => {
+        const client = createMockClient();
+        const planResult = withInputs(createUpdatePlanResult());
+        planResult.context.pendingMigrations = mockPendingMigrations(
+          [{ ...mkPendingMigration([change]), scriptForm: stepsForm }],
+          () => ({
+            number: 0,
+            historyId: null,
+            inProgress: { number: 1, executionId: "exec-1", kind: "steps" },
+          }),
+        );
+        client.listTailorDBTypes.mockResolvedValue({
+          tailordbTypes: [remoteType("GoodsReceipt", ["id", "code", ...remote], optional)],
+        });
+        const required = () =>
+          client.updateTailorDBType.mock.calls.map(
+            ([{ tailordbType }]) => tailordbType?.schema?.fields?.legacy?.required,
+          );
+        let requiredBeforeSteps: ReturnType<typeof required> = [];
+        vi.mocked(migrationModule.executeMigrations).mockImplementation(async () => {
+          requiredBeforeSteps = required();
+        });
+
+        await applyTailorDB(client, planResult, "create-update");
+
+        expect(requiredBeforeSteps).toEqual([sentAs === "required", sentAs === "required"]);
+        expect(required().at(-1)).toBeUndefined();
+      },
+    );
 
     test("lifts maintenance mode when a resumed migration's checkpoint write cannot be confirmed", async () => {
       const client = createMockClient();
