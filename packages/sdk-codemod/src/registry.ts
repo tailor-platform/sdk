@@ -2123,7 +2123,7 @@ export const allCodemods: CodemodPackage[] = [
     id: "v3/kysely-type-temporal-default",
     name: "`temporal` of kyselyTypePlugin defaults to `true`",
     description:
-      "In v3, `kyselyTypePlugin()` maps date/datetime fields and top-level time fields to `Temporal.PlainDate`, `Temporal.Instant`, and `Temporal.PlainTime` columns unless `temporal` is `false`; v2 did so only with `temporal: true`. To keep the `Date` and string columns, the codemod adds `temporal: false` to calls that leave the option out, in the call's object or in the `const` of the same file that holds it. It reports calls whose options it cannot read, options with a type annotation or `satisfies`, and uses of the function other than a call. It leaves a call that sets `temporal` as it is, whatever the value, and does not see a call through a re-export, an `import()`, or a `require()`.",
+      "In v3, `kyselyTypePlugin()` maps date/datetime fields and top-level time fields to `Temporal.PlainDate`, `Temporal.Instant`, and `Temporal.PlainTime` columns unless `temporal` is `false`; v2 did so only with `temporal: true`. To keep the `Date` and string columns, the codemod adds `temporal: false` to calls that leave the option out, in the call's object or in the `const` of the same file that holds it. It reports calls whose options it cannot read, options with a type annotation or `satisfies`, a `temporal` that may be `undefined`, which v3 reads as `true`, and uses of the function other than a call. It leaves other calls that set `temporal` as they are: it cannot tell whether an import, a parameter, a `let`, a function's result, a `const` that is destructured or not at the top level of the file, or a member its object does not set is `undefined`. It does not see a call through a re-export, an `import()`, or a `require()`.",
     // The option came later, but v2/define-generators-to-plugins turns the 1.x generator into
     // this plugin in the same run.
     since: "1.0.0",
@@ -2143,7 +2143,8 @@ export const allCodemods: CodemodPackage[] = [
       "the generated `getDB` reads them back as those values. For each flagged use,",
       "find the options the plugin receives. When they do not set `temporal`, add",
       "`temporal: false` where the options are defined, which keeps the `Date` and",
-      "string columns that the project's code expects. When they set it, leave them.",
+      "string columns that the project's code expects. When they set it to a value that",
+      "may be `undefined`, make it `false` in that case; otherwise leave them.",
       "Do not switch a project to `temporal: true` in this upgrade: that changes the",
       "values its queries return.",
     ].join("\n"),

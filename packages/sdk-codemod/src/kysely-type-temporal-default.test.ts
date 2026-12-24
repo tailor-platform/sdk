@@ -101,7 +101,7 @@ describe("v3/kysely-type-temporal-default", () => {
       [
         "const base = { temporal: true };",
         "const shared = { ...base };",
-        'kyselyTypePlugin({ distPath: "./db.ts", ...shared, ...more });',
+        'kyselyTypePlugin({ distPath: "./db.ts", ...more, ...shared });',
       ],
     ],
     [
@@ -119,6 +119,65 @@ describe("v3/kysely-type-temporal-default", () => {
     ],
   ])("leaves a file that %s", async (_, statement, source) => {
     expect(await reviewThroughRunner(ID, lines(statement, ...source))).toEqual({
+      transformed: null,
+      findings: [],
+    });
+  });
+
+  const VALUES = [
+    "const held = isV2 ? undefined : true;",
+    "const temporal = held;",
+    "const set = { temporal: true };",
+    "const plain = { decimal: true };",
+    "const base = { temporal };",
+    'const own = { kysely: { ...base, "is-set": true, read() {} } };',
+  ];
+
+  test.each([
+    "{ temporal: undefined }",
+    "{ temporal: process.env.T ? true : undefined }",
+    "{ temporal: isV2 ? void 0 : true }",
+    "{ temporal: held && isV2 }",
+    "{ temporal: isV2 && undefined }",
+    "{ temporal }",
+    "{ temporal: isV2 ?? (isV3 || held)! }",
+    "{ temporal: own.kysely.temporal }",
+    '{ temporal: own["kysely"]!.temporal }',
+    "{ temporal: flags?.temporal }",
+    "{ temporal: flags?.[key] }",
+    "{ temporal: flags?.read().temporal }",
+    "{ ...set, temporal: undefined }",
+  ])("reports a `temporal` that may be undefined: %s", async (options) => {
+    const { transformed, findings } = await reviewThroughRunner(
+      ID,
+      lines(IMPORT, ...VALUES, `kyselyTypePlugin(${options});`),
+    );
+
+    expect(transformed).toBeNull();
+    expect(findings).toEqual([
+      {
+        file: "tailor.config.ts",
+        line: 8,
+        message:
+          "`temporal` may be `undefined` here, and v3 then uses its new default, `true`. Make it `false` in that case, for example with `?? false`, to keep the `Date` and string columns.",
+        excerpt: `kyselyTypePlugin(${options})`,
+      },
+    ]);
+  });
+
+  test.each([
+    "kyselyTypePlugin({ temporal: process.env.T !== undefined });",
+    "kyselyTypePlugin({ temporal: !flags?.temporal });",
+    "kyselyTypePlugin({ temporal: held ?? false });",
+    "kyselyTypePlugin({ temporal: undefined || true });",
+    "kyselyTypePlugin({ temporal: isSet(undefined) });",
+    'kyselyTypePlugin({ temporal: own.kysely["is-set"] });',
+    "kyselyTypePlugin({ temporal: undefined, ...set });",
+    "kyselyTypePlugin({ temporal: true, ...(isV2 ? plain : {}) });",
+    "kyselyTypePlugin({ temporal: true, ...(isV2 && { decimal: true }) });",
+    "export const make = (held) => kyselyTypePlugin({ temporal: held });",
+  ])("leaves a `temporal` that is set: %s", async (use) => {
+    expect(await reviewThroughRunner(ID, lines(IMPORT, ...VALUES, use))).toEqual({
       transformed: null,
       findings: [],
     });
@@ -147,6 +206,35 @@ describe("v3/kysely-type-temporal-default", () => {
         'import { shared } from "./options";',
         'kyselyTypePlugin({ distPath: "./db.ts", ...shared });',
       ],
+      message: unread("The options have a spread or computed key"),
+    },
+    {
+      form: "a spread that may unset the option",
+      source: [
+        "",
+        "kyselyTypePlugin({ temporal: true, ...(isV2 ? { temporal: undefined } : {}) });",
+      ],
+      message:
+        "A spread or computed key after `temporal` may set it to `undefined`, which v3 reads as `true`. If nothing should replace the value, put `temporal` last.",
+    },
+    {
+      form: "a spread that sets the option on a condition",
+      source: ["", "kyselyTypePlugin({ ...(isV2 ? {} : { temporal: true }) });"],
+      message: unread("The options have a spread or computed key"),
+    },
+    {
+      form: "a getter",
+      source: ["", "kyselyTypePlugin({ get temporal() { return undefined; } });"],
+      message: unread("The options have a spread or computed key"),
+    },
+    {
+      form: "a quoted method",
+      source: ["", 'kyselyTypePlugin({ "temporal"() {} });'],
+      message: unread("The options have a spread or computed key"),
+    },
+    {
+      form: "a computed method",
+      source: ["", "kyselyTypePlugin({ [option]() {} });"],
       message: unread("The options have a spread or computed key"),
     },
     {
