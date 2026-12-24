@@ -107,9 +107,12 @@ const WORKFLOW_EVENT_NAMES: Record<string, string> = {
   wait_started: "wait start",
   wait_resolved: "wait resolved",
 };
+/** What starts an executor where no line says so. */
 const TRIGGER_NAMES: Record<string, string> = {
   schedule: "schedule",
   incomingWebhook: "webhook",
+  idp: "IdP user event",
+  auth: "access token event",
 };
 
 function push<K, T>(map: Map<K, T[]>, key: K, value: T): void {
@@ -404,7 +407,10 @@ function metaOf(node: GraphNode, started: boolean): string {
   const trigger = node.attrs?.trigger;
   if (started) return kind;
   if (node.kind === "executor" && typeof trigger === "string") {
-    const name = TRIGGER_NAMES[trigger];
+    const detail = node.attrs?.triggerDetail;
+    // The times of a schedule say more than the word does.
+    const name =
+      trigger === "schedule" && typeof detail === "string" ? detail : TRIGGER_NAMES[trigger];
     return name === undefined ? kind : `${kind} · ${name}`;
   }
   const operation = node.attrs?.operation;

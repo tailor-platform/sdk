@@ -409,6 +409,8 @@ export function flowDiagram(
   const expanded = state.open
     ? new Map(Object.entries(state.open))
     : (opened.get(table) ?? new Map<string, number>());
+  // What a shared link opened is remembered too, for coming back to the table without it.
+  if (state.open) opened.set(table, expanded);
   const diagram = build(leftOut, expanded);
   if (isBare(diagram)) return false;
   if (expanded.size > 0 && !state.open) {

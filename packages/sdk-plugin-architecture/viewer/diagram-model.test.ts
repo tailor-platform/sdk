@@ -289,6 +289,22 @@ describe("buildDiagram upstream", () => {
     expect(card(diagram, "nightly")?.meta).toBe("Executor · schedule");
   });
 
+  test.each([
+    [{ trigger: "schedule", triggerDetail: "0 12 * * * UTC" }, "Executor · 0 12 * * * UTC"],
+    [{ trigger: "idp" }, "Executor · IdP user event"],
+    [{ trigger: "auth" }, "Executor · access token event"],
+  ])("says what starts an executor that no line leads to: %o", (attrs, meta) => {
+    const diagram = draw(
+      graph(
+        [table("Order"), fn("executor", "nightly", { attrs })],
+        [writes("executor:nightly", "Order")],
+      ),
+      "Order",
+    );
+
+    expect(card(diagram, "nightly")?.meta).toBe(meta);
+  });
+
   test("gives each of many inputs its own row", () => {
     const names = Array.from({ length: 13 }, (_, i) => `Input${i}`);
     const diagram = draw(
