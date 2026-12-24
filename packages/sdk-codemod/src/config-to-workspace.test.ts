@@ -1037,6 +1037,7 @@ describe("v3/config-to-workspace", () => {
     test.each([
       ["a constant", "db: databases", 'const databases = { "main-db": { files: [] } };'],
       ["a spread", "db: { ...databases }", 'const databases = { "main-db": { files: [] } };'],
+      ["a spread of a call", "db: { ...databases() }", "const databases = () => ({});"],
       ["a call", "db: databases()", 'const databases = () => ({ "main-db": { files: [] } });'],
       ["a computed key", "db: { [name()]: { files: [] } }", 'const name = () => "main-db";'],
     ])("counts a config whose db is held in %s as a possible owner", async (_, body, head) => {
@@ -1047,6 +1048,90 @@ describe("v3/config-to-workspace", () => {
       });
 
       expect(findingsOf(result).map(({ file }) => file)).toEqual([TENANT]);
+    });
+
+    const spreadOther = 'db: { ...common, "other-db": { files: [] } }';
+    test.each([
+      ["an empty constant", spreadOther, "const common = {};"],
+      [
+        "a constant through a type assertion",
+        spreadOther.replace("common", "(common as object)"),
+        "const common = {};",
+      ],
+      ["an imported constant with spreads", spreadOther, 'import { common } from "../common";'],
+      ["an object in place", 'db: { ...{ "other-db": { files: [] } } }', ""],
+    ])("does not count a config that spreads %s as an owner", async (_, body, head) => {
+      const project = createProject({
+        "common.ts": lines(
+          'const base = { "common-db": { files: [] } };',
+          'export const common = { ...base, ...{ "inline-db": { files: [] } } };',
+        ),
+        "a-other/tailor.config.ts": owner("other", body, head),
+        "b-admin/tailor.config.ts": owner("admin", mainDb),
+        [TENANT]: owner("tenant", externalDb),
+      });
+
+      const result = await runOnProject(CODEMODS, project);
+
+      expect(result.filesDeleted).toEqual(["b-admin/tailor.config.ts", TENANT]);
+    });
+
+    test("counts a config whose function takes a parameter named like a constant as a possible owner", async () => {
+      const admin = (body: string) =>
+        lines(
+          SDK_IMPORT,
+          "const databases = {};",
+          `const build = (databases) => defineConfig({ name: "admin", ${body} });`,
+          "export default build(load());",
+        );
+      for (const body of ["db: { ...databases }", "db: databases"]) {
+        const project = createProject({
+          "a-sandbox/tailor.config.ts": owner("sandbox", mainDb),
+          "b-admin/tailor.config.ts": admin(body),
+          [TENANT]: owner("tenant", externalDb),
+        });
+
+        const result = await runOnProject(CODEMODS, project);
+
+        expect(result.filesDeleted).toEqual([]);
+        expect(findingsOf(result).map(({ message }) => message)).toEqual([
+          expect.stringContaining("(a-sandbox/tailor.config.ts, b-admin/tailor.config.ts)"),
+        ]);
+      }
+    });
+
+    test.each([
+      [
+        "takes its only namespace from one",
+        "db: { ...databases }",
+        'const databases = { "main-db": { external: true } };',
+      ],
+      [
+        "has a namespace that one overrides",
+        'db: { "main-db": { files: [] }, ...databases }',
+        'const databases = { "main-db": { external: true } };',
+      ],
+      [
+        "overrides a namespace of one",
+        'db: { ...databases, "main-db": { external: true } }',
+        'const databases = { "main-db": { files: [] } };',
+      ],
+    ])("reports the spread of a config that %s", async (_, body, head) => {
+      const result = await expectUntouched({
+        "a-other/tailor.config.ts": owner("other", body, head),
+        "b-admin/tailor.config.ts": owner("admin", mainDb),
+        [TENANT]: owner("tenant", externalDb),
+      });
+
+      expect(
+        findingsOf(result).map(({ file, line, message }) => ({ file, line, message })),
+      ).toEqual([
+        {
+          file: "a-other/tailor.config.ts",
+          line: 3,
+          message: "`db` has a spread, which the conversion cannot place.",
+        },
+      ]);
     });
 
     const unread = owner("admin", "db: databases()", "const databases = () => ({});");
@@ -1165,7 +1250,7 @@ describe("v3/config-to-workspace", () => {
       ],
       [
         "a namespace whose name cannot be read",
-        "db: { [name()]: { external: true } }",
+        "db: { [name()]: { external: true }, [name()]: { files: [] } }",
         'const name = () => "main-db";',
         "no config in this project defines it",
       ],
@@ -1178,7 +1263,14 @@ describe("v3/config-to-workspace", () => {
     ])("reports %s in the config that uses it", async (_, body, head, message) => {
       const project = createProject({
         "b-admin/tailor.config.ts": unread,
-        "databases.ts": 'export const databases = { "main-db": { external: true } };\n',
+        "databases.ts": lines(
+          "// The namespaces every app of the project shares.",
+          "",
+          "",
+          "export const databases = {",
+          '  ...{ "main-db": { external: true } },',
+          "};",
+        ),
         [TENANT]: owner("tenant", body, head),
       });
 
@@ -2593,6 +2685,28 @@ describe("v3/config-to-workspace", () => {
     expect(result.warnings).toContain(
       ".github/tailor.lock: the branch shop workflow deploys some of the merged configs together with others, so it still deploys the deleted configs. Run `tailor setup ci branch` again for the workspace config.",
     );
+  });
+
+  test("reports a config deployed together with another that lists no service", async () => {
+    const project = createProject({
+      "package.json": deployedTogether("a/tailor.config.ts", "b/tailor.config.ts"),
+      "a/tailor.config.ts": lines(
+        SDK_IMPORT,
+        'export default defineConfig({ name: "a", db: { a: { files: [] } } });',
+      ),
+      "b/tailor.config.ts": lines(SDK_IMPORT, 'export default defineConfig({ name: "b" });'),
+    });
+
+    const result = await runOnProject(CODEMODS, project);
+
+    expect(result.filesDeleted).toEqual([]);
+    expect(findingsOf(result).map(({ file, message }) => ({ file, message }))).toEqual([
+      {
+        file: "b/tailor.config.ts",
+        message:
+          "Application b lists no db, resolver, auth, or idp, which a workspace config requires.",
+      },
+    ]);
   });
 
   test("leaves a config deployed together with a config it cannot read", async () => {

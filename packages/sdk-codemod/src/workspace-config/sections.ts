@@ -228,6 +228,7 @@ class SectionsBuilder {
     const list = (service: "db" | "resolver" | "auth" | "idp", expression: string) =>
       app.lists.set(service, [...(app.lists.get(service) ?? []), expression]);
     const auth = member.services.find((ref) => ref.service === "auth");
+    const earlierStops = this.sections.stops.length;
 
     for (const entry of member.entries) {
       const { key, value } = entry;
@@ -273,7 +274,7 @@ class SectionsBuilder {
           this.stop(member, entry.node, `\`${key}\` is not a setting of a workspace config.`);
       }
     }
-    if (app.lists.size === 0) {
+    if (app.lists.size === 0 && this.sections.stops.length === earlierStops) {
       this.stop(
         member,
         member.config,
@@ -350,6 +351,11 @@ class SectionsBuilder {
         node,
         `\`${key}\` is not an object literal, so its namespaces cannot be read.`,
       );
+      return;
+    }
+    const spread = objectEntries(object).find((entry) => entry.kind() === "spread_element");
+    if (spread) {
+      this.stop(member, spread, `\`${key}\` has a spread, which the conversion cannot place.`);
       return;
     }
     const edits: TextEdit[] = [];

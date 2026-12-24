@@ -6,11 +6,13 @@ import {
   entryKey,
   findImportStatements,
   importBindings,
+  isShadowed,
   literalText,
   objectEntries,
   pairValue,
   staticEntries,
   topLevelConst,
+  unwrapExpression,
 } from "../ast-grep-helpers";
 import { findDefineConfigCalls, type DefineConfigCalls } from "../define-config";
 import { isTailorConfigPath } from "../plugin-export-bindings";
@@ -132,14 +134,16 @@ function entriesOf(object: SgNode): ConfigEntry[] {
  * it is imported from.
  * @param cache - Module cache
  * @param module - Module the identifier appears in
- * @param name - Identifier
+ * @param identifier - Identifier
  * @returns The initializer and its module, or null
  */
 function resolveBinding(
   cache: ModuleCache,
   module: SourceModule,
-  name: string,
+  identifier: SgNode,
 ): { value: SgNode; module: SourceModule } | null {
+  if (isShadowed(identifier)) return null;
+  const name = identifier.text();
   const local = topLevelConst(module.root, name);
   if (local) return { value: local, module };
   for (const statement of findImportStatements(module.root)) {
@@ -161,7 +165,7 @@ function resolveValue(
   node: SgNode | null,
 ): SgNode | null {
   if (!isIdentifierNode(node)) return node;
-  return resolveBinding(cache, module, node.text())?.value ?? null;
+  return resolveBinding(cache, module, node)?.value ?? null;
 }
 
 const TYPE_OPERATORS: ReadonlySet<string> = new Set(["as_expression", "satisfies_expression"]);
@@ -244,7 +248,7 @@ function definitionCall(
     return { call: node, module, id: found(node, module) };
   }
   if (!isIdentifierNode(node)) return null;
-  const binding = resolveBinding(cache, module, node.text());
+  const binding = resolveBinding(cache, module, node);
   if (!binding) return null;
   return binding.value.kind() === "call_expression" && calleeName(binding.value) === functionName
     ? { ...binding, call: binding.value, id: found(binding.value, binding.module) }
@@ -294,25 +298,33 @@ function namespaceRefs(
     node: at,
     nameExpression: null,
   });
-  const held = isIdentifierNode(value)
-    ? resolveBinding(cache, module, value.text())
-    : { value, module };
+  const held = isIdentifierNode(value) ? resolveBinding(cache, module, value) : { value, module };
   const object = withoutTypeOperators(held?.value ?? null);
   if (!held || object?.kind() !== "object") return [unread(node)];
-  return objectEntries(object).map((written): ServiceRef => {
+  const refs = objectEntries(object).flatMap((written): ServiceRef[] => {
     const entry = object === value ? written : node;
+    if (written.kind() === "spread_element") {
+      const spread = unwrapExpression(written.children().at(-1) ?? null);
+      return namespaceRefs(cache, held.module, service, {
+        key: null,
+        node: entry,
+        value: spread,
+      }).map((ref) => ({ ...ref, node: entry }));
+    }
     const isExternal = isExternalObject(
       withoutTypeOperators(resolveValue(cache, held.module, entryValue(written))),
     );
     if (written.kind() === "shorthand_property_identifier") {
       const name = written.text();
-      return {
-        service,
-        name,
-        external: isExternal,
-        node: entry,
-        nameExpression: JSON.stringify(name),
-      };
+      return [
+        {
+          service,
+          name,
+          external: isExternal,
+          node: entry,
+          nameExpression: JSON.stringify(name),
+        },
+      ];
     }
     const key = written.children()[0]!;
     let name: string | null;
@@ -325,8 +337,11 @@ function namespaceRefs(
       name = entryKey(written);
       nameExpression = name === null ? null : JSON.stringify(name);
     }
-    return { service, name, external: isExternal, node: entry, nameExpression };
+    return [{ service, name, external: isExternal, node: entry, nameExpression }];
   });
+  return refs.filter(
+    ({ name }, index) => name === null || refs.findLastIndex((ref) => ref.name === name) === index,
+  );
 }
 
 function authOrIdpRef(
