@@ -199,7 +199,12 @@ function cardEl(card: DiagramCard, state: FlowHash, size: DiagramSize, x: number
   const note = (text: string, when = "") =>
     h("span", { class: `flow-note ${text.startsWith("↺") ? "loop" : ""} ${when}` }, text);
   const children: Child[] = [
-    h("span", { class: "flow-meta" }, icon(card.kind, true), card.meta),
+    h(
+      "span",
+      { class: "flow-meta" },
+      icon(card.kind, true),
+      h("span", { class: "flow-meta-text" }, card.meta),
+    ),
     h(
       "span",
       // Past two lines, smaller so that the whole name still shows.

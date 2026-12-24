@@ -984,6 +984,46 @@ describe("buildDiagram a loop opened from both ends", () => {
   });
 });
 
+describe("words for a step that runs something afterwards", () => {
+  const job = (detail: string) =>
+    graph(
+      [
+        {
+          id: "workflow:ship",
+          kind: "workflow",
+          name: "ship",
+          attrs: { mainJob: "workflowJob:main" },
+        },
+        fn("workflowJob", "main"),
+        fn("executor", "notify", { attrs: { triggerDetail: detail } }),
+      ],
+      [edge("executor:notify", "workflow:ship", "trigger")],
+    );
+
+  test.each([
+    {
+      detail: "workflow.workflow_execution.job_execution.completed",
+      said: "main, on job completion: notify",
+    },
+    { detail: "workflow.workflow_execution.completed", said: "main, on completion: notify" },
+  ])("names what comes first before what runs for $detail", ({ detail, said }) => {
+    const diagram = buildDiagram(job(detail), "workflowJob:main", new Set(), UNLIMITED);
+
+    expect(connections(diagram)).toEqual([said]);
+  });
+
+  test("says a resolver is followed by the executor that runs after it", () => {
+    const after = graph(
+      [fn("resolver", "placeOrder"), fn("executor", "notify")],
+      [edge("executor:notify", "resolver:placeOrder", "trigger")],
+    );
+
+    const diagram = buildDiagram(after, "resolver:placeOrder", new Set(), UNLIMITED);
+
+    expect(connections(diagram)).toEqual(["placeOrder followed by notify"]);
+  });
+});
+
 describe("buildDiagram left-out tables", () => {
   const g = graph(
     [table("Order"), table("RunLog"), table("Invoice"), fn("executor", "a"), fn("executor", "b")],
@@ -1529,7 +1569,7 @@ describe("connections", () => {
     );
 
     expect(connections(draw(watched, "Order")).toSorted()).toEqual([
-      "Order on create watch (maybe)",
+      "Order, on create: watch (maybe)",
       "place writes Order",
     ]);
   });

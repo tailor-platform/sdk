@@ -1290,6 +1290,12 @@ a.flow-card:focus-visible {
   overflow-wrap: anywhere;
 }
 
+/* The times of a schedule can be longer than the box is wide. */
+.flow-card:is(:hover, :focus-visible) .flow-meta-text {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .flow-card:is(:hover, :focus-visible) .closed-only,
 .flow-card:not(:hover, :focus-visible) .open-only {
   display: none;
@@ -1375,8 +1381,10 @@ a.flow-card:focus-visible {
   white-space: nowrap;
 }
 
+.flow-meta-text,
 .flow-name,
 .flow-note {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }

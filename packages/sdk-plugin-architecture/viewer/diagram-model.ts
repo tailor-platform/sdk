@@ -689,7 +689,9 @@ export function buildDiagram(
     const targets = new Map<string, Map<string, NodeKind>>();
     for (const [step, mark] of noted) {
       if (step.from !== id) continue;
-      const key = `${mark} ${labelOf(g, step)}`;
+      const label = labelOf(g, step);
+      const words = label === "after" ? "followed by" : saysWhen(label) ? `${label}:` : label;
+      const key = `${mark} ${words}`;
       const names = targets.get(key) ?? new Map<string, NodeKind>();
       const to = g.nodes.get(nodeIdOf(step.to))!;
       targets.set(key, names.set(to.name, to.kind));
@@ -864,12 +866,23 @@ export function isBare(diagram: Diagram): boolean {
   );
 }
 
+/** Whether a label says when the card a line reaches runs, rather than what the first one does. */
+function saysWhen(label: string): boolean {
+  return label.startsWith("on ");
+}
+
+/** A step in words, naming what comes first before what comes of it. */
+function sentence(from: string, label: string, to: string): string {
+  if (label === "after") return `${from} followed by ${to}`;
+  return saysWhen(label) ? `${from}, ${label}: ${to}` : `${from} ${label} ${to}`;
+}
+
 /** What each line joins, in words, for those who cannot see the lines. */
 export function connections(diagram: Diagram): string[] {
   const names = new Map(diagram.cards.map((card) => [card.id, card.name]));
   return diagram.lines.map(
     (line) =>
-      `${names.get(line.from)} ${line.label} ${names.get(line.to)}${line.maybe ? " (maybe)" : ""}`,
+      `${sentence(names.get(line.from)!, line.label, names.get(line.to)!)}${line.maybe ? " (maybe)" : ""}`,
   );
 }
 
