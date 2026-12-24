@@ -50,7 +50,7 @@ const DEFAULT_POLL_INTERVAL_MS = 3000;
 
 const waitOptionsSchema = z.strictObject({
   pollIntervalMs: z.number().positive().optional(),
-  timeoutMs: z.number().positive().or(z.literal(Number.POSITIVE_INFINITY)).optional(),
+  timeoutMs: z.int().positive().or(z.literal(Number.POSITIVE_INFINITY)).optional(),
 });
 
 /** **Beta:** This API may change in future releases. */
@@ -74,7 +74,7 @@ export interface RunWorkflowJobOptions {
   workspaceId?: string | undefined;
   /** Poll interval in milliseconds, at most one minute; 3000 when undefined */
   pollIntervalMs?: number | undefined;
-  /** Longest time to wait for the run in milliseconds; no limit when undefined */
+  /** Longest time to wait for the run in whole milliseconds; no limit when undefined */
   timeoutMs?: number | undefined;
   /**
    * Stops waiting when it aborts, rejecting with its reason. A run that has not been started yet
@@ -320,7 +320,9 @@ export async function executeWorkflowJobRun(
   };
 
   signal?.throwIfAborted();
-  await sweepBeforeRun({ client, workspaceId, profile: params.profile });
+  await withCallSignal(signal, (call) =>
+    sweepBeforeRun({ client: call.bind(client), workspaceId, profile: params.profile }),
+  );
 
   signal?.throwIfAborted();
   const started = await startWorkflowRun({

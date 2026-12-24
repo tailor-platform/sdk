@@ -540,6 +540,48 @@ describe("startWorkflowRun with a signal that aborts while registering", () => {
       expect.anything(),
     );
   });
+  const startTwoJobs = (client: ReturnType<typeof createClient>, signal: AbortSignal) =>
+    startWorkflowRun({
+      client,
+      workspaceId: "ws",
+      profile: undefined,
+      runId,
+      mainJobName: "main",
+      jobs: [
+        { jobName: "main", code: "" },
+        { jobName: "leaf", code: "" },
+      ],
+      description: "d",
+      invoker,
+      arg: undefined,
+      signal,
+    });
+
+  test("cuts off a machine user check that never answers", async () => {
+    const client = createClient();
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    client.getAuthMachineUser.mockImplementationOnce(async (_request, options) => {
+      queueMicrotask(() => controller.abort(reason));
+      return await neverAnswers(options?.signal);
+    });
+
+    await expect(startTwoJobs(client, controller.signal)).rejects.toBe(reason);
+    expect(client.createFunctionRegistry).not.toHaveBeenCalled();
+  });
+
+  test("registers no further job", async () => {
+    const client = createClient();
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    client.createFunctionRegistry.mockImplementationOnce(async () => {
+      controller.abort(reason);
+      return {};
+    });
+
+    await expect(startTwoJobs(client, controller.signal)).rejects.toBe(reason);
+    expect(client.createFunctionRegistry).toHaveBeenCalledOnce();
+  });
 });
 
 describe("startWorkflowRun with a signal that aborts around the start request", () => {

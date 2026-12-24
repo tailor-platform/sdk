@@ -6,6 +6,7 @@ import { loadConfigFile } from "#/cli/config/config-loader";
 import { detectFunctionType } from "#/cli/function/detect";
 import { captureStderr, captureStdout } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
+import { neverAnswers } from "#/cli/test-helpers/deadline-read";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { platformLoginForTest } from "#/cli/test-helpers/platform-login";
 import {
@@ -208,7 +209,7 @@ describe("runWorkflowJob", () => {
     },
   );
 
-  test.each([{ timeoutMs: -1 }, { timeoutMs: 0 }, { pollIntervalMs: 0 }])(
+  test.each([{ timeoutMs: -1 }, { timeoutMs: 0 }, { timeoutMs: 5000.5 }, { pollIntervalMs: 0 }])(
     "refuses %o before connecting",
     async (invalid) => {
       await expect(runWorkflowJobWith(deps, { ...options(), ...invalid })).rejects.toMatchObject({
@@ -251,6 +252,27 @@ describe("runWorkflowJob", () => {
     vi.mocked(step).mockImplementationOnce(() => {
       queueMicrotask(() => controller.abort(reason));
       return new Promise<never>(() => {});
+    });
+
+    await expect(
+      runWorkflowJobWith(deps, { ...options(), signal: controller.signal }),
+    ).rejects.toBe(reason);
+    expect(startWorkflowRun).not.toHaveBeenCalled();
+  });
+
+  test("cuts off a read of the sweep that never answers when the signal aborts", async () => {
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    vi.mocked(reclaimFinishedWorkflowRuns).mockImplementationOnce(async ({ client }) => {
+      queueMicrotask(() => controller.abort(reason));
+      await client.listWorkflows({});
+      return { removed: [], keptUnlabeled: [], removedUnlabeled: [], deferred: [] };
+    });
+    deps = fakeCliDeps({
+      client: mockOperatorClient({
+        getAuthMachineUser: { machineUser: { id: "mu-1" } },
+        listWorkflows: async (_request, callOptions) => await neverAnswers(callOptions?.signal),
+      }),
     });
 
     await expect(

@@ -176,7 +176,12 @@ export async function startWorkflowRun(
   params: StartWorkflowRunParams,
 ): Promise<StartedWorkflowRun> {
   const { client, workspaceId, profile, runId } = params;
-  await assertMachineUserExists({ client, workspaceId, invoker: params.invoker });
+  await assertMachineUserExists({
+    client,
+    workspaceId,
+    invoker: params.invoker,
+    signal: params.signal,
+  });
   const name = workflowRunResourceName(runId);
   const { functions, mainFunctionName } = runFunctions(params);
   assertDistinctFunctionNames(params);
@@ -191,14 +196,16 @@ export async function startWorkflowRun(
   try {
     for (const item of functions) {
       try {
-        await uploadTemporaryFunction({
-          ...owner,
-          client,
-          workspaceId,
-          name: item.name,
-          code: item.code,
-          description: params.description,
-        });
+        await withCallSignal(params.signal, (call) =>
+          uploadTemporaryFunction({
+            ...owner,
+            client: call.bind(client),
+            workspaceId,
+            name: item.name,
+            code: item.code,
+            description: params.description,
+          }),
+        );
       } catch (error) {
         // A name that already exists belongs to something else, which a rollback must not remove.
         if (!(error instanceof ConnectError && error.code === Code.AlreadyExists)) {
@@ -208,18 +215,20 @@ export async function startWorkflowRun(
       }
       uploaded.push(item.name);
     }
-    const workflowId = await createTemporaryWorkflow(
-      {
-        ...owner,
-        client,
-        workspaceId,
-        name,
-        jobFunctionNames: functionNames,
-        scriptRefs: Object.fromEntries(functionNames.map((item) => [item, item])),
-        mainJobFunctionName: mainFunctionName,
-        subject: SUBJECT,
-      },
-      created,
+    const workflowId = await withCallSignal(params.signal, (call) =>
+      createTemporaryWorkflow(
+        {
+          ...owner,
+          client: call.bind(client),
+          workspaceId,
+          name,
+          jobFunctionNames: functionNames,
+          scriptRefs: Object.fromEntries(functionNames.map((item) => [item, item])),
+          mainJobFunctionName: mainFunctionName,
+          subject: SUBJECT,
+        },
+        created,
+      ),
     );
     params.signal?.throwIfAborted();
     startSent = true;
