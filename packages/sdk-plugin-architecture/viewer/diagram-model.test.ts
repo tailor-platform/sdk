@@ -1554,6 +1554,25 @@ describe("isBare", () => {
     );
   });
 
+  interface Alone {
+    says: string;
+    attrs: Record<string, string>;
+    description: string | undefined;
+  }
+
+  test.each<Alone>([
+    {
+      says: "when it runs",
+      attrs: { trigger: "schedule", triggerDetail: "0 3 * * * UTC" },
+      description: undefined,
+    },
+    { says: "what it is for", attrs: {}, description: "Sends the nightly report" },
+  ])("is false for one box that says $says", ({ attrs, description }: Alone) => {
+    const alone = graph([{ ...fn("executor", "report", { attrs }), description }], []);
+
+    expect(isBare(buildDiagram(alone, "executor:report", new Set(), UNLIMITED))).toBe(false);
+  });
+
   test("is true for one box with nothing to say", () => {
     const alone = graph([table("Order")], []);
 

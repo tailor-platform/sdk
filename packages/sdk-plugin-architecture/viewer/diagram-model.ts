@@ -862,7 +862,15 @@ export function isBare(diagram: Diagram): boolean {
   return (
     diagram.cards.length < 2 &&
     diagram.tables.length === 0 &&
-    diagram.cards.every((card) => card.notes.length === 0 && !card.before && !card.after)
+    diagram.cards.every(
+      (card) =>
+        card.notes.length === 0 &&
+        !card.before &&
+        !card.after &&
+        card.description === undefined &&
+        // A box for an executor is the only place that says what starts it.
+        !(card.kind === "executor" && card.meta !== KIND_LABELS.executor),
+    )
   );
 }
 
