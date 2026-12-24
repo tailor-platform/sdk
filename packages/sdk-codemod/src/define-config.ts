@@ -5,11 +5,12 @@ import {
   importBindings,
   isShadowed,
   localDeclarationNames,
+  mentionsOf,
   objectEntries,
-  pairValue,
   parseRoot,
   topLevelConst,
   unwrapExpression,
+  valueOrEntry,
 } from "./ast-grep-helpers";
 import type { Edit, SgNode } from "@ast-grep/napi";
 
@@ -137,18 +138,13 @@ function unsharedConst(reference: SgNode): SgNode | null {
   const name = reference.text();
   const value = topLevelConst(root, name);
   if (value?.parent()?.parent()?.parent()?.kind() !== "program") return null;
-  const mentions = root
-    .findAll({
-      rule: { any: [{ kind: "identifier" }, { kind: "shorthand_property_identifier" }] },
-    })
-    .filter((node) => node.text() === name);
-  return mentions.length === 2 ? value : null;
+  return mentionsOf(root, name).length === 2 ? value : null;
 }
 
 /** The object literal an entry holds, in place or in a `const` only that entry reads. */
 function objectValue(entry: SgNode): SgNode | null {
-  const written = entry.kind() === "pair" ? pairValue(entry) : entry;
-  if (!written || written.kind() === "object") return written;
+  const written = valueOrEntry(entry);
+  if (written.kind() === "object") return written;
   const value = unwrapExpression(unsharedConst(written));
   return value?.kind() === "object" ? value : null;
 }

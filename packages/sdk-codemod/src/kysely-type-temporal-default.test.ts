@@ -65,6 +65,17 @@ describe("v3/kysely-type-temporal-default", () => {
         "kyselyTypePlugin({ temporal: false, ...shared, decimal: true });",
       ],
     },
+    {
+      form: "the call that takes a constant other code reads",
+      before: [
+        'const options = { distPath: "./db.ts" };',
+        "export const plugins = [kyselyTypePlugin(options), kyselyTypePlugin({ temporal: true, ...options }), other({ ...options })];",
+      ],
+      after: [
+        'const options = { distPath: "./db.ts" };',
+        "export const plugins = [kyselyTypePlugin({ temporal: false, ...options }), kyselyTypePlugin({ temporal: true, ...options }), other({ ...options })];",
+      ],
+    },
   ])("adds `temporal: false` to $form", async ({ before, after }) => {
     expect(await reviewThroughRunner(ID, lines(IMPORT, ...before))).toEqual({
       transformed: lines(IMPORT, ...after),

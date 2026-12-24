@@ -242,9 +242,11 @@ describe("v3/resolver-default-permission", () => {
   });
 
   const NAMESPACE = '{ files: ["./resolvers/*.ts"] }';
+  const CLOSED_FILES = 'files: ["./closed/*.ts"]';
   const WRITTEN = `{ ${DEFAULT}, files: ["./resolvers/*.ts"] }`;
   const WRITTEN_CONST = WRITTEN.replace('"allowAnonymous"', '"allowAnonymous" as const');
-  test.each<{ form: string; sdk?: string; before: string[]; after: string[]; names?: string }>([
+  const AT_USE = (name: string) => `{ ${DEFAULT}, ...${name} }`;
+  test.each<{ form: string; sdk?: string; before: string[]; after: string[]; names?: string[] }>([
     {
       form: "defineApp()",
       sdk: 'import { defineApp } from "@tailor-platform/sdk";',
@@ -299,16 +301,98 @@ describe("v3/resolver-default-permission", () => {
         'export const admin = defineConfig({ name: "admin", resolver: { main, other: main } });',
         'export default defineConfig({ name: "app", resolver: { main } });',
       ],
-      names: "`main` and `other`",
+      names: ["`main` and `other`"],
     },
-  ])("writes the default through $form", async ({ sdk = SDK_IMPORT, before, after, names }) => {
-    const result = await run({ "tailor.config.ts": lines(sdk, ...before) });
+    {
+      form: "a map constant two configs share",
+      before: [
+        `export const resolver = { main: ${NAMESPACE} };`,
+        "const tools = { resolver, names: Object.keys(resolver), self: () => tools };",
+        'export const admin = defineConfig({ name: "admin", resolver });',
+        "export const adminName = admin.name;",
+        'export default defineConfig({ name: "app", resolver: { ...resolver } });',
+      ],
+      after: [
+        `export const resolver = { main: ${WRITTEN_CONST} };`,
+        "const tools = { resolver, names: Object.keys(resolver), self: () => tools };",
+        'export const admin = defineConfig({ name: "admin", resolver });',
+        "export const adminName = admin.name;",
+        'export default defineConfig({ name: "app", resolver: { ...resolver } });',
+      ],
+    },
+    {
+      form: "a constant another namespace spreads",
+      before: [
+        `const base = ${NAMESPACE};`,
+        `export default defineConfig({ name: "app", resolver: { main: base, admin: { ...base, ${CLOSED_FILES} } } });`,
+      ],
+      after: [
+        `const base = ${NAMESPACE};`,
+        `export default defineConfig({ name: "app", resolver: { main: ${AT_USE("base")}, admin: { ...base, ${CLOSED_FILES} } } });`,
+      ],
+    },
+    {
+      form: "a constant spread after the default of another namespace",
+      before: [
+        `const main = ${NAMESPACE};`,
+        'export default defineConfig({ name: "app", resolver: {',
+        "  main,",
+        "  admin: { defaultPermission: LOGGED_IN, ...main },",
+        "  other: main,",
+        "} });",
+      ],
+      after: [
+        `const main = ${NAMESPACE};`,
+        'export default defineConfig({ name: "app", resolver: {',
+        `  main: ${AT_USE("main")},`,
+        "  admin: { defaultPermission: LOGGED_IN, ...main },",
+        `  other: ${AT_USE("main")},`,
+        "} });",
+      ],
+      names: ["`main`", "`other`"],
+    },
+    {
+      form: "an exported constant with a type annotation",
+      before: [
+        `export const main: { files: string[] } = ${NAMESPACE};`,
+        'export default defineConfig({ name: "app", resolver: { main } });',
+      ],
+      after: [
+        `export const main: { files: string[] } = ${NAMESPACE};`,
+        `export default defineConfig({ name: "app", resolver: { main: ${AT_USE("main")} } });`,
+      ],
+    },
+    {
+      form: "a shared constant used in another constant",
+      before: [
+        `const base = ${NAMESPACE};`,
+        `const resolver = { main: base, admin: { ...base, ${CLOSED_FILES} } };`,
+        'export default defineConfig({ name: "app", resolver });',
+      ],
+      after: [
+        `const base = ${NAMESPACE};`,
+        `const resolver = { main: { ${DEFAULT} as const, ...base }, admin: { ...base, ${CLOSED_FILES} } };`,
+        'export default defineConfig({ name: "app", resolver });',
+      ],
+    },
+  ])(
+    "writes the default through $form",
+    async ({ sdk = SDK_IMPORT, before, after, names = ["`main`"] }) => {
+      const result = await run({
+        "closed/closed.ts": CLOSED,
+        "tailor.config.ts": lines(sdk, ...before),
+      });
 
-    expect(result.config).toBe(lines(sdk, ...after));
-    expect(result.findings.map(({ message }) => message)).toEqual([
-      expect.stringContaining(` on resolver namespace ${names ?? "`main`"}, so`),
-    ]);
-  });
+      expect(result.config).toBe(lines(sdk, ...after));
+      expect(result.findings.map(({ message }) => message)).toEqual(
+        names.map((name) => expect.stringContaining(` on resolver namespace ${name}, so`)),
+      );
+      for (const { line } of result.findings) {
+        expect(result.config?.split("\n")[line - 1]).toContain(DEFAULT);
+      }
+      expect((await runOnProject([ID], result.project)).filesModified).toEqual([]);
+    },
+  );
 
   test("writes no TypeScript syntax to a JavaScript config", async () => {
     const source = lines(
@@ -339,6 +423,8 @@ describe("v3/resolver-default-permission", () => {
     });
   });
 
+  const TAKEN =
+    "resolver namespace `main` is in a `const` that other code takes it from, and a default there would reach that code too, so set it in a copy of the namespace where the config uses it";
   test.each([
     {
       form: "`resolver` from a call",
@@ -357,6 +443,15 @@ describe("v3/resolver-default-permission", () => {
       source: [
         'import { main } from "./main";',
         'export default defineConfig({ name: "app", resolver: { main } });',
+      ],
+      line: 3,
+      reason: "resolver namespace `main` is not an object literal or a `const` of this file",
+    },
+    {
+      form: "a namespace from a parameter named like a constant",
+      source: [
+        `const main = ${NAMESPACE};`,
+        'export const make = (main) => defineConfig({ name: "app", resolver: { main } });',
       ],
       line: 3,
       reason: "resolver namespace `main` is not an object literal or a `const` of this file",
@@ -424,6 +519,39 @@ describe("v3/resolver-default-permission", () => {
       line: 2,
       reason: "`defaultPermission` of resolver namespace `main` may be `undefined`",
     },
+    {
+      form: "a shared constant in a constant with `satisfies`",
+      source: [
+        `const base = ${NAMESPACE};`,
+        "const resolver = { main: base, admin: { ...base, defaultPermission: LOGGED_IN } } satisfies object;",
+        'export default defineConfig({ name: "app", resolver });',
+      ],
+      line: 3,
+      reason:
+        "resolver namespace `main` is held in a value with a type annotation or `satisfies`, which may not allow the option",
+    },
+    {
+      form: "a config constant whose namespace other code takes",
+      source: [
+        `const app = { resolver: { main: ${NAMESPACE} } };`,
+        "const main = app.resolver.main;",
+        'export default defineConfig({ name: "app", ...app });',
+      ],
+      line: 2,
+      reason: TAKEN,
+    },
+    {
+      form: "a shared constant in a config constant whose namespace other code takes",
+      source: [
+        `const base = ${NAMESPACE};`,
+        "const resolver = { main: base };",
+        "const app = { resolver };",
+        'const legacy = { ...base, ...app!["resolver"].main };',
+        'export default defineConfig({ name: "app", ...app });',
+      ],
+      line: 3,
+      reason: TAKEN,
+    },
   ])("reports $form", async ({ source, line, reason }) => {
     const before = lines(SDK_IMPORT, ...source);
 
@@ -436,6 +564,80 @@ describe("v3/resolver-default-permission", () => {
         message: `The codemod changed nothing here: ${reason}. From v3, callers who are not logged in cannot call a resolver unless the resolver or its namespace allows it. Set \`defaultPermission\` on each namespace that has a resolver without \`permission\`; \`"allowAnonymous"\` keeps it open.`,
       }),
     ]);
+  });
+
+  const reading = (read: string) =>
+    lines(
+      SDK_IMPORT,
+      `const resolver = { main: ${NAMESPACE}, admin: { ${CLOSED_FILES} } };`,
+      'const app = { name: "app", resolver };',
+      read,
+      "export default defineConfig({ ...app });",
+    );
+
+  test.each([
+    "use(resolver.main);",
+    'use((resolver!)["main"]);',
+    "use(resolver[key]);",
+    "use(app.resolver);",
+    "use(app.resolver.main);",
+    "const { main } = resolver;",
+    'const { "main": open } = resolver;',
+    "const { main = {} } = resolver;",
+    "const { admin, ...rest } = resolver;",
+    "const { [key]: found } = resolver;",
+    "const { resolver: map } = app;",
+    "const { main: nested } = app.resolver;",
+    "const apps = [app]; apps.map(({ resolver: { main } }) => use(main));",
+    "const preview = (apps) => [apps.map(({ resolver }) => resolver), resolver.main];",
+    "const apps = { staging: () => { const map = resolver; return map.main; } };",
+  ])("reports a namespace that other code takes out of its constant by %s", async (read) => {
+    const { config, findings } = await run({
+      "closed/closed.ts": CLOSED,
+      "tailor.config.ts": reading(read),
+    });
+
+    expect(config).toBe(reading(read));
+    expect(findings.map(({ message }) => message)).toEqual([expect.stringContaining(TAKEN)]);
+  });
+
+  test.each([
+    "use(resolver, app);",
+    'use(app.name, resolver["admin"], app.resolver.admin);',
+    "use(resolver.main.files, app.resolver.main[key]);",
+    "list.map((resolver) => ids.map((id) => use(resolver.main, id)));",
+    "const { admin } = resolver;",
+    "const { admin: { files }, name = 1 } = resolver;",
+    "const { files } = resolver.main;",
+    "const files = resolver.main.files; use(files[0]);",
+    "const meta = { title: app.name }; use(meta.title);",
+  ])("writes the default in a constant that other code reads by %s", async (read) => {
+    const { config } = await run({ "closed/closed.ts": CLOSED, "tailor.config.ts": reading(read) });
+
+    expect(config).toBe(reading(read).replace(NAMESPACE, WRITTEN_CONST));
+  });
+
+  test("reads a namespace with a computed key as any member of its constant", async () => {
+    const source = reading("use(resolver.main);").replace("main:", "[NAME]:");
+
+    const { config, findings } = await run({
+      "closed/closed.ts": CLOSED,
+      "tailor.config.ts": source,
+    });
+
+    expect(config).toBe(source);
+    expect(findings).toHaveLength(1);
+  });
+
+  test("reports each spread it cannot read among the namespaces", async () => {
+    const source = lines(
+      SDK_IMPORT,
+      'export default defineConfig({ name: "app", resolver: { ...first(), ...second() } });',
+    );
+
+    const { findings } = await run({ "tailor.config.ts": source });
+
+    expect(findings.map(({ excerpt }) => excerpt)).toEqual(["...first()", "...second()"]);
   });
 
   test("writes the default where the conversion to a workspace config carries it", async () => {
@@ -478,10 +680,12 @@ describe("v3/resolver-default-permission", () => {
     'name: "app", ...{ db: {} }',
     "...early, resolver: { main: { external: true } }, ...(isCi ? {} : { executor })",
     "...(isDev && { ...local, ...(isCi ? local : {}) })",
+    "resolver: { ...held, main: { defaultPermission: LOGGED_IN, ...held.main } }",
   ])("says nothing about the config { %s }", async (entries) => {
     const source = lines(
       SDK_IMPORT,
       "const local = { executor: {} };",
+      `const held = { main: ${NAMESPACE} };`,
       `export default defineConfig({ ${entries} });`,
     );
 

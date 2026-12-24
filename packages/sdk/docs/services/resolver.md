@@ -583,7 +583,7 @@ export default createResolver({
 
 When a namespace declares no `defaultPermission` and some of its resolvers declare no `permission` either, commands that load the resolvers, such as `tailor generate` and `tailor deploy`, warn that those resolvers are reachable by anonymous callers. Declaring either one silences the warning.
 
-In v3, anonymous callers cannot reach those resolvers. When you upgrade to v3, `tailor upgrade` keeps them reachable by adding `defaultPermission: "allowAnonymous"` to the namespace, and reports it so that you can replace it with the access you want. It leaves a namespace alone when it can tell that each of its resolvers declares a `permission`. When it cannot, for example because a pattern in `files` matches no file, it adds the default and reports what it could not check. It reports a namespace whose config it cannot read without changing it. To decide the access yourself, set either one before you upgrade.
+In v3, anonymous callers cannot reach those resolvers. When you upgrade to v3, `tailor upgrade` keeps them reachable by adding `defaultPermission: "allowAnonymous"` to the namespace, and reports it so that you can replace it with the access you want. It leaves a namespace alone when it can tell that each of its resolvers declares a `permission`. When it cannot, for example because a pattern in `files` matches no file, it adds the default and reports what it could not check. It reports a namespace it cannot read or change. To decide the access yourself, set either one before you upgrade.
 
 ## Authentication
 

@@ -17,9 +17,17 @@ import {
   stringValue,
   topLevelConst,
   unwrapExpression,
+  valueOrEntry,
 } from "../../../../src/ast-grep-helpers";
 import { findDefineConfigCalls } from "../../../../src/define-config";
-import { addFirst, contextOf, entriesOf, objectAt, optionOf } from "../../../../src/object-literal";
+import {
+  addFirst,
+  contextOf,
+  entriesOf,
+  objectAt,
+  optionOf,
+  placeFor,
+} from "../../../../src/object-literal";
 import { defaultExportOf } from "../../../../src/workspace-config/config-module";
 import type { LlmReviewFinding } from "../../../../src/types";
 import type { Edit, SgNode } from "@ast-grep/napi";
@@ -164,10 +172,12 @@ function analyze(source: string, filePath: string): Analysis | null {
       `The codemod changed nothing here: ${reason}. From v3, callers who are not logged in cannot call a resolver unless the resolver or its namespace allows it. Set \`${OPTION}\` on each namespace that has a resolver without \`permission\`; \`"allowAnonymous"\` keeps it open.`,
     );
 
+  const entries: SgNode[] = [];
+
   const visitNamespace = (entry: SgNode) => {
     const key = entry.kind() === "pair" ? stringValue(entry.children()[0]!) : excerptOf(entry);
     const name = `resolver namespace \`${key}\``;
-    const namespace = objectAt(root, pairValue(entry) ?? entry);
+    const namespace = objectAt(root, valueOrEntry(entry));
     if (!namespace) {
       leave(entry, `${name} is not an object literal or a \`const\` of this file`);
       return;
@@ -177,17 +187,28 @@ function analyze(source: string, filePath: string): Analysis | null {
     if (external?.text() === "true" || (declared && !mayBeUndefined(declared))) return;
     const survey = surveyNamespace(root, namespace, path.dirname(filePath));
     if (survey.open.length + survey.unread.length === 0) return;
-    const context = contextOf(namespace);
-    const holder = namespace.parent()!;
-    if (declared) leave(entry, `\`${OPTION}\` of ${name} may be \`undefined\``);
-    else if (context === "type") {
+    if (declared) {
+      leave(entry, `\`${OPTION}\` of ${name} may be \`undefined\``);
+      return;
+    }
+    const place = placeFor(root, valueOrEntry(entry), entries.map(valueOrEntry));
+    if (!place) {
+      leave(
+        entry,
+        `${name} is in a \`const\` that other code takes it from, and a default there would reach that code too, so set it in a copy of the namespace where the config uses it`,
+      );
+      return;
+    }
+    const context = contextOf(place);
+    const holder = place.kind() === "object" ? place.parent()! : entry;
+    if (context === "type") {
       leave(
         holder,
         `${name} is held in a value with a type annotation or \`satisfies\`, which may not allow the option`,
       );
     } else {
       const isWidened = context === "const" && path.extname(filePath).includes("ts");
-      const edit = addFirst(source, namespace, isWidened ? `${ALLOW_ALL} as const` : ALLOW_ALL);
+      const edit = addFirst(source, place, isWidened ? `${ALLOW_ALL} as const` : ALLOW_ALL);
       edits.set(edit.startPos, edit);
       const names = (written.get(edit.startPos) ?? new Set<string>()).add(`\`${key}\``);
       written.set(edit.startPos, names);
@@ -204,9 +225,10 @@ function analyze(source: string, filePath: string): Analysis | null {
     if (unread) leave(unread, "this spread or computed key may set `resolver`");
     if (!resolver) continue;
     const namespaces = objectAt(root, resolver);
-    if (namespaces) entriesOf(root, namespaces).forEach(visitNamespace);
+    if (namespaces) entries.push(...entriesOf(root, namespaces));
     else leave(resolver, "`resolver` is not an object literal or a `const` of this file");
   }
+  entries.forEach(visitNamespace);
   return { root, edits: [...edits.values()], findings: [...findings.values()] };
 }
 
