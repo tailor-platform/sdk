@@ -381,6 +381,16 @@ describe("nonNegativeIntArg", () => {
   });
 });
 
+describe.each([
+  ["positiveIntArg", positiveIntArg],
+  ["nonNegativeIntArg", nonNegativeIntArg],
+  ["portArg", portArg],
+])("%s on a value that is not written as digits", (_name, schema) => {
+  test.each([[""], [" "], ["\t"], [" 5 "], ["1e1"], ["0x10"], [true]])("rejects %j", (value) => {
+    expect(schema.safeParse(value).success).toBe(false);
+  });
+});
+
 describe("portArg", () => {
   test.each(["1", "8080", "65535"])("parses %s", (value) => {
     expect(portArg.parse(value)).toBe(Number(value));
