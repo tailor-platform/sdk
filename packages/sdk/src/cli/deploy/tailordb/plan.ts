@@ -326,6 +326,8 @@ export async function planTailorDB(context: PlanContext) {
       migrationFileState,
       checkpointRepairs,
       pendingMigrations: pendingMigrations.map(({ namespace, number }) => ({ namespace, number })),
+      checkpoints: detected?.checkpoints ?? new Map(),
+      inProgressMigrations: detected?.inProgressMigrations ?? {},
     },
   };
 }

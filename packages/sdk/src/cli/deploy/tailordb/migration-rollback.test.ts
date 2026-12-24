@@ -21,6 +21,7 @@ import type { TailorDBService } from "#/cli/services/tailordb/service";
 import type { SchemaSnapshot } from "#/cli/tailordb/migrate/snapshot-types";
 import type { PendingMigration } from "#/cli/tailordb/migrate/types";
 import type { DeployProgressEvent } from "../progress-events";
+import type { ApplyTailorDBOptions } from "./apply";
 
 const remoteCheckpoint = vi.hoisted(() => ({
   number: 0,
@@ -161,6 +162,7 @@ import {
   type PlanResultOptions,
   snapshotTable,
   tableAdded,
+  typeDeletion,
   typeEntry,
 } from "./test-helpers/migration-apply";
 import type { RemoteMigrationState } from "#/cli/tailordb/migrate/remote-state";
@@ -365,6 +367,15 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
     return planResult;
   }
 
+  function mockPreviousFunctions() {
+    return {
+      restore: vi.fn(async () => {}),
+      keep: vi.fn(),
+      migrated: vi.fn(),
+      tablesChanged: vi.fn(),
+    } satisfies ApplyTailorDBOptions["previousFunctions"];
+  }
+
   function failPostPhase(
     client: MockClient,
     failure: Error = new Error("post-phase constraint violation"),
@@ -454,9 +465,16 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
       }),
     );
 
-    await expect(applyTailorDB(client, planResult, "create-update")).rejects.toMatchObject({
-      code: "MIGRATION_OUTCOME_UNKNOWN",
-    });
+    const previousFunctions = mockPreviousFunctions();
+
+    await expect(
+      applyTailorDB(client, planResult, "create-update", { previousFunctions }),
+    ).rejects.toMatchObject({ code: "MIGRATION_OUTCOME_UNKNOWN" });
+
+    expect(previousFunctions.migrated.mock.calls).toEqual([
+      [expect.objectContaining({ namespace: "test-ns", number: 1 })],
+    ]);
+    expect(previousFunctions.restore).not.toHaveBeenCalled();
 
     expect(client.createTailorDBType).toHaveBeenCalledTimes(1);
     expect(deletedTableNames(client)).not.toContain("StockReservation");
@@ -480,15 +498,19 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
     const sending = withSendGate(client, (method) => {
       if (method === "createTailorDBType") controller.abort(reason);
     });
+    const previousFunctions = mockPreviousFunctions();
 
     const { value: error, warnings } = await collectWarnings(() =>
       withDeploySignal(controller.signal, () =>
-        applyTailorDB(deployCall()?.bind(sending) ?? sending, planResult, "create-update"),
+        applyTailorDB(deployCall()?.bind(sending) ?? sending, planResult, "create-update", {
+          previousFunctions,
+        }),
       ).catch((rejection: unknown) => rejection),
     );
 
     expect(error).toBe(reason);
     expect(warnings).toEqual([]);
+    expect(previousFunctions.restore).not.toHaveBeenCalled();
     expect(client.createTailorDBType).not.toHaveBeenCalled();
     expect(client.deleteTailorDBType).not.toHaveBeenCalled();
     expect(lastGoodsReceiptSettings(client)?.disableGqlOperations).toBeUndefined();
@@ -506,12 +528,19 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
       controller.abort(reason);
       throw reason;
     });
+    const previousFunctions = mockPreviousFunctions();
 
     const error = await withDeploySignal(controller.signal, () =>
-      applyTailorDB(deployCall()?.bind(client) ?? client, planResult, "create-update"),
+      applyTailorDB(deployCall()?.bind(client) ?? client, planResult, "create-update", {
+        previousFunctions,
+      }),
     ).catch((rejection: unknown) => rejection);
 
     expect(error).toBe(reason);
+    expect(previousFunctions.restore).toHaveBeenCalledTimes(1);
+    const [restored] = previousFunctions.restore.mock.invocationCallOrder;
+    expect(restored).toBeGreaterThan(client.createTailorDBType.mock.invocationCallOrder[0]!);
+    expect(restored).toBeLessThan(client.deleteTailorDBType.mock.invocationCallOrder[0]!);
     expect(client.createTailorDBType).toHaveBeenCalledTimes(1);
     expect(deletedTableNames(client)).toContain("StockReservation");
   });
@@ -546,6 +575,92 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
     // The platform does not cascade, so the permission must be deleted first.
     expect(order).toEqual(["perm:StockReservation", "type:StockReservation"]);
     expect(migrationModule.updateMigrationLabel).not.toHaveBeenCalled();
+  });
+
+  describe("the code of the functions the deploy replaced", () => {
+    describe.each([
+      { plan: "with a pending migration", pending: [1] },
+      { plan: "without a pending migration", pending: [] },
+    ])("hears of table changes outside the migrations of a config $plan", ({ pending }) => {
+      const outsideUpdate = typeEntry("AuditLog", { namespace: "plain-ns" });
+
+      async function deploy(
+        type: PlanResultOptions["type"],
+        override: (client: MockClient) => void = () => {},
+      ) {
+        const client = createMockClient();
+        override(client);
+        const planResult = buildPlanResult(type);
+        planResult.context.pendingMigrations = setPendingMigrations(
+          pending.map((number) => mkAddFieldMigration(number, "GoodsReceipt", "note")),
+        );
+        vi.mocked(migrationModule.executeMigrations).mockResolvedValue(undefined);
+        const previousFunctions = mockPreviousFunctions();
+        const error = await applyTailorDB(client, planResult, "create-update", {
+          previousFunctions,
+        }).then(
+          () => undefined,
+          (rejection: unknown) => rejection,
+        );
+        return { error, changed: previousFunctions.tablesChanged.mock.calls };
+      }
+
+      test("once they are made", async () => {
+        const { error, changed } = await deploy({
+          updates: [outsideUpdate],
+          deletes: [typeDeletion("OldLog", "other-ns")],
+        });
+
+        expect(error).toBeUndefined();
+        expect(changed).toEqual([["plain-ns"], ["other-ns"]]);
+      });
+
+      test("but not of a rewrite for a new SDK version", async () => {
+        const { changed } = await deploy({
+          updates: [{ ...outsideUpdate, forcedBySdkVersion: true }],
+        });
+
+        expect(changed).toEqual([]);
+      });
+
+      test.each([
+        ...[
+          Code.FailedPrecondition,
+          Code.InvalidArgument,
+          Code.PermissionDenied,
+          Code.Unauthenticated,
+        ].map((code) => ({
+          result: `the platform refused it (${Code[code]})`,
+          code,
+          expected: [],
+        })),
+        { result: "its response is lost", code: Code.Unavailable, expected: [["plain-ns"]] },
+      ])("when an update fails because $result: $expected", async ({ code, expected }) => {
+        const { error, changed } = await deploy({ updates: [outsideUpdate] }, (client) => {
+          client.updateTailorDBType.mockImplementation(async ({ namespaceName }) => {
+            if (namespaceName === "plain-ns") throw new ConnectError("update failed", code);
+            return {};
+          });
+        });
+
+        expect(error).toBeInstanceOf(Error);
+        expect(changed).toEqual(expected);
+      });
+
+      test("when a retried deletion finds the table gone", async () => {
+        const { error, changed } = await deploy(
+          { deletes: [typeDeletion("OldLog", "other-ns")] },
+          (client) => {
+            client.deleteTailorDBType.mockRejectedValue(
+              new ConnectError("deletion failed", Code.NotFound),
+            );
+          },
+        );
+
+        expect(error).toBeInstanceOf(Error);
+        expect(changed).toEqual([["other-ns"]]);
+      });
+    });
   });
 
   describe("GQL permissions of an existing table", () => {
@@ -823,8 +938,18 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
           : Promise.resolve(undefined),
     );
 
-    await expect(applyTailorDB(client, planResult, "create-update")).rejects.toThrow(
-      "migration 2 failed",
+    const previousFunctions = mockPreviousFunctions();
+
+    await expect(
+      applyTailorDB(client, planResult, "create-update", { previousFunctions }),
+    ).rejects.toThrow("migration 2 failed");
+
+    expect(previousFunctions.migrated.mock.calls).toEqual([
+      [expect.objectContaining({ namespace: "test-ns", number: 1 })],
+    ]);
+    expect(previousFunctions.restore).toHaveBeenCalledTimes(1);
+    expect(previousFunctions.migrated.mock.invocationCallOrder[0]).toBeLessThan(
+      previousFunctions.restore.mock.invocationCallOrder[0]!,
     );
 
     // Migration 1 committed (its checkpoint advanced); migration 2 did not.
@@ -1037,16 +1162,20 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
     vi.mocked(migrationModule.updateMigrationLabel).mockRejectedValueOnce(
       new Error("checkpoint update failed"),
     );
+    const previousFunctions = mockPreviousFunctions();
     const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
 
     await withOverriddenSnapshot(
       (_migrationsDir, maxVersion) => snapshots(maxVersion ?? 0),
       async () => {
-        await expect(applyTailorDB(client, planResult, "create-update")).rejects.toThrow(
-          "checkpoint update failed",
-        );
+        await expect(
+          applyTailorDB(client, planResult, "create-update", { previousFunctions }),
+        ).rejects.toThrow("checkpoint update failed");
       },
     );
+
+    expect(previousFunctions.migrated).toHaveBeenCalledTimes(1);
+    expect(previousFunctions.restore).not.toHaveBeenCalled();
 
     expect(fieldTypeUpdates(client, "GoodsReceipt").at(-1)).toBe("float");
     expect(warn).toHaveBeenCalledWith(
@@ -2185,9 +2314,19 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
       vi.mocked(migrationModule.executeMigrations).mockResolvedValue(undefined);
       const goodsReceiptWrites = failPostPhase(client);
 
-      await expect(applyTailorDB(client, planResult, "create-update")).rejects.toThrow(
-        "post-phase constraint violation",
-      );
+      const previousFunctions = mockPreviousFunctions();
+      const writesBefore: number[] = [];
+      previousFunctions.restore.mockImplementation(async () => {
+        await new Promise((resolve) => setImmediate(resolve));
+        writesBefore.push(goodsReceiptWrites.length);
+      });
+
+      await expect(
+        applyTailorDB(client, planResult, "create-update", { previousFunctions }),
+      ).rejects.toThrow("post-phase constraint violation");
+
+      expect(writesBefore).toEqual([3]);
+      expect(previousFunctions.migrated).not.toHaveBeenCalled();
 
       expect(goodsReceiptWrites[3]).not.toEqual(goodsReceiptWrites[1]);
       expect(migrationModule.clearMigrationInProgress).toHaveBeenCalledWith(
@@ -2341,9 +2480,16 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
       planResult.context.pendingMigrations = setPendingMigrations([mkStepsMigration()]);
       vi.mocked(migrationModule.executeMigrations).mockRejectedValue(partiallyApplied());
 
-      await expect(applyTailorDB(client, planResult, "create-update")).rejects.toThrow(
-        "failed at recompute",
-      );
+      const previousFunctions = mockPreviousFunctions();
+
+      await expect(
+        applyTailorDB(client, planResult, "create-update", { previousFunctions }),
+      ).rejects.toThrow("failed at recompute");
+
+      expect(previousFunctions.migrated.mock.calls).toEqual([
+        [expect.objectContaining({ namespace: "test-ns", number: 1 })],
+      ]);
+      expect(previousFunctions.restore).not.toHaveBeenCalled();
 
       expect(client.createTailorDBType).toHaveBeenCalledTimes(1);
       expect(deletedTableNames(client)).not.toContain("StockReservation");
@@ -2697,34 +2843,44 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
         });
       });
 
+      const checkpointReadFailure = new ConnectError("lost", Code.Unavailable);
+
       test.each([
         {
           reason: "the checkpoint changed",
           code: "MIGRATION_CHECKPOINT_CONFLICT",
           message:
             "Migration checkpoint test-ns/0000 changed to 0002 before migration test-ns/0001 started.",
+          kept: ["checkpointChanged"],
         },
         {
           reason: "the checkpoint could not be read",
           code: "MIGRATION_CHECKPOINT_UNVERIFIED",
           message:
             "Could not confirm migration checkpoint test-ns/0000 before migration test-ns/0001 started: [unavailable] lost",
+          cause: checkpointReadFailure,
+          kept: ["checkpointUnreadable", checkpointReadFailure],
         },
       ] as const)(
         "rolls back the Pre-phase schema and reports the refusal itself when $reason before the run",
-        async ({ code, message }) => {
+        async ({ code, message, kept, ...failure }) => {
           const client = createMockClient();
           const planResult = withInputs(createMockPlanResult());
           planResult.context.pendingMigrations = setPendingMigrations([mkRollbackMigration()]);
           vi.mocked(migrationModule.executeMigrations).mockRejectedValue(
-            CLIError({ code, message }),
+            CLIError({ code, message, ...failure }),
           );
+          const previousFunctions = mockPreviousFunctions();
 
-          const error = await applyTailorDB(client, planResult, "create-update").catch(
-            (caught: unknown) => caught,
-          );
+          const error = await applyTailorDB(client, planResult, "create-update", {
+            previousFunctions,
+          }).catch((caught: unknown) => caught);
 
           expect(error).toMatchObject({ code, message });
+          expect(previousFunctions.keep.mock.calls).toEqual([
+            [expect.objectContaining({ namespace: "test-ns" }), ...kept],
+          ]);
+          expect(previousFunctions.restore).not.toHaveBeenCalled();
           expect(deletedTableNames(client)).toContain("StockReservation");
           expect(migrationModule.clearMigrationInProgress).not.toHaveBeenCalled();
         },
@@ -2895,10 +3051,16 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
         const planResult = withInputs(createMockPlanResult());
         planResult.context.pendingMigrations = leaveInProgress(mkRollbackMigration());
         vi.mocked(migrationModule.executeMigrations).mockRejectedValue(runEndedPartiallyApplied());
+        const previousFunctions = mockPreviousFunctions();
 
-        await expect(applyTailorDB(client, planResult, "create-update")).rejects.toThrow(
-          "failed at recompute",
-        );
+        await expect(
+          applyTailorDB(client, planResult, "create-update", { previousFunctions }),
+        ).rejects.toThrow("failed at recompute");
+
+        expect(previousFunctions.keep.mock.calls).toEqual([
+          [expect.objectContaining({ namespace: "test-ns" }), "earlierDeploy"],
+        ]);
+        expect(previousFunctions.restore).not.toHaveBeenCalled();
 
         expect(deletedTableNames(client)).toContain("StockReservation");
         expect(migrationModule.clearMigrationInProgress).toHaveBeenCalledWith(

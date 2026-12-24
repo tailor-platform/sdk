@@ -89,6 +89,11 @@ export const cliWarningTypes = {
     description:
       "`tailor function run`, or a run of `runFunctionWatch()`, dropped the argument it was given, since the resolver has no input schema. `context.functionName` names the resolver.",
   },
+  functionsKeepNewCode: {
+    description:
+      "a `tailor deploy` with TailorDB migrations failed, and functions it had already updated keep their new code although not every migration or table change is applied, so they can fail. `context.functions` names them, and `context.application` and `context.configPath` their config. `context.reason` says why the code from before the deploy did not come back: `tablesChanged` (the deploy also made table changes that stay, such as an earlier migration or one left in progress), `earlierDeploy` (an earlier deploy left the migration in progress, so it may have replaced it already), `checkpointChanged` (another deploy may be migrating the tables), `checkpointUnreadable` (the deploy could not check that, and `context.error` holds the failure), `deployStopped` (the deploy's signal stopped it), or `uploadFailed`, where `context.errors` holds each function's failure in the form `--json` prints an error.",
+    beta: true,
+  },
   httpAdapterBundleLarge: {
     description:
       "an HTTP adapter script is larger than recommended. `context.name` and `context.kind` name the script, `context.file` the adapter's file, and `context.byteLength` and `context.recommendedBytes` give the sizes.",

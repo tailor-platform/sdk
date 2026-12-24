@@ -187,13 +187,14 @@ An application in the `deploy` counts by what the `deploy` writes for it, and an
 When migrations are configured (`db.<namespace>.migration` in config), the `deploy` command:
 
 1. Checks the migration files and the migration state of each namespace (see Schema Check below) three times: while planning, so `--dry-run` reports a failure too; before it applies anything for any config; and again when it applies each config's TailorDB changes. If the migration files, a checkpoint reset, or the tables to delete changed after planning, the deploy stops with `DEPLOY_PLAN_STALE`.
-2. Resets the checkpoints that the plan showed would be reset to `0000` after a re-baseline, clears an in-progress record that an earlier deploy left on a migration it had already committed, and deletes the tables that a committed migration removed but an earlier deploy did not delete.
-3. Applies the changes of namespaces without pending migrations, except deletions. This also takes their tables out of a maintenance mode that an interrupted deploy left.
-4. Puts every namespace with pending migrations into maintenance mode, unless `maintenanceMode` is `false`.
-5. Runs the pending migrations one namespace at a time, in alphabetical order of the namespace names, and in number order within a namespace. Each migration applies its pre-migration schema, runs its `migrate.ts`, applies its post-migration schema, advances the checkpoint, and then deletes the tables and GraphQL permissions it removed.
-6. With `--no-schema-check`, applies the local table definitions that the pending migrations do not include (see [Schema verification](../services/tailordb/migration-operations.md#schema-verification)).
-7. Takes the tables out of maintenance mode, or with `maintenanceMode: "deploy"`, leaves that to the end of the deploy.
-8. Deletes the remaining tables and GraphQL permissions that are no longer in the config.
+2. When a migration is pending, reads the current code of each function it updates, to put it back if a migration fails. Then uploads the code of new and changed functions.
+3. Resets the checkpoints that the plan showed would be reset to `0000` after a re-baseline, clears an in-progress record that an earlier deploy left on a migration it had already committed, and deletes the tables that a committed migration removed but an earlier deploy did not delete.
+4. Applies the changes of namespaces without pending migrations, except deletions. This also takes their tables out of a maintenance mode that an interrupted deploy left.
+5. Puts every namespace with pending migrations into maintenance mode, unless `maintenanceMode` is `false`.
+6. Runs the pending migrations one namespace at a time, in alphabetical order of the namespace names, and in number order within a namespace. Each migration applies its pre-migration schema, runs its `migrate.ts`, applies its post-migration schema, advances the checkpoint, and then deletes the tables and GraphQL permissions it removed.
+7. With `--no-schema-check`, applies the local table definitions that the pending migrations do not include (see [Schema verification](../services/tailordb/migration-operations.md#schema-verification)).
+8. Takes the tables out of maintenance mode, or with `maintenanceMode: "deploy"`, leaves that to the end of the deploy.
+9. Deletes the remaining tables and GraphQL permissions that are no longer in the config.
 
 See [Automatic Migration Execution](../services/tailordb/migration-operations.md#automatic-migration-execution) for details on automatic migration execution, and [Several configs in one deploy](../services/tailordb/migration-operations.md#several-configs-in-one-deploy) for the state a failed migration leaves the other configs in.
 

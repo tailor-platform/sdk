@@ -905,7 +905,7 @@ export function isMigrationOutcomeUnknown(error: unknown): boolean {
  * @param error - Failure raised while executing migrations
  * @returns True for a run refused before it started
  */
-export function isMigrationStartRefused(error: unknown): boolean {
+export function isMigrationStartRefused(error: unknown): error is CLIError {
   return (
     isCLIError(error) &&
     (error.code === "MIGRATION_CHECKPOINT_CONFLICT" ||

@@ -41,6 +41,8 @@ export function tailorDBPlanResultContext(
     migrationFileState: {},
     checkpointRepairs: [],
     pendingMigrations: [],
+    checkpoints: new Map(),
+    inProgressMigrations: {},
     ...overrides,
   };
 }

@@ -9,6 +9,7 @@ import {
   namespacedTableKey,
   entriesOfNamespace,
 } from "./migration-execution";
+import { type PreviousFunctions, sendTableChange } from "./migration-flow";
 import { isRecreated, type TailorDBChangeSet } from "./plan";
 import type { OperatorClient } from "#/cli/platform/client";
 
@@ -152,12 +153,14 @@ export type TableDeletion = TailorDBChangeSet["type"]["deletes"][number];
  * @param client - Operator client instance
  * @param changeSet - TailorDB change set
  * @param deletedResources - What this apply has deleted so far
+ * @param previousFunctions - Hears of the deletions
  * @param onTableDeleted - Called once each table is deleted
  */
 export async function applyRemainingDeletions(
   client: OperatorClient,
   changeSet: TailorDBChangeSet,
   deletedResources: DeletedResources,
+  previousFunctions: PreviousFunctions | undefined,
   onTableDeleted: (del: TableDeletion) => void,
 ): Promise<void> {
   await Promise.all(
@@ -171,7 +174,9 @@ export async function applyRemainingDeletions(
       .filter((del) => !isDeleted(deletedResources.types, del))
       .filter((del) => !isRecreated(changeSet, del.request.namespaceName ?? "", del.name))
       .map(async (del) => {
-        await client.deleteTailorDBType(del.request);
+        await sendTableChange(previousFunctions, del.request.namespaceName, () =>
+          client.deleteTailorDBType(del.request),
+        );
         onTableDeleted(del);
       }),
   );
