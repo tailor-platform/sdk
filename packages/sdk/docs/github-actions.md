@@ -472,9 +472,10 @@ tab, but its URLs stop working once the workspace is deleted.
 As with the [branch target](#publishing-to-the-pull-requests-artifacts-tab),
 only people who enabled the feature preview see the tab, a self-hosted runner
 needs `gh` and jq 1.6 or later, and a failed publish logs a warning instead of
-failing the job and leaves the link out of the comment. GitHub Enterprise Server does not have the tab, and `setup ci preview`
-cannot tell a server's repository: leave out `--pr-artifacts` there, or each
-deploy logs a warning that nothing was published.
+failing the job and leaves the link out of the comment. GitHub Enterprise Server
+does not have the tab, and `setup ci preview` cannot tell a server's repository:
+leave out `--pr-artifacts` there, or each deploy logs a warning that nothing was
+published.
 
 ## Committing generated files to pull requests
 
