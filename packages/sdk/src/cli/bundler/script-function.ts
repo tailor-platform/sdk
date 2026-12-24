@@ -4,9 +4,10 @@ import { resolve } from "pathe";
 import * as rolldown from "rolldown";
 import { transformSync } from "rolldown/utils";
 import { PLATFORM_SCRIPT_GLOBALS } from "#/utils/es-builtins";
+import { getNodeBuiltinMessage } from "#/utils/node-builtins";
 import { syntaxKey } from "#/utils/script-expr";
 import { TS_TRANSFORM_OPTIONS } from "../ts-hook.mjs";
-import { walkBindingAware } from "./binding-aware-walk";
+import { collectTopLevelNames, walkBindingAware } from "./binding-aware-walk";
 import { createBundleLog } from "./bundle-log";
 import { findUndefinedReferences, TS_TYPE_FIELDS } from "./free-variables";
 import {
@@ -277,16 +278,36 @@ export function findOutsideNameOrigins(
   return { enclosing, globals: new Set(globals) };
 }
 
+/** What a script takes from outside itself and the platform does not have. */
+export interface UnavailableNames {
+  /** Names of globals and of modules such as `node:crypto` */
+  names: string[];
+  /** What to use in place of each module among the names */
+  replacements: string[];
+}
+
 /**
  * List what a bundled function still takes from outside itself and the platform does not have. A
- * global that the code reads only behind a `typeof` check is left out.
+ * global that the code reads only behind a `typeof` check is left out, but not a variable of the
+ * file, which the check would find missing.
  * @param chunk - Chunk from {@link bundleScriptFunction}
- * @returns Names of globals and of modules such as `node:crypto`
+ * @param sourceFilePath - File that defines the function
+ * @returns The names, and replacements for modules
  */
-export function findUnavailableNames(chunk: rolldown.OutputChunk): string[] {
-  const provided = new Set(["module", "exports", ...(chunk.imports.length > 0 ? ["require"] : [])]);
-  const names = findUndefinedReferences(chunk.code, { builtins: PLATFORM_SCRIPT_GLOBALS });
-  return [...names.difference(provided), ...chunk.imports];
+export function findUnavailableNames(
+  chunk: rolldown.OutputChunk,
+  sourceFilePath: string,
+): UnavailableNames {
+  const modules = [...chunk.imports, ...chunk.dynamicImports];
+  const provided = new Set(["module", "exports", ...(modules.length > 0 ? ["require"] : [])]);
+  const builtins = PLATFORM_SCRIPT_GLOBALS;
+  const unguarded = findUndefinedReferences(chunk.code, { builtins });
+  const { program } = parseSync(sourceFilePath, readFileSync(sourceFilePath, "utf-8"));
+  const declared = collectTopLevelNames(program);
+  const names = [
+    ...findUndefinedReferences(chunk.code, { includeGuardedReferences: true, builtins }),
+  ].filter((name) => (unguarded.has(name) || declared.has(name)) && !provided.has(name));
+  return { names: [...names, ...modules], replacements: modules.map(getNodeBuiltinMessage) };
 }
 
 interface ScriptFunctionBundle extends Pick<

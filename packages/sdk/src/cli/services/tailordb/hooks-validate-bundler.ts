@@ -1,12 +1,16 @@
+import * as path from "pathe";
 import { findUndefinedReferences } from "#/cli/bundler/free-variables";
 import {
   buildMinimalEntryFromResolved,
   bundleScriptFunction,
   collectSourceBindings,
+  findUnavailableNames,
   resolveNeededBindings,
   type SourceBinding,
+  type UnavailableNames,
 } from "#/cli/bundler/script-function";
 import { CLIError } from "#/cli/errors/errors";
+import { reportWarning } from "#/cli/errors/warnings";
 import { stringifyFunction } from "#/parser/service/tailordb/field";
 import { buildHookCallArgs } from "#/parser/service/tailordb/hook-args-object";
 import {
@@ -14,6 +18,7 @@ import {
   setPrecompiledScriptExpr,
 } from "#/parser/service/tailordb/hooks-validate-precompiled-expr";
 import { assertDefined } from "#/utils/assert";
+import { PLATFORM_SCRIPT_GLOBALS } from "#/utils/es-builtins";
 import { assertParsableExpression } from "#/utils/script-expr";
 import type { ScriptExprKind } from "#/parser/service/tailordb/types";
 import type { EffectiveDateDefault } from "#/runtime/types";
@@ -113,7 +118,12 @@ type BundleScriptTargetArgs = {
   dateDefault: EffectiveDateDefault;
 };
 
-async function bundleScriptTarget(args: BundleScriptTargetArgs): Promise<string> {
+interface BundledScript {
+  expr: string;
+  unavailable: UnavailableNames;
+}
+
+async function bundleScriptTarget(args: BundleScriptTargetArgs): Promise<BundledScript> {
   const {
     fn,
     kind,
@@ -141,9 +151,16 @@ async function bundleScriptTarget(args: BundleScriptTargetArgs): Promise<string>
   // Check if the function has free variables that need bundling
   const fnCode = `const __fn = ${fnSource};`;
   const freeVars = findUndefinedReferences(fnCode, { includeGuardedReferences: true });
+  const inline = (): BundledScript => ({
+    expr: inlineExpr,
+    unavailable: {
+      names: [...findUndefinedReferences(fnCode, { builtins: PLATFORM_SCRIPT_GLOBALS })],
+      replacements: [],
+    },
+  });
   if (freeVars.size === 0) {
     // No external dependencies - use inline expression without bundling
-    return inlineExpr;
+    return inline();
   }
 
   const {
@@ -154,7 +171,7 @@ async function bundleScriptTarget(args: BundleScriptTargetArgs): Promise<string>
   const unguardedFreeVars = findUndefinedReferences(fnCode);
   const unresolved = unresolvedVars.filter((name) => unguardedFreeVars.has(name));
   if (imports.length === 0 && declarations.length === 0 && unresolved.length === 0) {
-    return inlineExpr;
+    return inline();
   }
   if (unresolved.length > 0) {
     throw CLIError({
@@ -167,7 +184,7 @@ async function bundleScriptTarget(args: BundleScriptTargetArgs): Promise<string>
     });
   }
 
-  const { code } = await bundleScriptFunction({
+  const chunk = await bundleScriptFunction({
     entryName: `tailordb-script:${tableName}:${targetIndex}`,
     entryContent: buildMinimalEntryFromResolved(
       imports,
@@ -181,7 +198,32 @@ async function bundleScriptTarget(args: BundleScriptTargetArgs): Promise<string>
     dateDefault,
     decimalDefault: "legacy",
   });
-  return assertParsableExpression(buildPrecompiledExpr(code, buildHookCallArgs(kind)), context);
+  const expr = buildPrecompiledExpr(chunk.code, buildHookCallArgs(kind));
+  return {
+    expr: assertParsableExpression(expr, context),
+    unavailable: findUnavailableNames(chunk, sourceFilePath),
+  };
+}
+
+function warnUnavailableNames(
+  table: string,
+  file: string,
+  script: ScriptExprKind,
+  unavailable: UnavailableNames,
+): void {
+  const { names, replacements } = unavailable;
+  reportWarning(
+    {
+      type: "tailordbScriptNamesUnavailable",
+      message: `${script} in table "${table}" (${path.relative(process.cwd(), file)}) uses names it does not have on the platform: ${names.join(", ")}. If reading one of these names throws, creating or updating a record fails.`,
+      suggestion: [
+        ...replacements,
+        "Use only imports, the file's top-level `const`, `let`, `var`, and `function` declarations, and globals that the platform has, or check for a global with `typeof` first.",
+      ].join("\n"),
+      context: { table, file, script, names },
+    },
+    { onceKey: `tailordbScriptNamesUnavailable:${file}:${table}:${script}:${names.join(",")}` },
+  );
 }
 
 /**
@@ -226,7 +268,11 @@ export async function precompileTailorDBTypeScripts(
   for (const [index, result] of results.entries()) {
     if (result.status === "fulfilled") {
       const target = assertDefined(targets[index], `bundle target at index ${index} missing`);
-      setPrecompiledScriptExpr(target.fn, target.kind, result.value, dateDefault);
+      const { expr, unavailable } = result.value;
+      setPrecompiledScriptExpr(target.fn, target.kind, expr, dateDefault);
+      if (unavailable.names.length > 0) {
+        warnUnavailableNames(type.name, sourceFilePath, target.kind, unavailable);
+      }
     }
   }
 }

@@ -13,6 +13,7 @@ const SHARED = `
 export const LIMIT = 5;
 export const args = { total: 5 };
 export const user = { total: 5 };
+export const isOneOf = <T>(value: T, ...accepted: T[]) => accepted.includes(value);
 export const isLarge = (total: number) => total > LIMIT;
 export const isLargeHere = ({ total }: { total: number }) => total > LIMIT;
 export const LARGE = ${JSON.stringify("5 ".repeat(6_000))};
@@ -34,6 +35,7 @@ async function buildCondition(input: CallbackCase) {
   const file = path.join(tmp.dir, "order-created.ts");
   writeFileSync(path.join(tmp.dir, "shared.ts"), SHARED);
   writeFileSync(path.join(tmp.dir, "clock.ts"), "export const startedAt = performance.now();\n");
+  writeFileSync(path.join(tmp.dir, "broken.ts"), "export const LIMIT = ;\n");
   writeFileSync(
     path.join(tmp.dir, "order.ts"),
     `import { db } from "@tailor-platform/sdk";
@@ -105,6 +107,17 @@ describe("buildExecutorCallbacks", () => {
         top: 'import { args, user } from "./shared";',
         callback: "({ total }) => total > args.total && total > user.total",
       },
+    ],
+    [
+      "a constant that checks with typeof for a global the platform does not have",
+      {
+        top: 'const LIMIT = typeof Deno === "undefined" ? 5 : Deno.pid;',
+        callback: "({ total }) => total > LIMIT",
+      },
+    ],
+    [
+      "an imported function that has a rest parameter",
+      { top: 'import { isOneOf } from "./shared";', callback: "({ total }) => isOneOf(total, 6)" },
     ],
     [
       "a constant beside an enum member, which the loader replaces with its value",
@@ -257,6 +270,22 @@ describe("buildExecutorCallbacks", () => {
       { names: ["LIMIT"], blockedBy: ["MAX"] },
     ],
     [
+      "a variable that checks destructured ones with typeof",
+      {
+        top: 'const { MIN } = { MIN: 1 };\nvar { MAX } = { MAX: 5 };\nconst LIMIT = typeof MIN === "number" && typeof MAX === "number" ? 5 : 100;',
+        callback: READS_LIMIT,
+      },
+      { names: ["LIMIT"], blockedBy: ["MIN", "MAX"] },
+    ],
+    [
+      "a function that loads a Node.js module with import()",
+      {
+        top: 'const load = async () => (await import("node:crypto")).randomUUID();',
+        callback: "() => load()",
+      },
+      { names: ["load"], blockedBy: ["node:crypto"] },
+    ],
+    [
       "a variable that reads `require`",
       { top: "const LIMIT = require.main ? 1 : 2;", callback: READS_LIMIT },
       { names: ["LIMIT"], blockedBy: ["require"] },
@@ -303,16 +332,25 @@ describe("buildExecutorCallbacks", () => {
     expect(warnings).toMatchObject([{ message: expect.stringContaining(` ${explanation} `) }]);
   });
 
+  test.each([
+    ["a Node.js module", 'import { join } from "path";', "join", /^"path" is not available .*\nA /],
+    ["a variable named like one", "const { path } = { path: 1 };", "path", /^A callback /],
+  ])("suggests a replacement only for a module, when it uses %s", async (_, top, name, start) => {
+    const { warnings } = await buildCondition({ top, callback: `() => ${name}` });
+
+    expect(warnings).toMatchObject([{ suggestion: expect.stringMatching(start) }]);
+  });
+
   test("includes code until the script has 10,000 characters", async () => {
     const buildWith = (length: number) =>
       buildCondition({
-        top: `const LARGE = ["${"5".repeat(length)}"];`,
+        top: `const LARGE = ["${"𠮷".repeat(length)}"];`,
         callback: "({ total }) => LARGE.includes(String(total))",
       });
-    const room = 10_000 - (await buildWith(1_000)).expr.length;
+    const room = 10_000 - Array.from((await buildWith(1_000)).expr).length;
 
     const longest = await buildWith(1_000 + room);
-    expect(longest.expr).toHaveLength(10_000);
+    expect(Array.from(longest.expr)).toHaveLength(10_000);
     expect(longest.warnings).toEqual([]);
     const tooLong = await buildWith(1_001 + room);
     expect(tooLong.warnings).toMatchObject([{ context: { reason: "tooLong" } }]);
@@ -338,7 +376,25 @@ describe("buildExecutorCallbacks", () => {
       "uses an import that does not resolve",
       { top: 'import { LIMIT } from "./missing";', callback: READS_LIMIT },
       { reason: "buildFailed", names: ["LIMIT"] },
-      "Including them failed: [UNRESOLVED_IMPORT] Could not resolve ",
+      "/missing'. If reading",
+    ],
+    [
+      "uses an import of a package that is not installed",
+      { top: 'import { LIMIT } from "not-installed";', callback: READS_LIMIT },
+      { reason: "buildFailed", names: ["LIMIT"] },
+      'Could not resolve "not-installed". If reading',
+    ],
+    [
+      "uses an import that does not parse",
+      { top: 'import { LIMIT } from "./broken";', callback: READS_LIMIT },
+      { reason: "buildFailed", names: ["LIMIT"] },
+      "/broken.ts:1). If reading",
+    ],
+    [
+      "uses an import that its file does not export",
+      { top: 'import { MISSING as LIMIT } from "./shared";', callback: READS_LIMIT },
+      { reason: "buildFailed", names: ["LIMIT"] },
+      '/shared.ts". If reading',
     ],
   ])(
     "sends a callback as it is, with a warning, when it %s",

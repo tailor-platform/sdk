@@ -307,6 +307,10 @@ export const cliWarningTypes = {
     description:
       "a TailorDB table has a permission rule in object form without `permit`, so the rule denies what it matches. `context.namespace` and `context.table` name the table and `context.rules` the rules.",
   },
+  tailordbScriptNamesUnavailable: {
+    description:
+      "a TailorDB hook or validator uses names it does not have on the platform, such as the global `performance`, a Node.js module, or a destructured variable that a declaration it uses reads. `context.table` and `context.file` name the table, `context.script` the hook or validator (`hooks.create`, `hooks.update`, or `validate` of a field, or `typeHook.create`, `typeHook.update`, or `typeValidate` of the table), and `context.names` the names.",
+  },
   temporaryResourcesRemain: {
     description:
       "the temporary resources of a migration script, a script that `tailor seed apply` or `withScriptWorkflow()` runs, `tailor workflow run`, `runWorkflowJobAsTemporaryWorkflow()`, or `tailor function run --async` could not be removed, or were kept for an execution that may still be running, and may remain. `context.subject` names the run; `context.resources` lists each kind and name, or `context.namespace` and `context.migrationNumber` name a migration; and `context.error`, when the removal failed rather than timed out, holds the failure in the form `--json` prints an error.",

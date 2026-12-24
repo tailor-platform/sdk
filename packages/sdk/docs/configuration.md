@@ -234,11 +234,11 @@ Error [UNRESOLVED_IMPORT]: Could not resolve "@lib/missing" imported from "/path
   The build used "/path/to/tsconfig.json".
 ```
 
-If the unresolved specifier is a Node.js built-in (e.g. `fs`, `crypto`, `path`), the suggestion explains that it is not available in the Tailor Platform runtime and, where one exists, names a Web-standard replacement (e.g. the Fetch API instead of `http`/`https`).
+If the unresolved specifier is a Node.js built-in (e.g. `fs`, `crypto`, `path`), the suggestion explains that it is not available in the Tailor Platform runtime and, where one exists, names a Web-standard replacement (e.g. the Fetch API instead of `http`/`https`). A TailorDB hook or validator that uses one gets the `tailordbScriptNamesUnavailable` warning instead, and an executor callback outside `body`, when the operation is not `function` or `jobFunction`, the `executorCallbackNamesUnavailable` warning.
 
 #### Node-only globals
 
-The Tailor Platform runtime does not define Node-only globals such as `process`, `Buffer`, or `require`. When a bundled resolver, executor, workflow job, or auth before-login hook references one, the build fails with `FORBIDDEN_RUNTIME_GLOBAL`, naming the global and where it is referenced: the file in your own code, or the installed package (code under `node_modules`). A reference behind a `typeof` check, such as `if (typeof process !== "undefined") { ... }`, is not reported.
+The Tailor Platform runtime does not define Node-only globals such as `process`, `Buffer`, or `require`. When a bundled resolver, executor, workflow job, or auth before-login hook references one, the build fails with `FORBIDDEN_RUNTIME_GLOBAL`, naming the global and where it is referenced: the file in your own code, or the installed package (code under `node_modules`). A reference behind a `typeof` check, such as `if (typeof process !== "undefined") { ... }`, is not reported. An executor is checked when its operation is `function` or `jobFunction`; for the `condition`, `url`, and other callbacks of the rest, `deploy` [warns](./services/executor.md#record-triggers) instead, also about a global that `buildOptions.allowedRuntimeGlobals` allows.
 
 An auth before-login hook runs together with your whole `tailor.config.ts`, so a top-level `process.env` read in the config fails the hook's build too, even if the hook itself never uses it. Read it behind a `typeof` check instead:
 
@@ -299,7 +299,7 @@ export default defineConfig({
 });
 ```
 
-The settings apply to resolvers, executors, workflow jobs, auth hooks, HTTP adapters, and `tailor function run`; other bundles are not affected. They are bundle-time settings, so already deployed functions must be redeployed to pick up a change.
+The settings apply to resolvers, the `body` of executors, workflow jobs, auth hooks, HTTP adapters, and `tailor function run`; other bundles, such as those of TailorDB hooks and of an executor's `condition`, are not affected. They are bundle-time settings, so already deployed functions must be redeployed to pick up a change.
 
 ### External Resources
 

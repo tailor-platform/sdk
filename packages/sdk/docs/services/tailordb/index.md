@@ -477,6 +477,12 @@ db.date().default("now");
 
 **Note:** `.validate()` can only be called once on a table. Duplicate table-level calls fail at compile time and throw at runtime.
 
+### Code That Hooks and Validators Can Use
+
+Hooks and validators run on the platform apart from the rest of their file, with JavaScript built-ins such as `Date`. The commands that load a table include the imports and the file's top-level `const`, `let`, `var`, and `function` declarations that its hooks and validators use, and stop with `TAILORDB_HOOK_UNRESOLVED_REFERENCE` for any other variable, such as `process`. They warn (`tailordbScriptNamesUnavailable`) about a name that the platform does not have, such as the global `performance` or a Node.js module: a hook or validator that reads it throws, and the record is not saved.
+
+The create hooks of a table, field-level and table-level together, can have at most 10,000 characters, and so can its update hooks and its validators. The code they use counts, and so does the code that the SDK adds for each field. When they have more, `tailor deploy` stops with `DEPLOY_VALIDATION_FAILED` before it changes anything.
+
 ### Vector Search
 
 ```typescript

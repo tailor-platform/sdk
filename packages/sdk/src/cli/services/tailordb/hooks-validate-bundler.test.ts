@@ -2,6 +2,7 @@ import { existsSync, writeFileSync } from "node:fs";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { join } from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
+import { collectWarnings } from "#/cli/errors/warnings";
 import { db } from "#/configure/services/tailordb/schema";
 import { getPrecompiledScriptExpr } from "#/parser/service/tailordb/hooks-validate-precompiled-expr";
 import { precompileTailorDBTypeScripts } from "./hooks-validate-bundler";
@@ -38,7 +39,9 @@ vi.mock("rolldown", async (importOriginal) => {
       }
 
       return {
-        output: [{ code: "module.exports.main = input => input.value;" }],
+        output: [
+          { code: "module.exports.main = input => input.value;", imports: [], dynamicImports: [] },
+        ],
       } as unknown as Awaited<ReturnType<RolldownModule["build"]>>;
     },
   };
@@ -288,6 +291,74 @@ describe("precompileTailorDBTypeScripts", () => {
     await precompileTailorDBTypeScripts(type, sourceFile, undefined);
 
     expect(getPrecompiledScriptExpr(createHook, "hooks.create")).toContain("configured");
+  });
+
+  test("warns about each script that uses names it does not have on the platform", async () => {
+    using tmp = tempDir("tailordb-script-unavailable-");
+    const sourceFile = join(tmp.dir, "type.ts");
+    writeFileSync(
+      sourceFile,
+      'import { randomUUID } from "node:crypto";\nconst { DEFAULT_VALUE } = { DEFAULT_VALUE: 5 };\nconst doubled = DEFAULT_VALUE * 2;\n',
+    );
+    const doubled = 0;
+    const randomUUID = () => "";
+    const type = {
+      name: "Order",
+      fields: {
+        startedAt: { type: "string", metadata: { hooks: { create: () => performance.now() } } },
+        doubled: {
+          type: "string",
+          metadata: {
+            hooks: { create: () => doubled, update: () => randomUUID() },
+            validate: [() => typeof performance === "undefined" || performance.now() > 0],
+          },
+        },
+      },
+      metadata: {},
+    } as unknown as TailorDBTypeRaw;
+
+    const { warnings } = await collectWarnings(async () => {
+      await precompileTailorDBTypeScripts(type, sourceFile, undefined);
+    });
+
+    expect(warnings).toMatchObject([
+      {
+        type: "tailordbScriptNamesUnavailable",
+        message: expect.stringContaining('hooks.create in table "Order" ('),
+        context: {
+          table: "Order",
+          file: sourceFile,
+          script: "hooks.create",
+          names: ["performance"],
+        },
+      },
+      { context: { script: "hooks.create", names: ["DEFAULT_VALUE"] } },
+      {
+        suggestion: expect.stringMatching(/^"node:crypto" is not available .*\nUse only /),
+        context: { script: "hooks.update", names: ["node:crypto"] },
+      },
+    ]);
+  });
+
+  test("does not warn about a table validator that reads a source constant", async () => {
+    using tmp = tempDir("tailordb-script-table-validator-");
+    const sourceFile = join(tmp.dir, "type.ts");
+    writeFileSync(sourceFile, 'const DEFAULT_VALUE = "configured";\n');
+    const validate = (value: string, issue: (field: string) => void) => {
+      if (value === DEFAULT_VALUE) issue("value");
+    };
+    const type = {
+      name: "Order",
+      fields: {},
+      metadata: { typeValidate: validate },
+    } as unknown as TailorDBTypeRaw;
+
+    const { warnings } = await collectWarnings(async () => {
+      await precompileTailorDBTypeScripts(type, sourceFile, undefined);
+    });
+
+    expect(getPrecompiledScriptExpr(validate, "typeValidate")).toContain("configured");
+    expect(warnings).toEqual([]);
   });
 
   test("inlines a script that only reads an absent global behind a typeof guard", async () => {

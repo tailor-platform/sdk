@@ -5,9 +5,17 @@ import {
   type DescFile,
   type DescMessage,
   type MessageInitShape,
+  setExtension,
 } from "@bufbuild/protobuf";
+import { FieldOptionsSchema } from "@bufbuild/protobuf/wkt";
 import { createValidator, type Validator } from "@bufbuild/protovalidate";
+import {
+  field as fieldRules,
+  FieldRulesSchema,
+} from "@bufbuild/protovalidate/gen/buf/validate/validate_pb.js";
+import { ScriptSchema } from "@tailor-platform/tailor-proto/resource_pb";
 import { file_tailor_v1_service } from "@tailor-platform/tailor-proto/service_pb";
+import { MAX_SCRIPT_LENGTH } from "#/utils/script-expr";
 import type { z } from "zod";
 
 function withDependencies(file: DescFile, seen = new Set<DescFile>()): DescFile[] {
@@ -16,6 +24,18 @@ function withDependencies(file: DescFile, seen = new Set<DescFile>()): DescFile[
   }
   seen.add(file);
   return [file, ...file.dependencies.flatMap((dependency) => withDependencies(dependency, seen))];
+}
+
+// The Platform checks this rule too, but its public API definition leaves it out.
+function limitScriptLength(): void {
+  const { proto } = ScriptSchema.field.expr;
+  proto.options ??= create(FieldOptionsSchema);
+  const string = { maxLen: BigInt(MAX_SCRIPT_LENGTH) };
+  setExtension(
+    proto.options,
+    fieldRules,
+    create(FieldRulesSchema, { type: { case: "string", value: string } }),
+  );
 }
 
 let validator: Validator | undefined;
@@ -29,9 +49,12 @@ let validator: Validator | undefined;
  * @returns A validator shared by every request type
  */
 export function requestValidator(): Validator {
-  validator ??= createValidator({
-    registry: createRegistry(...withDependencies(file_tailor_v1_service)),
-  });
+  if (!validator) {
+    limitScriptLength();
+    validator = createValidator({
+      registry: createRegistry(...withDependencies(file_tailor_v1_service)),
+    });
+  }
   return validator;
 }
 

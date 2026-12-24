@@ -10,6 +10,7 @@ import {
   findOutsideNameOrigins,
   findUnavailableNames,
   resolveNeededBindings,
+  type UnavailableNames,
 } from "#/cli/bundler/script-function";
 import { createSdkBuilderPurePlugin } from "#/cli/bundler/sdk-builder-pure-plugin";
 import { stringifyFunction } from "#/parser/service/tailordb/index";
@@ -73,7 +74,8 @@ function callbacksOf(executor: Executor): Map<ExecutorCallback, Function> {
   );
 }
 
-function unavailable(names: string[], blockedBy: string[]): LeftOut {
+function unavailable(names: string[], blockers: UnavailableNames): LeftOut {
+  const { names: blockedBy, replacements } = blockers;
   return {
     names,
     reason: "unavailable",
@@ -81,8 +83,10 @@ function unavailable(names: string[], blockedBy: string[]): LeftOut {
     explanation: names.every((name) => blockedBy.includes(name))
       ? "The deploy cannot include them."
       : `The deploy cannot include ${blockedBy.join(", ")}, so it includes none of them.`,
-    remedy:
+    remedy: [
+      ...replacements,
       "A callback written in the executor's file can use imports and the file's top-level `const`, `let`, `var`, and `function` declarations, when these use only globals that the platform has. Use only those, such as `(args) => isLarge(100)(args)` in place of `isLarge(100)`, or pass values through `env`",
+    ].join("\n"),
   };
 }
 
@@ -91,12 +95,16 @@ function buildFailure(error: unknown): string {
   if (errors.some(({ code }) => code === "INVALID_TLA_FORMAT")) {
     return "a script cannot use `await` at the top level";
   }
-  // The lines after the first of a rolldown error draw its position in the generated entry.
-  const { message } = errors[0] ?? (error as Error);
-  return assertDefined(message.split("\n")[0], "a split string has a first part").replace(
-    /\.$/,
-    "",
+  const log = errors[0];
+  // What follows the reason names the generated entry or draws the position in a file.
+  const [text] = (log ?? (error as Error)).message.split(
+    / in \\0| imported from a generated entry|\n/,
   );
+  const reason = assertDefined(text, "a split string has a first part").replace(/\.$/, "");
+  const { file, line } = log?.loc ?? {};
+  return file && !file.startsWith("\0")
+    ? `${reason} (${path.relative(process.cwd(), file)}:${line})`
+    : reason;
 }
 
 async function buildCallbackScript(
@@ -124,13 +132,15 @@ async function buildCallbackScript(
   const blockedBy = names.filter(
     (name) => !origins || origins.enclosing.has(name) || !bindings.has(name),
   );
-  if (blockedBy.length > 0) return { expr, leftOut: unavailable(names, blockedBy) };
+  if (blockedBy.length > 0) {
+    return { expr, leftOut: unavailable(names, { names: blockedBy, replacements: [] }) };
+  }
 
   const { imports, declarations } = resolveNeededBindings(new Set(names), bindings);
   const { baseDir, dateDefault, decimalDefault } = bundleSettingsOf(config);
-  let bundledExpr: string;
+  let chunk: rolldown.OutputChunk;
   try {
-    const chunk = await bundleScriptFunction({
+    chunk = await bundleScriptFunction({
       entryName,
       entryContent: buildMinimalEntryFromResolved(imports, declarations, source, file),
       sourceFilePath: file,
@@ -139,13 +149,6 @@ async function buildCallbackScript(
       decimalDefault,
       plugins: [createSdkBuilderPurePlugin()],
     });
-    const missing = findUnavailableNames(chunk);
-    if (missing.length > 0) return { expr, leftOut: unavailable(names, missing) };
-    // The args are evaluated outside the bundle, so its top-level names cannot hide the platform's.
-    bundledExpr = assertParsableExpression(
-      `(() => {\nconst module = { exports: {} };\nconst exports = module.exports;\n${chunk.code}\nreturn module.exports.main;\n})()(${argsExpr})`,
-      entryName,
-    );
   } catch (error) {
     return {
       expr,
@@ -157,6 +160,13 @@ async function buildCallbackScript(
       },
     };
   }
+  const missing = findUnavailableNames(chunk, file);
+  if (missing.names.length > 0) return { expr, leftOut: unavailable(names, missing) };
+  // The args are evaluated outside the bundle, so its top-level names cannot hide the platform's.
+  const bundledExpr = assertParsableExpression(
+    `(() => {\nconst module = { exports: {} };\nconst exports = module.exports;\n${chunk.code}\nreturn module.exports.main;\n})()(${argsExpr})`,
+    entryName,
+  );
   const length = scriptLength(bundledExpr);
   if (length <= MAX_SCRIPT_LENGTH) return { expr: bundledExpr };
   return {

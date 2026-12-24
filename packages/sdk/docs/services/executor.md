@@ -86,16 +86,16 @@ recordUpdatedTrigger({
 });
 ```
 
-`condition` receives the args of the operation's `body`, except `invoker`. It runs apart from the rest of its file, with JavaScript built-ins such as `Date`. `deploy` includes the imports and the file's top-level `const`, `let`, `var`, and `function` declarations that it uses, but no other statement, such as `LIMITS.max = 5;`. The included code runs again for each event.
+`condition` receives the args of the operation's `body`, except `invoker`. It runs apart from the rest of its file, with JavaScript built-ins such as `Date`. `deploy` includes the imports and the file's top-level `const`, `let`, `var`, and `function` declarations that it uses. The included code runs again for each event. A statement that changes one of them, such as `LIMITS.max = 5;`, is left out without a warning: write the final value in the declaration, or move both to a file that you import.
 
 `deploy` cannot include these:
 
 - a parameter of the function that creates the condition, or anything a condition written in another file uses: write `condition: (args) => isLarge(100)(args)` in place of `condition: isLarge(100)`
-- a destructured variable or a class of the file
+- a destructured variable, a class, or an `enum` of the file, though a condition can use a member of the `enum` directly (`Status.Paid`)
 - a global missing there, such as `performance`, `process`, and `tailor`, or a Node.js module, also when an import uses it
 - code that makes the condition longer than 10,000 characters
 
-`deploy`, also with `--dry-run`, then warns (`executorCallbackNamesUnavailable`) and sends the condition without anything from outside it. An event whose condition throws because it reads such a name runs nothing, and `tailor executor jobs` lists no failed job. When the operation is `function` or `jobFunction`, a [Node-only global](../configuration.md#node-only-globals) or a Node.js module stops `deploy` instead, with `FORBIDDEN_RUNTIME_GLOBAL` or `UNRESOLVED_IMPORT`. Pass the value through [`env`](../configuration.md#environment-variables), or check it in `body` instead.
+`deploy`, also with `--dry-run`, then warns (`executorCallbackNamesUnavailable`) and sends the condition without anything from outside it. A name `args` or `user` that is left out this way does not throw: it reads the platform's variable of that name. An event whose condition throws because it reads such a name runs nothing, and `tailor executor jobs` lists no failed job. When the operation is `function` or `jobFunction`, a [Node-only global](../configuration.md#node-only-globals) or a Node.js module stops `deploy` instead, with `FORBIDDEN_RUNTIME_GLOBAL` or `UNRESOLVED_IMPORT`. Pass the value through [`env`](../configuration.md#environment-variables), or check it in `body` instead.
 
 A trigger subscribes to the table in the TailorDB namespace that defines it. When several namespaces define a table with the same name, which namespaces of different applications in a [`defineWorkspace()` config](../workspace.md#services-and-applications) (Beta) can, name the namespace with `namespace`; without it, `deploy` stops with `DEPLOY_RESOURCE_NAMESPACE_AMBIGUOUS`. A table that another config defines is reached only through a namespace the config declares [`external`](../configuration.md#external-resources). `recordTrigger()` takes `namespace` too:
 

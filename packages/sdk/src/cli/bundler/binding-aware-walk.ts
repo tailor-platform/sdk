@@ -94,6 +94,18 @@ function collectFunctionVarBindings(root: ASTNode, names: Set<string>): void {
   walk(root);
 }
 
+/**
+ * Collect the names a module declares at its top level, other than by an import.
+ * @param program - Parsed module
+ * @returns Declared names
+ */
+export function collectTopLevelNames(program: Program): Set<string> {
+  const names = new Set<string>();
+  collectBlockBindings(program.body as unknown as ASTNode[], names);
+  collectFunctionVarBindings(program as unknown as ASTNode, names);
+  return names;
+}
+
 function collectScopeBindings(node: ASTNode): Set<string> | undefined {
   const names = new Set<string>();
 
