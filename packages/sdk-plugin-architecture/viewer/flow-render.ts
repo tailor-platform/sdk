@@ -336,6 +336,20 @@ function kindTag(kind: NodeKind, label: string): HTMLElement {
   return tag;
 }
 
+/** CRUD with the letters of what GraphQL clients can do lit, as the diagram shows code only. */
+function graphqlTag(operations: { operation: string; allowed: boolean }[]): HTMLElement {
+  const allowed = operations.filter((o) => o.allowed).map((o) => o.operation);
+  const label = `GraphQL: ${allowed.length > 0 ? allowed.join(", ") : "no operation"}`;
+  return h(
+    "span",
+    { class: "studio-pill gql", role: "img", "aria-label": label, title: label },
+    "GraphQL",
+    ...operations.map((o) =>
+      h("span", { class: o.allowed ? "gql-on" : "gql-off" }, o.operation.charAt(0).toUpperCase()),
+    ),
+  );
+}
+
 /** The pane of one table or function: its name, over the diagram that fills the rest. */
 function detailPane(
   name: string,
@@ -366,6 +380,7 @@ function detail(view: FlowView, state: FlowHash, diagram: BuildDiagram): HTMLEle
         { class: "dtitle" },
         h("h2", {}, table.name),
         kindTag("tailordbType", `TailorDB · ${table.namespace}`),
+        graphqlTag(table.graphql),
       ),
       table.erdHref !== undefined &&
         h(

@@ -53,6 +53,8 @@ interface SelectedTable {
   /** Whether code reads, writes or runs on the table, so it stays listed with "Used by code only". */
   used: boolean;
   erdHref?: string;
+  /** Every GraphQL operation, in CRUD order, with whether the table is open to it. */
+  graphql: { operation: string; allowed: boolean }[];
 }
 
 export interface FlowView {
@@ -137,6 +139,14 @@ function byLine(g: GraphIndex, table: GraphNode, relation: GraphEdge["relation"]
   return [...lines.values()];
 }
 
+const CRUD = ["create", "read", "update", "delete"];
+
+function graphqlOf(table: GraphNode): SelectedTable["graphql"] {
+  const listed = table.attrs?.gqlOperations;
+  const open = new Set(typeof listed === "string" ? listed.split(",") : []);
+  return CRUD.map((operation) => ({ operation, allowed: open.has(operation) }));
+}
+
 /**
  * The namespace the ERD tab draws: it exports the application's first TailorDB in config order.
  * @param g - Graph index
@@ -212,6 +222,7 @@ export function buildFlowView(graph: AppGraph, state: FlowState): FlowView {
         name: selected.name,
         namespace: namespaceOf(g, selected),
         used: used.includes(selected),
+        graphql: graphqlOf(selected),
         ...(erdHref !== undefined && { erdHref }),
       },
     }),

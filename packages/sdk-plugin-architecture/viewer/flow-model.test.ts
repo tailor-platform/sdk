@@ -195,6 +195,25 @@ describe("buildFlowView", () => {
     expect(view.tables).toEqual([]);
     expect(view.selected).toBeUndefined();
   });
+
+  test.each([
+    { gqlOperations: "create,update,delete,read", allowed: ["create", "read", "update", "delete"] },
+    { gqlOperations: "read", allowed: ["read"] },
+    { gqlOperations: "", allowed: [] },
+  ])(
+    "lists what GraphQL clients can do with a table given $gqlOperations",
+    ({ gqlOperations, allowed }) => {
+      const graph = fixtureGraph();
+      graph.nodes = graph.nodes.map((node) =>
+        node.name === "AuditLog" ? { ...node, attrs: { gqlOperations } } : node,
+      );
+
+      const operations = buildFlowView(graph, state({ table: "main/AuditLog" })).selected!.graphql;
+
+      expect(operations.filter((o) => o.allowed).map((o) => o.operation)).toEqual(allowed);
+      expect(operations.map((o) => o.operation)).toEqual(["create", "read", "update", "delete"]);
+    },
+  );
 });
 
 describe("tableKey", () => {
