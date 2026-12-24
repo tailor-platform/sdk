@@ -925,6 +925,65 @@ describe("buildDiagram executors on a workflow that shares a job", () => {
   });
 });
 
+describe("buildDiagram a loop opened from both ends", () => {
+  const loop = graph(
+    [
+      table("Cart"),
+      table("Order"),
+      table("Shipment"),
+      fn("executor", "createOrder"),
+      fn("executor", "shipOrder"),
+      fn("executor", "reorder"),
+    ],
+    [
+      reads("executor:createOrder", "Cart"),
+      writes("executor:createOrder", "Order"),
+      reads("executor:shipOrder", "Order"),
+      writes("executor:shipOrder", "Shipment"),
+      reads("executor:reorder", "Shipment"),
+      writes("executor:reorder", "Cart"),
+    ],
+  );
+  const after = "to:tailordbType:main/Shipment";
+  const before = "from:tailordbType:main/Cart";
+  const columnsOf = (opened: string[]) => {
+    const diagram = buildDiagram(loop, "main/Order", new Set(), {
+      steps: 2,
+      fan: 6,
+      page: 20,
+      expanded: new Map(opened.map((key) => [key, 1])),
+    });
+    return diagram.cards.filter((c) => c.name === "reorder").map((c) => c.column);
+  };
+
+  test.each([
+    { opened: [after], columns: [5] },
+    { opened: [before], columns: [0] },
+    { opened: [after, before], columns: [0, 6] },
+    { opened: [before, after], columns: [0, 6] },
+  ])("draws the box that closes the loop at each end opened: $opened", ({ opened, columns }) => {
+    expect(columnsOf(opened).toSorted((a, b) => a - b)).toEqual(columns);
+  });
+
+  test("keeps the line into the box that was there before the other end was opened", () => {
+    const diagram = buildDiagram(loop, "main/Order", new Set(), {
+      steps: 2,
+      fan: 6,
+      page: 20,
+      expanded: new Map([
+        [after, 1],
+        [before, 1],
+      ]),
+    });
+    const names = new Map(diagram.cards.map((c) => [c.id, c.name]));
+    const joined = diagram.lines.map((l) => `${names.get(l.from)} > ${names.get(l.to)}`);
+
+    expect(joined).toContain("Shipment > reorder");
+    expect(joined).toContain("reorder > Cart");
+    expect(card(diagram, "Shipment")?.notes).toEqual([]);
+  });
+});
+
 describe("buildDiagram left-out tables", () => {
   const g = graph(
     [table("Order"), table("RunLog"), table("Invoice"), fn("executor", "a"), fn("executor", "b")],

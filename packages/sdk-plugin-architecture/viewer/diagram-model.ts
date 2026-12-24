@@ -99,6 +99,8 @@ const SWEEPS = 5;
 const AFTER = "\tafter";
 /** Marks the card before a function of a table it reads and writes. */
 const BEFORE = "\tbefore";
+/** Marks the card before the table of a node that a click also drew after it. */
+const AGAIN = "\tagain";
 const WORKFLOW_EVENT_NAMES: Record<string, string> = {
   started: "start",
   completed: "completion",
@@ -513,6 +515,18 @@ function rowsOf(
   return rows;
 }
 
+/** One side of the flow with the cards of these nodes told apart from their cards on the other. */
+function renamed(side: ReturnType<typeof within>, nodes: Set<string>): ReturnType<typeof within> {
+  const as = (id: string) => (nodes.has(id) ? id + AGAIN : id);
+  const step = (one: Step) => ({ ...one, from: as(one.from), to: as(one.to) });
+  return {
+    included: new Set([...side.included].map(as)),
+    steps: new Map([...side.steps].map(([id, steps]) => [as(id), steps.map(step)])),
+    noted: side.noted.map((one) => ({ ...one, step: step(one.step) })),
+    toggles: new Map([...side.toggles].map(([id, toggle]) => [as(id), toggle])),
+  };
+}
+
 /**
  * Lay out what leads into a table or function and what follows from it, as far as the limit says.
  * @param graph - Application graph
@@ -592,27 +606,34 @@ export function buildDiagram(
     skip: (id: string) => boolean,
     expanded: DiagramLimit["expanded"],
   ) => within(root, side, next, skip, { ...limit, expanded }, nameOfStep, isAside);
-  // Which side a node is on does not depend on what was opened, so a click does not move it across.
+  // A node drawn before anything is opened keeps its side. One that a click reaches from both
+  // ends of a loop is drawn at each, so that opening one end does not take it from the other.
   const downstream = near("to", out, () => false, new Map()).included;
+  const beside = near("from", into, (id) => downstream.has(id), new Map()).included;
   const upstream = near("from", into, (id) => downstream.has(id), limit.expanded);
-  const onUpstream = (id: string) => id !== root && upstream.included.has(id);
-  const downstreamShown = near("to", out, onUpstream, limit.expanded);
+  const downstreamShown = near("to", out, (id) => id !== root && beside.has(id), limit.expanded);
+  const onUpstreamOnly = (id: string) =>
+    id !== root && upstream.included.has(id) && !downstreamShown.included.has(id);
+  const twiceDrawn = new Set(
+    [...upstream.included].filter((id) => id !== root && downstreamShown.included.has(id)),
+  );
+  const upstreamShown = renamed(upstream, twiceDrawn);
 
   const after = walk(root, (id) =>
     (downstreamShown.steps.get(id) ?? []).map((step) => [step.to, step]),
   );
   const before = walk(root, (id) =>
-    (upstream.steps.get(id) ?? []).map((step) => [step.from, step]),
+    (upstreamShown.steps.get(id) ?? []).map((step) => [step.from, step]),
   );
   const back = [...after.depth.keys()].flatMap((id) =>
-    (out.get(id) ?? []).filter((step) => onUpstream(step.to)),
+    (out.get(id) ?? []).filter((step) => onUpstreamOnly(step.to)),
   );
   const layer = new Map(after.depth);
   for (const [id, depth] of before.depth) if (id !== root) layer.set(id, -depth);
   const drawn = [...new Set([...after.kept, ...before.kept])];
   const loops = new Set([...after.loops, ...before.loops, ...back]);
   const noted = new Map([...loops].map((step) => [step, "↺"]));
-  for (const { step, loop } of [...downstreamShown.noted, ...upstream.noted]) {
+  for (const { step, loop } of [...downstreamShown.noted, ...upstreamShown.noted]) {
     noted.set(step, loop ? "↺" : "→");
   }
 
@@ -648,7 +669,7 @@ export function buildDiagram(
   );
 
   const written = new Set(
-    drawn.concat([...noted.keys()]).flatMap((s) => (s.verb === "writes" ? [s.to] : [])),
+    drawn.concat([...noted.keys()]).flatMap((s) => (s.verb === "writes" ? [nodeIdOf(s.to)] : [])),
   );
   const lines = passes.map(({ step, from, keys }) => ({
     from: step.from,
@@ -657,7 +678,9 @@ export function buildDiagram(
     maybe:
       step.maybe === true ||
       step.verb === "runs" ||
-      (step.verb === "on change" && written.has(step.from) && !runsOnEveryChange(g, step.to)),
+      (step.verb === "on change" &&
+        written.has(nodeIdOf(step.from)) &&
+        !runsOnEveryChange(g, step.to)),
     slots: keys.map((key, i) => ({ column: from + i, row: rows.get(key)! })),
   }));
 
@@ -723,7 +746,7 @@ export function buildDiagram(
       briefs,
       description: node.description,
       selected: id === root,
-      before: at <= 0 ? upstream.toggles.get(id) : undefined,
+      before: at <= 0 ? upstreamShown.toggles.get(id) : undefined,
       after: at >= 0 ? downstreamShown.toggles.get(id) : undefined,
       column: at - first,
       row: rows.get(id)!,
