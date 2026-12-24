@@ -529,6 +529,7 @@ const checks = {
     await expectLeft(2);
     const signedOff = seed.sailings.find(({ seats, signedOffAt }) => seats >= 10 && signedOffAt !== null).code;
     for (const [what, code, seats] of [
+      ["0 seats", sailing.code, 0],
       ["-1 seats", sailing.code, -1],
       ["a sailing that does not exist", `PF-X${run}`, 1],
       ["a sailing that was signed off", signedOff, 1],
