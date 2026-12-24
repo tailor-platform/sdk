@@ -17,6 +17,7 @@ import {
   parseInProgressLabel,
   parseMigrationHistoryId,
   parseMigrationLabelNumber,
+  type InProgressMigration,
   type MigrationInProgress,
 } from "./types";
 import type { CLIErrorCode } from "#/cli/errors/codes";
@@ -290,6 +291,10 @@ export function describeMainRunSettlement(
 export const COMPLETED_STEPS_ON_RESUME =
   "steps that already completed do not run again unless you add, remove, or rename a step, change the order the steps run in, or the earlier run was canceled or is no longer available";
 
+/** Which completed steps to skip when every step runs again, as a sentence. */
+export const SKIP_ONLY_UNREPEATABLE_STEPS =
+  "Skip only the steps that must not run twice: a skipped step does not process rows written since it completed.";
+
 /** A command that continues or settles a migration left in progress, and what it does. */
 export type InProgressMigrationAction = CLIErrorNextAction & {
   action: "resume" | MigrationResolution;
@@ -299,6 +304,8 @@ export type InProgressMigrationAction = CLIErrorNextAction & {
 type InProgressMigrationActionsParams = MigrationCommandContext & {
   state: Pick<RemoteMigrationState, "number" | "inProgress">;
   namespace: string;
+  /** What the next deploy does with the steps, when it was read. */
+  nextDeploy?: InProgressMigration["nextDeploy"] | undefined;
 };
 
 /**
@@ -312,7 +319,7 @@ type InProgressMigrationActionsParams = MigrationCommandContext & {
 export function inProgressMigrationActions(
   params: InProgressMigrationActionsParams,
 ): InProgressMigrationAction[] {
-  const { state, namespace, ...context } = params;
+  const { state, namespace, nextDeploy, ...context } = params;
   const record = state.inProgress;
   if (!record || record.number !== (state.number ?? 0) + 1) return [];
   const label = formatMigrationNumber(record.number);
@@ -338,7 +345,7 @@ export function inProgressMigrationActions(
   return [
     {
       action: "resume",
-      description: COMPLETED_STEPS_ON_RESUME,
+      description: nextDeploy === "rerun" ? "runs every step again" : COMPLETED_STEPS_ON_RESUME,
       command: "tailor",
       args: ["deploy", ...migrationContextArgs(context)],
     },

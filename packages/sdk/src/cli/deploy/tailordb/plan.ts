@@ -56,12 +56,13 @@ import {
 import { createOwnershipTracker, fetchExistingResourcesWithLabels } from "../owned-resource";
 import { sortPermissionPolicies, tailordbTypeComparison } from "./compare";
 import { assertPendingMigrationsRunnable } from "./migration";
-import { selectSkipStepsOfNamespaces } from "./migration-skip-steps";
+import { readInProgressMigrations, selectSkipStepsOfNamespaces } from "./migration-skip-steps";
 import {
   logMigrationPlanNotices,
   type ValidateAndDetectResult,
   validateAndDetectMigrations,
 } from "./migration-validation";
+import type { InProgressMigration } from "#/cli/tailordb/migrate/types";
 import type { ListingApplication } from "../deploy-application";
 import type { PlanContext } from "../types";
 
@@ -223,8 +224,9 @@ export async function planTailorDB(context: PlanContext) {
           tailordbs,
           migrationRecoveryProfile,
         );
+  let stepsInProgress: InProgressMigration[] = [];
   if (detected) {
-    await assertPendingMigrationsRunnable({
+    const runnableCheck = {
       client,
       workspaceId,
       requested: selectSkipStepsOfNamespaces(
@@ -239,8 +241,10 @@ export async function planTailorDB(context: PlanContext) {
         configPath: config.path,
       }),
       source: context,
-    });
-    logMigrationPlanNotices(detected);
+    };
+    await assertPendingMigrationsRunnable(runnableCheck);
+    stepsInProgress = await readInProgressMigrations(runnableCheck);
+    logMigrationPlanNotices(detected, stepsInProgress);
   }
   const recreatedTables = detected
     ? recreatedTablesOf(detected, tailordbs)
@@ -312,6 +316,7 @@ export async function planTailorDB(context: PlanContext) {
       config,
       noSchemaCheck: noSchemaCheck ?? false,
       ...(migrationSkipSteps ? { migrationSkipSteps } : {}),
+      ...(stepsInProgress.length > 0 ? { stepsInProgress } : {}),
       ...(migrationRecoveryProfile ? { migrationRecoveryProfile } : {}),
       ...(migrationTestBaselines ? { migrationTestBaselines } : {}),
       ...(context.migrationMachineUserOverride !== undefined

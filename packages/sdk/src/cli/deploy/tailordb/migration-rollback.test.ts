@@ -3317,7 +3317,7 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
       expect(errorToJson(error).error).toMatchObject({
         code: "TAILORDB_REQUIRED_FIELD_HAS_NULL_VALUES",
         suggestion: expect.stringMatching(
-          /Editing a completed step has no effect\..*pass test-ns\/backfill,test-ns\/recompute as `migrationSkipSteps` \/ `--migration-skip-steps` to that deploy/,
+          /Editing a completed step has no effect\..*pass test-ns\/backfill,test-ns\/recompute as `migrationSkipSteps` \/ `--migration-skip-steps` to that deploy, .*cannot be skipped\. Skip only the steps that must not run twice: a skipped step does not process rows written since it completed\./,
         ),
       });
       // The Pre-phase schema is written again, so the next deploy finds the

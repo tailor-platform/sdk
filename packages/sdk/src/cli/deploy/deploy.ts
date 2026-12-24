@@ -810,7 +810,7 @@ export function adjustApplicationForMigrationTest(
   };
 }
 
-/** A warning a TailorDB migration's run raised while the deploy applied it. */
+/** A warning about a TailorDB migration's run, raised with the plan or by the run itself. */
 type MigrationNoticeWarning = CLIWarning<"migrationNotice">;
 
 /** Type definitions the deploy could not generate for a config; the deploy goes on without them. */

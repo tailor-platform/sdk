@@ -461,7 +461,7 @@ export {
   type TailorDBSnapshotType,
   type SnapshotFieldConfig,
 } from "./tailordb/migrate/snapshot";
-export { MIGRATION_LABEL_KEY } from "./tailordb/migrate/types";
+export { MIGRATION_LABEL_KEY, type InProgressMigration } from "./tailordb/migrate/types";
 
 // Seed exports
 export {

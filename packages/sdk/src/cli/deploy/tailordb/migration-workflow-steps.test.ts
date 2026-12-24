@@ -16,11 +16,14 @@ import {
   executeMigrationStepsAsWorkflow,
   MIGRATION_SCRIPT_STARTED_LOG,
   migrationPlanFingerprint,
+  readStepsOnNextDeploy,
   removeMigrationWorkflowResources,
   type MigrationRunEvent,
   type MigrationStepsWorkflowOptions,
+  type SkippableStepsOptions,
 } from "./migration-workflow";
 import type { OperatorClient } from "#/cli/platform/client";
+import type { InProgressMigration } from "#/cli/tailordb/migrate/types";
 import type * as LoggerModule from "#/cli/ui/logger";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { AuthInvoker } from "@tailor-platform/tailor-proto/auth_resource_pb";
@@ -63,6 +66,8 @@ interface JobSpec {
 interface ExecutionSpec {
   id: string;
   status: WorkflowExecution_Status;
+  /** Statuses the first reads report before `status`. */
+  earlierStatuses?: WorkflowExecution_Status[];
   jobs?: JobSpec[] | undefined;
 }
 
@@ -184,7 +189,9 @@ function createStepsClient(options: StepsClientOptions = {}) {
       calls.push(`getWorkflowExecution ${executionId}`);
       const spec = executions.get(executionId);
       if (!spec) throw new ConnectError("not found", Code.NotFound);
-      if (executionId !== activeRunId) return { execution: toExecution(spec, spec.status) };
+      if (executionId !== activeRunId) {
+        return { execution: toExecution(spec, spec.earlierStatuses?.shift() ?? spec.status) };
+      }
       if (options.pollFailure) throw options.pollFailure;
       const statuses = options.run?.statuses ?? [WorkflowExecution_Status.SUCCESS];
       const status = statuses[Math.min(polls, statuses.length - 1)]!;
@@ -1200,7 +1207,7 @@ describe("executeMigrationStepsAsWorkflow", () => {
           "warn",
           expect.stringMatching(/canceled.*backfillUser, backfillInvoice/),
           expect.stringContaining(
-            "To skip succeeded steps when a deploy runs every step of a migration in progress again, pass tailordb/backfillUser,tailordb/backfillInvoice as `migrationSkipSteps` / `--migration-skip-steps`.",
+            "To skip succeeded steps when a deploy runs every step of a migration in progress again, pass tailordb/backfillUser,tailordb/backfillInvoice as `migrationSkipSteps` / `--migration-skip-steps`. Skip only the steps that must not run twice: a skipped step does not process rows written since it completed.",
           ),
         );
       });
@@ -1217,7 +1224,9 @@ describe("executeMigrationStepsAsWorkflow", () => {
         await result();
 
         const [, message, suggestion] = notify.mock.calls[0]!;
-        expect(message).toContain("backfillUser, backfillInvoice");
+        expect(message).toContain(
+          "every step runs again, including backfillUser, which already succeeded. Already succeeded, but no longer steps of this migration: backfillInvoice. A renamed step runs again and cannot be skipped unless you give it its earlier name back.",
+        );
         expect(suggestion).toContain(
           "pass tailordb/backfillUser as `migrationSkipSteps` / `--migration-skip-steps`.",
         );
@@ -1312,7 +1321,7 @@ describe("executeMigrationStepsAsWorkflow", () => {
         expect(message).toContain("skipping backfillUser");
         expect(message).toContain("backfillInvoice already succeeded but runs again");
         expect(suggestion).toContain(
-          "To skip backfillInvoice as well when a deploy runs every step again, pass tailordb/backfillUser,tailordb/backfillInvoice as `migrationSkipSteps` / `--migration-skip-steps`.",
+          "To skip backfillInvoice as well when a deploy runs every step again, pass tailordb/backfillUser,tailordb/backfillInvoice as `migrationSkipSteps` / `--migration-skip-steps`. Skip only the steps that must not run twice: a skipped step does not process rows written since it completed.",
         );
       });
 
@@ -1347,15 +1356,18 @@ describe("executeMigrationStepsAsWorkflow", () => {
             existingWorkflow: { id: "wf-old", plan: migrationPlanFingerprint(["backfillUser"]) },
             listed: [succeededThenFailed(WorkflowExecution_Status.FAILED)],
           },
-          { skipSteps: ["backfillUser"] },
+          { skipSteps: ["backfillUser", "backfillInvoice"] },
         );
 
         await result();
 
-        const [level, message] = notify.mock.calls[0]!;
+        const [level, message, suggestion] = notify.mock.calls[0]!;
         expect(level).toBe("warn");
         expect(message).not.toContain("every step runs again");
-        expect(message).toContain("skipping backfillUser");
+        expect(message).toContain("skipping backfillUser, backfillInvoice.");
+        expect(suggestion).toBe(
+          "Every other step runs again, so each must be safe to run twice. Skip only the steps that must not run twice: a skipped step does not process rows written since it completed.",
+        );
       });
     });
   });
@@ -1488,6 +1500,383 @@ describe("assertSkippableSteps", () => {
       suggestion:
         "Skipping applies only to a migration that an earlier deploy left partially applied, and only to its steps that succeeded. Remove this migration's entries from `migrationSkipSteps` / `--migration-skip-steps`.",
     });
+  });
+});
+
+describe("readStepsOnNextDeploy", () => {
+  const MIGRATION = { namespace: "tailordb", migrationNumber: 3 };
+  const announce = (client: OperatorClient, overrides: Partial<SkippableStepsOptions> = {}) =>
+    readStepsOnNextDeploy({
+      ...MIGRATION,
+      client,
+      workspaceId: "ws-1",
+      order: ORDER,
+      inProgress: { executionId: "exec-old" },
+      requested: [],
+      commandContext: { contextArgs: ["--workspace-id=ws-1"] },
+      ...overrides,
+    });
+  const earlierRun = (
+    status: WorkflowExecution_Status,
+    jobs: JobSpec[] = [
+      { status: WorkflowJobExecution_Status.FAILED, error: "step failed" },
+      runnerJob(0, WorkflowJobExecution_Status.SUCCESS, ["2 rows with an error flag"]),
+      runnerJob(1, WorkflowJobExecution_Status.SUCCESS),
+      {
+        callIndex: 2,
+        name: RUNNER,
+        status: WorkflowJobExecution_Status.FAILED,
+        error: "Error: column total does not exist",
+      },
+    ],
+  ): ExecutionSpec => ({ id: "exec-old", status, jobs });
+  const { FAILED, SUCCESS, CANCELED, RUNNING } = WorkflowExecution_Status;
+  const madeFor = (order: readonly string[]) => ({
+    id: "wf-old",
+    plan: migrationPlanFingerprint(order),
+  });
+  const SKIP_BOTH = "tailordb/backfillUser,tailordb/backfillInvoice";
+  const KEEP_BOTH = `To keep backfillUser, backfillInvoice from running again, pass ${SKIP_BOTH} as \`migrationSkipSteps\` / \`--migration-skip-steps\` when you deploy. Skip only the steps that must not run twice: a skipped step does not process rows written since it completed.`;
+
+  test.each<{
+    earlier: string;
+    client: StepsClientOptions;
+    order?: string[];
+    announced: Omit<InProgressMigration, "namespace" | "migrationNumber">;
+    deployed: "resumes" | "starts" | "neither";
+  }>([
+    {
+      earlier: "failed at a step",
+      client: { existingWorkflow: madeFor(ORDER), listed: [earlierRun(FAILED)] },
+      announced: {
+        nextDeploy: "resume",
+        completedSteps: ["backfillUser", "backfillInvoice"],
+        resumesAt: "recomputeTotals",
+        error: "Error: column total does not exist",
+        message:
+          "Migration tailordb/0003 is in progress and resumes at recomputeTotals. Completed, not run again: backfillUser, backfillInvoice. recomputeTotals failed in the earlier run: Error: column total does not exist",
+      },
+      deployed: "resumes",
+    },
+    {
+      earlier: "failed after its last step",
+      client: {
+        existingWorkflow: madeFor(ORDER),
+        listed: [earlierRun(FAILED, ALL_STEPS_SUCCEEDED)],
+      },
+      announced: {
+        nextDeploy: "resume",
+        completedSteps: ORDER,
+        message:
+          "Migration tailordb/0003 is in progress, and every step completed in the earlier run. A deploy finishes the migration without running one again.",
+      },
+      deployed: "resumes",
+    },
+    {
+      earlier: "succeeded",
+      client: {
+        existingWorkflow: madeFor(ORDER),
+        listed: [earlierRun(SUCCESS, ALL_STEPS_SUCCEEDED)],
+      },
+      announced: {
+        nextDeploy: "resume",
+        completedSteps: ORDER,
+        message:
+          "Migration tailordb/0003 is in progress, and every step completed in the earlier run. A deploy finishes the migration without running one again.",
+      },
+      deployed: "neither",
+    },
+    {
+      earlier: "was canceled",
+      client: { existingWorkflow: madeFor(ORDER), listed: [earlierRun(CANCELED)] },
+      announced: {
+        nextDeploy: "rerun",
+        completedSteps: ["backfillUser", "backfillInvoice"],
+        rerunSteps: ["backfillUser", "backfillInvoice"],
+        migrationSkipSteps: ["backfillUser", "backfillInvoice"],
+        message:
+          "Migration tailordb/0003 cannot be resumed because its earlier run was canceled; every step runs again, including backfillUser, backfillInvoice, which already succeeded.",
+        suggestion: KEEP_BOTH,
+      },
+      deployed: "starts",
+    },
+    {
+      earlier: "was canceled before a step completed",
+      client: { existingWorkflow: madeFor(ORDER), listed: [earlierRun(CANCELED, [])] },
+      announced: {
+        nextDeploy: "rerun",
+        completedSteps: [],
+        rerunSteps: [],
+        message:
+          "Migration tailordb/0003 cannot be resumed because its earlier run was canceled; every step runs again.",
+        suggestion:
+          "A step that had already committed would run a second time, so each step must be safe to run twice.",
+      },
+      deployed: "starts",
+    },
+    {
+      earlier: "failed before a step was added",
+      client: { existingWorkflow: madeFor(ORDER), listed: [earlierRun(FAILED)] },
+      order: ["backfillUser", "backfillInvoice", "audit", "recomputeTotals"],
+      announced: {
+        nextDeploy: "rerun",
+        completedSteps: ["backfillUser", "backfillInvoice"],
+        rerunSteps: ["backfillUser", "backfillInvoice"],
+        migrationSkipSteps: ["backfillUser", "backfillInvoice"],
+        message:
+          "Migration tailordb/0003 cannot be resumed because its steps changed since its earlier run; every step runs again, including backfillUser, backfillInvoice, which already succeeded.",
+        suggestion: KEEP_BOTH,
+      },
+      deployed: "starts",
+    },
+    {
+      earlier: "failed before a completed step was renamed",
+      client: { existingWorkflow: madeFor(ORDER), listed: [earlierRun(FAILED)] },
+      order: ["backfillUsers", "backfillInvoice", "recomputeTotals"],
+      announced: {
+        nextDeploy: "rerun",
+        completedSteps: ["backfillUser", "backfillInvoice"],
+        rerunSteps: ["backfillInvoice"],
+        migrationSkipSteps: ["backfillInvoice"],
+        message:
+          "Migration tailordb/0003 cannot be resumed because its steps changed since its earlier run; every step runs again, including backfillInvoice, which already succeeded. Already succeeded, but no longer steps of this migration: backfillUser. A renamed step runs again and cannot be skipped unless you give it its earlier name back.",
+        suggestion:
+          "To keep backfillInvoice from running again, pass tailordb/backfillInvoice as `migrationSkipSteps` / `--migration-skip-steps` when you deploy. Skip only the steps that must not run twice: a skipped step does not process rows written since it completed.",
+      },
+      deployed: "starts",
+    },
+    {
+      earlier: "is gone",
+      client: { existingWorkflow: madeFor(ORDER) },
+      announced: {
+        nextDeploy: "rerun",
+        message:
+          "Migration tailordb/0003 cannot be resumed because its earlier run is no longer available; every step runs again.",
+        suggestion: `To keep a step that is not safe to run twice from running again, apply what the steps that have not completed do yourself (for example with \`tailor query --engine sql\`), then run \`tailor tailordb migration resolve --complete --namespace tailordb --workspace-id=ws-1\` instead of deploying.`,
+      },
+      deployed: "starts",
+    },
+    {
+      earlier: "is still running",
+      client: {
+        existingWorkflow: madeFor(ORDER),
+        listed: [{ ...earlierRun(FAILED), earlierStatuses: [RUNNING, RUNNING] }],
+      },
+      announced: {
+        nextDeploy: "wait",
+        message:
+          "Migration tailordb/0003 is still running from an earlier deploy, and a deploy waits for that run first. The deploy finishes the migration if that run succeeds, and stops if it fails or is canceled.",
+      },
+      deployed: "neither",
+    },
+    {
+      earlier: "is still running with other steps",
+      client: {
+        existingWorkflow: madeFor(["backfillUser"]),
+        listed: [{ ...earlierRun(FAILED), earlierStatuses: [RUNNING, RUNNING] }],
+      },
+      announced: {
+        nextDeploy: "rerun",
+        completedSteps: ["backfillUser", "backfillInvoice"],
+        message:
+          "Migration tailordb/0003 is still running from an earlier deploy, and a deploy waits for that run first. Migration tailordb/0003 cannot be resumed because its steps changed since its earlier run; every step runs again, including backfillUser, backfillInvoice, which already succeeded.",
+        suggestion:
+          "Steps can still complete in that run, and one missing from this list would run twice. Before you deploy, wait until the run has ended, then run `tailor tailordb migration status --namespace tailordb --workspace-id=ws-1`, which names every completed step and how to skip it.",
+      },
+      deployed: "starts",
+    },
+  ])(
+    "announces what the deploy does when the earlier run $earlier, with reads only",
+    async ({ client: clientOptions, order = ORDER, announced, deployed }) => {
+      const { client, calls } = createStepsClient({
+        run: { statuses: [SUCCESS], jobs: ALL_STEPS_SUCCEEDED },
+        ...clientOptions,
+      });
+
+      await expect(announce(client, { order })).resolves.toEqual({ ...MIGRATION, ...announced });
+      expect(calls.filter((call) => !/^(get|list)/.test(call))).toEqual([]);
+
+      await run(client, { order, inProgress: { executionId: "exec-old" } });
+
+      const did = calls.includes("resumeWorkflowExecution exec-old")
+        ? "resumes"
+        : calls.includes("startWorkflow")
+          ? "starts"
+          : "neither";
+      expect(did).toBe(deployed);
+    },
+  );
+
+  test("counts only requested skips the deploy accepts, and offers the rest in one value", async () => {
+    const { client } = createStepsClient({
+      existingWorkflow: madeFor(["backfillUser"]),
+      listed: [earlierRun(FAILED)],
+    });
+
+    await expect(
+      announce(client, { requested: ["backfillUser", "recomputeTotals"] }),
+    ).resolves.toEqual({
+      ...MIGRATION,
+      nextDeploy: "rerun",
+      completedSteps: ["backfillUser", "backfillInvoice"],
+      rerunSteps: ["backfillInvoice"],
+      migrationSkipSteps: ["backfillUser", "backfillInvoice"],
+      message:
+        "Migration tailordb/0003 cannot be resumed because its steps changed since its earlier run; its steps run again, skipping backfillUser. backfillInvoice already succeeded but runs again.",
+      suggestion: `To keep backfillInvoice from running again, pass ${SKIP_BOTH} as \`migrationSkipSteps\` / \`--migration-skip-steps\` when you deploy. Skip only the steps that must not run twice: a skipped step does not process rows written since it completed.`,
+    });
+  });
+
+  test("does not count a requested skip of a completed step that was renamed", async () => {
+    const { client } = createStepsClient({
+      existingWorkflow: madeFor(ORDER),
+      listed: [earlierRun(FAILED)],
+    });
+
+    await expect(
+      announce(client, {
+        order: ["backfillUsers", "backfillInvoice", "recomputeTotals"],
+        requested: ["backfillUser"],
+      }),
+    ).resolves.toMatchObject({
+      rerunSteps: ["backfillInvoice"],
+      migrationSkipSteps: ["backfillInvoice"],
+      message: expect.stringContaining("every step runs again, including backfillInvoice"),
+    });
+  });
+
+  test("offers no steps to skip while more can complete, and the deploy then names those too", async () => {
+    const completesLater = runnerJob(1, WorkflowJobExecution_Status.RUNNING);
+    const { client } = createStepsClient({
+      existingWorkflow: madeFor(["backfillUser", "backfillInvoice"]),
+      listed: [
+        {
+          ...earlierRun(FAILED, [
+            runnerJob(0, WorkflowJobExecution_Status.SUCCESS),
+            completesLater,
+          ]),
+          earlierStatuses: [RUNNING, RUNNING],
+        },
+      ],
+      run: { statuses: [SUCCESS], jobs: ALL_STEPS_SUCCEEDED },
+    });
+
+    const steps = await announce(client);
+
+    expect(steps).toMatchObject({ nextDeploy: "rerun", completedSteps: ["backfillUser"] });
+    expect(steps).not.toHaveProperty("rerunSteps");
+    expect(steps).not.toHaveProperty("migrationSkipSteps");
+
+    const notify = vi.fn((level: string) => {
+      if (level === "info") completesLater.status = WorkflowJobExecution_Status.SUCCESS;
+    });
+    await run(client, { inProgress: { executionId: "exec-old" }, notify });
+
+    expect(notify).toHaveBeenCalledWith(
+      "warn",
+      expect.stringContaining("including backfillUser, backfillInvoice, which already succeeded"),
+      expect.any(String),
+    );
+  });
+
+  test("does not present the list as complete when a step result cannot be read", async () => {
+    const { client } = createStepsClient({
+      existingWorkflow: madeFor(ORDER),
+      listed: [
+        earlierRun(CANCELED, [
+          runnerJob(0, WorkflowJobExecution_Status.SUCCESS),
+          { callIndex: 1, name: RUNNER, status: WorkflowJobExecution_Status.SUCCESS },
+        ]),
+      ],
+    });
+
+    const steps = await announce(client);
+
+    expect(steps.completedSteps).toEqual(["backfillUser"]);
+    expect(steps.message).toContain("could not be read, so steps that succeeded may be missing");
+    expect(steps).not.toHaveProperty("rerunSteps");
+    expect(steps).not.toHaveProperty("migrationSkipSteps");
+  });
+
+  test("says that the migration may not have started when no run of it is recorded", async () => {
+    const { client } = createStepsClient({});
+
+    const steps = await announce(client, { inProgress: {} });
+
+    expect(steps).toMatchObject({
+      nextDeploy: "rerun",
+      message:
+        "Migration tailordb/0003 cannot be resumed because no run of it is recorded, so it may not have started; every step runs again.",
+      suggestion: expect.stringContaining("migration resolve --complete"),
+    });
+  });
+
+  test("goes by a run it finds when the record does not name one", async () => {
+    const { client } = createStepsClient({
+      existingWorkflow: madeFor(ORDER),
+      listed: [earlierRun(CANCELED)],
+    });
+
+    await expect(announce(client, { inProgress: {} })).resolves.toMatchObject({
+      message: expect.stringContaining("because its earlier run was canceled"),
+    });
+  });
+
+  test("shows the latest error of a step that failed again after a resume", async () => {
+    const failure = (error: string) => ({
+      callIndex: 0,
+      name: RUNNER,
+      status: WorkflowJobExecution_Status.FAILED,
+      error,
+    });
+    const { client } = createStepsClient({
+      existingWorkflow: madeFor(ORDER),
+      listed: [earlierRun(FAILED, [failure("first"), failure("second")])],
+    });
+
+    await expect(announce(client)).resolves.toMatchObject({ error: "second" });
+  });
+
+  test("leaves the error out when the failed step's own error cannot be read", async () => {
+    const { client } = createStepsClient({
+      existingWorkflow: madeFor(ORDER),
+      listed: [earlierRun(FAILED)],
+    });
+    const readFunctionExecution = assertDefined(
+      client.getFunctionExecution.getMockImplementation(),
+      "createStepsClient mocks getFunctionExecution",
+    );
+    client.getFunctionExecution.mockImplementation(async (request) => {
+      if (request.executionId === "exec-old-fn-3") throw new ConnectError("lost", Code.Internal);
+      return await readFunctionExecution(request);
+    });
+
+    const steps = await announce(client);
+
+    expect(steps).toMatchObject({ resumesAt: "recomputeTotals", error: undefined });
+    expect(steps.message).not.toContain("failed in the earlier run");
+  });
+
+  test("says that the earlier run could not be read instead of failing", async () => {
+    const { client } = createStepsClient({ existingWorkflow: madeFor(ORDER) });
+    client.getWorkflowExecution.mockRejectedValue(new ConnectError("boom", Code.Unavailable));
+
+    await expect(announce(client)).resolves.toEqual({
+      ...MIGRATION,
+      nextDeploy: "unknown",
+      message:
+        "Migration tailordb/0003 is in progress, but its earlier run could not be read: [unavailable] boom",
+      suggestion:
+        "Check again with `tailor tailordb migration status --namespace tailordb --workspace-id=ws-1` before you deploy: a deploy runs completed steps again when you added, removed, renamed, or reordered steps, or when the earlier run was canceled or is no longer available.",
+    });
+  });
+
+  test("does not report an error of the SDK itself as an unreadable run", async () => {
+    const { client } = createStepsClient({ existingWorkflow: madeFor(ORDER) });
+    const bug = new TypeError("not a function");
+    client.getWorkflowExecution.mockRejectedValue(bug);
+
+    await expect(announce(client)).rejects.toBe(bug);
   });
 });
 

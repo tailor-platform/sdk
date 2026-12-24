@@ -151,7 +151,7 @@ export const cliWarningTypes = {
   },
   migrationNotice: {
     description:
-      "a TailorDB migration's run did something the deploy went on despite, such as running a migration again or replacing an earlier deploy's run. `context.namespace` and `context.migrationNumber` name the migration.",
+      "a warning about a TailorDB migration's run that does not stop the deploy, such as running completed steps again or replacing an earlier deploy's run. A deploy that runs steps again reports it with the plan and again when the run starts. `context.namespace` and `context.migrationNumber` name the migration.",
     beta: true,
   },
   migrationPartiallyApplied: {

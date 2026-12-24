@@ -23,7 +23,7 @@ import {
 import { CLIError, formatCommandHint } from "#/cli/errors/errors";
 import { joinFunctionLogMessages } from "#/cli/function/function-execution";
 import { withCallSignal } from "#/cli/platform/call-signal";
-import { getOrNull } from "#/cli/platform/client";
+import { getOrNull, isRequestFailure } from "#/cli/platform/client";
 import { formatWaitError, sleep } from "#/cli/platform/wait-error";
 import {
   formatNamespaceMigrationHint,
@@ -33,9 +33,10 @@ import {
 import {
   formatMigrationResolveHint,
   type MigrationResolution,
+  SKIP_ONLY_UNREPEATABLE_STEPS,
 } from "#/cli/tailordb/migrate/remote-state";
 import { formatMigrationNumber } from "#/cli/tailordb/migrate/snapshot";
-import { type MigrationInProgress } from "#/cli/tailordb/migrate/types";
+import { type InProgressMigration, type MigrationInProgress } from "#/cli/tailordb/migrate/types";
 import { logger } from "#/cli/ui/logger";
 import {
   createTemporaryWorkflow,
@@ -640,7 +641,7 @@ interface CollectJobOutcomesOptions {
 async function collectJobOutcomes(
   client: OperatorClient,
   workspaceId: string,
-  execution: WorkflowExecution,
+  execution: Pick<WorkflowExecution, "jobExecutions">,
   options: CollectJobOutcomesOptions,
 ): Promise<JobOutcomes> {
   const { labelJob = () => undefined, reportsFailure = () => true, runsScript } = options;
@@ -817,10 +818,10 @@ interface SucceededSteps {
 async function readSucceededStepNames(
   client: OperatorClient,
   workspaceId: string,
-  execution: WorkflowExecution,
+  execution: WorkflowExecution | undefined,
   runnerName: string,
 ): Promise<SucceededSteps> {
-  const succeeded = execution.jobExecutions
+  const succeeded = (execution?.jobExecutions ?? [])
     .filter(
       (job) =>
         job.kind.case === "jobFunction" &&
@@ -903,6 +904,16 @@ export function keepStepsFromRunningAgainAdvice(
 }
 
 /**
+ * Say how to keep completed steps from running again when a deploy runs every step again.
+ * @param steps - Completed steps that would run again
+ * @param skipSteps - The `--migration-skip-steps` value that skips them
+ * @returns The advice
+ */
+export function skipCompletedStepsAdvice(steps: readonly string[], skipSteps: string): string {
+  return `To keep ${steps.join(", ")} from running again, pass ${skipSteps} as ${MIGRATION_SKIP_STEPS_OPTION} when you deploy. ${SKIP_ONLY_UNREPEATABLE_STEPS}`;
+}
+
+/**
  * Reject a request to skip steps that did not succeed in the migration's
  * earlier run, before anything of the migration runs.
  * @param options - The requested steps and where the earlier run is recorded
@@ -961,48 +972,65 @@ interface RerunDescriptionParams {
   skipped: readonly string[];
 }
 
-function describeRerun(params: RerunDescriptionParams): { message: string; suggestion: string } {
+interface RerunDescription {
+  message: string;
+  suggestion: string;
+  /** Succeeded steps that run again and are still steps of the migration. */
+  rerunSteps: string[];
+  /** The `--migration-skip-steps` value that skips `rerunSteps` too. */
+  skipSteps: string;
+}
+
+function describeRerun(params: RerunDescriptionParams): RerunDescription {
   const { migrationLabel, namespace, reason, succeeded, order, skipped } = params;
   const base = `Migration ${migrationLabel} cannot be resumed because ${reason}`;
   const unlisted =
     succeeded.unreadable > 0
       ? ` The results of ${succeeded.unreadable} succeeded step job${succeeded.unreadable === 1 ? "" : "s"} could not be read, so steps that succeeded may be missing from this list.`
       : "";
-  const skipOption = (steps: readonly string[]) =>
-    `${steps.map((step) => `${namespace}/${step}`).join(",")} as ${MIGRATION_SKIP_STEPS_OPTION}`;
-  const rerunning = succeeded.steps.filter((step) => !skipped.includes(step));
-  const rerunningSkippable = rerunning.filter((step) => order.includes(step));
+  const missingSteps = succeeded.steps.filter((step) => !order.includes(step));
+  const missing =
+    missingSteps.length > 0
+      ? ` Already succeeded, but no longer steps of this migration: ${missingSteps.join(", ")}. A renamed step runs again and cannot be skipped unless you give it its earlier name back.`
+      : "";
+  const rerunSteps = succeeded.steps.filter(
+    (step) => order.includes(step) && !skipped.includes(step),
+  );
+  const skipSteps = [...skipped, ...rerunSteps].map((step) => `${namespace}/${step}`).join(",");
+  const described = { rerunSteps, skipSteps };
   if (skipped.length > 0) {
     const stillRunning =
-      rerunning.length > 0
-        ? ` ${rerunning.join(", ")} already succeeded but ${rerunning.length === 1 ? "runs" : "run"} again.`
+      rerunSteps.length > 0
+        ? ` ${rerunSteps.join(", ")} already succeeded but ${rerunSteps.length === 1 ? "runs" : "run"} again.`
         : "";
     return {
-      message: `${base}; starting it again and skipping ${skipped.join(", ")}.${stillRunning}${unlisted}`,
+      ...described,
+      message: `${base}; its steps run again, skipping ${skipped.join(", ")}.${stillRunning}${missing}${unlisted}`,
       suggestion:
-        "Every other step runs again, so each must be safe to run twice." +
-        (rerunningSkippable.length > 0
-          ? ` To skip ${rerunningSkippable.join(", ")} as well when a deploy runs every step again, pass ${skipOption([...skipped, ...rerunningSkippable])}.`
-          : ""),
+        "Every other step runs again, so each must be safe to run twice. " +
+        (rerunSteps.length > 0
+          ? `To skip ${rerunSteps.join(", ")} as well when a deploy runs every step again, pass ${skipSteps} as ${MIGRATION_SKIP_STEPS_OPTION}. `
+          : "") +
+        SKIP_ONLY_UNREPEATABLE_STEPS,
     };
   }
-  const message =
-    succeeded.steps.length === 0
-      ? `${base}; every step runs again.${unlisted}`
-      : `${base}; every step runs again, including ${succeeded.steps.join(", ")}, which already succeeded.${unlisted}`;
-  if (rerunningSkippable.length === 0) {
+  const including =
+    rerunSteps.length > 0 ? `, including ${rerunSteps.join(", ")}, which already succeeded` : "";
+  const message = `${base}; every step runs again${including}.${missing}${unlisted}`;
+  if (rerunSteps.length === 0) {
     return {
+      ...described,
       message,
       suggestion:
         "A step that had already committed would run a second time, so each step must be safe to run twice.",
     };
   }
   return {
+    ...described,
     message,
     suggestion:
       "A step that is not safe to run twice breaks on its second run, and this deploy starts the run without waiting. " +
-      `To skip succeeded steps when a deploy runs every step of a migration in progress again, pass ${skipOption(rerunningSkippable)}. ` +
-      "A renamed step cannot be skipped.",
+      `To skip succeeded steps when a deploy runs every step of a migration in progress again, pass ${skipSteps} as ${MIGRATION_SKIP_STEPS_OPTION}. ${SKIP_ONLY_UNREPEATABLE_STEPS}`,
   };
 }
 
@@ -1180,6 +1208,20 @@ function stepJobOptions(
   };
 }
 
+async function readStepError(
+  client: OperatorClient,
+  workspaceId: string,
+  execution: WorkflowExecution,
+  runnerName: string,
+  order: readonly string[],
+  step: string,
+): Promise<string | undefined> {
+  const options = stepJobOptions(runnerName, order);
+  const jobExecutions = execution.jobExecutions.filter((job) => options.labelJob(job) === step);
+  const outcomes = await collectJobOutcomes(client, workspaceId, { jobExecutions }, options);
+  return outcomes.failures.at(-1);
+}
+
 async function summarizeSteps(
   client: OperatorClient,
   workspaceId: string,
@@ -1246,6 +1288,149 @@ async function waitForSteps(
   }
 }
 
+type EarlierStepsRun = {
+  /** Whether the run executed the same steps in the same order. */
+  planUnchanged: boolean;
+  /** Why the run cannot be resumed, for a deploy that runs every step again. */
+  rerunReason: string;
+} & (
+  | { next: "wait" | "reuse" | "resume"; execution: WorkflowExecution }
+  | { next: "rerun"; execution: WorkflowExecution | undefined }
+);
+
+async function readEarlierStepsRun(
+  client: OperatorClient,
+  workspaceId: string,
+  name: string,
+  executionId: string | undefined,
+  order: readonly string[],
+): Promise<EarlierStepsRun> {
+  const execution = await findRecordedExecution(client, workspaceId, name, executionId);
+  const workflowId = await findTemporaryWorkflowId(client, workspaceId, name);
+  const planUnchanged =
+    workflowId !== undefined &&
+    (await readWorkflowPlan(client, workspaceId, name)) === migrationPlanFingerprint(order);
+  const rerunReason =
+    !execution && executionId === undefined
+      ? "no run of it is recorded, so it may not have started"
+      : !execution || workflowId === undefined
+        ? "its earlier run is no longer available"
+        : execution.status === WorkflowExecution_Status.CANCELED
+          ? "its earlier run was canceled"
+          : "its steps changed since its earlier run";
+  const run = { planUnchanged, rerunReason };
+  if (execution && isExecutionActive(execution)) return { ...run, next: "wait", execution };
+  if (execution && planUnchanged) {
+    if (execution.status === WorkflowExecution_Status.SUCCESS) {
+      return { ...run, next: "reuse", execution };
+    }
+    if (execution.status === WorkflowExecution_Status.FAILED) {
+      return { ...run, next: "resume", execution };
+    }
+  }
+  return { ...run, next: "rerun", execution };
+}
+
+/**
+ * Tell what the next deploy does with a multi-step migration in progress, by the decision the
+ * deploy itself takes. Only reads; a run that cannot be read is reported as unknown.
+ * @param options - The migration, where its earlier run is recorded, and the requested skips
+ * @returns What the next deploy does, with what to do about it
+ */
+export async function readStepsOnNextDeploy(
+  options: SkippableStepsOptions,
+): Promise<InProgressMigration> {
+  const { client, workspaceId, namespace, migrationNumber, order } = options;
+  const name = migrationWorkflowResourceName(namespace, migrationNumber);
+  const runnerName = migrationStepRunnerName(name);
+  const migrationLabel = `${namespace}/${formatMigrationNumber(migrationNumber)}`;
+  const migration = { namespace, migrationNumber };
+  const { executionId } = options.inProgress;
+  const statusHint = formatNamespaceMigrationHint({
+    subcommand: ["status"],
+    namespace,
+    ...options.commandContext,
+  });
+  try {
+    const earlier = await readEarlierStepsRun(client, workspaceId, name, executionId, order);
+    const { next, execution } = earlier;
+    if (next === "resume" || next === "reuse") {
+      const { completed } = classifySteps(execution, runnerName, order);
+      const resumesAt = order.find((step) => !completed.includes(step));
+      const error =
+        resumesAt &&
+        (await readStepError(client, workspaceId, execution, runnerName, order, resumesAt));
+      const done =
+        completed.length > 0 ? ` Completed, not run again: ${completed.join(", ")}.` : "";
+      const inProgress = `Migration ${migrationLabel} is in progress`;
+      return {
+        ...migration,
+        nextDeploy: "resume",
+        completedSteps: completed,
+        resumesAt,
+        error,
+        message: resumesAt
+          ? `${inProgress} and resumes at ${resumesAt}.${done}` +
+            (error ? ` ${resumesAt} failed in the earlier run: ${error}` : "")
+          : `${inProgress}, and every step completed in the earlier run. A deploy finishes the migration without running one again.`,
+      };
+    }
+    const running = `Migration ${migrationLabel} is still running from an earlier deploy, and a deploy waits for that run first.`;
+    if (next === "wait" && earlier.planUnchanged) {
+      return {
+        ...migration,
+        nextDeploy: "wait",
+        message: `${running} The deploy finishes the migration if that run succeeds, and stops if it fails or is canceled.`,
+      };
+    }
+    const succeeded = await readSucceededStepNames(client, workspaceId, execution, runnerName);
+    const { steps: completedSteps } = succeeded;
+    const skipped = options.requested.filter(
+      (step) => order.includes(step) && completedSteps.includes(step),
+    );
+    const rerun = describeRerun({
+      migrationLabel,
+      namespace,
+      reason: earlier.rerunReason,
+      succeeded,
+      order,
+      skipped,
+    });
+    if (next === "wait") {
+      return {
+        ...migration,
+        nextDeploy: "rerun",
+        completedSteps,
+        message: `${running} ${rerun.message}`,
+        suggestion: `Steps can still complete in that run, and one missing from this list would run twice. Before you deploy, wait until the run has ended, then run ${statusHint}, which names every completed step and how to skip it.`,
+      };
+    }
+    const skippable = rerun.rerunSteps.length > 0;
+    return {
+      ...migration,
+      nextDeploy: "rerun",
+      ...(execution && { completedSteps }),
+      ...(execution && succeeded.unreadable === 0 && { rerunSteps: rerun.rerunSteps }),
+      ...(skippable &&
+        succeeded.unreadable === 0 && { migrationSkipSteps: [...skipped, ...rerun.rerunSteps] }),
+      message: rerun.message,
+      suggestion: skippable
+        ? skipCompletedStepsAdvice(rerun.rerunSteps, rerun.skipSteps)
+        : execution
+          ? rerun.suggestion
+          : keepStepsFromRunningAgainAdvice(namespace, options.commandContext),
+    };
+  } catch (error) {
+    if (!isRequestFailure(error)) throw error;
+    return {
+      ...migration,
+      nextDeploy: "unknown",
+      message: `Migration ${migrationLabel} is in progress, but its earlier run could not be read: ${formatWaitError(error)}`,
+      suggestion: `Check again with ${statusHint} before you deploy: a deploy runs completed steps again when you added, removed, renamed, or reordered steps, or when the earlier run was canceled or is no longer available.`,
+    };
+  }
+}
+
 /**
  * Execute a multi-step migration as a temporary workflow and wait for it.
  *
@@ -1269,31 +1454,20 @@ export async function executeMigrationStepsAsWorkflow(
 
   let rerunNotice: { message: string; suggestion: string } | undefined;
   if (options.inProgress) {
-    let waited = false;
-    const execution = await findRecordedExecution(
+    const { next, execution, planUnchanged, rerunReason } = await readEarlierStepsRun(
       client,
       workspaceId,
       name,
       options.inProgress.executionId,
+      order,
     );
-    const workflowId = await findTemporaryWorkflowId(client, workspaceId, name);
-    const planUnchanged =
-      workflowId !== undefined && (await readWorkflowPlan(client, workspaceId, name)) === plan;
-    if (execution && isExecutionActive(execution)) {
-      notify(
-        "info",
-        `Migration ${migrationLabel} is still running from an earlier deploy; waiting.`,
-      );
-      const earlier = await waitForSteps(options, execution.id);
-      waited = true;
-      if (planUnchanged || earlier.runEnded === false) return earlier;
-    } else if (execution?.status === WorkflowExecution_Status.SUCCESS && planUnchanged) {
+    if (next === "reuse") {
       return {
         ...(await summarizeSteps(client, workspaceId, execution, runnerName, order)),
         reusedEarlierRun: true,
       };
     }
-    if (execution?.status === WorkflowExecution_Status.FAILED && planUnchanged) {
+    if (next === "resume") {
       await uploadMigrationFunction(client, workspaceId, name, code, owner, "update");
       await withCallSignal(options.signal, (call) =>
         call.bind(client).resumeWorkflowExecution({ workspaceId, executionId: execution.id }),
@@ -1304,24 +1478,21 @@ export async function executeMigrationStepsAsWorkflow(
       );
       return await waitForSteps(options, execution.id);
     }
-    const reason =
-      !execution || workflowId === undefined
-        ? "its earlier run is no longer available"
-        : execution.status === WorkflowExecution_Status.CANCELED
-          ? "its earlier run was canceled"
-          : "its steps changed since its earlier run";
-    const latest =
-      execution && waited
-        ? await findRecordedExecution(client, workspaceId, name, execution.id)
-        : execution;
-    const succeeded = latest
-      ? await readSucceededStepNames(client, workspaceId, latest, runnerName)
-      : { steps: [], unreadable: 0 };
+    let latest = execution;
+    if (next === "wait") {
+      notify(
+        "info",
+        `Migration ${migrationLabel} is still running from an earlier deploy; waiting.`,
+      );
+      const earlier = await waitForSteps(options, execution.id);
+      if (planUnchanged || earlier.runEnded === false) return earlier;
+      latest = await findRecordedExecution(client, workspaceId, name, execution.id);
+    }
     rerunNotice = describeRerun({
       migrationLabel,
       namespace,
-      reason,
-      succeeded,
+      reason: rerunReason,
+      succeeded: await readSucceededStepNames(client, workspaceId, latest, runnerName),
       order,
       skipped: options.skipSteps ?? [],
     });
