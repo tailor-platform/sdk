@@ -21,14 +21,14 @@ import {
 } from "../../../../src/ast-grep-helpers";
 import { findDefineConfigCalls } from "../../../../src/define-config";
 import {
-  accessedKey,
   addFirst,
-  constValue,
   contextOf,
   entriesOf,
+  mayBeUndefined,
   objectAt,
   optionOf,
   placeFor,
+  valuesOf,
 } from "../../../../src/object-literal";
 import { defaultExportOf } from "../../../../src/workspace-config/config-module";
 import type { LlmReviewFinding } from "../../../../src/types";
@@ -52,39 +52,6 @@ type Analysis = { root: SgNode; edits: Edit[]; findings: Array<{ node: SgNode; m
 
 /** The resolvers of a namespace without `permission`, and why others may have none. */
 type Survey = { open: string[]; unread: string[] };
-
-/** What an expression evaluates to, read through the `const`s and object literals of its file, or null. */
-function valueAt(root: SgNode, node: SgNode | null): SgNode | null {
-  const value = unwrapExpression(node);
-  if (value?.kind() === "identifier" || value?.kind() === "shorthand_property_identifier") {
-    return valueAt(root, constValue(root, value));
-  }
-  if (!value?.field("object")) return value;
-  const key = accessedKey(value);
-  const object = valueAt(root, value.field("object"));
-  if (key === null || object?.kind() !== "object") return null;
-  return valueAt(root, optionOf(root, object, key).value ?? null);
-}
-
-/** Whether an expression may evaluate to `undefined`, read through the `const`s of its file. */
-function mayBeUndefined(node: SgNode): boolean {
-  const value = valueAt(node.getRoot().root(), node);
-  if (!value) return false;
-  const field = (name: string) => value.field(name)!;
-  switch (value.kind()) {
-    case "ternary_expression":
-      return mayBeUndefined(field("consequence")) || mayBeUndefined(field("alternative"));
-    case "binary_expression":
-      return (
-        mayBeUndefined(field("right")) ||
-        (field("operator").text() === "&&" && mayBeUndefined(field("left")))
-      );
-    case "array":
-      return false;
-    default:
-      return value.text().includes("undefined");
-  }
-}
 
 /** Whether a node calls a function imported from an SDK package, and the one named `name` if given. */
 function callsSdk(root: SgNode, node: SgNode, name?: string): boolean {
@@ -140,10 +107,13 @@ function resolverOptions(file: string): SgNode[] | null | undefined {
 function surveyNamespace(root: SgNode, namespace: SgNode, dir: string): Survey {
   const survey: Survey = { open: [], unread: [] };
   const { value: listed, unread } = optionOf(root, namespace, "files");
-  if (unread ?? optionOf(root, namespace, OPTION).unread) {
+  const defaults = valuesOf(root, namespace, OPTION);
+  if (defaults.includes(undefined) && defaults.includes(null)) {
     survey.unread.push(
-      `the namespace has a spread or computed key (if that sets \`${OPTION}\`, remove the written one)`,
+      `the namespace has a spread or computed key (if that sets \`${OPTION}\`, remove the written one; otherwise move the written one after it)`,
     );
+  } else if (unread) {
+    survey.unread.push("the namespace has a spread or getter that may set `files`");
   }
   if (hasOtherPlugins(root)) {
     survey.unread.push("a plugin may generate resolvers without `permission`");
@@ -214,12 +184,23 @@ function analyze(source: string, filePath: string): Analysis | null {
       return;
     }
     const external = unwrapExpression(optionOf(root, namespace, "external").value ?? null);
-    const declared = optionOf(root, namespace, OPTION).value;
-    if (external?.text() === "true" || (declared && !mayBeUndefined(declared))) return;
+    const defaults = valuesOf(root, namespace, OPTION);
+    const isUndefined = defaults.some((value) => value && mayBeUndefined(value));
+    if (external?.text() === "true" || (!isUndefined && defaults.every(Boolean))) return;
     const survey = surveyNamespace(root, namespace, path.dirname(filePath));
     if (survey.open.length + survey.unread.length === 0) return;
-    if (declared) {
+    if (isUndefined) {
       leave(entry, `\`${OPTION}\` of ${name} may be \`undefined\``);
+      return;
+    }
+    if (!defaults.includes(undefined)) {
+      const option = `\`${OPTION}\` of ${name}`;
+      leave(
+        entry,
+        defaults.some(Boolean)
+          ? `a later spread or computed key may replace ${option}, so put it after that entry`
+          : `it cannot read ${option}`,
+      );
       return;
     }
     const place = placeFor(root, valueOrEntry(entry), entries.map(valueOrEntry));

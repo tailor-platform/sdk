@@ -14,13 +14,8 @@ import {
 import { lineIndent } from "./workspace-config/text";
 import type { Edit, SgNode } from "@ast-grep/napi";
 
-/**
- * The value of the top-level `const` a name refers to.
- * @param root - The file's root node
- * @param name - The identifier or shorthand property
- * @returns The value, or null when the name refers to anything else
- */
-export function constValue(root: SgNode, name: SgNode): SgNode | null {
+/** The value of the top-level `const` a name refers to, or null when it refers to anything else. */
+function constValue(root: SgNode, name: SgNode): SgNode | null {
   return isShadowed(name) ? null : topLevelConst(root, name.text());
 }
 
@@ -60,21 +55,102 @@ export function entriesOf(root: SgNode, object: SgNode): SgNode[] {
   });
 }
 
-/** Whether an entry sets `key`, or is a spread or computed key that may. */
-function maySet(root: SgNode, entry: SgNode, key: string): boolean {
-  if (entryKey(entry) === key) return true;
-  if (entry.kind() !== "spread_element") {
-    return entry.children()[0]?.kind() === "computed_property_name";
+/** What a place may hold: a node, null for a value it cannot read, or undefined for none. */
+type Possible = SgNode | null | undefined;
+
+/** The values a spread of an expression may give `key`. */
+function valuesSpread(root: SgNode, spread: SgNode, key: string): Possible[] {
+  return valuesAt(root, spread).flatMap((value): Possible[] => {
+    if (value?.kind() === "object") return valuesOf(root, value, key);
+    const isAnd = value?.field("operator")?.text() === "&&";
+    return [undefined, ...(isAnd ? valuesSpread(root, value!.field("right")!, key) : [null])];
+  });
+}
+
+/** The values an entry may give `key`. */
+function valuesIn(root: SgNode, entry: SgNode, key: string): Possible[] {
+  if (entry.kind() === "spread_element") {
+    return valuesSpread(root, entry.children().at(-1)!, key);
   }
-  const value = spreadValue(entry);
-  const isAnd = value?.field("operator")?.text() === "&&";
-  const branches =
-    value?.kind() === "ternary_expression"
-      ? [value.field("consequence"), value.field("alternative")]
-      : [isAnd ? value!.field("right") : null];
-  return branches.some((branch) => {
-    const object = objectAt(root, branch);
-    return !object || entriesOf(root, object).some((inner) => maySet(root, inner, key));
+  if (entryKey(entry) === key) return [valueOrEntry(entry)];
+  const name = entry.field("key") ?? entry.field("name");
+  if (name?.kind() === "computed_property_name") return [undefined, null];
+  return [stringValue(name) === key ? null : undefined];
+}
+
+/**
+ * Every value a key of an object literal may have.
+ * @param root - The file's root node
+ * @param object - The object literal
+ * @param key - The key
+ * @returns The values: null for one it cannot read, undefined when the key may be left out
+ */
+export function valuesOf(root: SgNode, object: SgNode, key: string): Possible[] {
+  let values: Possible[] = [undefined];
+  for (const entry of objectEntries(object)) {
+    const given = valuesIn(root, entry, key);
+    values = given.includes(undefined)
+      ? [...values, ...given.filter((value) => value !== undefined)]
+      : given;
+  }
+  return values;
+}
+
+/**
+ * Every node an expression may evaluate to, read through the `const`s and object literals of its
+ * file: the expression itself where it cannot be read, undefined for a member set only on a condition.
+ */
+function valuesAt(root: SgNode, node: SgNode): Array<SgNode | undefined> {
+  const value = unwrapExpression(node)!;
+  if (value.kind() === "identifier" || value.kind() === "shorthand_property_identifier") {
+    const held = constValue(root, value);
+    return held ? valuesAt(root, held) : [value];
+  }
+  if (value.kind() === "ternary_expression") {
+    return ["consequence", "alternative"].flatMap((name) => valuesAt(root, value.field(name)!));
+  }
+  const object = value.field("object");
+  const key = accessedKey(value);
+  if (!object || key === null) return [value];
+  const members = valuesAt(root, object).flatMap((holder) =>
+    holder?.kind() === "object" ? valuesOf(root, holder, key) : [null],
+  );
+  // Reading a key the object never sets type-checks only where other code may fill it in.
+  const isRead = members.some(Boolean) && !members.includes(null);
+  return members.flatMap((member) =>
+    member ? valuesAt(root, member) : [isRead ? undefined : value],
+  );
+}
+
+function isOptionalChain(node: SgNode | null): boolean {
+  if (!node) return false;
+  return (
+    node.children().some((child) => child.kind() === "optional_chain") ||
+    isOptionalChain(node.field("object") ?? node.field("function"))
+  );
+}
+
+/**
+ * Whether the source shows that an expression may evaluate to `undefined`.
+ * @param node - The expression
+ * @returns False too when the file does not show what the expression evaluates to
+ */
+export function mayBeUndefined(node: SgNode): boolean {
+  return valuesAt(node.getRoot().root(), node).some((value) => {
+    if (!value) return true;
+    const fieldMayBe = (name: string) => mayBeUndefined(value.field(name)!);
+    const operator = value.field("operator")?.text();
+    switch (value.kind()) {
+      case "undefined":
+        return true;
+      case "unary_expression":
+        return operator === "void";
+      case "binary_expression":
+        if (operator === "&&") return fieldMayBe("left") || fieldMayBe("right");
+        return (operator === "||" || operator === "??") && fieldMayBe("right");
+      default:
+        return isOptionalChain(value);
+    }
   });
 }
 
@@ -90,7 +166,9 @@ export function optionOf(
   object: SgNode,
   key: string,
 ): { value: SgNode | undefined; unread: SgNode | undefined } {
-  const entries = entriesOf(root, object).filter((entry) => maySet(root, entry, key));
+  const entries = entriesOf(root, object).filter((entry) =>
+    valuesIn(root, entry, key).some((value) => value !== undefined),
+  );
   const index = entries.findLastIndex((entry) => entryKey(entry) === key);
   const entry = entries[index];
   return { value: entry && valueOrEntry(entry), unread: entries.slice(index + 1).at(-1) };
@@ -145,12 +223,8 @@ function pathTo(node: SgNode, declarator: SgNode): KeyPath {
     .toReversed();
 }
 
-/**
- * The key a member access reads from its object.
- * @param access - An `a.key` or `a["key"]` expression
- * @returns The key, or null when it cannot be read from the source
- */
-export function accessedKey(access: SgNode): string | null {
+/** The key an `a.key` or `a["key"]` reads, or null when it cannot be read from the source. */
+function accessedKey(access: SgNode): string | null {
   return access.field("property")?.text() ?? literalText(access.field("index"));
 }
 
