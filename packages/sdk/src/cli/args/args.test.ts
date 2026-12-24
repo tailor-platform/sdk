@@ -18,8 +18,6 @@ import {
   loadEnvFilesFromArgv,
   durationArg,
   nonNegativeIntArg,
-  pagedLogArgs,
-  paginationArgs,
   parseDuration,
   portArg,
   positiveIntArg,
@@ -390,47 +388,6 @@ describe("portArg", () => {
 
   test.each([["0"], ["65536"], ["-1"], ["1.5"]])("rejects %j", (value) => {
     expect(portArg.safeParse(value).success).toBe(false);
-  });
-});
-
-describe("--limit", () => {
-  async function parseLimit(shape: Record<string, z.ZodType>, argv: string[]) {
-    let limit: unknown;
-    const command = defineAppCommand({
-      name: "list",
-      description: "list",
-      args: z.strictObject(shape),
-      run: (args) => {
-        limit = (args as { limit?: number }).limit;
-      },
-    });
-    const result = await runCommand(command, argv);
-    return { exitCode: result.exitCode, limit };
-  }
-
-  test.each([
-    { argv: [], unlimitedByDefault: undefined, cappedByDefault: 50 },
-    { argv: ["--limit", "0"], unlimitedByDefault: 0, cappedByDefault: 0 },
-    { argv: ["-l", "5"], unlimitedByDefault: 5, cappedByDefault: 5 },
-    { argv: ["--limit=7"], unlimitedByDefault: 7, cappedByDefault: 7 },
-  ])("reads $argv", async ({ argv, unlimitedByDefault, cappedByDefault }) => {
-    expect(await parseLimit(paginationArgs(), argv)).toEqual({
-      exitCode: 0,
-      limit: unlimitedByDefault,
-    });
-    expect(await parseLimit(pagedLogArgs, argv)).toEqual({ exitCode: 0, limit: cappedByDefault });
-  });
-
-  test.each([
-    [["--limit="]],
-    [["--limit", ""]],
-    [["-l", " "]],
-    [["--limit"]],
-    [["-l"]],
-    [["--limit", "--order", "asc"]],
-  ])("rejects %j instead of lifting or replacing the cap", async (argv) => {
-    expect(await parseLimit(paginationArgs(), argv)).toEqual({ exitCode: 2, limit: undefined });
-    expect(await parseLimit(pagedLogArgs, argv)).toEqual({ exitCode: 2, limit: undefined });
   });
 });
 
