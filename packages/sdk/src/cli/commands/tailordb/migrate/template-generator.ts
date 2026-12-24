@@ -16,6 +16,7 @@ import {
   becomesRequired,
   becomesUnique,
   changesForeignKeyTarget,
+  generateRowScan,
   generateUniqueDedupeScript,
   scaffoldFieldChange,
   UNIQUE_ADDED_REASON,
@@ -1032,32 +1033,17 @@ function generateNestedMemberRenameCopyScript(change: FieldModifiedChange): stri
   return `  // Copy renamed members inside ${tableName}.${fieldName}: ${summary}.
   // The old members stay on the schema until the post-migration phase drops
   // them, so they are kept in the written value.
-  {
-    let lastId: string | undefined;
-    while (true) {
-      let query = trx
-        .selectFrom("${tableName}")
-        .select(["id", ${column}])
-        .orderBy("id", "asc")
-        .limit(100);
-      if (lastId) {
-        query = query.where("id", ">", lastId);
-      }
-      const rows = await query.execute();
-      if (rows.length === 0) break;
-
-      for (const row of rows) {
-        let value: unknown = row[${column}];
+${generateRowScan({
+  tableName,
+  fieldNames: [fieldName],
+  body: `        let value: unknown = row[${column}];
 ${steps}
         await trx
           .updateTable("${tableName}")
           .set({ [${column}]: value as never })
           .where("id", "=", row.id)
-          .execute();
-      }
-      lastId = rows[rows.length - 1]!.id;
-    }
-  }`;
+          .execute();`,
+})}`;
 }
 
 // Emitted once per script that copies renamed nested members. Nested values
@@ -1193,22 +1179,10 @@ function generateTypeRenameCopyScript(change: TableRenamedChange): string {
       ? `
 
   // Backfill the self-referential column(s) now that every row exists.
-  {
-    let lastId: string | undefined;
-    while (true) {
-      let query = trx
-        .selectFrom("${previousTableName}")
-        .select(["id", ${selfRefColumns.map((name) => JSON.stringify(name)).join(", ")}])
-        .orderBy("id", "asc")
-        .limit(100);
-      if (lastId) {
-        query = query.where("id", ">", lastId);
-      }
-      const rows = await query.execute();
-      if (rows.length === 0) break;
-
-      for (const row of rows) {
-        const restored = { ${selfRefColumns.map((name) => `${objectKey(name)}: ${rowValue(name)}`).join(", ")} };
+${generateRowScan({
+  tableName: previousTableName,
+  fieldNames: selfRefColumns,
+  body: `        const restored = { ${selfRefColumns.map((name) => `${objectKey(name)}: ${rowValue(name)}`).join(", ")} };
         if (!(${hasReferenceToRestore})) {
           continue;
         }
@@ -1216,11 +1190,8 @@ function generateTypeRenameCopyScript(change: TableRenamedChange): string {
           .updateTable("${tableName}")
           .set(restored)
           .where("id", "=", row.id)
-          .execute();
-      }
-      lastId = rows[rows.length - 1]!.id;
-    }
-  }`
+          .execute();`,
+})}`
       : "";
 
   return `  // Copy every ${previousTableName} row into ${tableName}, preserving ids so that
@@ -1280,23 +1251,11 @@ function generateExpandConversionScript(plan: ExpandContractPlan): string {
   const wrapsElement =
     (plan.after.array ?? false) && !isSingleValueToArrayChange(plan.before, plan.after);
   return `  // Convert ${plan.tableName}.${plan.fieldName} into ${plan.tempFieldName}, which the next migration renames back to ${plan.fieldName}
-  {
-    let lastId: string | undefined;
-    while (true) {
-      let query = trx
-        .selectFrom("${plan.tableName}")
-        .select(["id", "${plan.fieldName}"])
-        .where("${plan.fieldName}", "is not", null)
-        .orderBy("id", "asc")
-        .limit(100);
-      if (lastId) {
-        query = query.where("id", ">", lastId);
-      }
-      const rows = await query.execute();
-      if (rows.length === 0) break;
-
-      for (const row of rows) {
-${generateExpandConversionValue(plan)}
+${generateRowScan({
+  tableName: plan.tableName,
+  fieldNames: [plan.fieldName],
+  notNull: true,
+  body: `${generateExpandConversionValue(plan)}
         // Clearing ${plan.fieldName} keeps a re-run from converting the row twice.
         await trx
           .updateTable("${plan.tableName}")
@@ -1305,9 +1264,6 @@ ${generateExpandConversionValue(plan)}
             [${JSON.stringify(plan.fieldName)}]: null,
           })
           .where("id", "=", row.id)
-          .execute();
-      }
-      lastId = rows[rows.length - 1]!.id;
-    }
-  }`;
+          .execute();`,
+})}`;
 }

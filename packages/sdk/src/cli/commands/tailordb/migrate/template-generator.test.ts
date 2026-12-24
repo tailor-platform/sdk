@@ -1751,16 +1751,18 @@ describe("template-generator", () => {
     }, 15_000);
 
     test("should restore self-references on the copied rows and skip rows that have none to restore", async () => {
-      const selfRefFields = (foreignKeyType: string) =>
+      const selfRefField = (foreignKeyType: string) =>
         ({
-          parentId: {
-            type: "uuid",
-            required: false,
-            foreignKey: true,
-            foreignKeyType,
-            foreignKeyField: "id",
-          },
+          type: "uuid",
+          required: false,
+          foreignKey: true,
+          foreignKeyType,
+          foreignKeyField: "id",
         }) as const;
+      const selfRefFields = (foreignKeyType: string) => ({
+        parentId: selfRefField(foreignKeyType),
+        originId: selfRefField(foreignKeyType),
+      });
       const renamePreviousSnapshot = createTestSnapshot({
         Category: { name: "Category", pluralForm: "Categories", fields: selfRefFields("Category") },
       });
@@ -1794,7 +1796,7 @@ describe("template-generator", () => {
         child: "00000000-0000-0000-0000-000000000003",
         grandchild: "00000000-0000-0000-0000-000000000004",
       };
-      type Row = { id: string; parentId: string | null };
+      type Row = { id: string; parentId: string | null; originId: string | null };
       const pglite = new PGlite();
       const db = createKyselyPGlite<{ Category: Row; Section: Row }>(pglite);
       try {
@@ -1807,20 +1809,20 @@ describe("template-generator", () => {
         await db
           .insertInto("Category")
           .values([
-            { id: ids.root, parentId: null },
-            { id: ids.otherRoot, parentId: null },
-            { id: ids.child, parentId: ids.root },
-            { id: ids.grandchild, parentId: ids.child },
+            { id: ids.root, parentId: null, originId: null },
+            { id: ids.otherRoot, parentId: null, originId: null },
+            { id: ids.child, parentId: ids.root, originId: null },
+            { id: ids.grandchild, parentId: ids.child, originId: ids.root },
           ])
           .execute();
 
         await runMigrationSteps(steps, { transaction: (run) => db.transaction().execute(run) });
 
         expect(await db.selectFrom("Section").selectAll().orderBy("id").execute()).toEqual([
-          { id: ids.root, parentId: null },
-          { id: ids.otherRoot, parentId: null },
-          { id: ids.child, parentId: ids.root },
-          { id: ids.grandchild, parentId: ids.child },
+          { id: ids.root, parentId: null, originId: null },
+          { id: ids.otherRoot, parentId: null, originId: null },
+          { id: ids.child, parentId: ids.root, originId: null },
+          { id: ids.grandchild, parentId: ids.child, originId: ids.root },
         ]);
         const updates = await pglite.query<{ count: string }>(
           "SELECT count(*) AS count FROM update_log WHERE table_name = 'Section'",
@@ -2960,62 +2962,125 @@ describe("template-generator", () => {
       expect(scriptContent).toContain("removed enum values");
     });
 
-    test.each([false, true])(
-      "replaces removed enum array elements while preserving other elements and empty arrays (required: %s)",
-      async (required) => {
-        const before: SnapshotFieldConfig = {
-          type: "enum",
-          array: true,
-          required,
-          allowedValues: ["ACTIVE", "ARCHIVED", "DRAFT", "CANCELLED"].map((value) => ({ value })),
-        };
-        const after: SnapshotFieldConfig = {
-          ...before,
-          allowedValues: [{ value: "ACTIVE" }, { value: "ARCHIVED" }],
-        };
+    interface StoredValuesCase {
+      name: string;
+      before: SnapshotFieldConfig;
+      after: SnapshotFieldConfig;
+      /** What the script's one TODO is replaced with. */
+      replacement: unknown;
+      /** Whether the script locks the rows it reads. */
+      locks?: boolean;
+      /** What the script writes back, when the stored values do not show it. */
+      update?: string;
+      stored: unknown[];
+      expected: unknown[];
+    }
+
+    const enumArray = (required: boolean, ...values: string[]): SnapshotFieldConfig => ({
+      type: "enum",
+      array: true,
+      required,
+      allowedValues: values.map((value) => ({ value })),
+    });
+    const removedElements = {
+      replacement: "ACTIVE",
+      stored: [["DRAFT", "ARCHIVED", "CANCELLED", "DRAFT"], ["ARCHIVED", "ACTIVE", "ARCHIVED"], []],
+      expected: [
+        ["ACTIVE", "ARCHIVED", "ACTIVE", "ACTIVE"],
+        ["ARCHIVED", "ACTIVE", "ARCHIVED"],
+        [],
+      ],
+    };
+    const city: SnapshotFieldConfig["fields"] = { city: { type: "string", required: true } };
+
+    test.each<StoredValuesCase>([
+      {
+        ...removedElements,
+        name: "a required enum array that loses values",
+        before: enumArray(true, "ACTIVE", "ARCHIVED", "DRAFT", "CANCELLED"),
+        after: enumArray(true, "ACTIVE", "ARCHIVED"),
+      },
+      {
+        name: "an optional enum array that loses values",
+        before: enumArray(false, "ACTIVE", "ARCHIVED", "DRAFT", "CANCELLED"),
+        after: enumArray(false, "ACTIVE", "ARCHIVED"),
+        replacement: removedElements.replacement,
+        stored: [...removedElements.stored, null],
+        expected: [...removedElements.expected, null],
+      },
+      {
+        name: "an array that becomes required",
+        before: { type: "string", array: true, required: false },
+        after: { type: "string", array: true, required: true },
+        replacement: ["filled"],
+        locks: true,
+        stored: [null, ["kept"], []],
+        expected: [["filled"], ["kept"], []],
+      },
+      {
+        name: "an object that becomes required",
+        before: { type: "nested", required: false, fields: city },
+        after: { type: "nested", required: true, fields: city },
+        replacement: { city: "filled" },
+        locks: true,
+        stored: [null, { city: "kept" }],
+        expected: [{ city: "filled" }, { city: "kept" }],
+      },
+      {
+        name: "a decimal array that becomes required under another scale",
+        before: { type: "decimal", array: true, required: false, scale: 2 },
+        after: { type: "decimal", array: true, required: true, scale: 4 },
+        replacement: ["9.99"],
+        locks: true,
+        update: ".set({ value: row.value })",
+        stored: [null, ["1.25", "3.00"], []],
+        expected: [["9.9900"], ["1.2500", "3.0000"], []],
+      },
+    ])(
+      "migrates $name without a condition on the field",
+      async ({ before, after, replacement, locks, update = "", stored, expected }) => {
         const snapshot = createTestSnapshot({
-          Task: { name: "Task", pluralForm: "Tasks", fields: { status: before } },
+          Task: { name: "Task", pluralForm: "Tasks", fields: { value: before } },
         });
         const diff = createMockMigrationDiff({
           changes: [
-            { kind: "field_modified", tableName: "Task", fieldName: "status", before, after },
+            { kind: "field_modified", tableName: "Task", fieldName: "value", before, after },
           ],
           hasBreakingChanges: true,
           requiresMigrationScript: true,
         });
         const result = await generateDiffFiles(diff, tmpDir, 1, snapshot);
         const source = await fs.readFile(result.migrateFilePath!, "utf8");
+        expect(source).not.toContain('.where("value"');
+        const scan = `
+        .select(["id", "value"])
+        .orderBy("id", "asc")
+        .limit(100)${locks ? "\n        .forUpdate()" : ""};`;
+        expect(source.split(scan)).toHaveLength(source.split("let lastId").length);
+        expect(source).toContain(update);
         expect(countUnresolvedTodos(source, "migrate.ts")).toBe(1);
-        const edited = replaceTodoCalls(source, JSON.stringify("ACTIVE"));
-        await fs.writeFile(result.migrateFilePath!, edited);
+        await fs.writeFile(
+          result.migrateFilePath!,
+          replaceTodoCalls(source, JSON.stringify(replacement)),
+        );
         const { steps } = await importTypeScriptFile(result.migrateFilePath!);
         const { pgliteSchema } = await importTypeScriptFile(result.pgliteSchemaFilePath!);
         const pglite = new PGlite();
-        const db = createKyselyPGlite<{ Task: { id: string; status: string[] | null } }>(pglite);
+        const db = createKyselyPGlite<{ Task: { id: string; value: unknown } }>(pglite);
         try {
           await pglite.exec(pgliteSchema.tailordb);
           await db
             .insertInto("Task")
-            .values([
-              {
-                id: "00000000-0000-0000-0000-000000000001",
-                status: ["DRAFT", "ARCHIVED", "CANCELLED", "DRAFT"],
-              },
-              {
-                id: "00000000-0000-0000-0000-000000000002",
-                status: ["ARCHIVED", "ACTIVE", "ARCHIVED"],
-              },
-              { id: "00000000-0000-0000-0000-000000000003", status: [] },
-              ...(required ? [] : [{ id: "00000000-0000-0000-0000-000000000004", status: null }]),
-            ])
+            .values(
+              stored.map((value, index) => ({
+                id: `00000000-0000-0000-0000-00000000000${index}`,
+                value,
+              })),
+            )
             .execute();
           await runMigrationSteps(steps, { transaction: (run) => db.transaction().execute(run) });
-          expect(await db.selectFrom("Task").select("status").orderBy("id").execute()).toEqual([
-            { status: ["ACTIVE", "ARCHIVED", "ACTIVE", "ACTIVE"] },
-            { status: ["ARCHIVED", "ACTIVE", "ARCHIVED"] },
-            { status: [] },
-            ...(required ? [] : [{ status: null }]),
-          ]);
+          const rows = await db.selectFrom("Task").select("value").orderBy("id").execute();
+          expect(rows.map((row) => row.value)).toEqual(expected);
         } finally {
           await db.destroy();
         }
