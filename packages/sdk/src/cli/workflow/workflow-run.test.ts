@@ -669,6 +669,40 @@ describe("awaitWorkflowRun following a run", () => {
     ]);
   });
 
+  test("does not warn about a job that has no function execution to read", async () => {
+    const client = createClient();
+    client.getWorkflowExecution.mockResolvedValue({
+      execution: {
+        status: WorkflowExecution_Status.SUCCESS,
+        jobExecutions: ["fn-main", "fn-child"].map((executionId, depth) => ({
+          id: `job-${depth}`,
+          executionId,
+          kind: { case: "jobFunction" as const, value: { name: "job" } },
+          position: { depth, parentWorkflowJobExecutionId: depth === 0 ? "" : "job-0" },
+        })),
+      },
+    });
+    client.getFunctionExecution.mockImplementation(async (request) => {
+      if ((request as { executionId: string }).executionId === "fn-child") {
+        throw new ConnectError("denied", Code.NotFound);
+      }
+      return {
+        execution: { status: FunctionExecution_Status.SUCCESS, logEntries: [], result: "1" },
+      };
+    });
+    const onFinished = vi.fn();
+    vi.mocked(logger.warn).mockClear();
+
+    await awaitWorkflowRun({ ...params(client), onFinished });
+
+    expect(logger.warn).not.toHaveBeenCalled();
+    const [jobs] = onFinished.mock.calls[0] as [Array<Record<string, unknown>>];
+    expect(jobs.map((job) => [job.logs, job.result])).toEqual([
+      ["", "1"],
+      [undefined, undefined],
+    ]);
+  });
+
   test("rejects with the signal's reason when it aborts while following a removed workflow", async () => {
     const client = createClient();
     const controller = new AbortController();
