@@ -299,7 +299,7 @@ function warnKept(
     type: "functionsKeepNewCode",
     message: [
       KEPT_REASONS[reason],
-      `These functions run this deploy's code although not every migration is applied, so they can fail: ${functions.join(", ")}.`,
+      `These functions run this deploy's code although not every migration or table change is applied, so they can fail: ${functions.join(", ")}.`,
       ...new Set(failures),
     ].join(" "),
     suggestion: PREVIOUS_CODE_FITS.has(reason)

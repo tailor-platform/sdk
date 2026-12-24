@@ -995,7 +995,7 @@ describe("functions of a deploy whose TailorDB migrations fail", () => {
     expect(kept).toEqual([
       expect.objectContaining({
         message:
-          "Could not put back the code the functions had before this deploy. These functions run this deploy's code although not every migration is applied, so they can fail: resolver--app--a, resolver--app--c. [internal] restore rejected",
+          "Could not put back the code the functions had before this deploy. These functions run this deploy's code although not every migration or table change is applied, so they can fail: resolver--app--a, resolver--app--c. [internal] restore rejected",
         suggestion: expect.stringContaining("from before the migration was added"),
         context: expect.objectContaining({
           reason: "uploadFailed",
