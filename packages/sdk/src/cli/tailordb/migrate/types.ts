@@ -389,6 +389,8 @@ export interface RebaselinePendingInfo {
 export interface RemoteSchemaVerificationResult {
   namespace: string;
   remoteMigrationNumber: number;
+  /** Migration after which the next deploy runs the local ones, whether or not the schema drifted */
+  pendingAfter: number;
   drifts: SchemaDrift[];
   hasDrift: boolean;
   /** Set when the remote migration checkpoint does not exist in the local migration history */
@@ -402,6 +404,8 @@ export interface RemoteSchemaVerificationResult {
   localLatestMigration?: number | null | undefined;
   /** Set alongside `checkpointMissingLocal`: whether the namespace records another migration history ID, or one that cannot be read */
   historyIdMismatch?: boolean | undefined;
+  /** Set when a rebaseline replaced the checkpoint, whether or not the remote schema matched the local baseline */
+  checkpointReplaced?: true | undefined;
   /** Safe checkpoint reset offered after the remote schema matched the local baseline */
   checkpointRepair?: Omit<MigrationCheckpointRepair, "namespace"> | undefined;
   /** Set when the namespace has tables but no migration checkpoint, so it was verified as checkpoint 0 */

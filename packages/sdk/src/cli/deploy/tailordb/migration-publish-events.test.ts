@@ -4,6 +4,8 @@
  * restrictions have to remain in place until every migration has settled.
  */
 
+import { create } from "@bufbuild/protobuf";
+import { TailorDBTypeSchema } from "@tailor-platform/tailor-proto/tailordb_resource_pb";
 import { describe, test, expect, vi, beforeEach } from "vitest";
 import { errorToJson } from "#/cli/errors/error-json";
 import { collectWarnings } from "#/cli/errors/warnings";
@@ -509,6 +511,43 @@ describe("migration flow: namespace restrictions while migrations run", () => {
     expect(client.updateTailorDBGQLPermission).toHaveBeenCalledWith(
       expect.objectContaining({ typeName: "Drift" }),
     );
+  });
+
+  test("restricts and restores a table outside the snapshot that the Platform returned as a message", async () => {
+    const client = createMockClient({ existingTableNames: ["Order"] });
+    const listTables = client.listTailorDBTypes.getMockImplementation();
+    client.listTailorDBTypes.mockImplementation(async (request, options) => ({
+      tailordbTypes: [
+        ...((await listTables?.(request, options))?.tailordbTypes ?? []),
+        create(TailorDBTypeSchema, {
+          name: "Drift",
+          schema: { settings: { bulkUpsert: true, disableGqlOperations: { delete: true } } },
+        }),
+      ],
+    }));
+    const planResult = createMockPlanResult({ creates: [] });
+    const order = snapshotTable("Order", { status: { type: "string", required: true } });
+    snapshotState.tablesByVersion = { 0: { Order: order }, 1: { Order: order } };
+    planResult.context.pendingMigrations = checkpoint.mockPending([mkPendingMigration([])]);
+
+    await applyTailorDB(client, planResult, "create-update");
+
+    expect(typeSettingWrites(client).filter(([name]) => name === "Drift")).toMatchObject([
+      [
+        "Drift",
+        {
+          bulkUpsert: false,
+          disableGqlOperations: { create: true, update: true, delete: true, read: false },
+        },
+      ],
+      [
+        "Drift",
+        {
+          bulkUpsert: true,
+          disableGqlOperations: { create: false, update: false, delete: true, read: false },
+        },
+      ],
+    ]);
   });
 
   test("normalizes a captured disableGqlOperations field that is not a boolean", async () => {

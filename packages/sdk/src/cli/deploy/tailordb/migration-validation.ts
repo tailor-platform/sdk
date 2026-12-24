@@ -75,7 +75,10 @@ export type ValidateAndDetectResult = {
   inProgressMigrations: Record<string, MigrationInProgress>;
   /** In-progress records naming a migration whose checkpoint is already committed. */
   staleInProgress: StaleMigrationInProgress[];
-  /** Checkpoint named by each namespace's record of a maintenance mode a deploy has not lifted. */
+  /**
+   * Checkpoint named by each namespace's record of a maintenance mode a deploy has not lifted, or
+   * the checkpoint it is confirmed to be repaired to.
+   */
   maintenanceModeCheckpoints: Record<string, number>;
   /**
    * Tables to delete in each namespace that records unfinished deletions of its checkpoint's
@@ -87,6 +90,8 @@ export type ValidateAndDetectResult = {
    * recording it as in progress, by namespace.
    */
   interruptedMigrations: Record<string, number>;
+  /** Set when the remote schema was not compared with the migration history. */
+  schemaCheckSkipped?: true;
 };
 
 interface StaleMigrationInProgress {
@@ -558,34 +563,36 @@ export async function validateAndDetectMigrations(
       config.path,
       currentMigrationOverrides,
       remoteStates,
+      rebaselines,
     );
     if (noSchemaCheck) {
-      assertCheckpointsInLocalHistory(
-        [...remoteStates].flatMap(([namespace, state]) => {
-          const location = locateRemoteCheckpoint(
-            state,
-            assertDefined(
-              migrationsDirs.get(namespace),
-              "every namespace with a remote state has a migrations directory",
-            ),
-            rebaselines.get(namespace),
-          );
-          return location.kind === "outside"
-            ? [
-                {
-                  namespace,
-                  remoteMigrationNumber: location.number,
-                  localLatestMigration: location.localLatestMigration,
-                  historyIdMismatch: location.historyIdMismatch,
-                  ...(location.rebaselinePending
-                    ? { rebaselinePending: location.rebaselinePending }
-                    : {}),
-                },
-              ]
-            : [];
-        }),
-        commandContext,
-      );
+      const missing: CheckpointRecoveryInput[] = [];
+      for (const [namespace, state] of remoteStates) {
+        const location = locateRemoteCheckpoint(
+          state,
+          assertDefined(
+            migrationsDirs.get(namespace),
+            "every namespace with a remote state has a migrations directory",
+          ),
+          rebaselines.get(namespace),
+        );
+        if (location.kind === "outside") {
+          missing.push({
+            namespace,
+            remoteMigrationNumber: location.number,
+            localLatestMigration: location.localLatestMigration,
+            historyIdMismatch: location.historyIdMismatch,
+            ...(location.rebaselinePending
+              ? { rebaselinePending: location.rebaselinePending }
+              : {}),
+          });
+        } else if (location.kind === "inside" && location.checkpointRepair) {
+          checkpointRepairs.push({ namespace, ...location.checkpointRepair });
+          repairedStates.set(namespace, state);
+          remoteStates.delete(namespace);
+        }
+      }
+      assertCheckpointsInLocalHistory(missing, commandContext);
     }
     inProgress = await validateMigrationsInProgress(
       client,
@@ -597,6 +604,10 @@ export async function validateAndDetectMigrations(
     );
     for (const repair of checkpointRepairs) {
       checkpoints.set(repair.namespace, { number: repair.to, historyId: repair.toHistoryId });
+      const recorded = repairedStates.get(repair.namespace)?.maintenanceModeCheckpoint ?? null;
+      if (recorded === null) continue;
+      maintenanceModeCheckpoints[repair.namespace] =
+        recorded === repair.from ? repair.to : recorded;
     }
     for (const [namespace, state] of remoteStates) {
       checkpoints.set(namespace, { number: state.number, historyId: state.historyId });
@@ -617,6 +628,7 @@ export async function validateAndDetectMigrations(
     maintenanceModeCheckpoints,
     unfinishedRemovals,
     interruptedMigrations,
+    ...(noSchemaCheck && { schemaCheckSkipped: true as const }),
   };
 }
 
@@ -630,7 +642,11 @@ export function logMigrationPlanNotices(result: ValidateAndDetectResult): void {
     result;
   for (const repair of checkpointRepairs) {
     logger.warn(
-      `Remote migration checkpoint for ${repair.namespace} will be reset to 0000 after confirmation (${formatMigrationNumber(repair.from)} → 0000); the remote schema already matches the local baseline.`,
+      `Remote migration checkpoint for ${repair.namespace} will be reset to 0000 after confirmation (${formatMigrationNumber(repair.from)} → 0000); ${
+        result.schemaCheckSkipped
+          ? "the remote schema was not compared with the local baseline"
+          : "the remote schema already matches the local baseline"
+      }.`,
     );
   }
   for (const [namespace, { migrationNumber, tableNames }] of unfinishedRemovals) {

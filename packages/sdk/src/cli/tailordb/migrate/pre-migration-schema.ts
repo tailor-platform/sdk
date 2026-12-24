@@ -69,6 +69,7 @@ import type {
 import type { PendingMigration } from "./types";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type {
+  TailorDBTypeSchema,
   TailorDBType_FieldConfigSchema,
   TailorDBType_IndexSchema,
 } from "@tailor-platform/tailor-proto/tailordb_resource_pb";
@@ -529,6 +530,30 @@ export function buildPreMigrationSnapshot(
     tables[table.name] = adjusted;
   }
   return includeTablesDeletedAfterCheckpoint({ ...target, tables }, diff);
+}
+
+/**
+ * The diff to resume a migration from: a removed required field that the remote table no longer has
+ * as required is kept as optional, because records written since may have no value for it. The old
+ * name of a renamed field stays required: the generated copy step would write its `null` over the
+ * new field.
+ * @param diff - Diff of the migration in progress
+ * @param remoteTypes - Deployed tables of the namespace
+ * @returns Diff with those fields optional
+ */
+export function diffForResume(
+  diff: MigrationDiff,
+  remoteTypes: ReadonlyArray<MessageInitShape<typeof TailorDBTypeSchema>>,
+): MigrationDiff {
+  const remoteFields = new Map(remoteTypes.map((type) => [type.name, type.schema?.fields]));
+  return {
+    ...diff,
+    changes: diff.changes.map((change) => {
+      if (change.kind !== "field_removed") return change;
+      if (remoteFields.get(change.tableName)?.[change.fieldName]?.required) return change;
+      return { ...change, before: { ...change.before, required: false } };
+    }),
+  };
 }
 
 type DeletedTable = { name: string; before: TailorDBSnapshotType };

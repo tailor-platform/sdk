@@ -5,6 +5,7 @@ import { aroundEach, describe, expect, test, vi } from "vitest";
 import { loadConfigFile } from "#/cli/config/config-loader";
 import { errorToJson } from "#/cli/errors/error-json";
 import { CLIError } from "#/cli/errors/errors";
+import { isMigrationRestricted } from "#/cli/tailordb/migrate/snapshot-remote";
 import {
   parsedType,
   remoteType,
@@ -21,11 +22,17 @@ import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { platformLoginForTest, testAccessToken } from "#/cli/test-helpers/platform-login";
 import { prompt } from "#/cli/ui/prompt";
 import { resolveCommand } from "./resolve";
-import { enumValueInUseError, requiredFieldNullValuesError } from "./test-helpers/platform-errors";
+import {
+  enumValueInUseError,
+  requiredFieldNullValuesError,
+  updateOverMissingValues,
+} from "./test-helpers/platform-errors";
+import type { TailorDBSnapshotType } from "#/cli/tailordb/migrate/snapshot-types";
 
 const state = vi.hoisted(() => ({
   migrationsDir: "",
   localTypes: {} as Record<string, unknown>,
+  serviceConfig: {} as Record<string, unknown>,
   removeMigrationWorkflowResources: vi.fn(),
   assertNoActiveMigrationExecution: vi.fn(),
   readMigrationRunStatus: vi.fn(),
@@ -52,7 +59,7 @@ vi.mock("#/cli/services/application", () => ({
     tailorDBServices: [
       {
         namespace: "tailordb",
-        config: {},
+        config: state.serviceConfig,
         loadTypes: vi.fn().mockResolvedValue(undefined),
         processNamespacePlugins: vi.fn().mockResolvedValue(undefined),
         get types() {
@@ -72,7 +79,7 @@ vi.mock("#/cli/services/application", () => ({
 function createClient() {
   return mockOperatorClient({
     listTailorDBTypes: {
-      tailordbTypes: [{ name: "User" }, { name: "Post" }, { name: "Comment" }],
+      tailordbTypes: ["User", "Post", "Comment"].map((name) => remoteType(name, ["id", "name"])),
       nextPageToken: "",
     },
     createTailorDBType: {},
@@ -95,6 +102,25 @@ function remoteLabels(labels: Record<string, string>): void {
   });
 }
 
+function declareFeaturesOfUser(permissions: TailorDBSnapshotType["permissions"] = {}): void {
+  const declared = { settings: { publishEvents: true, bulkUpsert: true }, permissions };
+  writeInitialSchema(state.migrationsDir, { User: { ...snapshotType("User"), ...declared } });
+  state.localTypes["User"] = { ...parsedType("User"), ...declared };
+}
+
+function sentUpdates(): { table: string | undefined; restricted: boolean }[] {
+  return client.updateTailorDBType.mock.calls.map(([{ tailordbType }]) => ({
+    table: tailordbType?.name,
+    restricted: isMigrationRestricted(tailordbType?.schema?.settings),
+  }));
+}
+
+function sentWithReadEnabled(): unknown[] {
+  return client.updateTailorDBType.mock.calls.filter(
+    ([{ tailordbType }]) => !tailordbType?.schema?.settings?.disableGqlOperations?.read,
+  );
+}
+
 const LOCAL_HISTORY_ID = "h0123456789abcdef0123456789abcdef";
 
 const workspaceId = "12345678-1234-4abc-8def-123456789012";
@@ -104,6 +130,7 @@ describe("tailordb migration resolve", () => {
 
   aroundEach(async (runTest) => {
     state.stderr = [];
+    state.serviceConfig = {};
     vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
       state.stderr.push(String(chunk));
       return true;
@@ -201,9 +228,10 @@ describe("tailordb migration resolve", () => {
         checkpoint: 1,
         tables: { created: [], updated: ["User", "Post"], deleted: [] },
       });
-      expect(
-        client.updateTailorDBType.mock.calls.map(([call]) => call.tailordbType?.name).toSorted(),
-      ).toEqual(["Post", "User"]);
+      expect(sentUpdates().slice(-2)).toEqual([
+        { table: "User", restricted: false },
+        { table: "Post", restricted: false },
+      ]);
       expect(client.setMetadata).toHaveBeenCalledWith(
         expect.objectContaining({ labels: { "sdk-migration": "m0001", "sdk-name": "my-app" } }),
       );
@@ -439,6 +467,47 @@ describe("tailordb migration resolve", () => {
     });
   });
 
+  test.each([
+    { state: "lacks", post: restrictedRemoteType("Post", ["id"]), hasAsOptional: false },
+    {
+      state: "has as optional",
+      post: restrictedRemoteType("Post", ["id", "name"], ["name"]),
+      hasAsOptional: true,
+    },
+  ])(
+    "--rollback stays in progress and in maintenance mode when rows have no value for a removed required field the table $state",
+    async ({ post, hasAsOptional }) => {
+      state.serviceConfig = { gqlOperations: { read: false } };
+      declareFeaturesOfUser();
+      client.listTailorDBTypes.mockResolvedValue({
+        tailordbTypes: [
+          restrictedRemoteType("User", ["id", "name"]),
+          post,
+          restrictedRemoteType("Comment", ["id", "name"]),
+        ],
+        nextPageToken: "",
+      });
+      client.updateTailorDBType.mockImplementation(
+        updateOverMissingValues("Post", "name", hasAsOptional),
+      );
+
+      const result = await runCommand(resolveCommand, ["--rollback", "--yes"], { deps });
+
+      expect(result.success).toBe(false);
+      expect(errorToJson(result.error).error).toMatchObject({
+        code: "TAILORDB_REQUIRED_FIELD_HAS_NULL_VALUES",
+        suggestion: expect.stringContaining(
+          "The schema of migration 0001 marks a field as required",
+        ),
+      });
+      expect(sentUpdates()).toContainEqual({ table: "User", restricted: true });
+      expect(sentUpdates().filter(({ restricted }) => !restricted)).toEqual([]);
+      expect(sentWithReadEnabled()).toEqual([]);
+      expect(client.deleteTailorDBType).not.toHaveBeenCalled();
+      expect(client.setMetadata).not.toHaveBeenCalled();
+    },
+  );
+
   test("--rollback keeps the checkpoint and drops the in-progress record", async () => {
     const result = await runCommand(resolveCommand, ["--rollback", "--yes"], { deps });
 
@@ -461,16 +530,77 @@ describe("tailordb migration resolve", () => {
     expect(client.deleteTailorDBType).not.toHaveBeenCalled();
   });
 
-  test("removes the record of a maintenance mode a deploy left in place", async () => {
+  test("--complete removes a required field the table has as optional", async () => {
+    const { name } = snapshotType("Post").fields;
+    writeDiff(state.migrationsDir, 2, [
+      { kind: "field_removed", tableName: "Post", fieldName: "name", before: name },
+    ]);
+    const post = parsedType("Post");
+    state.localTypes = {
+      User: parsedType("User"),
+      Post: { ...post, fields: { id: post.fields.id } },
+    };
+    client.listTailorDBTypes.mockResolvedValue({
+      tailordbTypes: [
+        remoteType("User", ["id", "name"]),
+        remoteType("Post", ["id", "name"], ["name"]),
+      ],
+      nextPageToken: "",
+    });
+    client.updateTailorDBType.mockImplementation(updateOverMissingValues("Post", "name", true));
+
+    const result = await runCommand(resolveCommand, ["--complete", "--yes"], { deps });
+
+    expect(result.success).toBe(true);
+    const [update] = client.updateTailorDBType.mock.calls.filter(
+      ([{ tailordbType }]) => tailordbType?.name === "Post",
+    );
+    expect(update?.[0].tailordbType?.schema?.fields).toEqual({});
+    expect(client.setMetadata).toHaveBeenCalledWith(
+      expect.objectContaining({ labels: { "sdk-migration": "m0002", "sdk-name": "my-app" } }),
+    );
+  });
+
+  test("ends a maintenance mode a deploy left in place after every other change, and removes its record", async () => {
+    declareFeaturesOfUser({ gql: [{ conditions: [], actions: ["all"], permit: "allow" }] });
+    client.listTailorDBGQLPermissions.mockResolvedValue({
+      permissions: [{ typeName: "Post" }],
+      nextPageToken: "",
+    });
     remoteLabels({
       "sdk-migration": "m0001",
       "sdk-migration-in-progress": "m0002",
       "sdk-maintenance-mode": "m0001",
     });
+    client.listTailorDBTypes.mockResolvedValue({
+      tailordbTypes: [
+        restrictedRemoteType("User", ["id", "name"]),
+        restrictedRemoteType("Post", ["id"]),
+        restrictedRemoteType("Comment", ["id", "name"]),
+      ],
+      nextPageToken: "",
+    });
 
     const result = await runCommand(resolveCommand, ["--rollback", "--yes"], { deps });
 
     expect(result.success).toBe(true);
+    expect(sentUpdates()).toEqual([
+      { table: "User", restricted: true },
+      { table: "Post", restricted: true },
+      { table: "Post", restricted: true },
+      { table: "User", restricted: false },
+      { table: "Post", restricted: false },
+    ]);
+    for (const write of [
+      client.createTailorDBGQLPermission,
+      client.deleteTailorDBGQLPermission,
+      client.deleteTailorDBType,
+    ]) {
+      expect(write).toHaveBeenCalledTimes(1);
+      expect(write.mock.invocationCallOrder[0]).toBeLessThan(
+        client.updateTailorDBType.mock.invocationCallOrder[3]!,
+      );
+    }
     expect(client.setMetadata).toHaveBeenCalledWith(
       expect.objectContaining({
         labels: expect.not.objectContaining({ "sdk-maintenance-mode": expect.anything() }),
@@ -478,13 +608,27 @@ describe("tailordb migration resolve", () => {
     );
   });
 
-  test("leaves the maintenance mode record alone when sending the schema fails", async () => {
+  test.each([
+    { step: "sending the schema", failingUpdate: { restricted: true } },
+    { step: "taking a table out of maintenance mode", failingUpdate: { restricted: false } },
+  ])("leaves the maintenance mode record alone when $step fails", async ({ failingUpdate }) => {
     remoteLabels({
       "sdk-migration": "m0001",
       "sdk-migration-in-progress": "m0002",
       "sdk-maintenance-mode": "m0001",
     });
-    client.updateTailorDBType.mockRejectedValue(new Error("update failed"));
+    client.listTailorDBTypes.mockResolvedValue({
+      tailordbTypes: [
+        restrictedRemoteType("User", ["id", "name"]),
+        restrictedRemoteType("Post", ["id", "name"]),
+      ],
+      nextPageToken: "",
+    });
+    client.updateTailorDBType.mockImplementation(async ({ tailordbType }) => {
+      const restricted = isMigrationRestricted(tailordbType?.schema?.settings);
+      if (restricted === failingUpdate.restricted) throw new Error("update failed");
+      return {};
+    });
 
     const result = await runCommand(resolveCommand, ["--rollback", "--yes"], { deps });
 
