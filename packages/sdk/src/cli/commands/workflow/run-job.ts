@@ -2,7 +2,9 @@ import * as fs from "node:fs";
 import { create } from "@bufbuild/protobuf";
 import { AuthInvokerSchema } from "@tailor-platform/tailor-proto/auth_resource_pb";
 import * as path from "pathe";
+import { z } from "zod";
 import { resolveMachineUserInputSource, type MachineUserInputSource } from "#/cli/args/args";
+import { parseOptions } from "#/cli/args/parse-options";
 import { configOf } from "#/cli/config/config-file";
 import { loadConfigFile } from "#/cli/config/config-loader";
 import { CLIError, isCLIError } from "#/cli/errors/errors";
@@ -37,7 +39,6 @@ import { sweepBeforeRun } from "#/cli/workflow/workflow-run-sweep";
 import { KyselyGeneratorID } from "#/plugin/builtin/kysely-type/index";
 import { resolvePluginConfig } from "#/plugin/get-plugin-config";
 import { assertDefined } from "#/utils/assert";
-import { omitUndefined } from "#/utils/omit-undefined";
 import { bundleWorkflowRunJobs } from "./run-jobs";
 import type { CLIWarning } from "#/cli/errors/warnings";
 import type { ScriptWorkflowOutcome } from "#/cli/workflow/script-workflow";
@@ -45,6 +46,11 @@ import type { WorkflowJobExecutionInfo } from "#/cli/workflow/transform";
 import type { Jsonifiable } from "type-fest";
 
 const DEFAULT_POLL_INTERVAL_MS = 3000;
+
+const waitOptionsSchema = z.strictObject({
+  pollIntervalMs: z.number().positive().optional(),
+  timeoutMs: z.number().positive().or(z.literal(Number.POSITIVE_INFINITY)).optional(),
+});
 
 /** **Beta:** This API may change in future releases. */
 export interface RunWorkflowJobOptions {
@@ -70,7 +76,8 @@ export interface RunWorkflowJobOptions {
   /** Longest time to wait for the run in milliseconds; no limit when undefined */
   timeoutMs?: number | undefined;
   /**
-   * Stops waiting when it aborts, rejecting with its reason. A run that has started keeps going,
+   * Stops waiting when it aborts, rejecting with its reason. A run that has not been started yet
+   * is not started. A run that has started keeps going,
    * and its temporary resources stay until `tailor workflow prune` or a later run removes them.
    */
   signal?: AbortSignal | undefined;
@@ -89,16 +96,19 @@ export interface RunWorkflowJobOptions {
 export type WorkflowJobRunProgressEvent =
   | { type: "bundling"; jobName: string }
   | { type: "started"; runId: string; executionId: string; workspaceId: string }
-  | { type: "running"; jobExecutions: WorkflowJobExecutionInfo[] };
+  | {
+      type: "running";
+      jobExecutions: Array<WorkflowJobExecutionInfo & { jobName?: string | undefined }>;
+    };
 
 /** **Beta:** This API may change in future releases. */
 export type WorkflowJobRunExecution = WorkflowJobExecutionInfo & {
   /** Name of the workflow job it ran; absent for a wait */
   jobName?: string | undefined;
-  /** What it logged */
-  logs: string;
-  /** What it returned, as JSON text; empty for a wait and a job that returned nothing */
-  result: string;
+  /** What it logged; absent for a wait and for a job that could not be read */
+  logs?: string | undefined;
+  /** What it returned, as JSON text; absent for a wait and for a job that could not be read */
+  result?: string | undefined;
 };
 
 /** **Beta:** This API may change in future releases. */
@@ -115,7 +125,10 @@ export interface WorkflowJobRunResult {
   result: string;
   /** Why the run failed */
   error?: string | undefined;
-  /** Every job the run ran and every wait it made */
+  /**
+   * Every job the run ran and every wait it made; empty when the temporary workflow was removed
+   * while the call was waiting
+   */
   jobExecutions: WorkflowJobRunExecution[];
   /** Warnings the run reported, such as temporary resources left in place */
   warnings?: CLIWarning[] | undefined;
@@ -177,6 +190,10 @@ export async function runWorkflowJobWith(
   options: RunWorkflowJobOptions,
 ): Promise<WorkflowJobRunResult> {
   const onProgress = guardProgressListener(options.onProgress);
+  parseOptions(waitOptionsSchema, {
+    pollIntervalMs: options.pollIntervalMs,
+    timeoutMs: options.timeoutMs,
+  });
   const pollInterval = options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
   const timeoutMs = options.timeoutMs ?? Number.POSITIVE_INFINITY;
   assertPollInterval(pollInterval);
@@ -256,7 +273,7 @@ export async function executeWorkflowJobRun(
   const detected = await detectFunctionType({
     filePath,
     jobName: params.job,
-    jobFlag: "--job",
+    jobFlag: "--job (`job`)",
     useWorkflowMainJob: true,
   }).catch((error: unknown) => {
     throw isCLIError(error) && error.code === "FUNCTION_TYPE_UNDETECTED"
@@ -311,6 +328,7 @@ export async function executeWorkflowJobRun(
       machineUserName: machineUser.name,
     }),
     arg: argumentToSend(prepared, params.arg),
+    signal,
   });
   report({
     type: "started",
@@ -324,6 +342,10 @@ export async function executeWorkflowJobRun(
     workspaceId,
     profile: params.profile,
   });
+  const named = <Job extends WorkflowJobExecutionInfo>(job: Job) => {
+    const jobName = job.kind.type === "jobFunction" ? started.jobNames[job.kind.name] : undefined;
+    return { ...job, ...(jobName === undefined ? {} : { jobName }) };
+  };
   let jobExecutions: WorkflowJobRunExecution[] = [];
   const outcome = await awaitWorkflowRun({
     client,
@@ -333,12 +355,9 @@ export async function executeWorkflowJobRun(
     pollInterval: params.pollInterval,
     timeoutMs: params.timeoutMs,
     signal,
-    onActive: (active) => report({ type: "running", jobExecutions: active }),
+    onActive: (active) => report({ type: "running", jobExecutions: active.map(named) }),
     onFinished: (finished) => {
-      jobExecutions = finished.map((job) => {
-        const name = job.kind.type === "jobFunction" ? started.jobNames[job.kind.name] : undefined;
-        return omitUndefined({ ...job, jobName: name });
-      });
+      jobExecutions = finished.map(named);
     },
   });
 

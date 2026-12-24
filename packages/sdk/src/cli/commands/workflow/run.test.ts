@@ -19,7 +19,8 @@ import {
   reclaimFinishedWorkflowRuns,
   startWorkflowRun,
 } from "#/cli/workflow/workflow-run";
-import { assertJobSource, outcomeBundle, runCommand } from "./run";
+import { outcomeBundle, runCommand } from "./run";
+import { assertJobSource } from "./run-job";
 import { bundleWorkflowRunJobs } from "./run-jobs";
 
 vi.mock("#/cli/config/config-loader", async (importOriginal) => ({
@@ -198,7 +199,7 @@ describe("workflow run", () => {
     await invoke(runCommand, [scriptPath, "--job", "greet", "-m", "admin"], { deps });
 
     expect(detectFunctionType).toHaveBeenCalledWith(
-      expect.objectContaining({ jobName: "greet", jobFlag: "--job" }),
+      expect.objectContaining({ jobName: "greet", jobFlag: "--job (`job`)" }),
     );
     expect(startWorkflowRun).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -394,7 +395,9 @@ describe("workflow run", () => {
 
     await invoke(runCommand, [scriptPath, "-m", "admin"], { deps });
 
-    expect(detectFunctionType).toHaveBeenCalledWith(expect.objectContaining({ jobFlag: "--job" }));
+    expect(detectFunctionType).toHaveBeenCalledWith(
+      expect.objectContaining({ jobFlag: "--job (`job`)" }),
+    );
   });
 
   test("refuses --job when the file has no such job, before creating anything", async () => {

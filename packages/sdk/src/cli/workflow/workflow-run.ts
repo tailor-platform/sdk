@@ -19,7 +19,8 @@ import {
 import { WorkflowExecution_Status } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 import { recoveryContextArgs } from "#/cli/args/args";
 import { resourceTrn, sdkAppIdLabelKey, sdkNameLabelKey } from "#/cli/deploy/label";
-import { CLIError, formatCommandHint, isCLIError } from "#/cli/errors/errors";
+import { errorToJson } from "#/cli/errors/error-json";
+import { CLIError, errorSummary, formatCommandHint, isCLIError } from "#/cli/errors/errors";
 import { reportWarning } from "#/cli/errors/warnings";
 import {
   activeFunctionExecutionFilter,
@@ -29,6 +30,7 @@ import {
 import { fetchPaged, getOrNull } from "#/cli/platform/client";
 import { pollUntil } from "#/cli/platform/poll-until";
 import { MAX_DEADLINE_DELAY_MS } from "#/cli/platform/read-within-deadline";
+import { eitherSignal } from "#/cli/platform/wait-error";
 import { logger } from "#/cli/ui/logger";
 import {
   assertMachineUserExists,
@@ -99,6 +101,8 @@ interface StartWorkflowRunBaseParams {
   description: string;
   invoker: ScriptInvoker;
   arg: Jsonifiable | undefined;
+  /** Refuses the start when it has aborted by the time the workflow would be started */
+  signal?: AbortSignal | undefined;
 }
 
 /** A workflow job together with the jobs it starts. */
@@ -216,6 +220,7 @@ export async function startWorkflowRun(
       },
       created,
     );
+    params.signal?.throwIfAborted();
     startSent = true;
     const { executionId } = await client.startWorkflow(
       omitUndefined({
@@ -254,7 +259,7 @@ export async function startWorkflowRun(
   }
 }
 
-type FinishedJobExecution = WorkflowJobExecutionInfo & JobOutput;
+type FinishedJobExecution = WorkflowJobExecutionInfo & Partial<JobOutput>;
 
 export interface AwaitWorkflowRunParams {
   client: OperatorClient;
@@ -347,6 +352,17 @@ export async function awaitWorkflowRun(
       deadline: Date.now() + (params.outcomeTimeoutMs ?? OUTCOME_READ_TIMEOUT_MS),
       signal: params.signal,
       onJobRead: (executionId, output) => outputs.set(executionId, output),
+      onJobReadFailed: (functionExecutionId, error) => {
+        reportWarning({
+          type: "workflowLogsNotFetched",
+          message: `Could not fetch logs for function execution '${functionExecutionId}': ${errorSummary(error)}`,
+          context: {
+            workflowExecutionId: started.executionId,
+            functionExecutionId,
+            error: errorToJson(error).error,
+          },
+        });
+      },
     });
   } catch (error) {
     params.signal?.throwIfAborted();
@@ -364,10 +380,11 @@ export async function awaitWorkflowRun(
       workflowRemoved: false,
     };
   }
+  params.signal?.throwIfAborted();
   params.onFinished?.(
     execution.jobExecutions.map((job) => ({
       ...toWorkflowJobExecutionInfo(job),
-      ...(outputs.get(job.executionId) ?? { logs: "", result: "" }),
+      ...outputs.get(job.executionId),
     })),
   );
   await teardownTemporaryWorkflow({
@@ -425,8 +442,9 @@ async function outcomeAfterWorkflowRemoved(
     onError: (error) => unavailable(error instanceof Error ? error.message : String(error)),
     read: async (signal) => {
       const request = { workspaceId, executionId: jobExecutionId };
-      const { execution: job } = await (signal
-        ? client.getFunctionExecution(request, { signal })
+      const requestSignal = eitherSignal(signal, params.signal);
+      const { execution: job } = await (requestSignal
+        ? client.getFunctionExecution(request, { signal: requestSignal })
         : client.getFunctionExecution(request));
       if (!job) return unavailable("the job execution of the run could not be found");
       const logs = joinFunctionLogMessages(job.logEntries);

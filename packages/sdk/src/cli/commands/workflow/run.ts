@@ -22,12 +22,7 @@ import {
   workflowRunHints,
 } from "#/cli/workflow/workflow-run";
 import { workflowRunJobFunctionName } from "#/cli/workflow/workflow-run-labels";
-import {
-  assertJobSource,
-  executeWorkflowJobRun,
-  type RunSource,
-  type WorkflowJobRunProgressEvent,
-} from "./run-job";
+import { executeWorkflowJobRun, type RunSource, type WorkflowJobRunProgressEvent } from "./run-job";
 
 const PRUNE_COMMAND = "tailor workflow prune";
 
@@ -189,5 +184,3 @@ export function outcomeBundle(params: OutcomeBundleParams): string {
   );
   return match?.code ?? params.fallback;
 }
-
-export { assertJobSource };

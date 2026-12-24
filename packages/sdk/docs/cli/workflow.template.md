@@ -40,6 +40,26 @@ tailor workflow start my-workflow -m admin -W
 ```
 
 {{politty:command:workflow run}}
+
+**Programmatic API (Beta)**
+
+`runWorkflowJob` runs a workflow job the same way from a script. It returns the
+result with the logs and result of every job, reports progress through
+`onProgress`, and stops waiting when `signal` aborts.
+
+```ts
+import { runWorkflowJob } from "@tailor-platform/sdk/cli";
+
+const run = await runWorkflowJob({
+  file: "workflows/jobs.ts",
+  job: "send-report",
+  arg: { id: "42" },
+});
+
+if (!run.success) {
+  throw new Error(run.error);
+}
+```
 {{politty:command:workflow scaffold}}
 
 {{politty:command:workflow prune}}

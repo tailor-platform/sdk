@@ -158,6 +158,32 @@ describe("runWorkflowJob", () => {
     ]);
   });
 
+  test("names the job of each execution in a running event", async () => {
+    vi.mocked(startWorkflowRun).mockResolvedValue({
+      ...started,
+      jobNames: { "tmp-run-r00abc-xyz": "greet" },
+    });
+    vi.mocked(awaitWorkflowRun).mockImplementation(async (params) => {
+      params.onActive?.([
+        {
+          id: "job-1",
+          kind: { type: "jobFunction", name: "tmp-run-r00abc-xyz" },
+          position: null,
+          status: "RUNNING",
+          executionId: "fe-1",
+          startedAt: null,
+          finishedAt: null,
+        },
+      ]);
+      return finished;
+    });
+    const events: WorkflowJobRunProgressEvent[] = [];
+
+    await runWorkflowJobWith(deps, { ...options(), onProgress: (event) => events.push(event) });
+
+    expect(events.at(-1)).toMatchObject({ jobExecutions: [{ id: "job-1", jobName: "greet" }] });
+  });
+
   test("returns the warnings the run reports", async () => {
     vi.mocked(reclaimFinishedWorkflowRuns).mockResolvedValue({
       removed: [],
@@ -177,6 +203,16 @@ describe("runWorkflowJob", () => {
     async (arg) => {
       await expect(runWorkflowJobWith(deps, { ...options(), arg })).rejects.toMatchObject({
         code: "WORKFLOW_RUN_ARG_NOT_OBJECT",
+      });
+      expect(deps.initOperatorClient).not.toHaveBeenCalled();
+    },
+  );
+
+  test.each([{ timeoutMs: -1 }, { timeoutMs: 0 }, { pollIntervalMs: 0 }])(
+    "refuses %o before connecting",
+    async (invalid) => {
+      await expect(runWorkflowJobWith(deps, { ...options(), ...invalid })).rejects.toMatchObject({
+        code: "OPTIONS_INVALID",
       });
       expect(deps.initOperatorClient).not.toHaveBeenCalled();
     },

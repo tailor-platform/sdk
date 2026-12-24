@@ -20,7 +20,12 @@ import { reportWarning } from "#/cli/errors/warnings";
 import { joinFunctionLogMessages } from "#/cli/function/function-execution";
 import { withCallSignal } from "#/cli/platform/call-signal";
 import { readWithinDeadline } from "#/cli/platform/read-within-deadline";
-import { isRetryableWaitError, sendUntilAborted, sleep } from "#/cli/platform/wait-error";
+import {
+  eitherSignal,
+  isRetryableWaitError,
+  sendUntilAborted,
+  sleep,
+} from "#/cli/platform/wait-error";
 import {
   createTemporaryWorkflow,
   findActiveTemporaryWorkflowExecution,
@@ -430,10 +435,9 @@ export interface ReadOutcomeParams {
   jobLabel?: ((jobFunctionName: string) => string) | undefined;
   /** Receives each job execution that was read */
   onJobRead?: ((executionId: string, job: JobOutput) => void) | undefined;
-  /**
-   * Stops reading when it aborts, rejecting with its reason. A read bounded by `deadline` is sent
-   * with the deadline's signal alone.
-   */
+  /** Receives each job execution whose read failed, apart from the one the outcome is read from */
+  onJobReadFailed?: ((executionId: string, error: unknown) => void) | undefined;
+  /** Stops reading when it aborts, rejecting with its reason */
   signal: AbortSignal | undefined;
 }
 
@@ -472,7 +476,7 @@ async function readJobExecution(params: ReadJobParams): Promise<FunctionExecutio
       const read = await sendUntilAborted(
         () =>
           readWithinDeadline(deadline, (deadlineSignal) => {
-            const requestSignal = deadlineSignal ?? signal;
+            const requestSignal = eitherSignal(deadlineSignal, signal);
             return requestSignal
               ? client.getFunctionExecution(request, { signal: requestSignal })
               : client.getFunctionExecution(request);
@@ -524,7 +528,10 @@ export async function readOutcome(params: ReadOutcomeParams): Promise<ScriptWork
       rows.map((row) =>
         row.executionId === executionId
           ? Promise.resolve(job)
-          : read(row.executionId).catch(() => undefined),
+          : read(row.executionId).catch((error: unknown) => {
+              if (!signal?.aborted) params.onJobReadFailed?.(row.executionId, error);
+              return undefined;
+            }),
       ),
     );
     signal?.throwIfAborted();

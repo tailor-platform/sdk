@@ -28,6 +28,7 @@ import { fetchPaged, getOrNull, getOrThrow, isNotFoundError } from "#/cli/platfo
 import { pollWithTimeout } from "#/cli/platform/poll-with-timeout";
 import { readWithinDeadline } from "#/cli/platform/read-within-deadline";
 import { statusNotInFilter } from "#/cli/platform/status-filter";
+import { eitherSignal } from "#/cli/platform/wait-error";
 import { isWorkflowExecutionFailureStatus } from "#/cli/workflow/status";
 import type { OperatorClient } from "#/cli/platform/client";
 import type { MessageInitShape } from "@bufbuild/protobuf";
@@ -486,10 +487,7 @@ export interface PollUntilTerminalParams {
   subject: string;
   /** Epoch milliseconds after which polling stops with {@link POLL_DEADLINE_EXCEEDED} */
   deadline?: number | undefined;
-  /**
-   * Stops polling when it aborts, rejecting with its reason. A request bounded by `deadline` is
-   * sent with the deadline's signal alone.
-   */
+  /** Stops polling when it aborts, rejecting with its reason */
   signal: AbortSignal | undefined;
   options?: PollExecutionOptions | undefined;
 }
@@ -527,7 +525,7 @@ export async function pollUntilTerminal(
         async () => {
           const request = { workspaceId, executionId };
           const lookup = await readWithinDeadline(deadline, (deadlineSignal) => {
-            const requestSignal = deadlineSignal ?? signal;
+            const requestSignal = eitherSignal(deadlineSignal, signal);
             return requestSignal
               ? client.getWorkflowExecution(request, { signal: requestSignal })
               : client.getWorkflowExecution(request);

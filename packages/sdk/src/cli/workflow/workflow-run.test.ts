@@ -509,6 +509,37 @@ describe("awaitWorkflowRun", () => {
   });
 });
 
+describe("startWorkflowRun with a signal that aborts while registering", () => {
+  test("does not start the workflow and removes what it created", async () => {
+    const client = createClient();
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    client.createFunctionRegistry.mockImplementationOnce(async () => {
+      controller.abort(reason);
+      return {};
+    });
+
+    await expect(
+      startWorkflowRun({
+        client,
+        workspaceId: "ws",
+        profile: undefined,
+        runId,
+        mainJobName: "main",
+        jobs: [{ jobName: "main", code: "" }],
+        description: "d",
+        invoker,
+        arg: undefined,
+        signal: controller.signal,
+      }),
+    ).rejects.toBe(reason);
+    expect(client.startWorkflow).not.toHaveBeenCalled();
+    expect(client.deleteFunctionRegistry).toHaveBeenCalledWith(
+      expect.objectContaining({ workspaceId: "ws" }),
+    );
+  });
+});
+
 describe("awaitWorkflowRun following a run", () => {
   const params = (client: ReturnType<typeof createClient>) => ({
     client,
@@ -584,6 +615,57 @@ describe("awaitWorkflowRun following a run", () => {
       reason,
     );
     expect(client.deleteWorkflow).not.toHaveBeenCalled();
+  });
+
+  test("cuts off a read of the result that never answers when it aborts", async () => {
+    const client = createClient();
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    client.getFunctionExecution.mockImplementation(async (_request, options) => {
+      queueMicrotask(() => controller.abort(reason));
+      return await neverAnswers(options?.signal);
+    });
+
+    await expect(awaitWorkflowRun({ ...params(client), signal: controller.signal })).rejects.toBe(
+      reason,
+    );
+    expect(client.deleteWorkflow).not.toHaveBeenCalled();
+  });
+
+  test("leaves out the logs and result of a job that could not be read", async () => {
+    const client = createClient();
+    client.getWorkflowExecution.mockResolvedValue({
+      execution: {
+        status: WorkflowExecution_Status.SUCCESS,
+        jobExecutions: ["fn-main", "fn-child"].map((executionId, depth) => ({
+          id: `job-${depth}`,
+          executionId,
+          kind: { case: "jobFunction" as const, value: { name: "job" } },
+          position: { depth, parentWorkflowJobExecutionId: depth === 0 ? "" : "job-0" },
+        })),
+      },
+    });
+    client.getFunctionExecution.mockImplementation(async (request) => {
+      if ((request as { executionId: string }).executionId === "fn-child") {
+        throw new ConnectError("denied", Code.PermissionDenied);
+      }
+      return {
+        execution: { status: FunctionExecution_Status.SUCCESS, logEntries: [], result: "1" },
+      };
+    });
+    const onFinished = vi.fn();
+    vi.mocked(logger.warn).mockClear();
+
+    await awaitWorkflowRun({ ...params(client), onFinished });
+
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining("Could not fetch logs for function execution 'fn-child'"),
+    );
+    const [jobs] = onFinished.mock.calls[0] as [Array<Record<string, unknown>>];
+    expect(jobs.map((job) => [job.logs, job.result])).toEqual([
+      ["", "1"],
+      [undefined, undefined],
+    ]);
   });
 
   test("rejects with the signal's reason when it aborts while following a removed workflow", async () => {
