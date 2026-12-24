@@ -134,6 +134,7 @@ function deployment(name: string): PlannedDeployment {
     ...Object.fromEntries(
       Object.entries(PLAN_MARKERS).map(([kind, marker]) => [kind, { marker: `${name}-${marker}` }]),
     ),
+    tailorDB: { marker: `${name}-tailordb`, context: { pendingMigrations: [] } },
   } as unknown as PlannedDeployment;
 }
 

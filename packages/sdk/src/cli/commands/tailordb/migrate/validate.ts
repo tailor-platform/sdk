@@ -15,6 +15,7 @@ import {
 import {
   noStepsToSkipError,
   parseMigrationSkipSteps,
+  readInProgressMigrations,
   selectSkipStepsOfNamespaces,
 } from "#/cli/deploy/tailordb/migration-skip-steps";
 import {
@@ -23,7 +24,7 @@ import {
   type MigrationInProgressOutcome,
 } from "#/cli/deploy/tailordb/migration-validation";
 import { serializeError, type errorToJson } from "#/cli/errors/error-json";
-import { CLIError, errorSummary, isCLIError } from "#/cli/errors/errors";
+import { CLIError, errorSummary, indentContinuation, isCLIError } from "#/cli/errors/errors";
 import { cliDeps, type CliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { loadTailorDBTypes } from "#/cli/services/project-loader";
@@ -79,6 +80,7 @@ import { assertDefined } from "#/utils/assert";
 import type { OperatorClient } from "#/cli/platform/client";
 import type { ConfigServices, ServiceSettings } from "#/cli/services/application";
 import type {
+  InProgressMigration,
   MigrationInProgress,
   PendingMigration,
   RebaselinePendingInfo,
@@ -159,10 +161,12 @@ function sectionError(error: unknown): SectionError {
 }
 
 interface MigrationInProgressReport {
-  /** Whether the next deploy resumes the migration */
+  /** Whether the next deploy can go on with the migration, by resuming it or running it again */
   valid: boolean;
   /** The migration an earlier deploy left in progress; absent when its record cannot be read or the checkpoint already covers it */
   migrationNumber?: number | undefined;
+  /** What the next deploy does with the migration's steps; present when `valid` */
+  steps?: InProgressMigration | undefined;
   /** Why the next deploy would stop, as the deploy reports it */
   error?: SectionError | undefined;
 }
@@ -437,8 +441,18 @@ async function reportNamespaceInProgress(
   try {
     const outcome = await checkNamespaceInProgress(check);
     if (outcome.kind !== "resume") return {};
+    const [steps] = await readInProgressMigrations({
+      ...check.checks,
+      requested: check.checks.skipSteps,
+      pendingMigrations: check.pending,
+      inProgressByNamespace: { [check.namespace]: outcome.inProgress },
+    });
     return {
-      report: { valid: true, migrationNumber: outcome.inProgress.number },
+      report: {
+        valid: true,
+        migrationNumber: outcome.inProgress.number,
+        steps,
+      },
       resumed: outcome.inProgress,
     };
   } catch (caught) {
@@ -865,10 +879,19 @@ function printValidationReports(reports: NamespaceValidationReport[]): void {
     const inProgress = report.migrationInProgress;
     if (inProgress?.error) {
       printSectionError("Migration in progress", inProgress.error);
-    } else if (inProgress?.migrationNumber !== undefined) {
-      logger.log(
-        `  Migration in progress: ${styles.success("OK")} (the next deploy resumes ${formatMigrationNumber(inProgress.migrationNumber)})`,
-      );
+    } else if (inProgress?.migrationNumber !== undefined && inProgress.steps) {
+      const { nextDeploy, message, suggestion } = inProgress.steps;
+      const resumes = nextDeploy === "resume";
+      const lines = [
+        indentContinuation(resumes ? message : styles.warning(message), 4),
+        ...(suggestion ? [suggestion] : []),
+      ];
+      if (resumes) {
+        lines.unshift(
+          `${styles.success("OK")} (the next deploy resumes ${formatMigrationNumber(inProgress.migrationNumber)})`,
+        );
+      }
+      logger.log(`  Migration in progress: ${lines.join("\n    ")}`);
     }
 
     const scripts = report.pendingMigrationScripts;
@@ -1025,7 +1048,7 @@ export const validateCommand = defineAppCommand({
   name: "validate",
   description:
     "Run the migration and schema-drift checks that 'deploy' runs before changing anything, without deploying, and exit with a non-zero code when issues are found.",
-  notes: `Migration scripts are checked across the full migration history, not only the pending migrations that \`deploy\` checks. Like \`deploy\`, the command bundles only the pending scripts and checks the machine user that runs them.`,
+  notes: `While a multi-step migration is in progress, the command also says which step the next deploy resumes at, or which completed steps it runs again (\`migrationInProgress.steps\` with \`--json\`). It passes in both cases.\n\nMigration scripts are checked across the full migration history, not only the pending migrations that \`deploy\` checks. Like \`deploy\`, the command bundles only the pending scripts and checks the machine user that runs them.`,
   args: z.strictObject({
     ...deploymentArgs,
     namespace: arg(z.string().optional(), {

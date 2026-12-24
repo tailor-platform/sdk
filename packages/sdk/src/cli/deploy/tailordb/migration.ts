@@ -91,7 +91,6 @@ import { deploySignal, isDeployAbortReason } from "../signal";
 import {
   assertMigrationSkipSteps,
   formatMigrationSkipSteps,
-  MIGRATION_SKIP_STEPS_OPTION,
   type MigrationSkipStepsCheck,
 } from "./migration-skip-steps";
 import { ScriptRunTimer, type MaintenanceTimeline } from "./migration-timing";
@@ -100,6 +99,7 @@ import {
   executeMigrationStepsAsWorkflow,
   formatMigrationExecutionsHint,
   keepStepsFromRunningAgainAdvice,
+  skipCompletedStepsAdvice,
   migrationStepRunnerName,
   migrationWorkflowResourceName,
   removeMigrationWorkflowResources,
@@ -905,7 +905,7 @@ export function isMigrationOutcomeUnknown(error: unknown): boolean {
  * @param error - Failure raised while executing migrations
  * @returns True for a run refused before it started
  */
-export function isMigrationStartRefused(error: unknown): boolean {
+export function isMigrationStartRefused(error: unknown): error is CLIError {
   return (
     isCLIError(error) &&
     (error.code === "MIGRATION_CHECKPOINT_CONFLICT" ||
@@ -941,8 +941,7 @@ function withMaintenanceModeNote(
 function canceledRunAdvice(namespace: string, completedSteps: readonly string[]): string {
   const skipSteps = formatMigrationSkipSteps(new Map([[namespace, completedSteps]]));
   return skipSteps
-    ? "The run was canceled, so the next deploy runs every step again. " +
-        `To keep ${completedSteps.join(", ")} from running again, pass ${skipSteps} as ${MIGRATION_SKIP_STEPS_OPTION} to that deploy; every other step must be safe to run twice.`
+    ? `The run was canceled, so the next deploy runs every step again. ${skipCompletedStepsAdvice(completedSteps, skipSteps)}`
     : "The run was canceled, so the next deploy runs every step again; each step must be safe to run twice.";
 }
 

@@ -44,7 +44,9 @@ import type { MigrationRunKind, PendingMigration } from "#/cli/tailordb/migrate/
 /**
  * Roll a failed migration's schema back. A migration that asked to be rolled back, or whose `main`
  * run is recorded, clears its in-progress record first, because a record that survives a rollback
- * describes a schema the namespace no longer has.
+ * describes a schema the namespace no longer has. The functions get their previous code back before
+ * the tables change, because that code works on the Pre-phase schema too, unless the Post-phase
+ * stopped partway.
  * @param flow - Migration flow
  * @param attempt - Attempt that failed
  * @param restoration - What the tables return to, updated in place
@@ -68,6 +70,7 @@ export async function rollbackMigration(
     finalMigration,
     rollsBackOnFailure,
     runsMain,
+    inProgress,
     resumesPrePhase,
     gqlPermissionUndo,
   } = attempt;
@@ -86,6 +89,17 @@ export async function rollbackMigration(
       { confirmed: record === "in-progress", kind },
       deployCommandContext(migrationContext),
     );
+  }
+  if (isMigrationStartRefused(error)) {
+    if (error.code === "MIGRATION_CHECKPOINT_UNVERIFIED") {
+      flow.previousFunctions?.keep(migration, "checkpointUnreadable", error.cause);
+    } else {
+      flow.previousFunctions?.keep(migration, "checkpointChanged");
+    }
+  } else if (inProgress) {
+    flow.previousFunctions?.keep(migration, "earlierDeploy");
+  } else {
+    await flow.previousFunctions?.restore(migration);
   }
   const attemptedTables = new Set(attempt.attemptedTables);
   const createdTables =

@@ -1647,9 +1647,16 @@ describe("retryInterceptor", () => {
     expect(next).toHaveBeenCalledTimes(1);
   });
 
+  const connectionTimedOut = () =>
+    new ConnectError(
+      "Failed to create TailorDBType: connection establishment timed out",
+      Code.Unavailable,
+    );
+
   test.each([
     { name: "pre-handshake disconnects", unsent: preHandshakeDisconnect },
     { name: "refused connections", unsent: connectionRefused },
+    { name: "connections not established in time", unsent: connectionTimedOut },
   ])(
     "routes an AlreadyExists that follows only $name to error tracking, then surfaces it",
     async ({ unsent }) => {

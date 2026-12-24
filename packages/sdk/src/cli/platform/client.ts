@@ -650,6 +650,29 @@ export function retryInterceptor(
 }
 
 /**
+ * Run a read that the client does not retry itself because its response streams, as many times and
+ * after the same failures as the client retries a unary read.
+ * @param read - The read, from its request to the end of its stream
+ * @param signal - Signal that ends the wait before a retry
+ * @returns What the read returns
+ */
+export async function retryStreamingRead<T>(
+  read: () => Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await read();
+    } catch (error) {
+      const retriable = isUnsentRequest(error) || isRetriable(error, STREAMING_READ);
+      if (!retriable || attempt === MAX_RETRY_ATTEMPTS) throw error;
+      logger.debug(`retry: streaming read failed with ${retryErrorCodeName(error)}; retrying`);
+      await waitRetryBackoff(attempt, signal);
+    }
+  }
+}
+
+/**
  * Create an interceptor that caps the number of concurrent unary RPCs.
  *
  * A fresh-workspace apply fires one `create*` per resource at once; left
@@ -805,6 +828,11 @@ const RETRY_BASE_DELAY_MS = 500;
 /** Maximum number of attempts, including the initial one, for a retried request. */
 const MAX_RETRY_ATTEMPTS = 3;
 
+const STREAMING_READ = {
+  name: "streaming read",
+  idempotency: MethodOptions_IdempotencyLevel.NO_SIDE_EFFECTS,
+};
+
 /**
  * Methods without an idempotency declaration that are retried even after an attempt
  * that may have committed, because a repeat neither runs an execution again nor leaves
@@ -953,12 +981,15 @@ const CONNECTION_NOT_OPENED_ERROR_CODES: ReadonlySet<string> = new Set([
 
 /**
  * Whether the request failed before it reached the server: the connection could not
- * be opened, or it closed before the TLS handshake completed.
+ * be opened, or not in time, or it closed before the TLS handshake completed.
  * @param error - Error thrown by the request
- * @returns True if the error's cause chain carries such a Node error
+ * @returns True if the error is connect-node's connect timeout, or its cause chain carries
+ * such a Node error
  */
 function isUnsentRequest(error: unknown): boolean {
   if (!(error instanceof ConnectError)) return false;
+  // `errorHandlingInterceptor` puts the operation before connect-node's message.
+  if (error.rawMessage.endsWith("connection establishment timed out")) return true;
   const seen = new Set<unknown>();
   for (let cause = error.cause; cause instanceof Error && !seen.has(cause); cause = cause.cause) {
     seen.add(cause);
@@ -983,7 +1014,10 @@ function isUnsentRequest(error: unknown): boolean {
  * @param method - Descriptor of the requested method
  * @returns True if the error should be retried
  */
-function isRetriable(error: unknown, method: UnaryResponse["method"]) {
+function isRetriable(
+  error: unknown,
+  method: Pick<UnaryResponse["method"], "idempotency" | "name">,
+) {
   const isIdempotentOrSideEffectFree =
     method.idempotency === MethodOptions_IdempotencyLevel.NO_SIDE_EFFECTS ||
     method.idempotency === MethodOptions_IdempotencyLevel.IDEMPOTENT;
@@ -1176,6 +1210,24 @@ export async function fetchAll<T>(
  */
 export function isNotFoundError(error: unknown): boolean {
   return error instanceof ConnectError && error.code === Code.NotFound;
+}
+
+/** Codes the platform returns for a change it refused before applying it. */
+const CHANGE_REFUSED_CODES: ReadonlySet<Code> = new Set([
+  Code.InvalidArgument,
+  Code.FailedPrecondition,
+  Code.PermissionDenied,
+  Code.Unauthenticated,
+]);
+
+/**
+ * Whether the platform refused a change before applying it.
+ * @internal
+ * @param error - Error the change failed with
+ * @returns True for a refused change, false when the change may have been applied
+ */
+export function isRefusedChange(error: unknown): boolean {
+  return error instanceof ConnectError && CHANGE_REFUSED_CODES.has(error.code);
 }
 
 /**

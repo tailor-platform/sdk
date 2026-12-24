@@ -190,15 +190,29 @@ export async function createValidatedWorkspaceWithClient(
   options: ValidatedCreateWorkspaceOptions,
 ): Promise<CreatedWorkspaceInfo> {
   // Create workspace
-  const resp = await client.createWorkspace(
-    omitUndefined({
-      workspaceName: options.name,
-      workspaceRegion: options.region,
-      deleteProtection: options.deleteProtection ?? false,
-      organizationId: options.organizationId,
-      folderId: options.folderId,
-    }),
-  );
+  const resp = await client
+    .createWorkspace(
+      omitUndefined({
+        workspaceName: options.name,
+        workspaceRegion: options.region,
+        deleteProtection: options.deleteProtection ?? false,
+        organizationId: options.organizationId,
+        folderId: options.folderId,
+      }),
+    )
+    .catch((error: unknown) => {
+      if (
+        !options.folderId &&
+        error instanceof ConnectError &&
+        error.code === Code.PermissionDenied
+      ) {
+        withErrorDiagnostics(error, {
+          suggestion:
+            "Without a folder, the workspace is created at the organization's root, which needs the admin or editor role in the organization. With that role in a folder only, pass `folderId` / `--folder-id` together with `organizationId` / `--organization-id`; `tailor workspace get` prints both IDs of an existing workspace. Otherwise, check the active identity with `tailor auth status`, and that a personal access token was created with `--write`.",
+        });
+      }
+      throw error;
+    });
 
   const workspace = assertDefined(resp.workspace, "createWorkspace response missing workspace");
   const ttl =

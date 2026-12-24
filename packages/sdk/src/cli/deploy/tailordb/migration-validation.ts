@@ -55,6 +55,7 @@ import {
 import type { OperatorClient } from "#/cli/platform/client";
 import type { ServiceSettings } from "#/cli/services/application";
 import type {
+  InProgressMigration,
   MigrationCheckpointRepair,
   MigrationInProgress,
   PendingMigration,
@@ -636,8 +637,12 @@ export async function validateAndDetectMigrations(
  * Tell what the deploy will do to the migration state it validated: warn about what it changes
  * besides running the migrations, and report the migrations it runs.
  * @param result - Validated migration state
+ * @param inProgress - What the deploy does with the multi-step migrations in progress
  */
-export function logMigrationPlanNotices(result: ValidateAndDetectResult): void {
+export function logMigrationPlanNotices(
+  result: ValidateAndDetectResult,
+  inProgress: readonly InProgressMigration[] = [],
+): void {
   const { checkpointRepairs, unfinishedRemovals, interruptedMigrations, pendingMigrations } =
     result;
   for (const repair of checkpointRepairs) {
@@ -681,13 +686,25 @@ export function logMigrationPlanNotices(result: ValidateAndDetectResult): void {
       });
     }
   }
-  if (pendingMigrations.length === 0) return;
-  reportDeployProgress({
-    type: "pendingMigrationsFound",
-    migrations: pendingMigrations.map((migration) => ({
-      namespace: migration.namespace,
-      migrationNumber: migration.number,
-      hasScript: migration.hasScript,
-    })),
-  });
+  if (pendingMigrations.length > 0) {
+    reportDeployProgress({
+      type: "pendingMigrationsFound",
+      migrations: pendingMigrations.map((migration) => ({
+        namespace: migration.namespace,
+        migrationNumber: migration.number,
+        hasScript: migration.hasScript,
+      })),
+    });
+  }
+  for (const { namespace, migrationNumber, nextDeploy, message, suggestion } of inProgress) {
+    const level = nextDeploy === "resume" || nextDeploy === "wait" ? "info" : "warn";
+    reportDeployProgress({
+      type: "migrationNotice",
+      namespace,
+      migrationNumber,
+      level,
+      message,
+      ...(suggestion ? { suggestion } : {}),
+    });
+  }
 }

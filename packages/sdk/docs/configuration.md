@@ -496,6 +496,8 @@ If the same config defines an auth before-login hook, `tailor deploy` fails with
 
 When the SDK deploys application code or runs detected service code with `function run`, it passes the values `tailor.config.ts` evaluated to as the `env` argument -- except a static website `<name>:url` reference, which only `deploy` resolves (see above). Do not read `process.env` from deployed resolvers, executors, workflow jobs, auth hooks, or migration scripts; Node-side environment variables are not available there. Put sensitive values in [Secret Manager](./services/secret.md) instead of `env`.
 
+Deployed resolver and executor bodies, workflow jobs, and auth hooks always run with the `env` deployed with their code, even when a failed migration brings the earlier code back. With pending TailorDB migrations, the new code and `env` apply before the migrations run, so change a value that turns on code for the migrated tables in a later deploy. Executor callbacks outside `body`, such as `condition` and `url`, get their new code and the new `env` together, when the deploy updates the executor after pending TailorDB migrations.
+
 | Code location             | Runtime access                                                                                                                            |
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | Resolver body             | `body: ({ env }) => ...`                                                                                                                  |

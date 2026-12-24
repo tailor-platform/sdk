@@ -27,11 +27,11 @@ Done when `migration validate --strict` passes and the tests of each `migrate.ts
 
 ## 3. Rehearse on a copy of the records (Beta)
 
-When a pending migration has a `migrate.ts`, or adds a required or unique constraint to a table with records, run `tailor tailordb migration test -w <workspace> --data clone`. It copies the workspace's records into a temporary workspace, runs the pending migrations there, and deletes it; the source workspace is not modified (see [Clone mode](./services/tailordb/migration-testing.md#clone-mode)). Pass `--assert <file>` to check the migrated records. `--keep --keep-ttl 24h` keeps the copy to query yourself. Loading the copied records triggers no executors, but a kept copy runs them afterwards: schedules fire on time, and writes to the copy fire event executors. So prefer `--assert`, and delete a kept copy as soon as you are done.
+When a pending migration has a `migrate.ts`, or adds a required or unique constraint to a table with records, run `tailor tailordb migration test -w <workspace> --data clone`. It copies the workspace's records into a temporary workspace, runs the pending migrations there, and deletes it; the source workspace is not modified (see [Clone mode](./services/tailordb/migration-testing.md#clone-mode)). Pass `--assert <file>` to check the migrated records. `--keep --keep-ttl 24h` keeps the copy, deployed with the change, to try yourself. Loading the copied records triggers no executors, but a kept copy runs them afterwards: schedules fire on time, and writes to it fire event executors.
 
-Create test records only on such a copy.
+The rehearsal runs the migrations only. When the change adds or alters resolvers, executors, or workflows, run those on a kept copy too. Without a migration to rehearse, create a temporary workspace with [`tailor workspace create`](./cli/workspace.md#workspace-create) `--name <name> --ttl 24h`, passing the `region`, `organizationId`, and `folderId` that `tailor workspace get -w <workspace>` prints as `--region`, `--organization-id`, and `--folder-id`, and deploy the change to it. With `--json`, `migration test --keep` prints the copy's ID as `workspaceId`, and `workspace create` the new workspace's as `id`: pass that ID as `-w`, not production's. The functions call the external services that their `env` and secrets name, so use test accounts there. Create test records only on such a workspace, and delete it when you are done.
 
-Done when the rehearsal passes and the migrated records hold the values you expect.
+Done when the rehearsal passes, the migrated records hold the values you expect, and the new or changed functions did what you expect.
 
 ## 4. Get approval for destructive commands
 
@@ -42,10 +42,25 @@ A request to deploy a change covers the steps on this page: read-only commands, 
 - Write records or run the app's code on them: `tailor query` that inserts, updates, or deletes, GraphQL mutations, `tailor seed apply`, `tailor executor trigger`, `tailor workflow start`, `tailor function run`, `tailor api` methods that change something, and any other command that writes to the workspace.
 - Deploy a baseline over the workspace: `tailor tailordb migration test --target-workspace-id <workspace> --yes` (Beta).
 
+`--yes` also accepts confirmations that the plan gained after the owner saw it. To accept only the ones the owner approved, save the reviewed plan with `tailor deploy -w <workspace> --dry-run --json > plan.json`, and in step 5.2 call [`deploy()`](./cli/application.md#deploy) in place of the command, with a `confirm` that refuses any other and so stops the deploy with `DEPLOY_CANCELLED`. Changes that need no confirmation, such as a deleted resolver, still apply, so check `changes` (step 5.1) right before:
+
+```typescript
+import { readFileSync } from "node:fs";
+import { deploy, type DeployPlan } from "@tailor-platform/sdk/cli";
+
+const reviewed: DeployPlan = JSON.parse(readFileSync("plan.json", "utf8"));
+const approved = new Set(reviewed.confirmations.map((entry) => JSON.stringify(entry)));
+
+await deploy({
+  workspaceId: "<workspace-id>",
+  confirm: (plan) => plan.confirmations.every((entry) => approved.has(JSON.stringify(entry))),
+});
+```
+
 ## 5. Deploy
 
-1. Run `tailor deploy -w <workspace> --dry-run --json`. Check that `changes` lists only what you meant to change. Secret Manager secrets and Auth connections appear as `update` whenever this checkout did not make the last deploy, and an update with `forcedBySdkVersion: true` only applies a resource again because the last deploy used another SDK version. `--dry-run` asks nothing: `confirmations` lists each confirmation the deploy would ask for, such as removing a table from the config (`type: "delete"`); bring each to the owner (step 4).
-2. Run `tailor deploy -w <workspace>`. With `--json` or without a terminal, a deploy that needs a confirmation stops instead of applying. Pending migrations run before the new resolvers, executors, and workflows are deployed. With the default [maintenance mode](./services/tailordb/migration-operations.md#maintenance-mode), the tables of each namespace with pending migrations refuse GraphQL writes until the migrations finish. Rows that resolvers, executors, or workflows create, update, or delete there meanwhile publish no record events, so stop those writers first when an executor depends on the events.
+1. Run `tailor deploy -w <workspace> --dry-run --json`. Check that `changes` lists only what you meant to change. While a multi-step migration is in progress, it also lists the deletion of that migration's `tailordb-migration--…` resources, and `inProgressMigrations` says [what the deploy does with its steps](./services/tailordb/migration.md#editing-steps-of-a-migration-in-progress). Secret Manager secrets and Auth connections appear as `update` whenever this checkout did not make the last deploy, and an update with `forcedBySdkVersion: true` only applies a resource again because the last deploy used another SDK version. `--dry-run` asks nothing: `confirmations` lists each confirmation the deploy would ask for, such as removing a table from the config (`type: "delete"`); bring each to the owner (step 4).
+2. Run `tailor deploy -w <workspace>`. With `--json` or without a terminal, a deploy that needs a confirmation stops instead of applying. The new code of functions is uploaded before pending migrations run, and the new definitions of resolvers, executors, and workflows are applied after them. With the default [maintenance mode](./services/tailordb/migration-operations.md#maintenance-mode), the tables of each namespace with pending migrations refuse GraphQL writes until the migrations finish. Rows that resolvers, executors, or workflows create, update, or delete there meanwhile publish no record events, so stop those writers first when an executor depends on the events.
 3. When it fails, read the error's `suggestion`. When a migration failed, follow [Failure Recovery](./services/tailordb/migration-operations.md#failure-recovery).
 
 ## 6. Confirm the deploy landed
@@ -53,7 +68,7 @@ A request to deploy a change covers the steps on this page: read-only commands, 
 - `tailor deploy -w <workspace> --dry-run --json`: once the workspace runs the local code, `changes` holds nothing but the secrets and Auth connections step 5.1 mentions, so `summary.create`, `delete`, and `replace` are `0`, and so is `update` when the app has neither.
 - `tailor tailordb migration status -w <workspace>` (Beta): no migration is pending.
 - Read the records again and compare with step 1: they hold the step 1 state plus the intended change, such as the values the script filled in.
-- `tailor executor jobs <name> -w <workspace>` lists an executor's jobs. A schedule executor queues its upcoming runs ahead of time as `PENDING` jobs. `tailor executor jobs <name> <job-id> -w <workspace>` shows a job's `scheduledAt`; the job is late only once that time has passed.
+- `tailor executor jobs <name> -w <workspace>` lists an executor's jobs. A schedule executor queues its upcoming runs ahead of time as `PENDING` jobs. `tailor executor jobs <name> <job-id> -w <workspace>` shows a job's `scheduledAt`; the job is late only once that time has passed. It runs the code and `env` its executor has when it starts, so jobs queued before a deploy run the new code. A deploy that changes the schedule cancels them.
 
 Done when the dry-run plans no other change, no migration is pending, and the records match step 1 plus the intended change.
 
@@ -64,4 +79,4 @@ Done when the dry-run plans no other change, no migration is pending, and the re
 | `MIGRATION_SCHEMA_CHECK_FAILED` | The local tables differ from the latest migration. | Run `tailor tailordb migration generate`. When the latest migration is deployed to no workspace, you can instead delete its directory, generate it again, and carry your `migrate.ts` edits over.         |
 | `MIGRATION_REMOTE_DRIFT`        | The deployed tables differ from their checkpoint.  | See [Remote schema drift detected](./services/tailordb/migration-operations.md#remote-schema-drift-detected). A fix that rewrites the deployed tables, such as `migration sync`, needs approval (step 4). |
 
-`--no-schema-check` skips both checks. It is not recommended for production (see [Remote schema drift detected](./services/tailordb/migration-operations.md#remote-schema-drift-detected)), and it needs approval (step 4).
+`--no-schema-check` skips both checks. It is not recommended for production, and it needs approval (step 4).

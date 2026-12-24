@@ -13,7 +13,7 @@ type FieldWarningType = "missingDependentApp" | "skippedSecret" | "unmanaged";
 type MessageWarningType = Exclude<CLIWarningType, FieldWarningType>;
 
 /** A failure behind a warning, in the form `--json` prints an error. */
-type WarningError = ErrorEnvelope["error"];
+export type WarningError = ErrorEnvelope["error"];
 
 /** The migration a warning is about. */
 type MigrationContext = { namespace: string; migrationNumber: number };
@@ -27,6 +27,15 @@ type StaticWebsiteUrlContext = {
   /** The placeholder as the config declares it. */
   value: string;
 };
+
+/** Why the functions of a deploy that failed keep the code it gave them. */
+export type FunctionsKeptReason =
+  | "checkpointChanged"
+  | "checkpointUnreadable"
+  | "deployStopped"
+  | "earlierDeploy"
+  | "tablesChanged"
+  | "uploadFailed";
 
 /** A table that has an entry for every type, each a context JSON can hold. */
 type CheckedWarningContexts<
@@ -64,6 +73,14 @@ type WarningContexts = CheckedWarningContexts<{
   filePatternGlobFailed: { pattern: string; baseDir: string; error: string };
   functionArgumentIgnored: { functionName?: string | undefined };
   filePatternsCwdFallback: { baseDir: string; patterns: string[] };
+  functionsKeepNewCode: {
+    reason: FunctionsKeptReason;
+    application?: string | undefined;
+    configPath: string;
+    functions: string[];
+    error?: WarningError | undefined;
+    errors?: Record<string, WarningError> | undefined;
+  };
   httpAdapterBundleLarge: {
     name: string;
     kind: "input" | "output";

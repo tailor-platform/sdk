@@ -1,3 +1,4 @@
+// oxlint-disable typescript/no-deprecated -- Cover the deprecated attributeList until it is removed.
 import { randomUUID } from "node:crypto";
 import { assertType, describe, expect, test, expectTypeOf } from "vitest";
 import { t } from "#/configure/types/type";

@@ -30,6 +30,7 @@ import {
 import { formatResolverChangeEntries } from "./resolver";
 import { formatTailorDBResourceChangeEntries } from "./tailordb";
 import { formatWorkflowChangeEntries } from "./workflow";
+import type { InProgressMigration } from "#/cli/tailordb/migrate/types";
 import type {
   ImportantResourceDeletion,
   MissingDependentApp,
@@ -78,6 +79,12 @@ type JsonPlanPayload = {
     name: string;
     message: string;
   }>;
+  /**
+   * Multi-step TailorDB migrations an earlier deploy left in progress; left out when there are none.
+   *
+   * **Beta:** This API may change in future releases.
+   */
+  inProgressMigrations?: InProgressMigration[] | undefined;
 };
 
 type JsonUnmanagedWarning = JsonPlanPayload["warnings"][number] & { type: "unmanaged" };
@@ -348,6 +355,7 @@ function buildPlanReport(
     message: note.message,
   }));
 
+  const { stepsInProgress } = results.tailorDB.context;
   return {
     summary,
     json: {
@@ -357,6 +365,7 @@ function buildPlanReport(
       conflicts,
       ...(allTakeovers.length > 0 && { takeovers: allTakeovers.map(takeoverEntry) }),
       notes,
+      ...(stepsInProgress && { inProgressMigrations: stepsInProgress }),
     },
     lines: allLines,
   };
@@ -614,6 +623,9 @@ export function buildDeploymentPlans(
         ...missingDependentApps,
       ].map((report) => report.json),
       notes: reports.flatMap((report) => report.json.notes),
+      ...(reports.some((report) => report.json.inProgressMigrations) && {
+        inProgressMigrations: reports.flatMap((report) => report.json.inProgressMigrations ?? []),
+      }),
       ...(opts?.pendingDeployedHooks?.length
         ? { pendingDeployedHooks: opts.pendingDeployedHooks }
         : {}),

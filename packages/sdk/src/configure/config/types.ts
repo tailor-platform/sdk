@@ -369,7 +369,7 @@ export interface AppConfig<
    * - `false`: no maintenance mode. While migrations run, the SDK does
    *   not guarantee what concurrent requests observe: tables can be in an
    *   intermediate schema, and record writes made by migration scripts publish
-   *   events to the executors of the previous deploy.
+   *   events to executors.
    * - `"migration"` (default): maintenance mode from the first pending migration
    *   until the last one completes.
    * - `"deploy"`: maintenance mode from the first pending migration until the

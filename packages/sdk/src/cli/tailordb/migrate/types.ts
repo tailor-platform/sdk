@@ -123,6 +123,48 @@ export interface MigrationInProgress {
   kind: MigrationRunKind;
 }
 
+/**
+ * What the next deploy does with a multi-step migration an earlier deploy left in progress.
+ *
+ * **Beta:** This API may change in future releases.
+ */
+export interface InProgressMigration {
+  namespace: string;
+  migrationNumber: number;
+  /**
+   * - `resume`: it goes on from the first step that has not completed.
+   * - `rerun`: it runs every step again. If the earlier run is still running, it waits for it first.
+   * - `wait`: it waits for the earlier run, which is still running, and takes its result.
+   * - `unknown`: the earlier run or the script could not be read.
+   */
+  nextDeploy: "resume" | "rerun" | "wait" | "unknown";
+  message: string;
+  /** What to do about what `message` says, when there is something to do. */
+  suggestion?: string | undefined;
+  /**
+   * Steps the earlier run completed, by their names in it; for a `resume`, and a `rerun` whose
+   * earlier run is available. Some may be missing from a `rerun` without `rerunSteps`.
+   */
+  completedSteps?: string[] | undefined;
+  /** The step a `resume` goes on from; absent when every step completed. */
+  resumesAt?: string | undefined;
+  /** Why `resumesAt` failed in the earlier run, when it did and the Platform still has the error. */
+  error?: string | undefined;
+  /**
+   * Completed steps a `rerun` runs again; a renamed one is only in `completedSteps`. Absent when
+   * they are not all known: the earlier run is gone or still running, or a step's result could not
+   * be read.
+   */
+  rerunSteps?: string[] | undefined;
+  /**
+   * Steps to skip so that none of `rerunSteps` runs again, with the ones already requested: the
+   * entry of `namespace` in the `migrationSkipSteps` option, or `<namespace>/<step>` for each in
+   * `--migration-skip-steps`. Leave out the steps that are safe to run twice: a skipped step does
+   * not process rows written since it completed. Absent when `rerunSteps` is absent or empty.
+   */
+  migrationSkipSteps?: string[] | undefined;
+}
+
 // ============================================================================
 // Label Helper Functions
 // ============================================================================

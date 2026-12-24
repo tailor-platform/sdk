@@ -2,7 +2,9 @@ import { describe, expect, test, vi } from "vitest";
 import { collectWarnings } from "#/cli/errors/warnings";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { logger } from "#/cli/ui/logger";
+import { withDeployProgress } from "../progress";
 import { logMigrationPlanNotices, type ValidateAndDetectResult } from "./migration-validation";
+import type { DeployProgressEvent } from "../progress-events";
 
 function validated(overrides: Partial<ValidateAndDetectResult>): ValidateAndDetectResult {
   return {
@@ -44,4 +46,26 @@ describe("logMigrationPlanNotices", () => {
     ]);
     expect(vi.mocked(logger.warn).mock.calls).toEqual(warnings.map(({ message }) => [message]));
   });
+
+  test.each([
+    { nextDeploy: "rerun", level: "warn", suggestion: "Pass main-db/backfill." },
+    { nextDeploy: "unknown", level: "warn", suggestion: undefined },
+    { nextDeploy: "wait", level: "info", suggestion: undefined },
+  ] as const)(
+    "reports a migration in progress whose steps the next deploy answers with $nextDeploy as $level",
+    ({ nextDeploy, level, suggestion }) => {
+      const progress = vi.fn<(event: DeployProgressEvent) => void>();
+      const said = { message: "What happens to the steps.", ...(suggestion && { suggestion }) };
+
+      withDeployProgress(progress, () =>
+        logMigrationPlanNotices(validated({}), [
+          { namespace: "main-db", migrationNumber: 2, nextDeploy, ...said },
+        ]),
+      );
+
+      expect(progress.mock.calls).toEqual([
+        [{ type: "migrationNotice", namespace: "main-db", migrationNumber: 2, level, ...said }],
+      ]);
+    },
+  );
 });

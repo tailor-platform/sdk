@@ -214,9 +214,10 @@ export interface DeployOptions {
   /**
    * Stops the deploy at its next step, rejecting with the signal's reason: before it applies the
    * plan, before it applies the rest of the plan after a rebuild for static website URLs (what it
-   * applied first, such as static websites, stays), each pending migration, the start or resume of
-   * a migration's run, and each `onDeployed` hook. A read in flight before the deploy sends its
-   * first change stops at once, and so does a wait: for another deploy's secrets state file lock,
+   * applied first, such as static websites, stays), before it updates the first function when a
+   * TailorDB migration is pending, each pending migration, the start or resume of a migration's
+   * run, and each `onDeployed` hook. A read in flight before the deploy sends its first change
+   * stops at once, and so does a wait: for another deploy's secrets state file lock,
    * for the CLI's config file, and for a TailorDB migration run. That run goes on, and the next
    * deploy stops until it is settled, or, for a `migrate.ts` that exports two or more `steps`, waits
    * for it and goes on from its outcome. Any other request in flight and a running hook finish
@@ -810,7 +811,7 @@ export function adjustApplicationForMigrationTest(
   };
 }
 
-/** A warning a TailorDB migration's run raised while the deploy applied it. */
+/** A warning about a TailorDB migration's run, raised with the plan or by the run itself. */
 type MigrationNoticeWarning = CLIWarning<"migrationNotice">;
 
 /** Type definitions the deploy could not generate for a config; the deploy goes on without them. */
@@ -1210,12 +1211,9 @@ async function deployInternal(
     // before this deploy has applied anything. When one references a site the
     // prerequisite apply below just creates, the placeholder is still
     // literally present in `application.env` -- rebuilding now re-resolves it
-    // and rebundles only workflow jobs and auth hooks, the two kinds that
-    // embed `env` directly (resolver/executor read it through a separate,
-    // always-freshly-generated expression, not their function bundle, so they
-    // don't need rebundling; see `loadApplication`'s `previous` handling).
-    // TailorDB migration scripts don't need this either: they re-resolve
-    // `env` themselves right before executing.
+    // and rebundles only the functions that embed `env` (see
+    // `loadApplication`'s `previous` handling). TailorDB migration scripts
+    // don't need this: they re-resolve `env` themselves right before executing.
     const needsUrlResolution = needsEnvRebuild(deployments, expectedLocalStaticWebsiteNames);
 
     const hooks = internalContext?.skipDeployedHooks ? [] : collectDeployedHooks(targets);
@@ -1254,8 +1252,8 @@ async function deployInternal(
 
       reportDeployProgress({ type: "rebuildingForStaticWebsiteUrls" });
       // Reuses everything from the first build except `env` resolution and
-      // the workflow-job/auth-hook bundles it feeds -- see `loadApplication`'s
-      // `previous` handling for what that skips.
+      // the bundles it feeds -- see `loadApplication`'s `previous` handling
+      // for what that skips.
       const rebuiltTargets = await build(targets);
       assertUniqueGlobalResourceNames(rebuiltTargets);
       // None of REUSABLE_PLAN_KINDS's plans can change from this

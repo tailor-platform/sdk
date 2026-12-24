@@ -1,3 +1,4 @@
+import * as fs from "node:fs";
 import { arg } from "@politty/zod";
 import * as path from "pathe";
 import { z } from "zod";
@@ -7,6 +8,10 @@ import { configOf } from "#/cli/config/config-file";
 import { loadConfigFile } from "#/cli/config/config-loader";
 import { resourceTrn } from "#/cli/deploy/label";
 import { checkpointRepairInProgressConflict } from "#/cli/deploy/tailordb/migration-validation";
+import {
+  readStepsOnNextDeploy,
+  type SkippableStepsOptions,
+} from "#/cli/deploy/tailordb/migration-workflow";
 import {
   CLIError,
   errorSummary,
@@ -41,8 +46,10 @@ import {
   missingCheckpointRecoveryHints,
   type RemoteCheckpointLocation,
 } from "#/cli/tailordb/migrate/schema-checks";
+import { analyzeMigrationScript } from "#/cli/tailordb/migrate/script-form";
 import {
   assertValidMigrationFiles,
+  getMigrationFilePath,
   getMigrationFiles,
   loadDiff,
   loadSnapshot,
@@ -52,7 +59,7 @@ import {
 } from "#/cli/tailordb/migrate/snapshot";
 import { logBetaWarning } from "#/cli/ui/beta";
 import { logger, styles } from "#/cli/ui/logger";
-import type { MigrationCheckpointRepair } from "#/cli/tailordb/migrate/types";
+import type { InProgressMigration, MigrationCheckpointRepair } from "#/cli/tailordb/migrate/types";
 
 interface StatusOptions {
   configPath?: string | undefined;
@@ -79,10 +86,12 @@ interface MigrationStatusInfo {
   inProgressMigration?: number | undefined;
   inProgressMigrationLabel?: string | undefined;
   /**
-   * How the in-progress migration ran: `steps` partly committed, which the next deploy resumes, or
+   * How the in-progress migration ran: `steps` partly committed, which the next deploy goes on with, or
    * a `main` run whose outcome `migration resolve` settles before the next deploy.
    */
   inProgressMigrationRun?: "steps" | "main" | undefined;
+  /** What the next deploy does with the steps of the in-progress migration; absent when it stops instead. */
+  inProgressMigrationSteps?: InProgressMigration | undefined;
   /** Commands that continue or settle the in-progress migration. */
   inProgressMigrationActions?: InProgressMigrationAction[] | undefined;
   /** Checkpoint a deploy's maintenance mode record names, when no migration is in progress. */
@@ -139,6 +148,35 @@ function resettingDeployRelease(
 ): MaintenanceModeRelease | undefined {
   if (state.maintenanceModeCheckpoint === null) return undefined;
   return deployMaintenanceModeRelease(context);
+}
+
+/**
+ * Read what the next deploy does with the steps of the migration a namespace records as in
+ * progress. A script that cannot be parsed is reported as unknown.
+ * @param migrationsDir - Migrations directory path
+ * @param options - The migration in progress and how to reach its earlier run
+ * @returns What the next deploy does, or undefined when migrate.ts has no steps to go on with
+ */
+async function readStatusSteps(
+  migrationsDir: string,
+  options: Omit<SkippableStepsOptions, "order" | "requested">,
+): Promise<InProgressMigration | undefined> {
+  const { namespace, migrationNumber } = options;
+  const scriptPath = getMigrationFilePath(migrationsDir, migrationNumber, "migrate");
+  if (!fs.existsSync(scriptPath)) return undefined;
+  let form;
+  try {
+    form = analyzeMigrationScript(scriptPath);
+  } catch (error) {
+    return {
+      namespace,
+      migrationNumber,
+      nextDeploy: "unknown",
+      message: `Migration ${namespace}/${formatMigrationNumber(migrationNumber)} is in progress, but its steps could not be read: ${errorSummary(error)}`,
+    };
+  }
+  if (form.kind !== "steps") return undefined;
+  return await readStepsOnNextDeploy({ ...options, order: form.order, requested: [] });
 }
 
 async function collectMigrationStatuses(
@@ -321,6 +359,17 @@ async function collectMigrationStatuses(
       ...(descriptions.has(num) ? { description: descriptions.get(num) } : {}),
     }));
     const inProgress = isStaleMigrationInProgress(remoteState) ? null : remoteState.inProgress;
+    const inProgressSteps =
+      inProgress?.kind === "steps" && inProgress.number === pendingNumbers[0]
+        ? await readStatusSteps(migrationsDir, {
+            client,
+            workspaceId,
+            namespace,
+            migrationNumber: inProgress.number,
+            inProgress,
+            commandContext,
+          })
+        : undefined;
     const maintenanceModeRelease = checkpointRepair
       ? resettingDeployRelease(remoteState, commandContext)
       : maintenanceModeReleaseAction(remoteState, namespace, commandContext);
@@ -337,8 +386,10 @@ async function collectMigrationStatuses(
             inProgressMigration: inProgress.number,
             inProgressMigrationLabel: formatMigrationNumber(inProgress.number),
             inProgressMigrationRun: inProgress.kind,
+            ...(inProgressSteps ? { inProgressMigrationSteps: inProgressSteps } : {}),
             inProgressMigrationActions: inProgressMigrationActions({
               ...commandContext,
+              nextDeploy: inProgressSteps?.nextDeploy,
               state: remoteState,
               namespace,
             }),
@@ -380,6 +431,9 @@ function printMigrationStatuses(rows: MigrationStatusRow[]): void {
           ? `  In progress: ${styles.bold(row.inProgressMigrationLabel)} (the outcome of its run is not settled)`
           : `  In progress: ${styles.bold(row.inProgressMigrationLabel)} (partially applied)`,
       );
+      const steps = row.inProgressMigrationSteps;
+      if (steps) logger.log(`    ${indentContinuation(steps.message, 4)}`);
+      if (steps?.suggestion) logger.log(`    ${steps.suggestion}`);
       for (const action of row.inProgressMigrationActions ?? []) {
         logger.log(`    ${formatInProgressMigrationAction(action)}`);
       }
@@ -447,7 +501,7 @@ export const statusCommand = defineAppCommand({
   description:
     "Show the current migration status for TailorDB namespaces, including applied and pending migrations.",
   notes:
-    "Local migration files are checked for a valid layout (numbering and required files in each migration directory) and a compatible format version, and deployed migration history IDs must match the local baseline. A namespace still at the checkpoint and migration history ID that the local baseline replaced is reported with the reset to 0000 that the next deploy asks to make once the remote schema matches 0000, and its pending migrations are those after 0000. Invalid or incompatible files, history mismatches, a remote checkpoint ahead of the latest local migration, an in-progress record (even one the checkpoint already passed) at a checkpoint the next deploy would reset, and metadata lookup failures are reported per namespace and make the command exit non-zero; only a not-yet-deployed namespace is treated as having no applied migrations.",
+    "For a multi-step migration in progress, the output also says which step the next deploy resumes at, or which completed steps it runs again (`inProgressMigrationSteps` with `--json`).\n\nLocal migration files are checked for a valid layout (numbering and required files in each migration directory) and a compatible format version, and deployed migration history IDs must match the local baseline. A namespace still at the checkpoint and migration history ID that the local baseline replaced is reported with the reset to 0000 that the next deploy asks to make once the remote schema matches 0000, and its pending migrations are those after 0000. Invalid or incompatible files, history mismatches, a remote checkpoint ahead of the latest local migration, an in-progress record (even one the checkpoint already passed) at a checkpoint the next deploy would reset, and metadata lookup failures are reported per namespace and make the command exit non-zero; only a not-yet-deployed namespace is treated as having no applied migrations.",
   args: z.strictObject({
     ...deploymentArgs,
     namespace: arg(z.string().optional(), {

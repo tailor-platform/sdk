@@ -2791,6 +2791,56 @@ export const allCodemods: CodemodPackage[] = [
     ].join("\n"),
   },
   {
+    id: "v3/attribute-list-to-attributes",
+    name: "attributeList → attributes",
+    description: [
+      "In v3, `attributeList` is removed from `userProfile`, from machine users, and from the runtime principal.",
+      "Put what you read from a signed-in user's `attributeList` into `attributes` instead: list a field of the user table in `userProfile.attributes`, and read it from the runtime principal's `attributes` by name.",
+      "With `tenantProvider`, `attributeList` also ends with the ID of the tenant the user signed in to; `attributes` has no replacement for that ID yet, so that read cannot be migrated until one exists. A project that has it should stay on v2, because the read stops working once v3 removes `attributeList`.",
+      "A machine user's `attributeList` has no `attributes` counterpart that keeps its order, so give each value a name in the machine user's `attributes` and read it by that name. With `userProfile`, a machine user's `attributes` accepts only the user table fields enabled in `userProfile.attributes`, so enable a field there for each name; any other name fails to compile.",
+      "No transform rewrites this: which name each position gets is yours to choose, so the codemod only flags the places that use `attributeList`.",
+    ].join(" "),
+    since: "0.8.0",
+    until: "3.0.0",
+    filePatterns: ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"],
+    suspiciousPatterns: ["attributeList", "UserAttributeListKey"],
+    sourceStringSuspiciousPatterns: ["attributeList", "UserAttributeListKey"],
+    examples: [
+      {
+        caption: "Whether a signed-in user holds a role, read from `attributeList`:",
+        before: "const isAdmin = context.caller?.attributeList.includes(ADMIN_ROLE_ID);",
+        after: "const isAdmin = context.caller?.attributes.roleIds?.includes(ADMIN_ROLE_ID);",
+      },
+      {
+        caption:
+          "Enable the user table field in `userProfile.attributes` instead of listing it in `attributeList`:",
+        before:
+          '  userProfile: { type: user, usernameField: "email", attributeList: ["roleIds"] },',
+        after:
+          '  userProfile: { type: user, usernameField: "email", attributes: { roleIds: true } },',
+      },
+    ],
+    prompt: [
+      "In Tailor SDK v3, `attributeList` is removed from `userProfile`, from machine users, and",
+      "from the runtime principal. The codemod only flagged where it is used.",
+      "",
+      "- `userProfile.attributeList`: it held only UUID array fields, merged in no fixed order.",
+      "  List the user-table fields you need in",
+      "  `userProfile.attributes` and read them by name from `attributes`.",
+      "- A machine user's `attributeList`: name each UUID in the machine user's `attributes` and",
+      "  read it by that name. With `userProfile`, the machine user's `attributes` accepts only the",
+      "  user table fields enabled in `userProfile.attributes`: enable a field there for each name,",
+      "  or the config fails to compile.",
+      "- Code that reads the runtime principal's `attributeList` by position or with `includes`:",
+      "  switch it to the named attribute it stands for.",
+      "- With `tenantProvider`, `attributeList` also ends with the ID of the tenant the user signed in",
+      "  to. `userProfile.attributes` exposes only fields of the user table, so it has no replacement",
+      "  for that ID yet, so that read cannot be migrated until one exists. Do not rewrite it. Tell",
+      "  the user that this project should stay on v2 until a replacement exists, because the read",
+      "  stops working once v3 removes `attributeList`.",
+    ].join("\n"),
+  },
+  {
     id: "v3/cli-wait-show-progress",
     name: "showProgress on CLI waits → onProgress",
     description:

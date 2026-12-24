@@ -188,8 +188,8 @@ export type ResolveEnvStaticWebsiteUrlsOptions = Omit<
 /**
  * Resolve `name:url` patterns held by an application's `env` values.
  *
- * `env` reaches user code verbatim -- it is embedded in the executor args and
- * resolver operationHook expressions -- so an unresolved placeholder is
+ * `env` reaches user code verbatim -- it is embedded in the function bundles
+ * and in the resolver and executor definitions -- so an unresolved placeholder is
  * delivered as the literal string `"my-site:url"`. Each placeholder value goes
  * through `resolveStaticWebsiteUrls`, which keeps the same first-deployment
  * semantics as `cors` and OAuth2 redirect URIs for a website this deploy run

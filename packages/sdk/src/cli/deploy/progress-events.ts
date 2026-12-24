@@ -244,7 +244,8 @@ export type TailorDBMigrationProgressEvent =
  * - `migrationRunStartUnobserved`: the run ended without the script being seen running, so its
  *   time is not split into waiting and running.
  * - `migrationNotice`: a notice about a migration's run, such as resuming or replacing an earlier
- *   deploy's run; a `warn` notice is also in the applied result's `warnings`.
+ *   deploy's run. What the deploy does with an earlier run is reported with the plan, and again
+ *   when the run starts; a `warn` notice is also in the result's `warnings`.
  * - `migrationRunEnded`: the deploy stopped running or waiting for a migration's script;
  *   `migrationSucceeded`, `migrationFailed`, or `migrationOutcomeUnknown` follows.
  * - `migrationSucceeded`: a migration's script completed.

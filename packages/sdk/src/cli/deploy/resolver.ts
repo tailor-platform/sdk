@@ -156,8 +156,8 @@ export async function applyPipeline(
  * @param context - Planning context
  * @param previous - A prior call's fetched existing services/resolvers, reused instead of
  *   re-querying the platform (the remote pipeline state cannot have changed between a
- *   deploy's first plan and its conditional rebuild's replan; only `env` does, and it only
- *   affects each resolver's desired `operationHook`, not what's fetched here)
+ *   deploy's first plan and its conditional rebuild's replan; only `env` does, and in this plan it
+ *   only affects each resolver's desired `operationHook`, not what's fetched here)
  * @param previous.existingServices - The prior call's fetched pipeline services
  * @param previous.existingResolvers - The prior call's fetched resolvers, keyed by namespace
  * @returns Planned changes
