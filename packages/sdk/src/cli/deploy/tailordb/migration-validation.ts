@@ -226,7 +226,7 @@ export function checkpointRepairInProgressConflict(
     code: "MIGRATION_IN_PROGRESS_CONFLICT",
     message: `A migration is in progress in namespace "${namespace}", so its checkpoint cannot be repaired.`,
     suggestion:
-      "From a checkout of the migration history that started the migration, finish a multi-step migration with a deploy, or settle the migration with 'tailor tailordb migration resolve' first.",
+      "From a checkout of the migration history that started the migration, run 'tailor deploy' first, which finishes a multi-step migration and removes the record of a migration the checkpoint already covers, or settle any other migration with 'tailor tailordb migration resolve'.",
   });
 }
 

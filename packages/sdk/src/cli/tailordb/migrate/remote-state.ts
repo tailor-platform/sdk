@@ -529,8 +529,7 @@ function migrationInProgressError(
 
 /**
  * Refuse a command that reads or renumbers the migration history while the namespace holds an
- * in-progress record, even one its checkpoint already covers: after a re-baseline resets the
- * checkpoint, such a record would name a migration that is still to run.
+ * in-progress record, even one its checkpoint already covers.
  * @param state - Remote migration state of the namespace
  * @param namespace - TailorDB namespace
  * @param context - Config and workspace selection of the current run

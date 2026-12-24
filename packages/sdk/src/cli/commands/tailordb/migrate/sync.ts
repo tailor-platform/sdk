@@ -341,6 +341,11 @@ async function sync(deps: CliDeps, options: SyncOptions): Promise<SyncResult> {
   if (removesMaintenanceRecord) {
     await clearMaintenanceModeRecord(client, workspaceId, target.namespace);
   }
+  // Not after the label update: once the checkpoint moves back, another deploy can run the same
+  // migration, whose resources have the same names.
+  if (currentState.inProgress) {
+    await removeRunResources(client, workspaceId, target.namespace, currentState.inProgress.number);
+  }
   const labelChanged = await updateMigrationLabel(
     client,
     workspaceId,
@@ -348,10 +353,6 @@ async function sync(deps: CliDeps, options: SyncOptions): Promise<SyncResult> {
     targetVersion,
     historyId,
   );
-
-  if (currentState.inProgress) {
-    await removeRunResources(client, workspaceId, target.namespace, currentState.inProgress.number);
-  }
 
   logger.success(
     `Synced namespace ${styles.bold(target.namespace)} to migration ${styles.bold(formatMigrationNumber(targetVersion))}.`,

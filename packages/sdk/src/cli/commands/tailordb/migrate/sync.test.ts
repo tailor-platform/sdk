@@ -352,6 +352,16 @@ describe("tailordb migration sync", () => {
     },
   );
 
+  test("removes the temporary resources before the checkpoint moves back and lets another deploy run the migration again", async () => {
+    client.getMetadata.mockResolvedValue({
+      metadata: { labels: { "sdk-migration": "m0002", "sdk-migration-in-progress": "m0001-main" } },
+    });
+
+    await runCommand(syncCommand, ["0", "--yes"], { deps });
+
+    expect(removeMigrationWorkflowResources).toHaveBeenCalledBefore(client.setMetadata);
+  });
+
   test("refuses to sync while a migration is in progress", async () => {
     client.getMetadata.mockResolvedValue({
       metadata: { labels: { "sdk-migration": "m0001", "sdk-migration-in-progress": "m0002" } },
