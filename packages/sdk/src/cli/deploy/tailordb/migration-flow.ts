@@ -1,4 +1,4 @@
-import { Code, ConnectError } from "@connectrpc/connect";
+import { isRefusedChange, type OperatorClient } from "#/cli/platform/client";
 import {
   migrationCommandContext,
   type MigrationCommandContext,
@@ -11,7 +11,6 @@ import {
   type MigrationRestrictionState,
 } from "./migration-execution";
 import type { FunctionsKeptReason } from "#/cli/errors/warnings";
-import type { OperatorClient } from "#/cli/platform/client";
 import type { ExpectedMigrationCheckpoint } from "#/cli/tailordb/migrate/remote-state";
 import type { SchemaSnapshot } from "#/cli/tailordb/migrate/snapshot";
 import type { PendingMigration } from "#/cli/tailordb/migrate/types";
@@ -81,22 +80,10 @@ export async function sendTableChange(
   try {
     await send();
   } catch (error) {
-    if (!isRefused(error)) previousFunctions?.tablesChanged(namespace ?? "");
+    if (!isRefusedChange(error)) previousFunctions?.tablesChanged(namespace ?? "");
     throw error;
   }
   previousFunctions?.tablesChanged(namespace ?? "");
-}
-
-/** Codes the platform returns for a table change it refused before applying it. */
-const TABLE_CHANGE_REFUSED_CODES: ReadonlySet<Code> = new Set([
-  Code.InvalidArgument,
-  Code.FailedPrecondition,
-  Code.PermissionDenied,
-  Code.Unauthenticated,
-]);
-
-function isRefused(error: unknown): boolean {
-  return error instanceof ConnectError && TABLE_CHANGE_REFUSED_CODES.has(error.code);
 }
 
 export interface MigrationFlowInput {

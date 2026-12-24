@@ -145,7 +145,7 @@ class DeployPreviousFunctions {
   }
 
   /**
-   * Where the registration of a config's functions records the updates it sent.
+   * Where the registration of a config's functions records the updates that may have replaced code.
    * @param deployment - The config's deployment
    * @returns Names of the updated functions
    */

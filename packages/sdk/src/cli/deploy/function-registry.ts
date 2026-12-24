@@ -2,7 +2,7 @@ import * as crypto from "node:crypto";
 import { resolverBundleKey } from "#/cli/bundler/resolver-bundle-key";
 import { internalError } from "#/cli/errors/errors";
 import { createApplyLimiter } from "#/cli/platform/apply-concurrency";
-import { isNotFoundError, type OperatorClient } from "#/cli/platform/client";
+import { isNotFoundError, isRefusedChange, type OperatorClient } from "#/cli/platform/client";
 import { createChangeSet, type ChangeSet, type HasName } from "./change-set";
 import { applicationsListing } from "./deploy-application";
 import {
@@ -492,9 +492,9 @@ export async function uploadFunctionScript(
  * @param client - Operator client instance
  * @param result - Planned function registry changes
  * @param phase - Apply phase
- * @param sentUpdates - Receives the name of each function whose update may have reached the
- * Platform. When given, a failure is thrown only once every upload settled, so that none of them
- * lands on code the caller uploads afterwards.
+ * @param sentUpdates - Receives the name of each function whose code its update may have replaced.
+ * When given, a failure is thrown only once every upload settled, so that none of them lands on
+ * code the caller uploads afterwards.
  */
 export async function applyFunctionRegistry(
   client: OperatorClient,
@@ -518,7 +518,14 @@ export async function applyFunctionRegistry(
       ...changeSet.updates.map((update) =>
         limitFunction(async () => {
           sentUpdates?.add(update.name);
-          await uploadFunctionScript(client, update, false);
+          try {
+            await uploadFunctionScript(client, update, false);
+          } catch (error) {
+            if (isRefusedChange(error) || isNotFoundError(error)) {
+              sentUpdates?.delete(update.name);
+            }
+            throw error;
+          }
           await writeMetadataLabels(client, update.metaRequest);
         }),
       ),

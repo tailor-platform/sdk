@@ -1212,6 +1212,24 @@ export function isNotFoundError(error: unknown): boolean {
   return error instanceof ConnectError && error.code === Code.NotFound;
 }
 
+/** Codes the platform returns for a change it refused before applying it. */
+const CHANGE_REFUSED_CODES: ReadonlySet<Code> = new Set([
+  Code.InvalidArgument,
+  Code.FailedPrecondition,
+  Code.PermissionDenied,
+  Code.Unauthenticated,
+]);
+
+/**
+ * Whether the platform refused a change before applying it.
+ * @internal
+ * @param error - Error the change failed with
+ * @returns True for a refused change, false when the change may have been applied
+ */
+export function isRefusedChange(error: unknown): boolean {
+  return error instanceof ConnectError && CHANGE_REFUSED_CODES.has(error.code);
+}
+
 /**
  * Fetch all paginated resources, treating an absent resource group as empty.
  * @template T

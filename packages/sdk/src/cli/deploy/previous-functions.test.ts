@@ -438,7 +438,7 @@ describe("functions of a deploy whose TailorDB migrations fail", () => {
   test("reads no code and does not wait for the other uploads after one fails when no migration is pending", async () => {
     const { client, state } = createWorkspace();
     const functions = ["resolver--app--a", "resolver--app--b"];
-    const failure = new Error("upload rejected");
+    const failure = new ConnectError("upload rejected", Code.InvalidArgument);
     state.onUpload = ({ name }) => {
       if (name.endsWith("a")) throw failure;
       return new Promise<never>(() => {});
@@ -1010,6 +1010,38 @@ describe("functions of a deploy whose TailorDB migrations fail", () => {
       }),
     ]);
   });
+
+  test.each([
+    { failure: "is invalid", code: Code.InvalidArgument, named: ["resolver--app--b"] },
+    { failure: "finds no function", code: Code.NotFound, named: ["resolver--app--b"] },
+    {
+      failure: "fails with an unknown outcome",
+      code: Code.Internal,
+      named: ["resolver--app--a", "resolver--app--b"],
+    },
+  ])(
+    "names $named when the update of resolver--app--a $failure and no earlier code can be put back",
+    async ({ code, named }) => {
+      const { client, runs, state } = createWorkspace();
+      const functions = ["resolver--app--a", "resolver--app--b"];
+      const rejection = new ConnectError("rejected", code);
+      const rejected: string[] = [];
+      state.onUpload = ({ name, content }) => {
+        if (name.endsWith("b") && content.startsWith("v2")) return;
+        rejected.push(content);
+        throw rejection;
+      };
+
+      const { error, kept } = await failedDeploy(client, [deployment("app", { functions })]);
+
+      expect(error).toBe(rejection);
+      expect(runs()).toEqual({ "resolver--app--b": "v2 resolver--app--b" });
+      expect(rejected).toEqual(["v2 resolver--app--a", ...named.map((name) => `v1 ${name}`)]);
+      expect(kept.map(({ context }) => [context.reason, context.functions])).toEqual([
+        ["uploadFailed", named],
+      ]);
+    },
+  );
 
   test.each<{ stop: string; run: TailorDBRun }>([
     { stop: "no migration rolled back", run: async () => {} },
