@@ -161,7 +161,7 @@ export const cliWarningTypes = {
   },
   migrationRecordEventsNotPublished: {
     description:
-      "`tailor deploy` or `tailor tailordb migration test` put a TailorDB namespace in maintenance mode for its pending migrations, so rows that resolvers, executors, or workflows create, update, or delete in its tables before maintenance mode ends never publish a record event. `context.namespace` names the namespace and `context.tables` the tables that publish record events otherwise.",
+      "`tailor deploy` or `tailor tailordb migration test` put a TailorDB namespace in maintenance mode for its pending migrations, so rows that resolvers, executors, or workflows create, update, or delete in its tables before maintenance mode ends never publish a record event. `context.namespace` names the namespace and `context.tables` the tables that publish record events otherwise, except those the deploy creates.",
     beta: true,
   },
   migrationRecordNotRemoved: {
