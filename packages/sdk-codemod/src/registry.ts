@@ -2796,7 +2796,7 @@ export const allCodemods: CodemodPackage[] = [
     description: [
       "In v3, `attributeList` is removed from `userProfile`, from machine users, and from the runtime principal.",
       "Put what you read from a signed-in user's `attributeList` into `attributes` instead: list a field of the user table in `userProfile.attributes`, and read it from the runtime principal's `attributes` by name.",
-      "With `tenantProvider`, `attributeList` also ends with the ID of the tenant the user signed in to; `attributes` has no replacement for that ID yet, so leave that read as it is.",
+      "With `tenantProvider`, `attributeList` also ends with the ID of the tenant the user signed in to; `attributes` has no replacement for that ID yet, so that read cannot be migrated until one exists, and the upgrade to v3 is blocked for any project that has it.",
       "A machine user's `attributeList` has no `attributes` counterpart that keeps its order, so give each value a name in the machine user's `attributes` and read it by that name. With `userProfile`, a machine user's `attributes` accepts only the user table fields enabled in `userProfile.attributes`, so enable a field there for each name; any other name fails to compile.",
       "No transform rewrites this: which name each position gets is yours to choose, so the codemod only flags the places that use `attributeList`.",
     ].join(" "),
@@ -2804,7 +2804,7 @@ export const allCodemods: CodemodPackage[] = [
     until: "3.0.0",
     filePatterns: ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"],
     suspiciousPatterns: ["attributeList", "UserAttributeListKey"],
-    sourceStringSuspiciousPatterns: ["attributeList"],
+    sourceStringSuspiciousPatterns: ["attributeList", "UserAttributeListKey"],
     examples: [
       {
         caption: "Whether a signed-in user holds a role, read from `attributeList`:",
@@ -2835,7 +2835,8 @@ export const allCodemods: CodemodPackage[] = [
       "  switch it to the named attribute it stands for.",
       "- With `tenantProvider`, `attributeList` also ends with the ID of the tenant the user signed in",
       "  to. `userProfile.attributes` exposes only fields of the user table, so it has no replacement",
-      "  for that ID yet: leave that read as it is and review it again once one is available.",
+      "  for that ID yet, so that read cannot be migrated until one exists. Tell the user that the",
+      "  upgrade to v3 is blocked for this code, and do not rewrite it.",
     ].join("\n"),
   },
   {
