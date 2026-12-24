@@ -169,6 +169,10 @@ oxlint's `local/no-direct-mkdtemp` (run by `pnpm lint:vitest`) rejects every `mk
 
 A test that has a child process write its pid to a file reads it with `waitForPidFile(file)`, and checks whether the process runs with `isProcessRunning(pid)`, both from `@tailor-platform/shared/test-helpers/child-process`. The file exists before the child writes the pid into it, so `waitForPidFile` waits for the pid itself.
 
+### Garbage Collection
+
+A test of something that must outlive a garbage collection, such as an abort that still has to arrive, forces one with `await collectGarbage()` from `@tailor-platform/shared/test-helpers/collect-garbage`. Hold only what the code's real caller holds, or the test passes without the fix: a `vi.fn` keeps the arguments of its calls, and on Node 26 holding a `Request`'s signal is enough for its abort to arrive.
+
 ### Stored Logins and Keyring
 
 `packages/sdk/vitest.setup.ts` points `XDG_CONFIG_HOME` at a temporary directory for each test file and replaces `@napi-rs/keyring` with the in-memory fake in `packages/sdk/src/cli/test-helpers/fake-keyring.ts`, emptied before each test, so no unit test reads or writes the developer's stored logins or OS keyring. A test that reads or writes the platform config takes a directory of its own from `tempPlatformConfigDirForTest()` (`packages/sdk/src/cli/test-helpers/platform-config-dir.ts`). Call it before anything writes the config: in the `aroundEach` that seeds the config when a suite seeds there, since `aroundEach` runs before `beforeEach`. Seed or inspect keyring tokens through `fakeKeyringPasswords`; mock `@napi-rs/keyring` in a file only to test keyring behavior the fake lacks, such as a failing call, since a `vi.mock` moves the file into the isolated `unit` project.

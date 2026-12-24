@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import * as http from "node:http";
 import * as path from "node:path";
 import { loadConfig, logger, runCommand } from "@tailor-platform/sdk/cli";
+import { collectGarbage } from "@tailor-platform/shared/test-helpers/collect-garbage";
 import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import open from "open";
 import { describe, expect, test, vi } from "vitest";
@@ -258,8 +259,11 @@ describe("createArchitectureServer", () => {
         .on("error", reject);
     });
 
-  const withServer = async (run: (port: number) => Promise<void>) => {
-    const server = createArchitectureServer(async () => new Response("graph"));
+  const withServer = async (
+    run: (port: number) => Promise<void>,
+    handler: Parameters<typeof createArchitectureServer>[0] = async () => new Response("graph"),
+  ) => {
+    const server = createArchitectureServer(handler);
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     try {
       await run((server.address() as { port: number }).port);
@@ -277,6 +281,27 @@ describe("createArchitectureServer", () => {
       });
       expect((await get(port, { host: `localhost:${port}` })).status).toBe(200);
     });
+  });
+
+  test("aborts the request signal when the client disconnects, even after a garbage collection", async () => {
+    const handling = deferred<void>();
+    const aborted = deferred<void>();
+    await withServer(
+      async (port) => {
+        const client = new AbortController();
+        const response = fetch(`http://127.0.0.1:${port}/graph.json`, { signal: client.signal });
+        await handling.promise;
+        await collectGarbage();
+        client.abort("stopped");
+        await expect(response).rejects.toBe("stopped");
+        await aborted.promise;
+      },
+      (request) => {
+        request.signal.addEventListener("abort", () => aborted.resolve());
+        handling.resolve();
+        return new Promise(() => {});
+      },
+    );
   });
 
   test("rejects a request whose Host header names another host", async () => {

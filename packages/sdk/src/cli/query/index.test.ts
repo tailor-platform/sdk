@@ -1,7 +1,6 @@
 import { stripVTControlCharacters } from "node:util";
-import { setFlagsFromString } from "node:v8";
-import { runInNewContext } from "node:vm";
 import { Code, ConnectError } from "@connectrpc/connect";
+import { collectGarbage } from "@tailor-platform/shared/test-helpers/collect-garbage";
 import { createPrompt } from "@toiroakr/read-multiline";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { queryCommand } from "#/cli/commands/query";
@@ -61,12 +60,6 @@ vi.mock("./type-field-order", () => ({
 function usesProfileDefaultMachineUser(machineUser: string) {
   platformLoginForTest({ profiles: { dev: { workspaceId: testWorkspaceId, machineUser } } });
   vi.stubEnv("TAILOR_PLATFORM_MACHINE_USER_NAME", undefined);
-}
-
-function collectGarbage(): void {
-  setFlagsFromString("--expose-gc");
-  const gc = runInNewContext("gc") as () => void;
-  gc();
 }
 
 function sqlRowKeys(result: unknown): string[] {
@@ -209,7 +202,7 @@ describe("query", () => {
     );
     await vi.waitFor(() => expect(tokenRequests).toHaveLength(1));
 
-    collectGarbage();
+    await collectGarbage();
     controller.abort("stopped");
 
     await vi.waitFor(() => expect(outcome).toBe("stopped"));

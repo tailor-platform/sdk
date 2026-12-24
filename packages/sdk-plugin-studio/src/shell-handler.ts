@@ -85,6 +85,8 @@ export type ContextInfo = Awaited<ReturnType<WorkspaceContext["describe"]>> & {
  */
 export function createShellHandler(options: ShellHandlerOptions) {
   const byId = new Map(options.tabs.map((tab) => [tab.id, tab]));
+  // A collected Request stops following the signal it was built with, so hold each forwarded one as long as its original.
+  const forwardedRequests = new WeakMap<Request, Request>();
 
   const contextBody = async (): Promise<ContextInfo> => ({
     ...(options.platform === undefined ? {} : { platform: options.platform }),
@@ -233,6 +235,7 @@ export function createShellHandler(options: ShellHandlerOptions) {
     forwardedUrl.pathname = rest;
     forwardedUrl.search = url.search;
     const forwarded = new Request(forwardedUrl, request);
+    forwardedRequests.set(request, forwarded);
     try {
       return await tab.handler(forwarded, {
         basePath: `/plugins/${id}/`,
