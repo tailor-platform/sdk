@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { parseSync } from "oxc-parser";
-import { resolve } from "pathe";
 import * as rolldown from "rolldown";
 import { transformSync } from "rolldown/utils";
 import { PLATFORM_SCRIPT_GLOBALS } from "#/utils/es-builtins";
@@ -191,7 +190,6 @@ export function resolveNeededBindings(
  * @param imports - Import statement texts.
  * @param declarations - Declaration statement texts.
  * @param fnSource - The function source code.
- * @param sourceFilePath - Path to the source file for resolving relative imports.
  * @param multiArg - Whether the function accepts multiple arguments (spread via `...args`).
  * @returns Entry file content string.
  */
@@ -199,25 +197,16 @@ export function buildMinimalEntryFromResolved(
   imports: string[],
   declarations: string[],
   fnSource: string,
-  sourceFilePath: string,
   multiArg = false,
 ): string {
-  const sourceDir = resolve(sourceFilePath, "..").replace(/\\/g, "/");
-
-  // Rewrite relative import paths to absolute paths so rolldown can resolve them
-  const resolvedImports = imports.map((imp) =>
-    imp.replace(
-      /from\s+["'](\.[^"']+)["']/g,
-      (_match, relPath: string) => `from "${resolve(sourceDir, relPath).replace(/\\/g, "/")}"`,
-    ),
-  );
-
+  // These names hide those of the file from the function, so they are ones no file uses.
   const lines = [
-    ...resolvedImports,
+    ...imports,
     ...declarations,
     multiArg
-      ? `export function main(...args) { return (${fnSource})(...args); }`
-      : `export function main(input) { return (${fnSource})(input); }`,
+      ? `function __tailorMain(...__tailorArgs) { return (${fnSource})(...__tailorArgs); }`
+      : `function __tailorMain(__tailorInput) { return (${fnSource})(__tailorInput); }`,
+    "export { __tailorMain as main };",
   ];
   return lines.join("\n");
 }

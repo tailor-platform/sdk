@@ -51,9 +51,10 @@ describe("createVirtualEntry", () => {
     fs.writeFileSync(path.join(dependencyDir, "index.js"), 'export const marker = "inlined";\n');
     const sourceFile = path.join(dir, "source.ts");
     fs.writeFileSync(sourceFile, "export {};\n");
+    fs.writeFileSync(path.join(dir, "index.ts"), 'export const sibling = "beside";\n');
     const entry = createVirtualEntry(
       "resolver:dependency",
-      'import { marker } from "fixture-dependency";\nexport { marker };\n',
+      'import { marker } from "fixture-dependency";\nimport { sibling } from ".";\nexport { marker, sibling };\n',
       "js",
       sourceFile,
     );
@@ -66,6 +67,7 @@ describe("createVirtualEntry", () => {
     });
 
     expect(result.output[0].code).toContain('"inlined"');
+    expect(result.output[0].code).toContain('"beside"');
     expect(result.output[0].code).not.toContain('from "fixture-dependency"');
   });
 });

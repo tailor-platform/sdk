@@ -18,6 +18,7 @@ type NowArgs = { now: string };
 type InputArgs = { input: Record<string, unknown> };
 
 const DEFAULT_VALUE = "unused";
+const input = { fallback: DEFAULT_VALUE };
 
 vi.mock("rolldown", async (importOriginal) => {
   const original = await importOriginal<RolldownModule>();
@@ -256,10 +257,14 @@ describe("precompileTailorDBTypeScripts", () => {
         return DEFAULT_VALUE;
       },
     ],
+    ["a name of the function's entry", () => input.fallback],
   ])("bundles a source constant that the script reads in %s", async (_, createHook) => {
     using tmp = tempDir("tailordb-script-outside-name-");
     const sourceFile = join(tmp.dir, "type.ts");
-    writeFileSync(sourceFile, 'const DEFAULT_VALUE = "configured";\n');
+    writeFileSync(
+      sourceFile,
+      'const DEFAULT_VALUE = "configured";\nconst input = { fallback: DEFAULT_VALUE };\n',
+    );
     const type = {
       name: "SharedType",
       fields: { value: { type: "string", metadata: { hooks: { create: createHook } } } },

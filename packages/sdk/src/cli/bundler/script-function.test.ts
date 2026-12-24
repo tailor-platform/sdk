@@ -208,50 +208,30 @@ describe("resolveNeededBindings", () => {
 });
 
 describe("buildMinimalEntryFromResolved", () => {
-  test("resolves relative import paths to absolute", () => {
-    const entry = buildMinimalEntryFromResolved(
-      [`import { formatAddress } from "./helpers";`],
-      [],
-      `({ data }) => formatAddress(data)`,
-      "/project/src/customer.ts",
-    );
-
-    expect(entry).toContain("formatAddress");
-    expect(entry).toContain("/project/src/helpers");
-    expect(entry).toContain("export function main(input)");
-  });
-
   test("includes declarations in entry", () => {
     const entry = buildMinimalEntryFromResolved(
       [],
       [`const MAX_LENGTH = 100;`],
       `({ value }) => value.length < MAX_LENGTH`,
-      "/project/src/customer.ts",
     );
 
     expect(entry).toContain("const MAX_LENGTH = 100;");
-    expect(entry).toContain("export function main(input)");
+    expect(entry).toContain("export { __tailorMain as main };");
   });
 
   test("builds entry with no imports or declarations", () => {
-    const entry = buildMinimalEntryFromResolved(
-      [],
-      [],
-      `({ value }) => value > 5`,
-      "/project/src/customer.ts",
-    );
+    const entry = buildMinimalEntryFromResolved([], [], `({ value }) => value > 5`);
 
-    expect(entry).toBe(`export function main(input) { return (({ value }) => value > 5)(input); }`);
+    expect(entry).toBe(
+      "function __tailorMain(__tailorInput) { return (({ value }) => value > 5)(__tailorInput); }\nexport { __tailorMain as main };",
+    );
   });
 
-  test("does not rewrite non-relative import paths", () => {
-    const entry = buildMinimalEntryFromResolved(
-      [`import { db } from "@tailor-platform/sdk";`],
-      [],
-      `({ data }) => data`,
-      "/project/src/customer.ts",
-    );
+  test("passes every argument on to a function that takes several", () => {
+    const fnSource = "(value, issues) => issues(value)";
 
-    expect(entry).toContain(`from "@tailor-platform/sdk"`);
+    expect(buildMinimalEntryFromResolved([], [], fnSource, true)).toBe(
+      `function __tailorMain(...__tailorArgs) { return (${fnSource})(...__tailorArgs); }\nexport { __tailorMain as main };`,
+    );
   });
 });

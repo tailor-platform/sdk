@@ -190,7 +190,6 @@ async function bundleScriptTarget(args: BundleScriptTargetArgs): Promise<Bundled
       imports,
       declarations,
       fnSource,
-      sourceFilePath,
       kind === "typeValidate",
     ),
     sourceFilePath,

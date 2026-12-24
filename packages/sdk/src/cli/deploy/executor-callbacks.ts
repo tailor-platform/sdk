@@ -142,7 +142,7 @@ async function buildCallbackScript(
   try {
     chunk = await bundleScriptFunction({
       entryName,
-      entryContent: buildMinimalEntryFromResolved(imports, declarations, source, file),
+      entryContent: buildMinimalEntryFromResolved(imports, declarations, source),
       sourceFilePath: file,
       tsconfig: await resolveTSConfigWithFallback(baseDir),
       dateDefault,

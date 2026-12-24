@@ -11,6 +11,7 @@ const ARGS_EXPR = "({ ...args, env: {} })";
 
 const SHARED = `
 export const LIMIT = 5;
+export const main = 5;
 export const args = { total: 5 };
 export const user = { total: 5 };
 export const isOneOf = <T>(value: T, ...accepted: T[]) => accepted.includes(value);
@@ -34,6 +35,7 @@ async function buildCondition(input: CallbackCase) {
   using tmp = tempDir("executor-callbacks-");
   const file = path.join(tmp.dir, "order-created.ts");
   writeFileSync(path.join(tmp.dir, "shared.ts"), SHARED);
+  writeFileSync(path.join(tmp.dir, "index.ts"), 'export { LIMIT } from "./shared";\n');
   writeFileSync(path.join(tmp.dir, "clock.ts"), "export const startedAt = performance.now();\n");
   writeFileSync(path.join(tmp.dir, "broken.ts"), "export const LIMIT = ;\n");
   writeFileSync(
@@ -107,6 +109,17 @@ describe("buildExecutorCallbacks", () => {
         top: 'import { args, user } from "./shared";',
         callback: "({ total }) => total > args.total && total > user.total",
       },
+    ],
+    [
+      "a variable and an import named like those of a function's entry",
+      {
+        top: 'import { main } from "./shared";\nconst input = { total: 5 };',
+        callback: "({ total }) => total > input.total && total > main",
+      },
+    ],
+    [
+      "an import of its directory, without a space before the path",
+      { top: 'import {LIMIT} from".";', callback: "({ total }) => total > LIMIT" },
     ],
     [
       "a constant that checks with typeof for a global the platform does not have",
