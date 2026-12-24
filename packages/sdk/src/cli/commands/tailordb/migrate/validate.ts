@@ -1048,7 +1048,7 @@ export const validateCommand = defineAppCommand({
   name: "validate",
   description:
     "Run the migration and schema-drift checks that 'deploy' runs before changing anything, without deploying, and exit with a non-zero code when issues are found.",
-  notes: `While a multi-step migration is in progress, the command also says which step the next deploy resumes at, or which completed steps it runs again. It passes in both cases.\n\nMigration scripts are checked across the full migration history, not only the pending migrations that \`deploy\` checks. Like \`deploy\`, the command bundles only the pending scripts and checks the machine user that runs them.`,
+  notes: `While a multi-step migration is in progress, the command also says which step the next deploy resumes at, or which completed steps it runs again (\`migrationInProgress.steps\` with \`--json\`). It passes in both cases.\n\nMigration scripts are checked across the full migration history, not only the pending migrations that \`deploy\` checks. Like \`deploy\`, the command bundles only the pending scripts and checks the machine user that runs them.`,
   args: z.strictObject({
     ...deploymentArgs,
     namespace: arg(z.string().optional(), {

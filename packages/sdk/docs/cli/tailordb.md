@@ -260,7 +260,7 @@ See [Global Options](../cli-reference.md#global-options) for options available t
 
 **Notes**
 
-For a multi-step migration in progress, the output also says which step the next deploy resumes at, or which completed steps it runs again.
+For a multi-step migration in progress, the output also says which step the next deploy resumes at, or which completed steps it runs again (`inProgressMigrationSteps` with `--json`).
 
 Local migration files are checked for a valid layout (numbering and required files in each migration directory) and a compatible format version, and deployed migration history IDs must match the local baseline. A namespace still at the checkpoint and migration history ID that the local baseline replaced is reported with the reset to 0000 that the next deploy asks to make once the remote schema matches 0000, and its pending migrations are those after 0000. Invalid or incompatible files, history mismatches, a remote checkpoint ahead of the latest local migration, an in-progress record (even one the checkpoint already passed) at a checkpoint the next deploy would reset, and metadata lookup failures are reported per namespace and make the command exit non-zero; only a not-yet-deployed namespace is treated as having no applied migrations.
 
@@ -357,7 +357,7 @@ See [Global Options](../cli-reference.md#global-options) for options available t
 
 **Notes**
 
-While a multi-step migration is in progress, the command also says which step the next deploy resumes at, or which completed steps it runs again. It passes in both cases.
+While a multi-step migration is in progress, the command also says which step the next deploy resumes at, or which completed steps it runs again (`migrationInProgress.steps` with `--json`). It passes in both cases.
 
 Migration scripts are checked across the full migration history, not only the pending migrations that `deploy` checks. Like `deploy`, the command bundles only the pending scripts and checks the machine user that runs them.
 
