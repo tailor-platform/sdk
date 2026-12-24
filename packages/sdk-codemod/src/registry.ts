@@ -2791,6 +2791,50 @@ export const allCodemods: CodemodPackage[] = [
     ].join("\n"),
   },
   {
+    id: "v3/attribute-list-to-attributes",
+    name: "attributeList → attributes",
+    description: [
+      "In v3, `attributeList` is removed from `userProfile`, from machine users, and from the runtime principal.",
+      "Put what you read from a signed-in user's `attributeList` into `attributes` instead: list a field of the user table in `userProfile.attributes`, and read it from the runtime principal's `attributes` by name.",
+      "A machine user's `attributeList` has no `attributes` counterpart that keeps its order, so give each value a name in the machine user's `attributes` and read it by that name. With `userProfile`, a machine user's `attributes` accepts only the user table fields enabled in `userProfile.attributes`, so enable a field there for each name; any other name fails to compile.",
+      "No transform rewrites this: which name each position gets is yours to choose, so the codemod only flags the places that use `attributeList`.",
+    ].join(" "),
+    since: "0.8.0",
+    until: "3.0.0",
+    filePatterns: ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"],
+    suspiciousPatterns: ["attributeList", "UserAttributeListKey"],
+    sourceStringSuspiciousPatterns: ["attributeList"],
+    examples: [
+      {
+        caption: "A role ID read from a signed-in user's `attributeList`, by position:",
+        before: "const roleId = context.caller?.attributeList[0];",
+        after: "const roleId = context.caller?.attributes.roleId;",
+      },
+      {
+        caption:
+          "Enable the user table field in `userProfile.attributes` instead of listing it in `attributeList`:",
+        before:
+          '  userProfile: { type: user, usernameField: "email", attributeList: ["roleIds"] },',
+        after:
+          '  userProfile: { type: user, usernameField: "email", attributes: { roleId: true } },',
+      },
+    ],
+    prompt: [
+      "In Tailor SDK v3, `attributeList` is removed from `userProfile`, from machine users, and",
+      "from the runtime principal. The codemod only flagged where it is used.",
+      "",
+      "- `userProfile.attributeList`: it never held a signed-in user's scalar UUID fields, and",
+      "  array fields came back in no fixed order. List the user-table fields you need in",
+      "  `userProfile.attributes` and read them by name from `attributes`.",
+      "- A machine user's `attributeList`: name each UUID in the machine user's `attributes` and",
+      "  read it by that name. With `userProfile`, the machine user's `attributes` accepts only the",
+      "  user table fields enabled in `userProfile.attributes`: enable a field there for each name,",
+      "  or the config fails to compile.",
+      "- Code that reads the runtime principal's `attributeList` by position or with `includes`:",
+      "  switch it to the named attribute it stands for.",
+    ].join("\n"),
+  },
+  {
     id: "v3/cli-wait-show-progress",
     name: "showProgress on CLI waits → onProgress",
     description:

@@ -1,0 +1,5 @@
+---
+"@tailor-platform/sdk": minor
+---
+
+Deprecate `attributeList` in `userProfile`, in `machineUsers`, and on the runtime principal (`TailorPrincipal`), and the exported `UserAttributeListKey` type; they are removed in v3. Use `attributes` instead: enable the fields you need in `userProfile.attributes` and read them by name. For a machine user, `attributes` accepts only the user table fields enabled in `userProfile.attributes` when `userProfile` is set. `tailor upgrade` flags the places that use `attributeList`.
