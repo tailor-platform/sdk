@@ -3,9 +3,11 @@ import * as path from "pathe";
 import { describe, expect, test } from "vitest";
 import { collectWarnings } from "#/cli/errors/warnings";
 import { extractInlineSourcemap } from "#/cli/function/stack-trace";
+import { importBundleMain } from "#/cli/test-helpers/consumer-project";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { tempCwd } from "#/cli/test-helpers/temp-cwd";
 import { assertDefined } from "#/utils/assert";
+import { injectMocks } from "#/vitest/mock";
 import { bundleExecutors } from "./bundler";
 
 function writeBufferEncodingPackage(projectDir: string, name: string): void {
@@ -60,6 +62,45 @@ describe("bundleExecutors", () => {
         context: { service: "executor", patterns: ["./src/backend/provisioning/executor/*.ts"] },
       },
     ]);
+  });
+
+  test("calls the body with the bundled env in place of the one the call passes", async () => {
+    using tmp = tempCwd("sdk-bundler-executor-env-");
+    using _mocks = injectMocks(globalThis);
+    fs.writeFileSync(
+      path.join(tmp.dir, "executor.ts"),
+      `export default {\n` +
+        `  name: "env",\n` +
+        `  trigger: { kind: "schedule", cron: "0 12 * * *" },\n` +
+        `  operation: {\n` +
+        `    kind: "function",\n` +
+        `    body: ({ env, cron }) => {\n` +
+        `      const received = { cron, env: { ...env } };\n` +
+        `      env.ADDED_BY_BODY = true;\n` +
+        `      return received;\n` +
+        `    },\n` +
+        `  },\n` +
+        `};\n`,
+    );
+    const env = {
+      TEXT: `"double" 'single' \`tick\` \${value} </script> \\ \n\u2028`,
+      COUNT: 2,
+      ENABLED: false,
+    };
+
+    const result = await bundleExecutors({
+      config: { files: ["./executor.ts"] },
+      baseDir: tmp.dir,
+      env,
+    });
+
+    const main = await importBundleMain({
+      dir: tmp.dir,
+      code: assertDefined(result.get("env"), "executor bundle missing"),
+    });
+    const args = { cron: "0 12 * * *", env: { COUNT: 1, REMOVED: "previous deploy" } };
+    await expect(main(args)).resolves.toEqual({ cron: "0 12 * * *", env });
+    await expect(main(args)).resolves.toEqual({ cron: "0 12 * * *", env });
   });
 
   test("rejects an executor that references process.env", async () => {

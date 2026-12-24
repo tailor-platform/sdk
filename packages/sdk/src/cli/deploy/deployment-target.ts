@@ -69,9 +69,9 @@ type BuildDeploymentTargetParams = {
   expectedLocalStaticWebsiteNames?: ReadonlySet<string> | undefined;
   /**
    * This same config's own prior build. When present, only `env` resolution
-   * and the workflow-job/auth-hook bundles it feeds are redone; everything
-   * else (config parsing, TailorDB loading, plugin execution, and the
-   * resolver/executor/HTTP-adapter bundles) is reused as-is.
+   * and the bundles it feeds are redone; everything else (config parsing,
+   * TailorDB loading, plugin execution, and the HTTP-adapter bundles) is
+   * reused as-is.
    */
   previous?: BuiltDeploymentTarget | undefined;
 };

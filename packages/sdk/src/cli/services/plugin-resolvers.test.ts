@@ -249,6 +249,64 @@ describe("plugin-generated resolvers", () => {
     ]);
   });
 
+  test("rebundles generated resolvers and executors with the URL a reload resolves", async () => {
+    const pluginManager = new PluginManager([
+      {
+        id: "greeting",
+        description: "Query",
+        importPath: "@example/greeting",
+        onTailorDBNamespaceLoaded: () => ({
+          resolvers: [
+            {
+              name: "greet",
+              operation: "query",
+              outputFields: { siteUrl: t.string() },
+              body: "return { siteUrl: context.env.siteUrl };",
+            },
+          ],
+          executors: [
+            {
+              name: "notify",
+              trigger: { kind: "incomingWebhook" },
+              operation: { kind: "function", body: "({ env }) => env.siteUrl" },
+            },
+          ],
+        }),
+      },
+    ]);
+    const config = {
+      ...defineConfig({
+        name: "test-app",
+        db: { main: { files: [] } },
+        env: { siteUrl: "my-site:url" },
+      }),
+      path: path.join(baseDir, "tailor.config.ts"),
+    };
+
+    const first = await loadApplication({ config, pluginManager });
+    const { bundledScripts } = await loadApplication({
+      config,
+      pluginManager,
+      client: mockOperatorClient({
+        getStaticWebsite: { staticwebsite: { url: "https://site.example.com" } },
+      }),
+      workspaceId: "ws",
+      previous: first,
+    });
+
+    const args = { input: {}, env: { siteUrl: "my-site:url" } };
+    const greet = await importBundleMain({
+      dir: baseDir,
+      code: bundledScripts.resolvers.get("main:greet")!,
+    });
+    await expect(greet(args)).resolves.toEqual({ siteUrl: "https://site.example.com" });
+    const notify = await importBundleMain({
+      dir: baseDir,
+      code: bundledScripts.executors.get("notify")!,
+    });
+    await expect(notify(args)).resolves.toBe("https://site.example.com");
+  });
+
   test("generates resolver files at the same project-relative path in every checkout", async () => {
     const generatedFiles: string[][] = [];
     for (const checkout of ["checkout-1", "checkout-2"]) {

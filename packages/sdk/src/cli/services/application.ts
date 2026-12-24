@@ -160,8 +160,8 @@ export type Application = ConfigServices & {
 
 /**
  * Intermediate state from loading a config's services that carries no `env`
- * dependency, kept so a later call passing `previous` can rebundle only
- * workflow jobs and auth hooks without redoing this work. Unlike `Omit`, the
+ * dependency, kept so a later call passing `previous` can rebundle only the
+ * functions that embed `env` without redoing this work. Unlike `Omit`, the
  * mapping makes every key required, so building it sets each bundle setting.
  */
 type ReusableBuildState = {
@@ -1135,11 +1135,10 @@ export interface LoadApplicationParams extends DefineApplicationParams {
   /**
    * A prior `loadApplication` result for this same config. When present,
    * everything independent of `env` (config parsing, TailorDB loading,
-   * plugin execution, and the resolver/executor/HTTP-adapter bundles) is
-   * reused as-is, and only `env` resolution plus the workflow-job and
-   * auth-hook bundles that embed it are redone -- the two kinds of bundled
-   * code that actually change when `env` newly resolves to a static
-   * website's URL.
+   * plugin execution, and the HTTP-adapter bundles) is reused as-is, and
+   * only `env` resolution plus the bundles that embed it are redone -- the
+   * bundled code that actually changes when `env` newly resolves to a
+   * static website's URL.
    */
   previous?: LoadApplicationResult | undefined;
 }
@@ -1349,11 +1348,16 @@ function startContextMachineUsers(
 interface EnvDependentBundleSettings extends FunctionBundleSettings {
   startContext: StartContext;
   baseDir: string;
+  /** Generated executor file paths, bundled beside the files the config lists */
+  pluginExecutorFiles: string[];
 }
 
 interface BundleEnvDependentScriptsParams {
   source: LoadSource;
-  services: Pick<ConfigServices, "workflowService" | "authServices">;
+  services: Pick<
+    ConfigServices,
+    "resolverServices" | "executorService" | "workflowService" | "authServices"
+  >;
   resolved: ResolvedEnv;
   bundleSettings: EnvDependentBundleSettings;
   previousUsedJobs?: BundleWorkflowJobsResult | undefined;
@@ -1361,19 +1365,44 @@ interface BundleEnvDependentScriptsParams {
 
 interface EnvDependentBundles {
   workflowBuildResult: BundleWorkflowJobsResult | undefined;
-  authHooks: Map<string, string>;
+  bundledScripts: BundledScripts;
 }
 
 /**
- * Bundle the functions that embed `env`: the workflow jobs and each Auth service's before-login hook.
+ * Bundle the functions that embed `env`: the resolvers, the executors, the workflow jobs, and each
+ * Auth service's before-login hook.
  * @param params - The config's load source, its services, its resolved env, and bundle settings
- * @returns The workflow build result and the hook bundles
+ * @returns The workflow build result and the bundles
  */
 async function bundleEnvDependentScripts(
   params: BundleEnvDependentScriptsParams,
 ): Promise<EnvDependentBundles> {
   const { source, services, resolved, bundleSettings, previousUsedJobs } = params;
-  const { workflowService } = services;
+  const { resolverServices, executorService, workflowService } = services;
+
+  const resolvers = new Map<string, string>();
+  for (const pipeline of resolverServices) {
+    await pipeline.loadResolvers();
+    const resolverBundles = await bundleResolvers({
+      ...bundleSettings,
+      namespace: pipeline.namespace,
+      files: Object.keys(pipeline.resolvers),
+      defaultPermission: pipeline.defaultPermission,
+      env: serviceEnv(resolved, { kind: "resolver", name: pipeline.namespace }),
+    });
+    for (const [name, code] of resolverBundles) {
+      resolvers.set(resolverBundleKey(pipeline.namespace, name), code);
+    }
+  }
+
+  const executors = executorService
+    ? await bundleExecutors({
+        ...bundleSettings,
+        config: executorService.config,
+        additionalFiles: bundleSettings.pluginExecutorFiles,
+        env: serviceEnv(resolved, { kind: "executor" }),
+      })
+    : new Map<string, string>();
 
   const workflowBuildResult =
     workflowService && workflowService.jobs.length > 0
@@ -1399,7 +1428,15 @@ async function bundleEnvDependentScripts(
     });
     for (const [name, code] of hooks) authHooks.set(name, code);
   }
-  return { workflowBuildResult, authHooks };
+  return {
+    workflowBuildResult,
+    bundledScripts: {
+      resolvers,
+      executors,
+      workflowJobs: workflowBuildResult?.bundledCode ?? new Map(),
+      authHooks,
+    },
+  };
 }
 
 interface LoadServicesParams extends Omit<LoadApplicationParams, "config" | "previous"> {
@@ -1521,53 +1558,24 @@ async function loadServices(params: LoadServicesParams): Promise<LoadedServices>
     sdkBuilderAnnotationCache,
     kyselyTemporal: pluginManager?.getPluginConfig(KyselyGeneratorID)?.temporal,
     kyselyDecimal: pluginManager?.getPluginConfig(KyselyGeneratorID)?.decimal,
+    pluginExecutorFiles,
   } satisfies ReusableBuildState;
   const bundleSettings = { ...reusableBuildState, cache: bundleCache };
 
-  // Collect in-memory bundled scripts
-  const bundledScripts: BundledScripts = {
-    resolvers: new Map(),
-    executors: new Map(),
-    workflowJobs: new Map(),
-    authHooks: new Map(),
-  };
-
-  // 9. Bundle resolvers
-  for (const pipeline of resolverResult.resolverServices) {
-    await pipeline.loadResolvers();
-    const resolverBundles = await bundleResolvers({
-      ...bundleSettings,
-      namespace: pipeline.namespace,
-      files: Object.keys(pipeline.resolvers),
-      defaultPermission: pipeline.defaultPermission,
-    });
-    for (const [name, code] of resolverBundles) {
-      bundledScripts.resolvers.set(resolverBundleKey(pipeline.namespace, name), code);
-    }
-  }
-
-  // 10. Bundle executors
-  if (executorService) {
-    bundledScripts.executors = await bundleExecutors({
-      ...bundleSettings,
-      config: executorService.config,
-      additionalFiles: [...pluginExecutorFiles],
-    });
-  }
-
-  // 11. Bundle workflow jobs and auth hooks, the functions that embed env
-  const { workflowBuildResult, authHooks } = await bundleEnvDependentScripts({
+  // 9. Bundle the functions that embed env
+  const { workflowBuildResult, bundledScripts } = await bundleEnvDependentScripts({
     source,
-    services: { workflowService, authServices: authResult.authServices },
+    services: {
+      resolverServices: resolverResult.resolverServices,
+      executorService,
+      workflowService,
+      authServices: authResult.authServices,
+    },
     resolved,
     bundleSettings,
   });
-  if (workflowBuildResult) {
-    bundledScripts.workflowJobs = workflowBuildResult.bundledCode;
-  }
-  bundledScripts.authHooks = authHooks;
 
-  // 12. Bundle HTTP adapters
+  // 10. Bundle HTTP adapters
   let httpAdapterBuildResult: HttpAdapterBundleResult | undefined;
   if (httpAdapterService && httpAdapterService.adapters.length > 0) {
     httpAdapterBuildResult = await bundleHttpAdapters(
@@ -1585,12 +1593,12 @@ async function loadServices(params: LoadServicesParams): Promise<LoadedServices>
     );
   }
 
-  // 13. Load resolver and executor definitions (for validation/logging)
+  // 11. Load resolver and executor definitions (for validation/logging)
   for (const pipeline of resolverResult.resolverServices) {
     await pipeline.loadResolvers();
   }
   await loadExecutorDefinitions(executorService, pluginExecutorFiles);
-  // 14. Check the wait point keys every loaded module declared
+  // 12. Check the wait point keys every loaded module declared
   assertWaitPointKeys();
 
   if (workflowService) {
@@ -1641,12 +1649,12 @@ interface ReloadedBundles
   extends Pick<LoadApplicationResult, "workflowBuildResult" | "bundledScripts">, ResolvedEnv {}
 
 /**
- * Re-resolve `env`'s static website placeholders and rebundle only the
- * workflow-job and auth-hook code that embeds it, reusing everything else
- * from `previous` -- config parsing, TailorDB loading, plugin execution, and
- * the resolver/executor/HTTP-adapter bundles, none of which depend on `env`.
+ * Re-resolve `env`'s static website placeholders and rebundle only the code
+ * that embeds it, reusing everything else from `previous` -- config parsing,
+ * TailorDB loading, plugin execution, and the HTTP-adapter bundles, none of
+ * which depend on `env`.
  * @param params - The config's load source, client, and the prior load to reuse
- * @returns `env` and its overrides, and the two dependent bundle kinds, refreshed
+ * @returns `env` and its overrides, and the bundles that embed it, refreshed
  */
 async function reloadEnvDependentBundles(
   params: ReloadEnvDependentBundlesParams,
@@ -1664,18 +1672,18 @@ async function reloadEnvDependentBundles(
       new Set(services.staticWebsiteServices.map((website) => website.name)),
   });
 
-  const { workflowBuildResult, authHooks } = await bundleEnvDependentScripts({
+  const { workflowBuildResult, bundledScripts } = await bundleEnvDependentScripts({
     source,
-    services,
+    services: {
+      ...services,
+      // Bundling again would repeat the warning about executor patterns that match no file.
+      executorService:
+        previous.bundledScripts.executors.size > 0 ? services.executorService : undefined,
+    },
     resolved,
     bundleSettings: { ...reusableBuildState, cache: bundleCache },
     previousUsedJobs: previous.workflowBuildResult,
   });
-  const bundledScripts: BundledScripts = {
-    ...previous.bundledScripts,
-    ...(workflowBuildResult ? { workflowJobs: workflowBuildResult.bundledCode } : {}),
-    authHooks,
-  };
 
   return {
     ...resolved,

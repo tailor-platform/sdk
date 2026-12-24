@@ -116,11 +116,11 @@ result from the first plan instead of running again. A second `confirm` span
 follows the replan, asking only about what it added.
 
 The rebuild itself is similarly scoped: it re-resolves `env` and rebundles
-only workflow jobs and auth hooks, the two kinds of bundled code that embed
-`env` directly. `build.generateUserTypes` is skipped entirely (nothing it
-generates depends on `env`), and resolver, executor, and HTTP adapter bundles
-are reused from the first `build.loadApplication` (`build.loadWorkspace` for a
-`defineWorkspace()` or `defineApp()` config) rather than rebundled.
+only the functions that embed it: resolvers, executors, workflow jobs, and auth
+hooks. `build.generateUserTypes` is skipped entirely (nothing it generates
+depends on `env`), and HTTP adapter bundles are reused from the first
+`build.loadApplication` (`build.loadWorkspace` for a `defineWorkspace()` or
+`defineApp()` config) rather than rebundled.
 
 The pre/post migration spans repeat once per pending migration; the script span
 appears only for migrations that carry a `migrate.ts`.

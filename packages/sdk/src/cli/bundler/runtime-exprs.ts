@@ -126,6 +126,10 @@ export function buildExecutorArgsExpr(triggerKind: Trigger["kind"], env: Applica
  *   context.pipeline     → spread into result
  *   user (global var)    → caller (`TailorPrincipal | null`)
  *   env                 → injected as JSON
+ *
+ * A resolver's bundle overrides this `env` with its own. The definition still carries it for SDK
+ * versions whose bundles hold no `env`: their deploy uploads code that reads it from here before
+ * it updates the definition.
  * @param env - Application env record to embed in the expression
  * @returns A JavaScript expression string for the operationHook
  */

@@ -29,6 +29,8 @@ export interface BundleResolversOptions extends FunctionBundleSettings {
   baseDir: string;
   /** The namespace's `defaultPermission`, applied to resolvers declaring none */
   defaultPermission?: Resolver["permission"] | undefined;
+  /** `env` the bundled resolvers read */
+  env?: Record<string, string | number | boolean> | undefined;
 }
 
 /**
@@ -49,6 +51,7 @@ export async function bundleResolvers(
     files,
     baseDir,
     defaultPermission,
+    env = {},
     allowedRuntimeGlobals,
     dateDefault = "legacy",
     decimalDefault = "legacy",
@@ -114,8 +117,9 @@ export async function bundleResolvers(
 
           const $tailor_resolver_body = async (context) => {
             const invoker = ${INVOKER_EXPR};
+            const env = ${JSON.stringify(env)};
             const input = ${validatedInputExpr};
-            const result = await _internalResolver.body({ ...context, input, invoker });
+            const result = await _internalResolver.body({ ...context, env, input, invoker });
             return ${resultExpr};
           };
 

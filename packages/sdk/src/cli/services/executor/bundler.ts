@@ -23,6 +23,8 @@ export interface BundleExecutorsOptions extends FunctionBundleSettings {
   additionalFiles?: string[] | undefined;
   /** Directory the config's file patterns are resolved against */
   baseDir: string;
+  /** `env` the bundled executors read */
+  env?: Record<string, string | number | boolean> | undefined;
 }
 
 /**
@@ -38,7 +40,7 @@ export async function bundleExecutors(
   options: BundleExecutorsOptions,
 ): Promise<Map<string, string>> {
   const bundledCode = new Map<string, string>();
-  const { config, additionalFiles = [], baseDir, allowedRuntimeGlobals } = options;
+  const { config, additionalFiles = [], baseDir, env = {}, allowedRuntimeGlobals } = options;
   const configFiles = loadFilesWithIgnores(config, baseDir);
   const files = [...configFiles, ...additionalFiles];
   if (files.length === 0) {
@@ -97,7 +99,8 @@ export async function bundleExecutors(
 
         const __executor_function = async (args) => {
           const invoker = ${INVOKER_EXPR};
-          return _internalExecutor.operation.body({ ...args, invoker });
+          const env = ${JSON.stringify(env)};
+          return _internalExecutor.operation.body({ ...args, env, invoker });
         };
 
         export { __executor_function as main };

@@ -391,7 +391,7 @@ export async function main(trx: Transaction, { env }: MigrationContext): Promise
 }
 ```
 
-The `env` values are injected at bundle time (the same mechanism as workflow jobs); `process.env` and other Node-side environment access remain unavailable at runtime. The second argument is optional — existing `main(trx)` scripts continue to work unchanged.
+The `env` values are injected at bundle time (the same mechanism as resolver and executor bodies, workflow jobs, and auth hooks); `process.env` and other Node-side environment access remain unavailable at runtime. The second argument is optional — existing `main(trx)` scripts continue to work unchanged.
 
 **Rules**
 
