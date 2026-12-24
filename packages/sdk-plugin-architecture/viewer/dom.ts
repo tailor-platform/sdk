@@ -24,22 +24,26 @@ export function h<K extends keyof HTMLElementTagNameMap>(
 const closesPopover = new WeakSet<Document>();
 
 /**
- * Close an open `details.popover-details` on a click outside it or Esc. Listen once per document,
- * and find the popover when an event comes, so a re-render that replaces it leaves no listener
+ * Close open `details.popover-details`: all a click is outside of, or the one in use on Esc. Listen once per document,
+ * and find the popovers when an event comes, so a re-render that replaces it leaves no listener
  * behind on the old one.
  * @param doc - Document the popovers are in
  */
 export function closeOnOutside(doc: Document): void {
   if (closesPopover.has(doc)) return;
   closesPopover.add(doc);
-  const open = () => doc.querySelector<HTMLDetailsElement>("details.popover-details[open]");
+  const open = () => [...doc.querySelectorAll<HTMLDetailsElement>("details.popover-details[open]")];
   doc.addEventListener("pointerdown", (event) => {
-    const el = open();
-    if (el && event.target instanceof Node && !el.contains(event.target)) el.open = false;
+    for (const el of open()) {
+      if (event.target instanceof Node && !el.contains(event.target)) el.open = false;
+    }
   });
   doc.addEventListener("keydown", (event) => {
-    const el = open();
-    if (!el || event.key !== "Escape") return;
+    if (event.key !== "Escape") return;
+    const panels = open();
+    // The one in use, or else the last, which is the one opened over the others.
+    const el = panels.find((panel) => panel.contains(doc.activeElement)) ?? panels.at(-1);
+    if (!el) return;
     el.open = false;
     el.querySelector("summary")?.focus();
   });

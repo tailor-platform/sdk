@@ -1550,6 +1550,7 @@ a.flow-card:focus-visible {
 
   .flow-shell .detail .flow-scroll {
     min-height: 60vh;
+    max-height: 80vh;
   }
 }
 

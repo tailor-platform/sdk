@@ -529,6 +529,9 @@ export function flowDiagram(
   const mark = () => {
     for (const el of canvas.querySelectorAll<HTMLElement>(".flow-card")) {
       el.classList.toggle("picked", el.dataset.node === picked?.node);
+      if (el.getAttribute("role") === "button") {
+        el.setAttribute("aria-pressed", String(el.dataset.node === picked?.node));
+      }
     }
     rest();
   };
@@ -563,8 +566,17 @@ export function flowDiagram(
         if (isPlainClick(event)) location.hash = el.hash;
       });
     } else {
+      el.setAttribute("role", "button");
+      el.setAttribute("aria-pressed", String(picked?.node === card.node));
       el.addEventListener("click", pick);
     }
+    el.addEventListener("keydown", (event) => {
+      // Enter on a link opens it, so only Space keeps the lines of one lit.
+      const opens = event.key === "Enter" && el instanceof HTMLAnchorElement;
+      if ((event.key !== " " && event.key !== "Enter") || opens) return;
+      event.preventDefault();
+      pick();
+    });
     const more = moreEl(card, SIZE, x, toggle, PAGE);
     if (!card.selected) {
       canvas.append(el);

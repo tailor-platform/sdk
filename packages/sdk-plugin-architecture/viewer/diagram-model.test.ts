@@ -1113,6 +1113,23 @@ describe("route", () => {
     ]);
   });
 
+  test("stacks the labels under a box clear of each other when its lines arrive close", () => {
+    const line = (label: string) => ({
+      from: label,
+      to: "sync",
+      label,
+      maybe: false,
+      slots: [
+        { column: 0, row: 0 },
+        { column: 1, row: 0 },
+      ],
+    });
+
+    const said = arrivals([line("writes"), line("read by"), line("starts")], [40, 48, 56]);
+
+    expect(said.map((label) => label.y)).toEqual([40, 48, 64]);
+  });
+
   test("moves only the ends at the selected box when it is dropped", () => {
     const line = (from: string, to: string, ...slots: [number, number][]) => ({
       from,

@@ -830,6 +830,9 @@ export function connections(diagram: Diagram): string[] {
   );
 }
 
+/** Height of a line of label text. */
+const LABEL_HEIGHT = 16;
+
 /**
  * The labels before the cards that lines reach: one for each way they get there, at the height
  * those lines arrive. A second one goes below its lines, clear of the first above them.
@@ -844,16 +847,21 @@ export function arrivals(lines: Diagram["lines"], ends: number[]) {
     into.set(line.to, ways);
     push(ways, said[index]!, ends[index]!);
   }
-  return [...into].flatMap(([to, ways]) =>
-    [...ways]
+  return [...into].flatMap(([to, ways]) => {
+    let under = -Infinity;
+    return [...ways]
       .map(([label, heights]) => ({
         label,
         top: Math.min(...heights),
         bottom: Math.max(...heights),
       }))
       .toSorted((a, b) => a.top - b.top)
-      .map(({ label, top, bottom }, i) => ({ to, label, y: i === 0 ? top : bottom, below: i > 0 })),
-  );
+      .map(({ label, top, bottom }, i) => {
+        if (i === 0) return { to, label, y: top, below: false };
+        under = Math.max(bottom, under + LABEL_HEIGHT);
+        return { to, label, y: under, below: true };
+      });
+  });
 }
 /**
  * How far apart lines enter a card, from its middle down since its label sits above, unless there
