@@ -37,7 +37,7 @@
   },
   "dependencies": {
     "@croct/json5-parser": "0.2.2",
-    "@politty/zod": "0.10.1",
+    "@politty/zod": "0.10.2",
     "open": "11.0.4",
     "oxfmt": "0.83.0",
     "pathe": "2.0.3",
