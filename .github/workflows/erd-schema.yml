@@ -43,7 +43,7 @@ jobs:
 
       - uses: $/.github/actions/install-deps
 
-      - uses: tailor-platform/actions/erd-schema-export@72e1af9e74b46c146562e34512e295ae047daa8b # v2.12.0
+      - uses: tailor-platform/actions/erd-schema-export@d44cfade165fb7d165d182e47451106671075b0f # v2.13.0
         with:
           namespace: ${{ matrix.namespace }}
           package-manager: pnpm
@@ -80,7 +80,7 @@ jobs:
       - name: Install deps
         uses: $/.github/actions/install-deps
 
-      - uses: tailor-platform/actions/erd-schema-preview@72e1af9e74b46c146562e34512e295ae047daa8b # v2.12.0
+      - uses: tailor-platform/actions/erd-schema-preview@d44cfade165fb7d165d182e47451106671075b0f # v2.13.0
         with:
           namespace: ${{ matrix.namespace }}
           package-manager: pnpm
@@ -120,7 +120,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: tailor-platform/actions/erd-schema-comment@72e1af9e74b46c146562e34512e295ae047daa8b # v2.12.0
+      - uses: tailor-platform/actions/erd-schema-comment@d44cfade165fb7d165d182e47451106671075b0f # v2.13.0
         with:
           base-ref: ${{ github.event.pull_request.base.ref }}
           github-token: ${{ github.token }}

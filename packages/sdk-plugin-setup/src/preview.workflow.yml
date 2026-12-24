@@ -45,29 +45,29 @@ jobs:
         with:
           persist-credentials: false
       - id: tailor-setup
-        uses: tailor-platform/actions/setup@72e1af9e74b46c146562e34512e295ae047daa8b # v2.12.0
+        uses: tailor-platform/actions/setup@d44cfade165fb7d165d182e47451106671075b0f # v2.13.0
         with:
           package-manager: __PACKAGE_MANAGER__
       - id: tailor-install
-        uses: tailor-platform/actions/install@72e1af9e74b46c146562e34512e295ae047daa8b # v2.12.0
+        uses: tailor-platform/actions/install@d44cfade165fb7d165d182e47451106671075b0f # v2.13.0
         with:
           package-manager: __PACKAGE_MANAGER__
       # __ENV_CHECK__
       # __GENERATE_CHECK_START__
       - id: tailor-generate-check
-        uses: tailor-platform/actions/generate-check@72e1af9e74b46c146562e34512e295ae047daa8b # v2.12.0
+        uses: tailor-platform/actions/generate-check@d44cfade165fb7d165d182e47451106671075b0f # v2.13.0
         with:
           package-manager: __PACKAGE_MANAGER__
           # __WORKING_DIRECTORY__
       # __GENERATE_CHECK_END__
       # __PER_APP_GENERATE_CHECK__
       - id: tailor-drift-check
-        uses: tailor-platform/actions/drift-check@72e1af9e74b46c146562e34512e295ae047daa8b # v2.12.0
+        uses: tailor-platform/actions/drift-check@d44cfade165fb7d165d182e47451106671075b0f # v2.13.0
         with:
           package-manager: __PACKAGE_MANAGER__
           fail-on-drift: ${{ vars.TAILOR_PLATFORM_FAIL_ON_DRIFT == 'true' }}
       - id: tailor-preview-deploy
-        uses: tailor-platform/actions/preview-deploy@72e1af9e74b46c146562e34512e295ae047daa8b # v2.12.0
+        uses: tailor-platform/actions/preview-deploy@d44cfade165fb7d165d182e47451106671075b0f # v2.13.0
         # __CONFIG_ENV__
         with:
           workspace-name-prefix: __WORKSPACE_NAME__
@@ -93,7 +93,7 @@ jobs:
       # __SEED_END__
       - id: tailor-preview-comment
         if: always()
-        uses: tailor-platform/actions/preview-comment@72e1af9e74b46c146562e34512e295ae047daa8b # v2.12.0
+        uses: tailor-platform/actions/preview-comment@d44cfade165fb7d165d182e47451106671075b0f # v2.13.0
         with:
           workspace-id: ${{ steps.tailor-preview-deploy.outputs.workspace-id }}
           workspace-name: ${{ steps.tailor-preview-deploy.outputs.workspace-name }}
