@@ -36,7 +36,7 @@
     "publint": "publint --strict"
   },
   "dependencies": {
-    "@politty/zod": "0.10.0",
+    "@politty/zod": "0.10.1",
     "@tailor-platform/sdk-plugin-function-ui": "workspace:^",
     "open": "11.0.4",
     "pathe": "2.0.3",
