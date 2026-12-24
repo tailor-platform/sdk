@@ -15,7 +15,7 @@ import {
   WorkflowExecutionSchema,
   WorkflowJobExecution_Status,
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
-import { beforeEach, describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { executionsCommand } from "#/cli/commands/workflow/executions";
 import { waitCommand } from "#/cli/commands/workflow/wait";
 import { errorToJson } from "#/cli/errors/error-json";
@@ -64,10 +64,15 @@ describe("getWorkflowExecution", () => {
   });
 
   test("returns wait diagnostics when waiting times out", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const deps = fakeCliDeps({
       client: mockOperatorClient({
-        getWorkflowExecution: {
-          execution: execution(WorkflowExecution_Status.PENDING),
+        getWorkflowExecution: () => {
+          vi.setSystemTime(Date.now() + 5);
+          return { execution: execution(WorkflowExecution_Status.PENDING) };
         },
       }),
     });

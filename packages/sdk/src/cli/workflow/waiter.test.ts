@@ -450,16 +450,22 @@ describe("waitForWorkflowExecution", () => {
       abortsOnPoll: true,
       status: WorkflowExecution_Status.RUNNING,
       timeout: 100,
-      pollMs: 200,
+      pollMs: 0,
+      clockJumpMs: 200,
     },
   ])(
     "rejects with the signal's reason when it aborts $when",
     { timeout: 2000 },
-    async ({ abortsOnPoll, status, timeout, pollMs }) => {
+    async ({ abortsOnPoll, status, timeout, pollMs, clockJumpMs }) => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
       const controller = new AbortController();
       const client = mockOperatorClient({
         getWorkflowExecution: async () => {
           await delay(pollMs);
+          vi.setSystemTime(Date.now() + (clockJumpMs ?? 0));
           return { execution: workflowExecution(status) };
         },
       });
