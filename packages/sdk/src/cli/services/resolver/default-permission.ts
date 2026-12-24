@@ -74,6 +74,8 @@ export function resolveResolverDefaultPermissionForFile(
     return undefined;
   }
 
+  // Globbed paths keep the platform's own separators; `path.resolve` here is
+  // pathe's, which normalizes both sides to the same form before comparing.
   const targetFile = path.resolve(filePath);
   const owners: Array<{ namespace: string; config: ResolverServiceConfig }> = [];
   for (const [namespace, serviceConfig] of Object.entries(config)) {
@@ -81,7 +83,7 @@ export function resolveResolverDefaultPermissionForFile(
       continue;
     }
     const files = loadFilesWithIgnores(serviceConfig, baseDir);
-    if (files.includes(targetFile)) {
+    if (files.some((file) => path.resolve(file) === targetFile)) {
       owners.push({ namespace, config: serviceConfig });
     }
   }

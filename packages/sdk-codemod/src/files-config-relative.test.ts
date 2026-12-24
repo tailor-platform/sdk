@@ -124,6 +124,7 @@ describe("files patterns -> config-relative migration", () => {
   });
 
   test("resolves `..` after `**` before it looks for matches", async () => {
+    root = path.join(root, "x {a,b}");
     writeFiles("apps/a/tailordb/b/c/deep.ts", "apps/a/tailordb/b/nested.ts", "tailordb/user.ts");
 
     const { transformed, findings } = await migrate(

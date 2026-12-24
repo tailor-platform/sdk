@@ -68,8 +68,10 @@ function parsePattern(node: SgNode, source: string, negatable: boolean): Pattern
 function globFrom(patterns: Pattern[], dir: string): GlobResult {
   for (const pattern of patterns) {
     try {
-      if (fs.globSync(path.normalize(pattern.glob), { cwd: dir }).length > 0)
-        return { matched: true };
+      const files = /[*?[{}()]/.test(dir)
+        ? fs.globSync(path.normalize(pattern.glob), { cwd: dir })
+        : fs.globSync(path.resolve(dir, pattern.glob));
+      if (files.length > 0) return { matched: true };
     } catch (error) {
       return { failed: pattern, error };
     }

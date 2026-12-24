@@ -26,7 +26,8 @@ export function functionEnv(
   const baseDir = path.dirname(config.path);
   const target = path.resolve(filePath);
   const holds = (files: FileLoadConfig | undefined) =>
-    files !== undefined && loadFilesWithIgnores(files, baseDir).includes(target);
+    files !== undefined &&
+    loadFilesWithIgnores(files, baseDir).some((file) => path.resolve(file) === target);
   const { envOverrides } = config;
   const override =
     kind === "resolver"

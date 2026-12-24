@@ -224,14 +224,14 @@ export { bJob };
     const dir = path.join(tmp.dir, "x {a,b}");
     fs.mkdirSync(dir);
     const { target } = setup(dir, {
-      "!jobs[1].ts": `import { createWorkflowJob } from "@tailor-platform/sdk";
+      "jobs[1].ts": `import { createWorkflowJob } from "@tailor-platform/sdk";
 export const bracket = createWorkflowJob({ name: "bracket-job", body: () => "from jobs[1]" });
 `,
-      "!jobs1.ts": `import { createWorkflowJob } from "@tailor-platform/sdk";
+      "jobs1.ts": `import { createWorkflowJob } from "@tailor-platform/sdk";
 export const one = createWorkflowJob({ name: "one-job", body: () => "from jobs1" });
 `,
     });
-    (target as { filePath: string }).filePath = path.join(dir, "!jobs[1].ts");
+    (target as { filePath: string }).filePath = path.join(dir, "jobs[1].ts");
 
     const bundled = await bundleWorkflowRunJobs({ target, runId: "r1", jobName: "bracket-job" });
 

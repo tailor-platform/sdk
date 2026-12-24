@@ -48,13 +48,19 @@ describe("loadFilesWithIgnores and loadFilesWithBaseDir", () => {
     { pattern: "./src/**/*.ts", expected: ["src/a.ts", "src/b/c.ts", "src/b/d/e.ts"] },
     { pattern: "./src/**/../*.ts", expected: ["src/a.ts"] },
   ])("loads $expected for $pattern, not files behind a symlink", ({ pattern, expected }) => {
-    const baseDir = tempDirForTest("file-loader-normalize-");
+    const baseDir = path.join(tempDirForTest("file-loader-normalize-"), "x {a,b}");
     writeFiles(baseDir, ["src/a.ts", "src/b/c.ts", "src/b/d/e.ts"]);
     const linkedDir = makeDirWithFile("file-loader-symlink-target-", "linked.ts");
     fs.symlinkSync(linkedDir, path.join(baseDir, "src", "link"));
 
     const files = loadFilesWithIgnores({ files: [pattern] }, baseDir, vi.fn());
     expect(files.toSorted()).toEqual(expected.map((file) => path.join(baseDir, file)));
+  });
+
+  test("returns the config directory for `.`, so that loading it fails instead of finding no files", () => {
+    const baseDir = makeDirWithFile("file-loader-dot-", "a.ts");
+
+    expect(loadFilesWithIgnores({ files: ["."] }, baseDir, vi.fn())).toEqual([baseDir]);
   });
 
   test("re-includes an excluded file with a later pattern, once", () => {

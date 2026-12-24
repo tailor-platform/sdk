@@ -93,9 +93,8 @@ export async function bundleWorkflowRunJobs(
   const { config, filePath } = target;
   const baseDir = path.dirname(config.path);
 
-  const fileConfig = { files: [literalFilePattern(path.relative(baseDir, filePath))] };
   const fileService = createWorkflowService({
-    config: fileConfig,
+    config: { files: [literalFilePattern(filePath)] },
     baseDir,
   });
   await fileService.loadWorkflows();
@@ -144,7 +143,7 @@ export async function bundleWorkflowRunJobs(
     tsconfigCache,
   );
   const fileStartContext = await buildStartContext(
-    fileConfig,
+    { files: [literalFilePattern(filePath)] },
     authNamespace,
     baseDir,
     fileService.workflowSources,
