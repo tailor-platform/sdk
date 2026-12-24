@@ -936,28 +936,43 @@ describe("functions of a deploy whose TailorDB migrations fail", () => {
     },
   );
 
-  test("keeps the new code and says why when the state of its migrations cannot be read", async () => {
-    const { client, runs, state } = createWorkspace();
-    mockTailorDBSteps(async () => {
-      state.labels = undefined;
-      throw migrationError;
-    });
+  test.each<{ moment: string; run: TailorDBRun }>([
+    { moment: "after the deploy fails", run: async () => {} },
+    {
+      moment: "before its migration starts",
+      run: async (functions) =>
+        functions?.keep(
+          { namespace: "app-db" },
+          "checkpointUnreadable",
+          new ConnectError("no metadata", Code.PermissionDenied),
+        ),
+    },
+  ])(
+    "keeps the new code and says why when its checkpoint cannot be read $moment",
+    async ({ run }) => {
+      const { client, runs, state } = createWorkspace();
+      mockTailorDBSteps(async (functions) => {
+        state.labels = undefined;
+        await run(functions);
+        throw migrationError;
+      });
 
-    const { error, kept } = await failedDeploy(client, [deployment("app")]);
+      const { error, kept } = await failedDeploy(client, [deployment("app")]);
 
-    expect(error).toBe(migrationError);
-    expect(runs()).toEqual({ "resolver--app--a": "v2 resolver--app--a" });
-    expect(kept).toEqual([
-      expect.objectContaining({
-        message: expect.stringContaining("no metadata"),
-        suggestion: expect.not.stringContaining("from before the migration was added"),
-        context: expect.objectContaining({
-          reason: "checkpointUnreadable",
-          error: expect.objectContaining({ code: "RPC_PERMISSION_DENIED" }),
+      expect(error).toBe(migrationError);
+      expect(runs()).toEqual({ "resolver--app--a": "v2 resolver--app--a" });
+      expect(kept).toEqual([
+        expect.objectContaining({
+          message: expect.stringContaining("no metadata"),
+          suggestion: expect.not.stringContaining("from before the migration was added"),
+          context: expect.objectContaining({
+            reason: "checkpointUnreadable",
+            error: expect.objectContaining({ code: "RPC_PERMISSION_DENIED" }),
+          }),
         }),
-      }),
-    ]);
-  });
+      ]);
+    },
+  );
 
   test("names each function it could not restore and keeps the migration's error", async () => {
     const { client, runs, state } = createWorkspace();

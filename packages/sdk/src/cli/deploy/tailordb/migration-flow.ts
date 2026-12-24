@@ -34,8 +34,15 @@ export function deployCommandContext(
 export interface PreviousFunctions {
   /** Bring it back, right before the tables return to the schema it was written for. */
   restore(failed: Pick<PendingMigration, "namespace">): Promise<void>;
-  /** Leave the deploy's code in place although the tables return to their earlier schema. */
-  keep(failed: Pick<PendingMigration, "namespace">, reason: FunctionsKeptReason): void;
+  /**
+   * Leave the deploy's code in place although the tables return to their earlier schema, with the
+   * failure behind the reason, if any.
+   */
+  keep(
+    failed: Pick<PendingMigration, "namespace">,
+    reason: FunctionsKeptReason,
+    error?: unknown,
+  ): void;
   /** Note that a pending migration changed the tables for good, or stays in progress. */
   migrated(migration: Pick<PendingMigration, "namespace" | "number">): void;
   /** Note that a table of a namespace changed for good outside the pending migrations. */

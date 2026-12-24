@@ -87,9 +87,17 @@ export async function rollbackMigration(
       deployCommandContext(migrationContext),
     );
   }
-  if (isMigrationStartRefused(error)) flow.previousFunctions?.keep(migration, "checkpointChanged");
-  else if (inProgress) flow.previousFunctions?.keep(migration, "earlierDeploy");
-  else await flow.previousFunctions?.restore(migration);
+  if (isMigrationStartRefused(error)) {
+    if (error.code === "MIGRATION_CHECKPOINT_UNVERIFIED") {
+      flow.previousFunctions?.keep(migration, "checkpointUnreadable", error.cause);
+    } else {
+      flow.previousFunctions?.keep(migration, "checkpointChanged");
+    }
+  } else if (inProgress) {
+    flow.previousFunctions?.keep(migration, "earlierDeploy");
+  } else {
+    await flow.previousFunctions?.restore(migration);
+  }
   const attemptedTables = new Set(attempt.attemptedTables);
   const createdTables =
     flow.pending.firstByNamespace.get(migration.namespace)?.number === migration.number

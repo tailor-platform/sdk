@@ -2843,27 +2843,32 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
         });
       });
 
+      const checkpointReadFailure = new ConnectError("lost", Code.Unavailable);
+
       test.each([
         {
           reason: "the checkpoint changed",
           code: "MIGRATION_CHECKPOINT_CONFLICT",
           message:
             "Migration checkpoint test-ns/0000 changed to 0002 before migration test-ns/0001 started.",
+          kept: ["checkpointChanged"],
         },
         {
           reason: "the checkpoint could not be read",
           code: "MIGRATION_CHECKPOINT_UNVERIFIED",
           message:
             "Could not confirm migration checkpoint test-ns/0000 before migration test-ns/0001 started: [unavailable] lost",
+          cause: checkpointReadFailure,
+          kept: ["checkpointUnreadable", checkpointReadFailure],
         },
       ] as const)(
         "rolls back the Pre-phase schema and reports the refusal itself when $reason before the run",
-        async ({ code, message }) => {
+        async ({ code, message, kept, ...failure }) => {
           const client = createMockClient();
           const planResult = withInputs(createMockPlanResult());
           planResult.context.pendingMigrations = setPendingMigrations([mkRollbackMigration()]);
           vi.mocked(migrationModule.executeMigrations).mockRejectedValue(
-            CLIError({ code, message }),
+            CLIError({ code, message, ...failure }),
           );
           const previousFunctions = mockPreviousFunctions();
 
@@ -2873,7 +2878,7 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
 
           expect(error).toMatchObject({ code, message });
           expect(previousFunctions.keep.mock.calls).toEqual([
-            [expect.objectContaining({ namespace: "test-ns" }), "checkpointChanged"],
+            [expect.objectContaining({ namespace: "test-ns" }), ...kept],
           ]);
           expect(previousFunctions.restore).not.toHaveBeenCalled();
           expect(deletedTableNames(client)).toContain("StockReservation");

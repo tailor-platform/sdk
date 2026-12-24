@@ -166,8 +166,8 @@ class DeployPreviousFunctions {
         );
         await Promise.all(unchecked.map((d) => this.#restore(d)));
       },
-      keep: ({ namespace }, reason) => {
-        for (const d of this.#using(namespace)) this.#keep(d, reason);
+      keep: ({ namespace }, reason, error) => {
+        for (const d of this.#using(namespace)) this.#keep(d, reason, error);
       },
       migrated: ({ namespace, number }) => {
         this.#changedNamespaces.add(namespace);
@@ -210,7 +210,7 @@ class DeployPreviousFunctions {
         return;
       }
     } catch (error) {
-      this.#keep(deployment, "checkpointUnreadable", errorToJson(error).error);
+      this.#keep(deployment, "checkpointUnreadable", error);
       return;
     }
     await this.#restore(deployment);
@@ -247,8 +247,10 @@ class DeployPreviousFunctions {
     warnKept(deployment, "uploadFailed", functions, { errors });
   }
 
-  #keep(deployment: PlannedDeployment, reason: FunctionsKeptReason, error?: WarningError): void {
-    warnKept(deployment, reason, [...this.#take(deployment).sent], { error });
+  #keep(deployment: PlannedDeployment, reason: FunctionsKeptReason, error?: unknown): void {
+    warnKept(deployment, reason, [...this.#take(deployment).sent], {
+      error: error === undefined ? undefined : errorToJson(error).error,
+    });
   }
 
   #take(deployment: PlannedDeployment): ReplacedFunctions {

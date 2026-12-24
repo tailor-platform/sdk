@@ -1897,6 +1897,7 @@ describe("migration", () => {
           message:
             "Could not confirm migration checkpoint tailordb/0002 before migration tailordb/0003 started: [unavailable] unavailable",
           suggestion: "Deploy again.",
+          cause: expect.objectContaining({ code: Code.Unavailable }),
         });
         expect(store.client.setMetadata).not.toHaveBeenCalled();
         expect(runStarted).not.toHaveBeenCalled();
