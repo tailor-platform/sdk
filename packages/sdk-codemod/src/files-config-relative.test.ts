@@ -123,6 +123,22 @@ describe("files patterns -> config-relative migration", () => {
     expect(findings).toEqual([]);
   });
 
+  test.each(["app", "app (1)"])(
+    "leaves patterns that name a directory itself in a project directory named %s",
+    async (name) => {
+      root = path.join(root, name);
+      writeFiles("apps/a/tailordb/user.ts");
+
+      for (const pattern of [".", "./", ".."]) {
+        const { transformed, findings } = await migrate(
+          `export default defineConfig({ db: { main: { files: ["${pattern}"] } } });\n`,
+        );
+        expect(transformed).toBeNull();
+        expect(findings).toEqual([]);
+      }
+    },
+  );
+
   test("resolves `..` after `**` before it looks for matches", async () => {
     root = path.join(root, "x {a,b}");
     writeFiles("apps/a/tailordb/b/c/deep.ts", "apps/a/tailordb/b/nested.ts", "tailordb/user.ts");

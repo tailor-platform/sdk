@@ -65,13 +65,17 @@ function parsePattern(node: SgNode, source: string, negatable: boolean): Pattern
   return { node, negated, glob: negated ? value.slice(1) : value };
 }
 
+function matchesAny(glob: string, dir: string): boolean {
+  if (!/[*?[{}()]/.test(dir)) return fs.globSync(path.resolve(dir, glob)).length > 0;
+  const relativeGlob = path.normalize(glob);
+  // `fs.globSync` finds nothing for its `cwd` itself or the directory right above it.
+  return /^\.\.?[\\/]?$/.test(relativeGlob) || fs.globSync(relativeGlob, { cwd: dir }).length > 0;
+}
+
 function globFrom(patterns: Pattern[], dir: string): GlobResult {
   for (const pattern of patterns) {
     try {
-      const files = /[*?[{}()]/.test(dir)
-        ? fs.globSync(path.normalize(pattern.glob), { cwd: dir })
-        : fs.globSync(path.resolve(dir, pattern.glob));
-      if (files.length > 0) return { matched: true };
+      if (matchesAny(pattern.glob, dir)) return { matched: true };
     } catch (error) {
       return { failed: pattern, error };
     }

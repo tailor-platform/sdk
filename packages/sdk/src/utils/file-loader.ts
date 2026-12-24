@@ -102,7 +102,11 @@ export function loadFilesWithBaseDir(
     return { files: [], baseDir };
   }
 
-  const resolved = resolveFiles(config, baseDir, report);
+  // The config directory alone decides the form, also for the fallback: with `cwd`, `**` can enter
+  // symlinked directories on Node 22 and 24.
+  const asPattern =
+    literalFilePattern(baseDir) === baseDir ? (dir: string) => dir : literalFilePattern;
+  const resolved = resolveFiles(config, baseDir, asPattern(baseDir), report);
   const allPositivePatternsAbsolute = config.files
     .filter((pattern) => !pattern.startsWith("!"))
     .every((pattern) => path.isAbsolute(pattern));
@@ -127,7 +131,8 @@ export function loadFilesWithBaseDir(
     baseDir,
     patterns: config.files,
   });
-  return { files: resolveFiles(config, process.cwd(), report).files, baseDir: process.cwd() };
+  const cwd = process.cwd();
+  return { files: resolveFiles(config, cwd, asPattern(cwd), report).files, baseDir: cwd };
 }
 
 interface ResolvedFiles {
@@ -139,14 +144,14 @@ interface ResolvedFiles {
 function resolveFiles(
   config: FileLoadConfig,
   baseDir: string,
+  baseDirPattern: string,
   report: FileLoadWarningReporter,
 ): ResolvedFiles {
-  const literalBaseDir = literalFilePattern(baseDir);
   const resolvedIgnorePatterns = (config.ignores ?? []).map((ignorePattern) =>
-    path.resolve(literalBaseDir, ignorePattern),
+    path.resolve(baseDirPattern, ignorePattern),
   );
 
-  const rules = config.files.map((pattern) => parseFilePattern(pattern, literalBaseDir));
+  const rules = config.files.map((pattern) => parseFilePattern(pattern, baseDirPattern));
   // Map insertion order keeps each file at the position its first match produced.
   const lastPositiveRuleIndex = new Map<string, number>();
   let matchedAnyPattern = false;
@@ -154,11 +159,9 @@ function resolveFiles(
     if (rule.negated) return;
     try {
       const matchedFiles =
-        literalBaseDir === baseDir
+        baseDirPattern === baseDir
           ? fs.globSync(rule.absolutePattern)
-          : fs
-              .globSync(path.relative(literalBaseDir, rule.absolutePattern), { cwd: baseDir })
-              .map((file) => path.resolve(baseDir, file));
+          : globFrom(baseDir, path.relative(baseDirPattern, rule.absolutePattern));
       if (matchedFiles.length > 0) {
         matchedAnyPattern = true;
       }
@@ -198,19 +201,27 @@ function resolveFiles(
   return { files, matchedAnyPattern };
 }
 
+function globFrom(baseDir: string, relativePattern: string): string[] {
+  // `fs.globSync` finds nothing for its `cwd` itself or the directory right above it.
+  if (relativePattern === "" || relativePattern === "..") {
+    return [path.resolve(baseDir, relativePattern)];
+  }
+  return fs.globSync(relativePattern, { cwd: baseDir }).map((file) => path.resolve(baseDir, file));
+}
+
 interface FilePatternRule {
   /** The `files` entry as written. */
   pattern: string;
   /** Whether the entry starts with `!` and excludes the files it matches. */
   negated: boolean;
-  /** The entry without its `!`, resolved against the base directory's literal pattern. */
+  /** The entry without its `!`, resolved against the base directory's pattern. */
   absolutePattern: string;
 }
 
-function parseFilePattern(pattern: string, literalBaseDir: string): FilePatternRule {
+function parseFilePattern(pattern: string, baseDirPattern: string): FilePatternRule {
   const negated = pattern.startsWith("!");
   const glob = negated ? pattern.slice(1) : pattern;
-  return { pattern, negated, absolutePattern: path.resolve(literalBaseDir, glob) };
+  return { pattern, negated, absolutePattern: path.resolve(baseDirPattern, glob) };
 }
 
 function hasTestFileSuffix(patternOrFile: string): boolean {
