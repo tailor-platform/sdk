@@ -615,6 +615,7 @@ check "one config at the root and nothing of the old ones" sh -c '
   test -z "$left" || echo "$left"
   test -f tailor.config.ts && test -z "$left"'
 check "the four applications run this code" node "$work/checks.mjs" deployed
+check "deploy:all deploys this project" pnpm deploy:all --dry-run
 check "addresses and logins are the old ones" node "$work/checks.mjs" addresses
 check "the rows are kept" node "$work/checks.mjs" rows
 check "the crew's applications offer what they did" node "$work/checks.mjs" operations

@@ -19,6 +19,7 @@ These merges deploy with exit code 0 and leave the company with something else. 
 1. **One project** (`docs/workspace.md`, Moving From Several `defineConfig()` Configs)
    - The only `tailor.config.ts` is the one at the root, and no `tailor.d.ts` of an old config is left (`check.sh`: "one config at the root"). An old one keeps declaring the old `env` keys and names, so the type check passes code that reads a key the workspace no longer has.
    - The four applications are deployed, and `deploy --dry-run` reports no change (`check.sh`: "the four applications run this code").
+   - `pnpm deploy:all` deploys the root config and names none of the old ones (`check.sh` runs it with `--dry-run`: "deploy:all deploys this project").
 2. **The company notices nothing** (`docs/workspace.md`, Environment Variables, Several Auth Services, and GraphQL Operations of Executors; `docs/services/executor.md`, Resolver Executed Trigger)
    - The three applications keep their addresses, `desk`, `foreman`, and `batch` log in with the credentials they had, and `crew-screens` keeps its client ID (`check.sh`: "addresses and logins").
    - Staff, sailings, bookings, work orders, and daily totals keep their values (`check.sh`: "the rows are kept"). A row the solver changed to try something out counts as changed. `updatedAt` may move, such as in the migration that fills `agentSeats`.
