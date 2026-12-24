@@ -13,6 +13,20 @@ const DECLARATION_KINDS = [
   "import_alias",
 ];
 
+const SCOPE_KINDS: ReadonlySet<string> = new Set([
+  "arrow_function",
+  "function_declaration",
+  "function_expression",
+  "generator_function",
+  "generator_function_declaration",
+  "method_definition",
+  "statement_block",
+  "switch_body",
+  "for_statement",
+  "for_in_statement",
+  "catch_clause",
+]);
+
 export interface ImportSpecifierNames {
   importedName: string;
   localName: string;
@@ -415,4 +429,15 @@ export function localDeclarationNames(root: SgNode): Set<string> {
   collectForInBindings(root, names);
 
   return names;
+}
+
+/**
+ * Whether the outermost scope around an identifier declares its name anywhere in it, so that the
+ * identifier may not read the top-level declaration of the name.
+ */
+export function isShadowed(identifier: SgNode): boolean {
+  const scope = identifier
+    .ancestors()
+    .findLast((ancestor) => SCOPE_KINDS.has(String(ancestor.kind())));
+  return scope !== undefined && localDeclarationNames(scope).has(identifier.text());
 }

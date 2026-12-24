@@ -3,6 +3,7 @@ import {
   entryKey,
   findImportStatements,
   importBindings,
+  isShadowed,
   localDeclarationNames,
   objectEntries,
   pairValue,
@@ -119,6 +120,7 @@ export function findDefineConfigCalls(source: string, filePath: string): DefineC
 
 /** The value of a top-level `const` that nothing but `reference` can read, or null. */
 function unsharedConst(reference: SgNode): SgNode | null {
+  if (isShadowed(reference)) return null;
   const root = reference.getRoot().root();
   const name = reference.text();
   const value = topLevelConst(root, name);

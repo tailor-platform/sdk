@@ -4,6 +4,8 @@ import { reviewThroughRunner } from "./test-helpers/codemods";
 
 const IMPORT = 'import { defineConfig } from "@tailor-platform/sdk";\n';
 
+const lines = (...source: string[]) => `${source.join("\n")}\n`;
+
 const review = (body: string) => reviewThroughRunner("v3/files-ignores-to-negation", IMPORT + body);
 
 describe("ignores -> files negation migration review", () => {
@@ -83,6 +85,20 @@ describe("ignores -> files negation migration review", () => {
     expect(new Set(findings.map(({ message }) => message))).toEqual(
       new Set([expect.stringContaining("a `db` namespace is not written as an object literal")]),
     );
+  });
+
+  test("leaves a constant whose name a destructured parameter hides for review", async () => {
+    const { transformed, findings } = await review(
+      lines(
+        `const executor = { ${FILES} };`,
+        "export const build = ({ executor }) => defineConfig({ executor });",
+      ),
+    );
+
+    expect(transformed).toBeNull();
+    expect(findings.map(({ message }) => message)).toEqual([
+      expect.stringContaining("`executor` is not an object literal"),
+    ]);
   });
 
   test("leaves the result unchanged when run again on a migrated config", async () => {

@@ -40,14 +40,18 @@ describe("v3/kysely-type-temporal-default", () => {
       after: ["kyselyTypePlugin({ temporal: false });"],
     },
     {
-      form: "a constant two calls take",
+      form: "a constant several calls take, beside a parameter of its name",
       before: [
+        "export const paths = generated.map((options) => options.distPath);",
         'const options = { distPath: "./db.ts" } as const;',
         "export const plugins = [kyselyTypePlugin(options), kyselyTypePlugin(options)];",
+        "export const make = () => kyselyTypePlugin(options);",
       ],
       after: [
+        "export const paths = generated.map((options) => options.distPath);",
         'const options = { temporal: false, distPath: "./db.ts" } as const;',
         "export const plugins = [kyselyTypePlugin(options), kyselyTypePlugin(options)];",
+        "export const make = () => kyselyTypePlugin(options);",
       ],
     },
     {
@@ -151,6 +155,14 @@ describe("v3/kysely-type-temporal-default", () => {
       message: unread("The options have a spread or computed key"),
     },
     {
+      form: "a spread of a parameter named like a constant",
+      source: [
+        'const shared = { distPath: "./db.ts" };',
+        "export const make = (shared) => kyselyTypePlugin({ ...shared });",
+      ],
+      message: unread("The options have a spread or computed key"),
+    },
+    {
       form: "a constant with a type annotation",
       source: ['const options: Options = { distPath: "./db.ts" };', "kyselyTypePlugin(options);"],
       message: typed,
@@ -181,6 +193,45 @@ describe("v3/kysely-type-temporal-default", () => {
     expect(await reviewThroughRunner(ID, lines(IMPORT, ...source))).toEqual({
       transformed: null,
       findings: [{ file: "tailor.config.ts", line: 3, message, excerpt: expect.any(String) }],
+    });
+  });
+
+  test.each([
+    [
+      "an arrow function's parameter",
+      "export const make = (options) => kyselyTypePlugin(options);",
+    ],
+    ["a function's parameter", "function make(options) { return kyselyTypePlugin(options); }"],
+    [
+      "a function expression's name",
+      "export const make = function options() { return kyselyTypePlugin(options); };",
+    ],
+    ["a generator's parameter", "function* make(options) { yield kyselyTypePlugin(options); }"],
+    [
+      "a generator expression's parameter",
+      "export const make = function* (options) { yield kyselyTypePlugin(options); };",
+    ],
+    ["a method's parameter", "class A { make(options) { return kyselyTypePlugin(options); } }"],
+    ["a block's constant", "{ const options = load(); kyselyTypePlugin(options); }"],
+    [
+      "a switch case's constant",
+      "switch (kind) { case 1: const options = load(); kyselyTypePlugin(options); }",
+    ],
+    ["a loop's counter", "for (let options = load(); ;) kyselyTypePlugin(options);"],
+    ["a loop's element", "for (const options of all) kyselyTypePlugin(options);"],
+    ["a caught value", "try { load(); } catch (options) { kyselyTypePlugin(options); }"],
+  ])("leaves a constant whose name %s hides, and reports the call", async (_, use) => {
+    const constant = 'const options = { distPath: "./db.ts" };';
+    expect(await reviewThroughRunner(ID, lines(IMPORT, constant, use))).toEqual({
+      transformed: null,
+      findings: [
+        {
+          file: "tailor.config.ts",
+          line: 3,
+          message: unread("The options are not an object literal or a `const` of this file"),
+          excerpt: "kyselyTypePlugin(options)",
+        },
+      ],
     });
   });
 

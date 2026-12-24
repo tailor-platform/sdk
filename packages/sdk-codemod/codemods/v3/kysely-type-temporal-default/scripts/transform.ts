@@ -6,6 +6,7 @@ import {
   importBindings,
   isCallee,
   isInsideImportStatement,
+  isShadowed,
   lineOf,
   objectEntries,
   parseRoot,
@@ -60,6 +61,7 @@ function pluginReferences(root: SgNode): SgNode[] {
 
 function objectAt(root: SgNode, node: SgNode | null): SgNode | null {
   const value = unwrapExpression(node);
+  if (value?.kind() === "identifier" && isShadowed(value)) return null;
   const object =
     value?.kind() === "identifier" ? unwrapExpression(topLevelConst(root, value.text())) : value;
   return object?.kind() === "object" ? object : null;
