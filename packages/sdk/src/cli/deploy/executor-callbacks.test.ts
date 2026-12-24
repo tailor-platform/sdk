@@ -1,0 +1,353 @@
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import * as vm from "node:vm";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
+import * as path from "pathe";
+import { describe, expect, test } from "vitest";
+import { assertDefined } from "#/utils/assert";
+import { buildExecutorCallbacks } from "./executor-callbacks";
+import type { Executor } from "#/types/executor.generated";
+
+const ARGS_EXPR = "({ ...args, env: {} })";
+
+const SHARED = `
+export const LIMIT = 5;
+export const args = { total: 5 };
+export const user = { total: 5 };
+export const isLarge = (total: number) => total > LIMIT;
+export const isLargeHere = ({ total }: { total: number }) => total > LIMIT;
+export const LARGE = ${JSON.stringify("5 ".repeat(6_000))};
+`;
+
+interface CallbackCase {
+  /** Top-level code of the executor's file */
+  top?: string;
+  /** Source of the callback in the file, and of the function the loader gives */
+  callback: string;
+  /** Expression that creates the function, when \`callback\` alone does not */
+  loaded?: string;
+  /** Text of the executor's file, when it does not hold \`callback\` */
+  file?: string;
+}
+
+async function buildCondition(input: CallbackCase) {
+  using tmp = tempDir("executor-callbacks-");
+  const file = path.join(tmp.dir, "order-created.ts");
+  writeFileSync(path.join(tmp.dir, "shared.ts"), SHARED);
+  writeFileSync(path.join(tmp.dir, "clock.ts"), "export const startedAt = performance.now();\n");
+  writeFileSync(
+    path.join(tmp.dir, "order.ts"),
+    `import { db } from "@tailor-platform/sdk";
+export const LIMITS = { total: 5 };
+export const order = db.table("Order", { total: db.int() });
+`,
+  );
+  mkdirSync(path.join(tmp.dir, "node_modules/@tailor-platform"), { recursive: true });
+  symlinkSync(process.cwd(), path.join(tmp.dir, "node_modules/@tailor-platform/sdk"));
+  writeFileSync(
+    file,
+    input.file ?? `${input.top ?? ""}\nexport default { condition: ${input.callback} };\n`,
+  );
+  const executor: Executor = {
+    name: "order-created",
+    disabled: false,
+    trigger: {
+      kind: "tailordb",
+      events: ["tailordb.type_record.created"],
+      tableName: "Order",
+      condition: vm.runInThisContext(`(${input.loaded ?? input.callback})`) as () => boolean,
+    },
+    operation: { kind: "function", body: () => {} },
+  };
+  const { exprs, warnings } = await buildExecutorCallbacks({
+    executor,
+    file,
+    argsExpr: ARGS_EXPR,
+    config: { path: path.join(tmp.dir, "tailor.config.ts") },
+  });
+  return {
+    file,
+    expr: assertDefined(exprs.condition, "condition is missing").expr,
+    warnings: warnings.map(({ warning }) => warning),
+  };
+}
+
+function runOnPlatform(expr: string, total: number): unknown {
+  return vm.runInNewContext(expr, { args: { total }, user: { total: -1 } });
+}
+
+describe("buildExecutorCallbacks", () => {
+  test.each<[string, CallbackCase]>([
+    [
+      "an import",
+      { top: 'import { LIMIT } from "./shared";', callback: "({ total }) => total > LIMIT" },
+    ],
+    [
+      "an imported function that reads its own file",
+      { top: 'import { isLarge } from "./shared";', callback: "({ total }) => isLarge(total)" },
+    ],
+    [
+      "a variable and a function of the file",
+      {
+        top: "const LIMIT: number = 5;\nfunction isLarge(total: number): boolean { return total > LIMIT; }",
+        callback: "({ total }) => isLarge(total)",
+      },
+    ],
+    [
+      "a function its file creates with arguments",
+      {
+        top: "const createCondition = (limit: number) => ({ total }: { total: number }) => total > limit;",
+        callback: "(args) => createCondition(5)(args)",
+      },
+    ],
+    [
+      "imports named like the platform's variables",
+      {
+        top: 'import { args, user } from "./shared";',
+        callback: "({ total }) => total > args.total && total > user.total",
+      },
+    ],
+    [
+      "a constant beside an enum member, which the loader replaces with its value",
+      {
+        top: "enum Level { High = 5 }\nconst LIMIT = 5;",
+        callback: "({ total }) => total > Level.High && total > LIMIT",
+        loaded: "({ total }) => total > 5 && total > LIMIT",
+      },
+    ],
+    [
+      "a name in a destructuring default",
+      {
+        top: "const LIMIT = 5;",
+        callback: "({ total, env }) => { const { limit = LIMIT } = env; return total > limit; }",
+      },
+    ],
+    [
+      "a name behind a typeof check",
+      {
+        top: "const LIMIT = 5;",
+        callback: '({ total }) => typeof LIMIT !== "undefined" && total > LIMIT',
+      },
+    ],
+    [
+      "a name that a function elsewhere in the file also takes",
+      {
+        top: "const LIMIT = 5;\nexport const other = (LIMIT: number) => ({ total }: { total: number }) => total < LIMIT;",
+        callback: "({ total }) => total > LIMIT",
+      },
+    ],
+    [
+      "a name that a function with the same body takes from its creator",
+      {
+        top: "const LIMIT = 5;\nexport const create = (LIMIT: number) => (total: number) => total > LIMIT;",
+        callback: "({ total }) => total > LIMIT",
+      },
+    ],
+    [
+      "a function expression",
+      {
+        top: "const LIMIT = 5;",
+        callback: "function condition({ total }) { return total > LIMIT; }",
+      },
+    ],
+    [
+      "an object of a file that defines a table",
+      { top: 'import { LIMITS } from "./order";', callback: "({ total }) => total > LIMITS.total" },
+    ],
+  ])("includes %s", async (_, input) => {
+    const { expr, warnings } = await buildCondition(input);
+
+    expect(warnings).toEqual([]);
+    expect([runOnPlatform(expr, 5), runOnPlatform(expr, 6)]).toEqual([false, true]);
+  });
+
+  test("includes what a function declaration passed as the callback uses", async () => {
+    const declaration = "function condition({ total }) { return total > LIMIT; }";
+
+    const { expr, warnings } = await buildCondition({
+      callback: declaration,
+      file: `const LIMIT = 5;\n${declaration}\nexport default { condition };\n`,
+    });
+
+    expect(warnings).toEqual([]);
+    expect([runOnPlatform(expr, 5), runOnPlatform(expr, 6)]).toEqual([false, true]);
+  });
+
+  test.each<[string, CallbackCase]>([
+    ["uses only its args", { callback: "({ total, env }) => total > (env.limit ?? 5)" }],
+    ["uses built-ins", { callback: "({ total }) => Math.max(total, Date.now()) > 5" }],
+    [
+      "checks for a global with typeof",
+      { callback: '() => typeof performance === "undefined" || performance.now() > 5' },
+    ],
+    ["is a bound function", { callback: "() => true", loaded: "(() => true).bind(null)" }],
+  ])("sends a callback as it is when it %s", async (_, input) => {
+    const { expr, warnings } = await buildCondition(input);
+
+    const source = String(vm.runInThisContext(`(${input.loaded ?? input.callback})`));
+    expect(expr).toBe(`(${source})(${ARGS_EXPR})`);
+    expect(warnings).toEqual([]);
+  });
+
+  const READS_LIMIT = "({ total }) => total > LIMIT";
+
+  test.each<[string, CallbackCase, { names: string[]; blockedBy: string[] }]>([
+    [
+      "a parameter of the function that creates it, also when the file has a variable of that name",
+      {
+        top: `const LIMIT = 1;\nexport const create = (LIMIT: number) => ${READS_LIMIT};`,
+        callback: "create(5)",
+        loaded: `((LIMIT) => ${READS_LIMIT})(5)`,
+      },
+      { names: ["LIMIT"], blockedBy: ["LIMIT"] },
+    ],
+    [
+      "a variable of the other file that defines it, also behind a typeof check",
+      {
+        callback: '({ total }) => typeof LIMIT === "number" && total > LIMIT',
+        file: "const LIMIT = 1;\nexport default { condition: imported };\n",
+      },
+      { names: ["LIMIT"], blockedBy: ["LIMIT"] },
+    ],
+    [
+      "a parameter of the function that creates it, named like a global and behind a typeof check",
+      {
+        top: "const create = (performance?: Date) => () => typeof performance === 'object';\nperformance.now();",
+        callback: "create()",
+        loaded: "((performance) => () => typeof performance === 'object')()",
+      },
+      { names: ["performance"], blockedBy: ["performance"] },
+    ],
+    [
+      "a destructured variable",
+      { top: "const { LIMIT } = { LIMIT: 5 };", callback: READS_LIMIT },
+      { names: ["LIMIT"], blockedBy: ["LIMIT"] },
+    ],
+    [
+      "a class, also behind a typeof check",
+      {
+        top: "class Limits { static max = 5; }",
+        callback: '({ total }) => typeof Limits === "function" && total > Limits.max',
+      },
+      { names: ["Limits"], blockedBy: ["Limits"] },
+    ],
+    [
+      "a global the platform does not have",
+      {
+        top: 'import { LIMIT } from "./shared";',
+        callback: "({ total }) => total > LIMIT && performance.now() > 0",
+      },
+      { names: ["LIMIT", "performance"], blockedBy: ["performance"] },
+    ],
+    [
+      "a variable that reads a global the platform does not have",
+      { top: "const LIMIT = Number(process.env.LIMIT);", callback: READS_LIMIT },
+      { names: ["LIMIT"], blockedBy: ["process"] },
+    ],
+    [
+      "an import that reads a global the platform does not have",
+      {
+        top: 'import { startedAt } from "./clock";',
+        callback: "({ total }) => total > startedAt",
+      },
+      { names: ["startedAt"], blockedBy: ["performance"] },
+    ],
+    [
+      "a variable that reads a destructured one",
+      { top: "const { MAX } = { MAX: 5 };\nconst LIMIT = MAX * 2;", callback: READS_LIMIT },
+      { names: ["LIMIT"], blockedBy: ["MAX"] },
+    ],
+    [
+      "a variable that reads `require`",
+      { top: "const LIMIT = require.main ? 1 : 2;", callback: READS_LIMIT },
+      { names: ["LIMIT"], blockedBy: ["require"] },
+    ],
+    [
+      "a Node.js module",
+      {
+        top: 'import { createHash } from "node:crypto";',
+        callback: '({ total }) => createHash("md5").update(String(total)).digest("hex") > "5"',
+      },
+      { names: ["createHash"], blockedBy: ["node:crypto"] },
+    ],
+  ])("sends a callback as it is, with a warning, when it uses %s", async (_, input, expected) => {
+    const { file, expr, warnings } = await buildCondition(input);
+
+    const source = String(vm.runInThisContext(`(${input.loaded ?? input.callback})`));
+    expect(expr).toBe(`(${source})(${ARGS_EXPR})`);
+    expect(warnings).toMatchObject([
+      {
+        type: "executorCallbackNamesUnavailable",
+        context: {
+          executor: "order-created",
+          file,
+          callback: "condition",
+          reason: "unavailable",
+          ...expected,
+        },
+      },
+    ]);
+  });
+
+  test.each([
+    ["performance.now() > 0 && tailor", "The deploy cannot include them."],
+    [
+      "LIMIT > performance.now() && tailor",
+      "The deploy cannot include performance, tailor, so it includes none of them.",
+    ],
+  ])("says which names stop the others for %s", async (body, explanation) => {
+    const { warnings } = await buildCondition({
+      top: "const LIMIT = 5;",
+      callback: `() => ${body}`,
+    });
+
+    expect(warnings).toMatchObject([{ message: expect.stringContaining(` ${explanation} `) }]);
+  });
+
+  test("includes code until the script has 10,000 characters", async () => {
+    const buildWith = (length: number) =>
+      buildCondition({
+        top: `const LARGE = ["${"5".repeat(length)}"];`,
+        callback: "({ total }) => LARGE.includes(String(total))",
+      });
+    const room = 10_000 - (await buildWith(1_000)).expr.length;
+
+    const longest = await buildWith(1_000 + room);
+    expect(longest.expr).toHaveLength(10_000);
+    expect(longest.warnings).toEqual([]);
+    const tooLong = await buildWith(1_001 + room);
+    expect(tooLong.warnings).toMatchObject([{ context: { reason: "tooLong" } }]);
+  });
+
+  test.each<[string, CallbackCase, { reason: string; names: string[] }, string]>([
+    [
+      "is too long with what it uses",
+      {
+        top: 'import { LARGE } from "./shared";',
+        callback: "({ total }) => LARGE.includes(String(total))",
+      },
+      { reason: "tooLong", names: ["LARGE"] },
+      "and the platform accepts at most 10000. If reading",
+    ],
+    [
+      "uses a variable that awaits at the top level",
+      { top: "const LIMIT = await Promise.resolve(5);", callback: READS_LIMIT },
+      { reason: "buildFailed", names: ["LIMIT"] },
+      "Including them failed: a script cannot use `await` at the top level. If reading",
+    ],
+    [
+      "uses an import that does not resolve",
+      { top: 'import { LIMIT } from "./missing";', callback: READS_LIMIT },
+      { reason: "buildFailed", names: ["LIMIT"] },
+      "Including them failed: [UNRESOLVED_IMPORT] Could not resolve ",
+    ],
+  ])(
+    "sends a callback as it is, with a warning, when it %s",
+    async (_, input, context, message) => {
+      const { expr, warnings } = await buildCondition(input);
+
+      expect(expr).toBe(`(${input.callback})(${ARGS_EXPR})`);
+      expect(warnings).toMatchObject([{ message: expect.stringContaining(message), context }]);
+      expect(warnings[0]?.message).not.toContain("\n");
+    },
+  );
+});

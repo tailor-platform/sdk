@@ -2,8 +2,13 @@ import { readFileSync } from "node:fs";
 import { parseSync } from "oxc-parser";
 import { resolve } from "pathe";
 import * as rolldown from "rolldown";
+import { transformSync } from "rolldown/utils";
+import { PLATFORM_SCRIPT_GLOBALS } from "#/utils/es-builtins";
+import { syntaxKey } from "#/utils/script-expr";
+import { TS_TRANSFORM_OPTIONS } from "../ts-hook.mjs";
+import { walkBindingAware } from "./binding-aware-walk";
 import { createBundleLog } from "./bundle-log";
-import { TS_TYPE_FIELDS } from "./free-variables";
+import { findUndefinedReferences, TS_TYPE_FIELDS } from "./free-variables";
 import {
   createPlatformBundleDefinePlugin,
   type PlatformBundleDefaults,
@@ -216,6 +221,74 @@ export function buildMinimalEntryFromResolved(
   return lines.join("\n");
 }
 
+/** Where the names that a function of a file takes from outside itself come from. */
+export interface OutsideNameOrigins {
+  /** Names that a scope around the function binds below the top level of the file, such as a parameter. */
+  enclosing: ReadonlySet<string>;
+  /** Names that nothing in the file binds for the function. */
+  globals: ReadonlySet<string>;
+}
+
+function functionKey(node: unknown): string {
+  const { params, body } = node as { params?: unknown; body?: unknown };
+  return syntaxKey([params, body]);
+}
+
+/**
+ * Find a loaded function in a file by its syntax, and where the names it takes from outside come
+ * from. The function may come from another file, whose names this one says nothing about.
+ * @param fnSource - Source of the loaded function, as an expression
+ * @param sourceFilePath - File that may define the function
+ * @param names - Names the function takes from outside itself
+ * @returns Where the names come from, or undefined when the file does not define the function
+ */
+export function findOutsideNameOrigins(
+  fnSource: string,
+  sourceFilePath: string,
+  names: ReadonlySet<string>,
+): OutsideNameOrigins | undefined {
+  const parse = (code: string) => parseSync("_.js", code, { preserveParens: false }).program;
+  const [statement] = parse(`(${fnSource});`).body;
+  if (statement?.type !== "ExpressionStatement") return undefined;
+  const wanted = functionKey(statement.expression);
+
+  // The loaded function has its types removed and its enum members inlined.
+  const source = readFileSync(sourceFilePath, "utf-8");
+  const { code } = transformSync(sourceFilePath, source, TS_TRANSFORM_OPTIONS);
+  const boundAround: ReadonlySet<string>[] = [];
+  walkBindingAware(parse(code), names, (node, shadowedNames) => {
+    if (
+      (node.type === "ArrowFunctionExpression" ||
+        node.type === "FunctionExpression" ||
+        node.type === "FunctionDeclaration") &&
+      functionKey(node) === wanted
+    ) {
+      boundAround.push(shadowedNames);
+    }
+  });
+  if (boundAround.length === 0) return undefined;
+
+  const enclosing = new Set(boundAround.flatMap((bound) => [...bound]));
+  const unbound = findUndefinedReferences(code, {
+    includeGuardedReferences: true,
+    builtins: new Set(),
+  });
+  const globals = [...names].filter((name) => unbound.has(name) && !enclosing.has(name));
+  return { enclosing, globals: new Set(globals) };
+}
+
+/**
+ * List what a bundled function still takes from outside itself and the platform does not have. A
+ * global that the code reads only behind a `typeof` check is left out.
+ * @param chunk - Chunk from {@link bundleScriptFunction}
+ * @returns Names of globals and of modules such as `node:crypto`
+ */
+export function findUnavailableNames(chunk: rolldown.OutputChunk): string[] {
+  const provided = new Set(["module", "exports", ...(chunk.imports.length > 0 ? ["require"] : [])]);
+  const names = findUndefinedReferences(chunk.code, { builtins: PLATFORM_SCRIPT_GLOBALS });
+  return [...names.difference(provided), ...chunk.imports];
+}
+
 interface ScriptFunctionBundle extends Pick<
   PlatformBundleDefaults,
   "dateDefault" | "decimalDefault"
@@ -227,6 +300,8 @@ interface ScriptFunctionBundle extends Pick<
   /** File the function is defined in, which decides how its imports resolve */
   sourceFilePath: string;
   tsconfig: string | undefined;
+  /** Plugins to run after the ones every bundle uses */
+  plugins?: rolldown.Plugin[] | undefined;
 }
 
 /**
@@ -251,6 +326,7 @@ export async function bundleScriptFunction(
         kyselyTemporal: false,
         kyselyDecimal: false,
       }),
+      ...(bundle.plugins ?? []),
     ],
     input: entry.input,
     write: false,

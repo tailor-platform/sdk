@@ -9,6 +9,12 @@ export const JS_TO_TS = new Map([
   [".js", ".ts"],
   [".mjs", ".mts"],
 ]);
+/** How a TypeScript file is transformed before it is loaded. */
+export const TS_TRANSFORM_OPTIONS = {
+  tsconfig: false,
+  // A value import can run module initialization even if only used in a type.
+  typescript: { onlyRemoveTypeImports: true },
+};
 export const KNOWN_EXTENSIONS = [".ts", ".tsx", ".mts", ".js", ".mjs", ".json"];
 
 // --- tsconfig paths resolution ---
@@ -271,10 +277,8 @@ export function loadSync(url, context, nextLoad) {
       const filePath = fileURLToPath(parsedUrl);
       const source = readFileSync(filePath, { encoding: "utf-8" });
       const { code, errors, map } = transformSync(filePath, source, {
+        ...TS_TRANSFORM_OPTIONS,
         sourcemap: process.sourceMapsEnabled,
-        tsconfig: false,
-        // A value import can run module initialization even if only used in a type.
-        typescript: { onlyRemoveTypeImports: true },
       });
       const error = errors.at(0);
       if (error) {

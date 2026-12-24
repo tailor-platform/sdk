@@ -2,4 +2,13 @@
 "@tailor-platform/sdk": minor
 ---
 
-`tailor deploy`, also with `--dry-run`, now warns when an executor callback uses a name it cannot use on the Platform: an import or another variable from outside the callback, or a global that these callbacks do not have, such as `performance` or `tailor`. The callbacks are a trigger's `condition`, an incoming webhook's `response`, and an operation's `url`, `requestBody`, `variables`, and `args`. A `condition` that failed this way created no job, and nothing showed an error. The new `executorCallbackNamesUnavailable` warning names the executor, its file, the callback, and the names, and is also in the `warnings` of `tailor deploy --json` and `deploy()`. `tailor tailordb migration test` prints it too. The deploy goes on as before.
+Executor callbacks can use imports and the top-level `const`, `let`, `var`, and `function` declarations of their file, as TailorDB hooks and validators can. The callbacks are a trigger's `condition`, an incoming webhook's `response`, and an operation's `url`, `requestBody`, `variables`, and `args`. `tailor deploy` sends them with what they use; until now it sent them alone, and reading such a name threw a `ReferenceError`.
+
+**Check these executors before you deploy:**
+
+- A `condition` that uses such a name created no job, and nothing showed an error. After the next deploy, it starts to create jobs for the events that match it.
+- A `condition` that caught the error with `try`, or checked the name with `typeof`, fell back to its other branch. It now uses the value, so it can start or stop creating jobs.
+- A callback that uses an import or a variable named `args` or `user` read the platform's variable of that name. It now reads the one of its file.
+- A webhook response, webhook, GraphQL operation, or workflow operation that failed this way starts to succeed.
+
+Some things cannot be included: a parameter of the function that creates the callback, a destructured variable, a class, a global that the platform does not have, such as `performance`, a Node.js module, and code that makes the callback longer than 10,000 characters. `tailor deploy`, also with `--dry-run`, then sends the callback alone, as before, and prints the new `executorCallbackNamesUnavailable` warning, which is also in the `warnings` of `tailor deploy --json` and `deploy()`. `tailor tailordb migration test` prints it too. In a file whose operation is `function` or `jobFunction`, a Node-only global such as `process` and a Node.js module still stop the deploy with an error.

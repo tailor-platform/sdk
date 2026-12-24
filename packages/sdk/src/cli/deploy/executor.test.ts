@@ -597,12 +597,11 @@ describe("planExecutor", () => {
     });
   });
 
-  describe("callbacks that use names they cannot use on the Platform", () => {
+  describe("callbacks deployed without names they take from outside themselves", () => {
     const outside = { limit: 1 };
 
     type Parts = Partial<Pick<Executor, "trigger" | "operation">>;
     type Callback = (...args: never[]) => unknown;
-    type OrderEvent = { env: { min: number }; newRecord: { total: number } };
 
     async function warningsOf(parts: Parts) {
       const application = createMockApplication(
@@ -631,10 +630,10 @@ describe("planExecutor", () => {
 
     const noJob = "the event creates no job, and nothing reports it";
     const jobFails = "the job fails";
-    const inline =
-      "Replace them with code written inside the callback or values passed through `env`.";
-    const inlineOrBody =
-      "Replace them with code written inside the callback or values passed through `env`, or check an outside value in the operation's `body` instead.";
+    const include =
+      "A callback written in the executor's file can use imports and the file's top-level `const`, `let`, `var`, and `function` declarations, when these use only globals that the platform has. Use only those, such as `(args) => isLarge(100)(args)` in place of `isLarge(100)`, or pass values through `env`";
+    const elsewhere = `${include}.`;
+    const elsewhereOrBody = `${include}, or check an outside value in the operation's \`body\` instead.`;
 
     test.each<{
       callback: string;
@@ -647,14 +646,14 @@ describe("planExecutor", () => {
         callback: "condition",
         site: "a record trigger",
         outcome: noJob,
-        suggestion: inlineOrBody,
+        suggestion: elsewhereOrBody,
         parts: recordCondition(() => outside.limit > 0),
       },
       {
         callback: "condition",
         site: "a resolver trigger with a jobFunction operation",
         outcome: noJob,
-        suggestion: inlineOrBody,
+        suggestion: elsewhereOrBody,
         parts: {
           trigger: {
             kind: "resolverExecuted",
@@ -668,7 +667,7 @@ describe("planExecutor", () => {
         callback: "condition",
         site: "a workflow trigger with an operation without a body",
         outcome: noJob,
-        suggestion: inline,
+        suggestion: elsewhere,
         parts: {
           trigger: {
             kind: "workflowExecution",
@@ -683,14 +682,14 @@ describe("planExecutor", () => {
         callback: "response.body",
         site: "an incoming webhook trigger",
         outcome: "the webhook request fails",
-        suggestion: inline,
+        suggestion: elsewhere,
         parts: { trigger: { kind: "incomingWebhook", response: { body: () => outside.limit } } },
       },
       {
         callback: "url",
         site: "a webhook operation",
         outcome: jobFails,
-        suggestion: inline,
+        suggestion: elsewhere,
         parts: {
           operation: { kind: "webhook", url: () => `https://example.com/${outside.limit}` },
         },
@@ -699,7 +698,7 @@ describe("planExecutor", () => {
         callback: "requestBody",
         site: "a webhook operation",
         outcome: jobFails,
-        suggestion: inline,
+        suggestion: elsewhere,
         parts: {
           operation: {
             kind: "webhook",
@@ -712,7 +711,7 @@ describe("planExecutor", () => {
         callback: "variables",
         site: "a graphql operation",
         outcome: jobFails,
-        suggestion: inline,
+        suggestion: elsewhere,
         parts: {
           operation: {
             kind: "graphql",
@@ -725,7 +724,7 @@ describe("planExecutor", () => {
         callback: "args",
         site: "a workflow operation",
         outcome: jobFails,
-        suggestion: inline,
+        suggestion: elsewhere,
         parts: {
           operation: {
             kind: "workflow",
@@ -740,26 +739,16 @@ describe("planExecutor", () => {
       expect(await warningsOf(parts)).toEqual([
         {
           type: "executorCallbackNamesUnavailable",
-          message: `The \`${callback}\` of executor "order-created" (${path.relative(process.cwd(), file)}) cannot use these names when it runs: outside. It runs apart from its file, with only its args and JavaScript built-ins such as \`Date\`. If reading a listed name throws, ${outcome}.`,
+          message: `The \`${callback}\` of executor "order-created" (${path.relative(process.cwd(), file)}) is deployed without names it takes from outside itself: outside. The deploy cannot include them. If reading one of these names throws, ${outcome}.`,
           suggestion,
-          context: { executor: "order-created", file, callback, names: ["outside"] },
-        },
-      ]);
-    });
-
-    test("lists a name behind a typeof check, which never holds on the Platform", async () => {
-      expect(
-        await unavailableNames(() => typeof outside !== "undefined" && outside.limit > 0),
-      ).toEqual(["outside"]);
-    });
-
-    test("lists a factory's parameters, also ones named like the Platform's own variables", async () => {
-      const createCondition = (args: string, user: string) => () => args === user || args === "";
-
-      expect(await warningsOf(recordCondition(createCondition("a", "b")))).toMatchObject([
-        {
-          message: expect.stringContaining("when it runs: args, user. "),
-          context: { names: ["args", "user"] },
+          context: {
+            executor: "order-created",
+            file,
+            callback,
+            names: ["outside"],
+            reason: "unavailable",
+            blockedBy: ["outside"],
+          },
         },
       ]);
     });
@@ -790,13 +779,11 @@ describe("planExecutor", () => {
     });
 
     test.each<[string, Callback]>([
-      ["its args and `env`", ({ env, newRecord }: OrderEvent) => newRecord.total > env.min],
       ["built-ins", () => [Date, Math, JSON, Intl, crypto, fetch, URL, structuredClone, Temporal]],
       [
         "globals of the Platform's runtime that Node.js lacks",
         () => [EventSource, FileReader, ImageData, self],
       ],
-      ["a bound function", ((limit: number) => limit > 0).bind(null, 1)],
     ])("does not warn about %s", async (_, condition) => {
       expect(await warningsOf(recordCondition(condition))).toEqual([]);
     });

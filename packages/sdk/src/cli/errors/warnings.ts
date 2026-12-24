@@ -87,6 +87,8 @@ type WarningContexts = CheckedWarningContexts<{
     file: string;
     callback: "condition" | "response.body" | "url" | "requestBody" | "variables" | "args";
     names: string[];
+    reason: "unavailable" | "tooLong" | "buildFailed";
+    blockedBy?: string[] | undefined;
   };
   executorTriggerNamespaceAmbiguous: {
     executor: string;
