@@ -291,6 +291,10 @@ export async function applyDeferredGqlPermissions(
     if (!namespace || !permission) continue;
     local.set(namespacedTableKey(namespace, name), { namespace, tableName: name, permission });
   }
+  for (const key of tracking.gqlPermissions.keys()) {
+    const [namespace = "", tableName = ""] = key.split("/");
+    if (!local.has(key)) local.set(key, { namespace, tableName, permission: undefined });
+  }
   const writes = [...local].filter(
     ([key, { namespace, permission }]) =>
       flow.migratingNamespaces.has(namespace) &&

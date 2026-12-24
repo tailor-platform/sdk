@@ -20,7 +20,9 @@ import {
   rollbackSkippedError,
 } from "./migration";
 import {
+  type ApplyTracking,
   generateMigrationPhaseManifest,
+  namespacedTableKey,
   type GqlPermissionUndo,
   type MigrationSnapshotCache,
   type MigrationPhaseSettings,
@@ -91,7 +93,7 @@ export async function rollbackMigration(
       ? tablesCreatedFromCheckpoint(flow, migration.namespace)
       : new Set<string>();
   for (const tableName of readRollbackScope(
-    flow.tracking.migrationSnapshots,
+    flow.tracking,
     migration,
     finalMigration,
     gqlPermissionUndo,
@@ -122,13 +124,13 @@ export async function rollbackMigration(
 /**
  * Read what the rollback has to undo beyond what this attempt recorded: the GraphQL permission each
  * table had at the prior checkpoint, and for a resumed migration also the tables an earlier deploy's
- * Pre-phase wrote. A snapshot-derived permission replaces this deploy's undo record only where an
- * earlier deploy's Pre-phase may have installed the recorded one: the migration is resumed, or the
- * record is the permission of the last pending migration, which SDK versions up to 2.58.0 installed
- * in every Pre-phase. Any other recorded permission is what the workspace had, and the checkpoint's
- * could allow more. A failure to read the prior checkpoint is logged, so the rollback of this deploy's own
+ * Pre-phase wrote. A table returns to a snapshot-derived permission only where an earlier deploy's
+ * Pre-phase may have installed the one this deploy found: the migration is resumed, or that
+ * permission is the one of the last pending migration, which SDK versions up to 2.58.0 installed in
+ * every Pre-phase. Any other is what the workspace had, and the checkpoint's could allow more. A
+ * failure to read the prior checkpoint is logged, so the rollback of this deploy's own
  * writes and the original error go ahead.
- * @param migrationSnapshots - Migration snapshots of this apply
+ * @param tracking - What this apply has done so far
  * @param migration - The migration being rolled back
  * @param finalMigration - The last pending migration of the namespace
  * @param gqlPermissionUndo - Undo records of this attempt, updated in place
@@ -137,13 +139,14 @@ export async function rollbackMigration(
  * @returns The tables to roll back besides those this deploy wrote
  */
 function readRollbackScope(
-  migrationSnapshots: MigrationSnapshotCache,
+  tracking: ApplyTracking,
   migration: PendingMigration,
   finalMigration: PendingMigration,
   gqlPermissionUndo: GqlPermissionUndo,
   resumed: boolean,
   createdTables: ReadonlySet<string>,
 ): ReadonlySet<string> {
+  const { migrationSnapshots, gqlPermissions } = tracking;
   try {
     const tables = resumed
       ? getPreMigrationTargetTableNames(migrationSnapshots, migration)
@@ -158,12 +161,14 @@ function readRollbackScope(
       createdTables,
     )) {
       const recorded = gqlPermissionUndo.get(tableName);
+      const found = recorded
+        ? recorded.previous
+        : gqlPermissions.get(namespacedTableKey(migration.namespace, tableName));
       const finalGql = finalTables[tableName]?.permissions?.gql;
       const isWorkspacePermission =
-        recorded !== undefined &&
         !resumed &&
         !createdTables.has(tableName) &&
-        !isSameGqlPermission(recorded.previous, finalGql && protoGqlPermission(finalGql));
+        !isSameGqlPermission(found, finalGql && protoGqlPermission(finalGql));
       if (!isWorkspacePermission) gqlPermissionUndo.set(tableName, undo);
     }
     return tables;

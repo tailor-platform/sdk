@@ -279,4 +279,50 @@ describe("the GraphQL permission a migration writes", () => {
     await expect(deploy).rejects.toThrow("connection lost");
     expect(namespace.platform.read().tables.Memo?.permission).toMatchObject(narrowed);
   });
+
+  test("is taken away before maintenance mode ends when the local definitions omit the table", async () => {
+    using _logger = silenceLogger("info", "success", "warn", "log", "newline");
+    using dir = tempDir("migration-gql-permission-");
+    const unpermitted = { ...user, Memo: withoutPermission(table("Memo", "all")) };
+    const namespace = migratedNamespace(dir.dir, [unpermitted, memo("all")]);
+    await namespace.deploy(0);
+
+    const names = (await namespace.deploy(1, { local: user })).map(({ name }) => name);
+
+    expect(namespace.platform.read().tables.Memo).toBeUndefined();
+    expect(names).toContain("revoke Memo");
+    expect(names.lastIndexOf("update Memo")).toBeGreaterThan(names.indexOf("revoke Memo"));
+  });
+
+  test("leaves the one the workspace had on failure when the failed migration defines the same", async () => {
+    using _logger = silenceLogger("info", "success", "warn", "log", "newline");
+    using dir = tempDir("migration-gql-permission-");
+    const withNote = (action: Action) => {
+      const { Memo } = memo(action);
+      const note = { type: "string" as const, required: false };
+      return { ...user, Memo: { ...Memo, fields: { ...Memo.fields, note } } };
+    };
+    const namespace = migratedNamespace(dir.dir, [
+      memo("all"),
+      withNote("read"),
+      withNote("create"),
+    ]);
+    await namespace.deploy(0);
+    const narrowed = protoGqlPermission(gqlPermission("read"));
+    namespace.platform.read().tables.Memo!.permission = narrowed;
+
+    let failed = false;
+    const deploy = namespace.deploy(2, {
+      local: withNote("create"),
+      onWrite: () => {
+        if (failed || !namespace.platform.read().tables.Memo?.type.schema?.fields?.note) return;
+        failed = true;
+        throw new Error("connection lost");
+      },
+    });
+
+    await expect(deploy).rejects.toThrow("connection lost");
+    expect(namespace.platform.read().tables.Memo?.type.schema?.fields).not.toHaveProperty("note");
+    expect(namespace.platform.read().tables.Memo?.permission).toMatchObject(narrowed);
+  });
 });
