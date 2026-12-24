@@ -241,6 +241,24 @@ describe("runWorkflowJob", () => {
     expect(startWorkflowRun).not.toHaveBeenCalled();
   });
 
+  test.each([
+    { waiting: "the config is loaded", step: loadConfigFile },
+    { waiting: "the job is detected", step: detectFunctionType },
+    { waiting: "the jobs are bundled", step: bundleWorkflowRunJobs },
+  ])("rejects without waiting on when the signal aborts while $waiting", async ({ step }) => {
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    vi.mocked(step).mockImplementationOnce(() => {
+      queueMicrotask(() => controller.abort(reason));
+      return new Promise<never>(() => {});
+    });
+
+    await expect(
+      runWorkflowJobWith(deps, { ...options(), signal: controller.signal }),
+    ).rejects.toBe(reason);
+    expect(startWorkflowRun).not.toHaveBeenCalled();
+  });
+
   test("stops waiting for the run when the signal aborts", async () => {
     const { signal } = new AbortController();
 

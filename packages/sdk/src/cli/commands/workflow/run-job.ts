@@ -20,6 +20,7 @@ import {
 import { withCallSignal } from "#/cli/platform/call-signal";
 import { defaultCliDeps, type CliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
+import { untilAborted } from "#/cli/platform/wait-error";
 import { guardProgressListener } from "#/cli/ui/progress-listener";
 import {
   assertPollInterval,
@@ -237,7 +238,7 @@ export async function executeWorkflowJobRun(
     throw CLIError({ code: "FILE_NOT_FOUND", message: `File not found: ${filePath}` });
   }
 
-  const loaded = await loadConfigFile(params.configPath);
+  const loaded = await untilAborted(loadConfigFile(params.configPath), signal);
   const config = configOf(loaded);
   const { plugins } = loaded;
   const { client, workspaceId, authNamespace, machineUser } = await withCallSignal(
@@ -270,12 +271,15 @@ export async function executeWorkflowJobRun(
         "Export a workflow job created with createWorkflowJob; `tailor workflow scaffold` scaffolds one.",
       command: "workflow run",
     });
-  const detected = await detectFunctionType({
-    filePath,
-    jobName: params.job,
-    jobFlag: "--job (`job`)",
-    useWorkflowMainJob: true,
-  }).catch((error: unknown) => {
+  const detected = await untilAborted(
+    detectFunctionType({
+      filePath,
+      jobName: params.job,
+      jobFlag: "--job (`job`)",
+      useWorkflowMainJob: true,
+    }),
+    signal,
+  ).catch((error: unknown) => {
     throw isCLIError(error) && error.code === "FUNCTION_TYPE_UNDETECTED"
       ? workflowRequired()
       : error;
@@ -294,7 +298,10 @@ export async function executeWorkflowJobRun(
   };
   const runId = createRunId(new Date(), createRunIdSuffix());
   report({ type: "bundling", jobName: detected.name });
-  const bundled = await bundleWorkflowRunJobs({ target, runId, jobName: detected.name });
+  const bundled = await untilAborted(
+    bundleWorkflowRunJobs({ target, runId, jobName: detected.name }),
+    signal,
+  );
   const main = assertDefined(
     bundled.jobs.find((job) => job.jobName === bundled.mainJobName),
     "main job missing from the bundle",

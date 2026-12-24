@@ -8,6 +8,7 @@ import {
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { writeMetadataLabelsDirect } from "#/cli/deploy/label";
 import { type CollectedWarnings, collectWarnings } from "#/cli/errors/warnings";
+import { markGated, sendGate } from "#/cli/platform/call-signal";
 import { createConcurrencyProbe } from "#/cli/test-helpers/concurrency-probe";
 import { freezeDate, neverAnswers } from "#/cli/test-helpers/deadline-read";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
@@ -538,6 +539,61 @@ describe("startWorkflowRun with a signal that aborts while registering", () => {
       expect.objectContaining({ workspaceId: "ws" }),
       expect.anything(),
     );
+  });
+});
+
+describe("startWorkflowRun with a signal that aborts around the start request", () => {
+  const start = (client: ReturnType<typeof createClient>, signal: AbortSignal) =>
+    startWorkflowRun({
+      client: markGated(client),
+      workspaceId: "ws",
+      profile: undefined,
+      runId,
+      mainJobName: "main",
+      jobs: [{ jobName: "main", code: "" }],
+      description: "d",
+      invoker,
+      arg: undefined,
+      signal,
+    });
+
+  test("keeps the start request from being sent while it waits, and removes what it created", async () => {
+    const client = createClient();
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    let sent = false;
+    client.startWorkflow.mockImplementationOnce(async (_request, options) => {
+      controller.abort(reason);
+      options?.contextValues?.get(sendGate)!();
+      sent = true;
+      return { executionId: "exec-1" };
+    });
+    await expect(start(client, controller.signal)).rejects.toBe(reason);
+
+    expect(sent).toBe(false);
+    expect(logger.warn).not.toHaveBeenCalled();
+    expect(client.deleteWorkflow).toHaveBeenCalledWith(
+      expect.objectContaining({ workspaceId: "ws" }),
+      expect.anything(),
+    );
+    expect(client.deleteFunctionRegistry).toHaveBeenCalledWith(
+      expect.objectContaining({ workspaceId: "ws" }),
+      expect.anything(),
+    );
+  });
+
+  test("returns the started run when it aborts after the start request was sent", async () => {
+    const client = createClient();
+    const controller = new AbortController();
+    client.startWorkflow.mockImplementationOnce(async (_request, options) => {
+      options?.contextValues?.get(sendGate)!();
+      controller.abort(new Error("stop"));
+      return { executionId: "exec-1" };
+    });
+
+    await expect(start(client, controller.signal)).resolves.toMatchObject({
+      executionId: "exec-1",
+    });
   });
 });
 

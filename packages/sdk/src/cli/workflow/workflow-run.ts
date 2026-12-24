@@ -27,6 +27,7 @@ import {
   isFunctionExecutionTerminalStatus,
   joinFunctionLogMessages,
 } from "#/cli/function/function-execution";
+import { withCallSignal } from "#/cli/platform/call-signal";
 import { fetchPaged, getOrNull } from "#/cli/platform/client";
 import { pollUntil } from "#/cli/platform/poll-until";
 import { MAX_DEADLINE_DELAY_MS } from "#/cli/platform/read-within-deadline";
@@ -101,7 +102,7 @@ interface StartWorkflowRunBaseParams {
   description: string;
   invoker: ScriptInvoker;
   arg: Jsonifiable | undefined;
-  /** Refuses the start when it has aborted by the time the workflow would be started */
+  /** Keeps the workflow from being started when it aborts before the start request is sent */
   signal?: AbortSignal | undefined;
 }
 
@@ -222,20 +223,22 @@ export async function startWorkflowRun(
     );
     params.signal?.throwIfAborted();
     startSent = true;
-    const { executionId } = await client.startWorkflow(
-      omitUndefined({
-        workspaceId,
-        workflowId,
-        authInvoker: params.invoker,
-        arg: params.arg === undefined ? undefined : JSON.stringify(params.arg),
-      }),
+    const { executionId } = await withCallSignal(params.signal, (call) =>
+      call.bind(client).startWorkflow(
+        omitUndefined({
+          workspaceId,
+          workflowId,
+          authInvoker: params.invoker,
+          arg: params.arg === undefined ? undefined : JSON.stringify(params.arg),
+        }),
+      ),
     );
     const jobNames = Object.fromEntries(
       params.jobs.map(({ jobName }) => [workflowRunJobFunctionName(runId, jobName), jobName]),
     );
     return { runId, name, functionNames, jobNames, workflowId, executionId };
   } catch (error) {
-    if (startSent && !isStartRefused(error)) {
+    if (startSent && !isStartRefused(error, params.signal)) {
       reportWarning({
         type: "workflowRunStartUnconfirmed",
         message:
