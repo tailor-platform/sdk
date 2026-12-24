@@ -8,12 +8,12 @@ import { CLIError } from "#/cli/errors/errors";
 import { assertUniqueDefinitionNames } from "#/cli/errors/validation-errors";
 import { functionEnv } from "#/cli/function/function-env";
 import { startContextAuth } from "#/cli/services/application";
-import { literalFilePattern } from "#/cli/services/file-loader";
 import { bundleWorkflowJobs } from "#/cli/services/workflow/bundler";
 import { findAllJobs } from "#/cli/services/workflow/job-detector";
 import { createWorkflowService, type CollectedJob } from "#/cli/services/workflow/service";
 import { buildStartContext } from "#/cli/services/workflow/start-context";
 import { workflowRunJobFunctionName } from "#/cli/workflow/workflow-run-labels";
+import { literalFilePattern } from "#/utils/file-loader";
 import type { FunctionRunTarget } from "#/cli/function/run-function";
 
 interface BundleWorkflowRunJobsParams {
@@ -93,8 +93,9 @@ export async function bundleWorkflowRunJobs(
   const { config, filePath } = target;
   const baseDir = path.dirname(config.path);
 
+  const fileConfig = { files: [literalFilePattern(path.relative(baseDir, filePath))] };
   const fileService = createWorkflowService({
-    config: { files: [literalFilePattern(filePath)] },
+    config: fileConfig,
     baseDir,
   });
   await fileService.loadWorkflows();
@@ -143,7 +144,7 @@ export async function bundleWorkflowRunJobs(
     tsconfigCache,
   );
   const fileStartContext = await buildStartContext(
-    { files: [literalFilePattern(filePath)] },
+    fileConfig,
     authNamespace,
     baseDir,
     fileService.workflowSources,

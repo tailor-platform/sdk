@@ -10,7 +10,6 @@ import {
 } from "#/cli/bundler/tsconfig-paths-plugin";
 import { locatedCLIError } from "#/cli/errors/errors";
 import { reportWarning } from "#/cli/errors/warnings";
-import { literalFilePattern } from "#/cli/services/file-loader";
 import {
   createModuleBindings,
   normalizeFilePath,
@@ -22,6 +21,7 @@ import {
   type StartModuleBindings,
   type StartTarget,
 } from "#/cli/services/workflow/start-context";
+import { literalFilePattern } from "#/utils/file-loader";
 import {
   type Replacement,
   type StartCallInfo,

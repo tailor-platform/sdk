@@ -27,17 +27,34 @@ describe("loadFilesWithIgnores and loadFilesWithBaseDir", () => {
     }
   }
 
-  test("excludes files matched by a pattern starting with !", () => {
-    const warnSpy = vi.fn();
-    const baseDir = makeDirWithFile("file-loader-negation-", "src/a.ts");
-    writeFiles(baseDir, ["src/ci-only.ts", "src/a.test.ts"]);
+  test.each(["app", "[app] [old]", "x {a,b}", "{a}"])(
+    "applies files, ! patterns, and ignores in a config directory named %s",
+    (name) => {
+      const warnSpy = vi.fn();
+      const baseDir = path.join(tempDirForTest("file-loader-dir-name-"), name);
+      writeFiles(baseDir, ["src/a.ts", "src/ci-only.ts", "src/ignored.ts"]);
 
-    const files = loadFilesWithIgnores(
-      { files: ["./src/**/*.ts", "!./src/ci-only.ts"] },
-      baseDir,
-      warnSpy,
-    );
-    expect(files).toEqual([path.join(baseDir, "src", "a.ts")]);
+      const files = loadFilesWithIgnores(
+        { files: ["./src/**/*.ts", "!./src/ci-only.ts"], ignores: ["./src/ignored.ts"] },
+        baseDir,
+        warnSpy,
+      );
+      expect(files).toEqual([path.join(baseDir, "src", "a.ts")]);
+      expect(warnSpy).not.toHaveBeenCalled();
+    },
+  );
+
+  test.each([
+    { pattern: "./src/**/*.ts", expected: ["src/a.ts", "src/b/c.ts", "src/b/d/e.ts"] },
+    { pattern: "./src/**/../*.ts", expected: ["src/a.ts"] },
+  ])("loads $expected for $pattern, not files behind a symlink", ({ pattern, expected }) => {
+    const baseDir = tempDirForTest("file-loader-normalize-");
+    writeFiles(baseDir, ["src/a.ts", "src/b/c.ts", "src/b/d/e.ts"]);
+    const linkedDir = makeDirWithFile("file-loader-symlink-target-", "linked.ts");
+    fs.symlinkSync(linkedDir, path.join(baseDir, "src", "link"));
+
+    const files = loadFilesWithIgnores({ files: [pattern] }, baseDir, vi.fn());
+    expect(files.toSorted()).toEqual(expected.map((file) => path.join(baseDir, file)));
   });
 
   test("re-includes an excluded file with a later pattern, once", () => {
@@ -418,14 +435,8 @@ describe("loadFilesWithIgnores and loadFilesWithBaseDir", () => {
     // Simulate a glob failure directly, rather than relying on OS-specific
     // fs.globSync behavior for a malformed pattern (e.g. a null byte throws
     // on macOS but not on Linux).
-    const throwingPattern = path.resolve(baseDir, "./src/**/*.ts");
-    const mockedGlobSync = vi.mocked(fs.globSync);
-    const originalImplementation = mockedGlobSync.getMockImplementation()!;
-    mockedGlobSync.mockImplementation((pattern, options) => {
-      if (pattern === throwingPattern) {
-        throw new Error("simulated glob failure");
-      }
-      return originalImplementation(pattern, options);
+    vi.mocked(fs.globSync).mockImplementationOnce(() => {
+      throw new Error("simulated glob failure");
     });
 
     const originalCwd = process.cwd();
@@ -446,7 +457,6 @@ describe("loadFilesWithIgnores and loadFilesWithBaseDir", () => {
       ]);
     } finally {
       process.chdir(originalCwd);
-      mockedGlobSync.mockImplementation(originalImplementation);
     }
   });
 });
