@@ -372,7 +372,16 @@ For genuinely different schemas across environments, prefer separate workspaces 
 2. Compare with teammates — has someone applied different migrations?
 3. If remote was changed manually, decide whether to update the local tables to match and run `migration generate`, or to return the remote to a snapshot as in the next step.
 4. To force the remote schema back to a known snapshot, use `migration sync <N>` (see [`migration sync` Semantics](#migration-sync-semantics)). If the drift follows a failed deploy that warned it could not restore a table's schema, see [Failure Recovery](#failure-recovery) instead.
-5. As a last resort in non-production environments, `--no-schema-check` skips both checks. Do not use this as a routine workaround. It does not skip the checkpoint check described next.
+5. As a last resort in non-production environments, `--no-schema-check` skips both checks. Do not use this as a routine workaround. It does not skip the checkpoint check described in the next section.
+
+**Resolution (a deploy was interrupted):** A `tailor deploy` whose process is killed partway, for example by a canceled CI job, rolls nothing back and can leave the tables in a state that matches no migration. This happens, for example, when several migrations are pending and a later one changes the GraphQL permission of a table that an earlier one adds or changes. The drift then lists changes from your own pending migrations.
+
+1. Make sure that no other deploy to the workspace is running.
+2. Run `tailor tailordb migration status` and note the current migration, `<N>`.
+3. Run `tailor tailordb migration sync <N>`. It returns the tables and their GraphQL permissions to migration `<N>` and lifts the [maintenance mode](#maintenance-mode) the deploy left in place. It also removes the fields that migration `<N>` does not have, and deletes the tables it does not have together with their data; see [`migration sync` Semantics](#migration-sync-semantics).
+4. Run `tailor deploy` again. It runs every migration after `<N>` from the start.
+
+If a command reports that a migration is in progress instead, settle that migration first; see [Failure Recovery](#failure-recovery).
 
 ### "Remote migration checkpoint is not in the local migration history" error
 
