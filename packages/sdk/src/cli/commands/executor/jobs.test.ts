@@ -103,7 +103,6 @@ describe("watchExecutorJob", () => {
       executor: { name: "my-executor" },
       jobId: "job-1",
       interval: 1,
-      timeout: 100,
     });
 
     expect(result).toMatchObject({
@@ -136,7 +135,6 @@ describe("watchExecutorJob", () => {
       executor: { name: "my-executor" },
       jobId: "job-1",
       interval: 1,
-      timeout: 100,
       // oxlint-disable-next-line typescript/no-deprecated -- pins what the deprecated option still prints
       showProgress: true,
       // oxlint-disable-next-line typescript/no-misused-promises -- an async listener type-checks against onProgress, which is what this pins
@@ -161,7 +159,6 @@ describe("watchExecutorJob", () => {
       executor: { name: "my-executor" },
       jobId: "job-1",
       interval: 1,
-      timeout: 100,
       // oxlint-disable-next-line typescript/no-deprecated -- pins what the deprecated option still prints
       showProgress: true,
     });
@@ -175,7 +172,6 @@ describe("watchExecutorJob", () => {
       executor: { name: "my-executor" },
       jobId: "job-1",
       interval: 1,
-      timeout: 100,
       onProgress: (event) => {
         if (event.type === "jobCompleted") event.job.status = "EDITED";
       },
@@ -326,7 +322,6 @@ describe("watchExecutorJob", () => {
           executor: { name: "my-executor" },
           jobId: "job-1",
           interval: 1,
-          timeout: 100,
           logs: true,
         }),
       );
@@ -381,7 +376,8 @@ describe("watchExecutorJob", () => {
       executor: { name: "my-executor" },
       jobId: "job-1",
       interval: 1,
-      timeout: 100,
+      // Fails if the workflow wait starts with no time left.
+      timeout: 60_000,
     });
 
     expect(result).toMatchObject({ workflowStatus: "CANCELED", timedOut: false });
@@ -417,7 +413,6 @@ describe("watchExecutorJob", () => {
       executor: { name: "my-executor" },
       jobId: "job-1",
       interval: 1,
-      timeout: 100,
     });
 
     expect(result).toMatchObject({
@@ -469,7 +464,6 @@ describe("watchExecutorJob", () => {
       executor: { name: "my-executor" },
       jobId: "job-1",
       interval: 1,
-      timeout: 100,
       onProgress: (event) => events.push(event),
     });
 
@@ -588,7 +582,6 @@ describe("watchExecutorJob", () => {
         executor: { name: "my-executor" },
         jobId: "job-1",
         interval: 1,
-        timeout: 100,
         onProgress: (event) => events.push(event),
       }),
     );
@@ -670,7 +663,6 @@ describe("watchExecutorJob", () => {
           executor: { name: "my-executor" },
           jobId: "job-1",
           interval: 1,
-          timeout: 100,
           signal: controller.signal,
         }),
       ).rejects.toBe("stopped");
@@ -703,7 +695,6 @@ describe("watchExecutorJob", () => {
           executor: { name: "my-executor" },
           jobId: "job-1",
           interval: 1,
-          timeout: 100,
           signal: controller.signal,
           onProgress: (event) => {
             events.push(event.type);
@@ -776,7 +767,6 @@ describe("watchExecutorJob", () => {
         executor: { name: "my-executor" },
         jobId: "job-1",
         interval: 1,
-        timeout: 100,
       });
 
       expect(result.warnings).toMatchObject([
@@ -859,7 +849,6 @@ describe("watchExecutorJob", () => {
         executor: { name: "my-executor" },
         jobId: "job-1",
         interval: 1,
-        timeout: 100,
         logs: true,
       }),
     ).rejects.toBe(bug);
@@ -896,7 +885,6 @@ describe("watchExecutorJob", () => {
         executor: { name: "my-executor" },
         jobId: "job-1",
         interval: 1,
-        timeout: 100,
         logs: true,
         signal: controller.signal,
       }),
@@ -928,7 +916,6 @@ describe("watchExecutorJob", () => {
       executor: { name: "my-executor" },
       jobId: "job-1",
       interval: 1,
-      timeout: 100,
       onProgress: (event) => {
         if (event.type === "polled" && event.target === "job") {
           throw new ConnectError("callback failed", Code.Unavailable);

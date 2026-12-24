@@ -1,4 +1,6 @@
 import { stripVTControlCharacters } from "node:util";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { createPrompt } from "@toiroakr/read-multiline";
 import { aroundEach, describe, expect, test, vi } from "vitest";
@@ -59,6 +61,12 @@ vi.mock("./type-field-order", () => ({
 function usesProfileDefaultMachineUser(machineUser: string) {
   platformLoginForTest({ profiles: { dev: { workspaceId: testWorkspaceId, machineUser } } });
   vi.stubEnv("TAILOR_PLATFORM_MACHINE_USER_NAME", undefined);
+}
+
+function collectGarbage(): void {
+  setFlagsFromString("--expose-gc");
+  const gc = runInNewContext("gc") as () => void;
+  gc();
 }
 
 function sqlRowKeys(result: unknown): string[] {
@@ -182,7 +190,7 @@ describe("query", () => {
     expect(executeScript).toHaveBeenCalledWith(expect.objectContaining({ signal }));
   });
 
-  test("rejects with the reason of a signal that aborts while the gql query's token request runs", async () => {
+  test("rejects with the reason of a signal that aborts while the gql query's token request runs, even after a garbage collection", async () => {
     const tokenRequests = platformHttpForTest({
       "POST /oauth2/token": () => new Promise<Response>(() => {}),
     });
@@ -201,6 +209,7 @@ describe("query", () => {
     );
     await vi.waitFor(() => expect(tokenRequests).toHaveLength(1));
 
+    collectGarbage();
     controller.abort("stopped");
 
     await vi.waitFor(() => expect(outcome).toBe("stopped"));

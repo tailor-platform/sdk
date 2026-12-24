@@ -51,7 +51,9 @@ export function platformHttpForTest(
     if (url.hostname === "localhost" || url.hostname === "127.0.0.1") {
       return await realFetch(input, init);
     }
-    request.signal.throwIfAborted();
+    // A collected Request stops following the signal it was built with.
+    const signal = init?.signal ?? request.signal;
+    signal.throwIfAborted();
     const route = handlers[`${request.method} ${url.pathname}`];
     if (!route) {
       throw internalError(`platformHttpForTest: no route for ${request.method} ${url.href}`);
@@ -63,7 +65,7 @@ export function platformHttpForTest(
       body: await request.text(),
     };
     requests.push(received);
-    return await untilAborted(route(received), request.signal);
+    return await untilAborted(route(received), signal);
   });
   onTestFinished(() => {
     vi.unstubAllGlobals();
