@@ -71,3 +71,7 @@ await db.transaction().execute(async (trx) => {
 ```
 
 A transaction that sets no isolation level runs at `read committed`: each statement sees the rows other transactions committed before it started, so two reads of a row in one transaction can return different values. Set the isolation level with `db.transaction().setIsolationLevel("serializable")`. A `repeatable read` or `serializable` transaction fails when it locks or updates a row that another transaction changed after it started, so catch the error and run the transaction again.
+
+Each `getDB()` call opens a connection of its own, which runs one transaction at a time. Start transactions that run at the same time, such as in `Promise.all`, from separate `getDB()` calls: on a shared one, the second fails with `there is already a transaction in progress`. A transaction covers only the queries on its own connection, so pass `trx` to the helpers you call in it. What another `getDB()` call writes meanwhile, in the same or another namespace, is committed on its own, and stays when the transaction rolls back.
+
+Connections close when the function ends, and a workspace limits how many are open at once. Reuse one `getDB()` for work done one after another. In a function that still opens many, call `await db.destroy()` when you are done with each.

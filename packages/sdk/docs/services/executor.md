@@ -86,6 +86,8 @@ recordUpdatedTrigger({
 });
 ```
 
+`condition` receives the args of the operation's `body`, except `invoker`. It runs apart from its file, so it can use its args and JavaScript built-ins such as `Date`, but not imports or other variables of the file. `deploy` does not report a condition that uses one: the executor then never runs, and `tailor executor jobs` lists no failed job. Write the value inline, pass it through [`env`](../configuration.md#environment-variables), or check it in `body` instead.
+
 A trigger subscribes to the table in the TailorDB namespace that defines it. When several namespaces define a table with the same name, which namespaces of different applications in a [`defineWorkspace()` config](../workspace.md#services-and-applications) (Beta) can, name the namespace with `namespace`; without it, `deploy` stops with `DEPLOY_RESOURCE_NAMESPACE_AMBIGUOUS`. A table that another config defines is reached only through a namespace the config declares [`external`](../configuration.md#external-resources). `recordTrigger()` takes `namespace` too:
 
 ```typescript
@@ -104,6 +106,8 @@ scheduleTrigger({ cron: "0 * * * *", timezone: "Asia/Tokyo" });
 ```
 
 A cron expression has five fields (minute, hour, day of month, month, and day of week), so the shortest interval is one minute: `* * * * *`.
+
+A schedule starts its next run even while the previous one is still running. To run one at a time, start a workflow whose [concurrency policy](./workflow.md#concurrency-policy) sets `maxConcurrentExecutions: 1`. Otherwise, [lock the rows](./tailordb/sql.md#transactions-and-row-locks) that both runs could change.
 
 ### Incoming Webhook Trigger
 
@@ -316,7 +320,7 @@ createExecutor({
 });
 ```
 
-Executor callbacks receive the trigger args, including `env` from `defineConfig({ env })`. `function` and `jobFunction` `body` args also include an `invoker` field: the principal running this function, or the machine user configured through the operation `invoker` option; `null` for anonymous calls. Other operation kinds (`graphql`, `webhook`, `workflow`) receive `env` through their callback args but do not pass `invoker` into those callbacks.
+Executor callbacks receive the trigger args, including `env` from `defineConfig({ env })`. `function` and `jobFunction` `body` args also include an `invoker` field: the principal running this function, or the machine user configured through the operation `invoker` option; `null` for anonymous calls. Other operation kinds (`graphql`, `webhook`, `workflow`) receive `env` through their callback args but do not pass `invoker` into those callbacks. The `url`, `requestBody`, `variables`, `args`, and incoming webhook `response` callbacks run apart from their file, so one that uses imports or other variables of the file fails its job or webhook request.
 
 ### Job Function Operation
 
@@ -342,6 +346,8 @@ export default createExecutor({
   },
 });
 ```
+
+A `function` or `jobFunction` whose `body` throws is not run again: its job ends as `FAILED`. For automatic retries, start a workflow with a [retry policy](./workflow.md#retry-policy).
 
 ### Webhook Operation
 
