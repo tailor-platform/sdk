@@ -518,7 +518,7 @@ function callOutsideConfigs(cache: ModuleCache, file: string): Report | null {
     file,
     node: callNode(call),
     message:
-      "This calls defineConfig(), which v3 removes, but the codemod did not find the file named as a config in the forms it follows, so it was not converted: `-c <path>` or `TAILOR_CONFIG_PATH` in a package.json script or workflow, after any `cd <dir> &&` to a relative path on the same line, `TAILOR_CONFIG_PATH` in a `.env` file, or a `tailor setup ci` target. If you deploy it, undo the changes of this run, add a package.json script that deploys it (`tailor deploy -c <this file>`), and run `tailor upgrade` again with the same `--from`. Otherwise rewrite the call by hand.",
+      "This calls defineConfig(), which v3 removes, but the codemod did not find the file named as a config in the forms it follows, so it was not converted: `-c <path>` or `TAILOR_CONFIG_PATH` in a package.json script or workflow, after any `cd` to a relative path outside a branch, loop, or function in the same script or step, `TAILOR_CONFIG_PATH` in a `.env` file, or a `tailor setup ci` target. If you deploy it, undo the changes of this run, add a package.json script that deploys it (`tailor deploy -c <this file>`), and run `tailor upgrade` again with the same `--from`. Otherwise rewrite the call by hand.",
   };
 }
 

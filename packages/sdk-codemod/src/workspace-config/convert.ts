@@ -3,7 +3,7 @@ import { lineOfIndex, movedIndex } from "../moved-text";
 import { composeMembers, renderImports } from "./compose";
 import { scanConfigs, type ConfigModule } from "./config-module";
 import { reportDuplicateNames, rewriteFunctionFiles } from "./function-files";
-import { findConfigPathUses, groupConfigs, type ConfigGroup, type ConfigPathUse } from "./groups";
+import { findConfigPathUses, groupConfigs, type ConfigGroup, type ConfigPathUses } from "./groups";
 import { toDefineApp, toDefineWorkspaceInPlace } from "./in-place";
 import { Lock } from "./lock";
 import { ModuleCache, toFinding, type Report } from "./project";
@@ -155,7 +155,7 @@ class Conversion {
     );
   }
 
-  convertWorkspace(group: ConfigGroup, uses: readonly ConfigPathUse[]): void {
+  convertWorkspace(group: ConfigGroup, uses: ConfigPathUses): void {
     const members = group.members.toSorted(
       (a, b) =>
         a.services.filter((ref) => ref.external).length -
@@ -330,7 +330,7 @@ export function convertConfigs(project: ProjectFiles, kind: ConversionKind): Pro
   const lock = found instanceof Lock ? found : null;
   const uses = findConfigPathUses(cache);
   const scan = scanConfigs(cache, [
-    ...uses.flatMap((use) => use.paths),
+    ...uses.resolved.flatMap((use) => use.paths),
     ...(lock?.appIdConfigPaths() ?? []),
   ]);
   const groups = groupConfigs(scan.configs, scan.unmergeable, uses, lock, (relativePath) =>

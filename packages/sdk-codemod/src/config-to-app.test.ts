@@ -305,6 +305,13 @@ describe("v3/config-to-app", () => {
     const project = createProject({
       "tailor.config.ts": main,
       "vitest.config.ts": vitestConfig,
+      "package.json": `${JSON.stringify({
+        scripts: {
+          deploy:
+            'cd "$DIR" && tailor deploy -c scripts/make-config.mjs,tests/fixtures/external.ts',
+          generate: 'cd "$DIR" && tailor generate -c tailor.config.ts,tests/fixtures/external.ts',
+        },
+      })}\n`,
       "README.md": main,
       ...unnamed,
     });
@@ -315,7 +322,7 @@ describe("v3/config-to-app", () => {
     expect(result.filesDeleted).toEqual([]);
     expect(project.read("tailor.config.ts")).toContain("defineApp(");
     const message =
-      "This calls defineConfig(), which v3 removes, but the codemod did not find the file named as a config in the forms it follows, so it was not converted: `-c <path>` or `TAILOR_CONFIG_PATH` in a package.json script or workflow, after any `cd <dir> &&` to a relative path on the same line, `TAILOR_CONFIG_PATH` in a `.env` file, or a `tailor setup ci` target. If you deploy it, undo the changes of this run, add a package.json script that deploys it (`tailor deploy -c <this file>`), and run `tailor upgrade` again with the same `--from`. Otherwise rewrite the call by hand.";
+      "This calls defineConfig(), which v3 removes, but the codemod did not find the file named as a config in the forms it follows, so it was not converted: `-c <path>` or `TAILOR_CONFIG_PATH` in a package.json script or workflow, after any `cd` to a relative path outside a branch, loop, or function in the same script or step, `TAILOR_CONFIG_PATH` in a `.env` file, or a `tailor setup ci` target. If you deploy it, undo the changes of this run, add a package.json script that deploys it (`tailor deploy -c <this file>`), and run `tailor upgrade` again with the same `--from`. Otherwise rewrite the call by hand.";
     expect(findingsOf(result)).toEqual([
       { file: "scripts/make-config.mjs", line: 3, message },
       { file: "tests/fixtures/external.ts", line: 2, message },
@@ -357,6 +364,35 @@ describe("v3/config-to-app", () => {
       "../../.github/tailor.lock deploys this config together with ../admin, outside the upgraded directory, so it was not converted. Run the upgrade from a directory that holds all of them.",
     ]);
   });
+
+  test.each([
+    ["outside the upgraded directory", "../admin/tailor.config.ts"],
+    ["in a directory the upgrade skips", "dist/tailor.config.ts"],
+  ])(
+    "leaves a config that a script may deploy together with a config %s",
+    async (_, otherConfig) => {
+      const config = lines(
+        'import { defineConfig } from "@tailor-platform/sdk";',
+        'export default defineConfig({ name: "user" });',
+      );
+      const project = createProject({
+        "apps/user/package.json": `${JSON.stringify({
+          scripts: { deploy: `cd "$INIT_CWD" && tailor deploy -c tailor.config.ts,${otherConfig}` },
+        })}\n`,
+        "apps/user/tailor.config.ts": config,
+        [`apps/user/${otherConfig}`]: config,
+      });
+
+      const result = await runOnProject(CODEMODS, project, "apps/user");
+
+      expect(project.read("apps/user/tailor.config.ts")).toBe(config);
+      expect(findingsOf(result).map((finding) => finding.message)).toEqual([
+        expect.stringContaining(
+          `package.json:1 may deploy this config together with ${otherConfig}, but the codemod cannot tell which directory`,
+        ),
+      ]);
+    },
+  );
 
   test("converts the config and warns when the lock is not JSON", async () => {
     const project = createProject({
