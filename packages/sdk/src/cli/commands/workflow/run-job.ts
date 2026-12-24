@@ -5,6 +5,7 @@ import * as path from "pathe";
 import { z } from "zod";
 import { resolveMachineUserInputSource, type MachineUserInputSource } from "#/cli/args/args";
 import { parseOptions } from "#/cli/args/parse-options";
+import { assertWritable } from "#/cli/args/readonly-guard";
 import { configOf } from "#/cli/config/config-file";
 import { loadConfigFile } from "#/cli/config/config-loader";
 import { CLIError, isCLIError } from "#/cli/errors/errors";
@@ -165,7 +166,8 @@ interface ExecutedWorkflowJobRun {
  * Run a workflow job with the jobs it starts as a temporary workflow, without deploying, and wait
  * for the run, like `tailor workflow run`. The call prints no progress and handles no termination
  * signals; follow it with `onProgress` and stop waiting with `signal`. A job that fails is a result
- * with `success: false`, and a wait that runs out throws.
+ * with `success: false`, and a wait that runs out throws. A read-only profile is refused with
+ * `PROFILE_READONLY`.
  *
  * The file and the files of the config are imported into this process, so a long-lived program that
  * has to see edits to them runs the call in a worker.
@@ -200,6 +202,7 @@ export async function runWorkflowJobWith(
   assertPollInterval(pollInterval);
   assertWaitTimeout(timeoutMs);
   assertWorkflowArg(options.arg);
+  await assertWritable({ profile: options.profile });
   return await withCollectedWarnings(async () => {
     const { result, started, jobExecutions, source } = await executeWorkflowJobRun(deps, {
       ...options,

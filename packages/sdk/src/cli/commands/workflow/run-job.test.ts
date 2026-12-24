@@ -281,6 +281,19 @@ describe("runWorkflowJob", () => {
     expect(startWorkflowRun).not.toHaveBeenCalled();
   });
 
+  test("refuses a read-only profile before anything is touched", async () => {
+    platformLoginForTest({
+      profiles: { ro: { workspaceId: WORKSPACE_ID, readonly: true } },
+    });
+
+    await expect(runWorkflowJobWith(deps, { ...options(), profile: "ro" })).rejects.toMatchObject({
+      code: "PROFILE_READONLY",
+    });
+    expect(deps.initOperatorClient).not.toHaveBeenCalled();
+    expect(reclaimFinishedWorkflowRuns).not.toHaveBeenCalled();
+    expect(startWorkflowRun).not.toHaveBeenCalled();
+  });
+
   test("stops waiting for the run when the signal aborts", async () => {
     const { signal } = new AbortController();
 

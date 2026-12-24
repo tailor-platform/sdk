@@ -45,7 +45,8 @@ tailor workflow start my-workflow -m admin -W
 
 `runWorkflowJob` runs a workflow job the same way from a script. It returns the
 result with the logs and result of every job, reports progress through
-`onProgress`, and stops waiting when `signal` aborts.
+`onProgress`, and stops waiting when `signal` aborts. A read-only profile is
+refused, as with the command.
 
 ```ts
 import { runWorkflowJob } from "@tailor-platform/sdk/cli";
