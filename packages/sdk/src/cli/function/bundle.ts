@@ -42,7 +42,7 @@ import type { DetectedFunction } from "./detect";
 export interface ResolvedMachineUser {
   /** Machine user name */
   name: string;
-  /** Machine user ID (UUID from API, or nil UUID if unavailable) */
+  /** Machine user ID (UUID from API, or nil UUID if it is not deployed) */
   id: string;
   /** Attributes from config (null if not found in config, e.g. external auth) */
   attributes: Record<string, unknown> | null;

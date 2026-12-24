@@ -10,7 +10,7 @@ import { loadConfigFile, type LoadedConfigFile } from "#/cli/config/config-loade
 import { CLIError } from "#/cli/errors/errors";
 import { type GenerateUserTypesResult } from "#/cli/generate/type-generator";
 import { withCallSignal } from "#/cli/platform/call-signal";
-import { type OperatorClient } from "#/cli/platform/client";
+import { getOrNull, type OperatorClient } from "#/cli/platform/client";
 import { loadMachineUserName } from "#/cli/platform/context";
 import { type CliDeps } from "#/cli/platform/deps";
 import { resolveMachineUser } from "#/cli/platform/machine-user";
@@ -259,19 +259,11 @@ export async function resolveRunMachineUser(
     auths: machineUserAuths(loaded),
   });
 
-  let id = "00000000-0000-0000-0000-000000000000";
-  try {
-    const { machineUser } = await client.getAuthMachineUser({
-      workspaceId,
-      authNamespace,
-      name,
-    });
-    if (machineUser?.id) {
-      id = machineUser.id;
-    }
-  } catch {
-    logger.debug(`Could not fetch machine user "${name}" from server, using nil UUID`);
-  }
+  const deployed = await getOrNull(() =>
+    client.getAuthMachineUser({ workspaceId, authNamespace, name }),
+  );
+  if (!deployed) logger.debug(`Machine user "${name}" is not deployed, using nil UUID`);
+  const id = deployed?.machineUser?.id ?? "00000000-0000-0000-0000-000000000000";
 
   const machineUserConfig = machineUserConfigOf(loaded, authNamespace, name);
   let attributes: Record<string, unknown> | null = null;

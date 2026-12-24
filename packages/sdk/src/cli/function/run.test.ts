@@ -1,4 +1,5 @@
 import * as fs from "node:fs";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { runCommand } from "@politty/zod";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
@@ -19,6 +20,7 @@ import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { tailorArgv } from "#/cli/test-helpers/process-argv";
+import { logger } from "#/cli/ui/logger";
 import { sweepBeforeRun } from "#/cli/workflow/workflow-run-sweep";
 import { definePlugins } from "#/configure/config/index";
 import { kyselyTypePlugin } from "#/plugin/builtin/kysely-type/index";
@@ -202,6 +204,38 @@ describe("function run --json", () => {
       suggestion:
         "Provide `machineUser` / `--machine-user`, set TAILOR_PLATFORM_MACHINE_USER_NAME, or set a profile default with 'tailor profile update <profile> --machine-user <name>', or ensure tailor.config.ts has machine users configured.",
     });
+  });
+
+  test("resolveFunctionRunTarget rejects when the Platform cannot return the machine user", async () => {
+    const error = new ConnectError("unavailable", Code.Unavailable);
+    client.getAuthMachineUser.mockRejectedValueOnce(error);
+
+    await expect(
+      resolveFunctionRunTarget(deps, {
+        file: scriptPath,
+        machineUser: "admin",
+        allowSchemaDrift: false,
+      }),
+    ).rejects.toBe(error);
+  });
+
+  test("resolveFunctionRunTarget uses the ID of the deployed machine user, or the nil UUID", async () => {
+    using debug = vi.spyOn(logger, "debug").mockImplementation(() => {});
+    const params = { file: scriptPath, machineUser: "admin", allowSchemaDrift: false };
+
+    const deployed = await resolveFunctionRunTarget(deps, params);
+    expect(deployed.machineUser.id).toBe("machine-user-id");
+    expect(debug).not.toHaveBeenCalled();
+    expect(client.getAuthMachineUser).toHaveBeenCalledWith({
+      workspaceId: testWorkspaceId,
+      authNamespace: "auth",
+      name: "admin",
+    });
+
+    client.getAuthMachineUser.mockRejectedValueOnce(new ConnectError("not found", Code.NotFound));
+    const missing = await resolveFunctionRunTarget(deps, params);
+    expect(missing.machineUser.id).toBe("00000000-0000-0000-0000-000000000000");
+    expect(debug).toHaveBeenCalledWith(expect.stringContaining("is not deployed"));
   });
 
   test("resolveFunctionRunTarget rejects with its signal's reason when the signal aborts while it reads the machine user", async () => {
