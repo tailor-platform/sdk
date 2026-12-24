@@ -14,11 +14,17 @@ const DEPLOY_COMMAND =
   /(?:^|[\s;&|("'])(?:(?:npx|bunx|pnpm(?:\s+exec)?|yarn)\s+)?(?:[^\s;&|("'=]*\/)?tailor\s+deploy\b([^;&|]*)/gu;
 const CONFIG_OPTION = /(?:^|\s)(?:-c|--config)(?:=|\s+)(["']?)([^\s"')]+)\1/gu;
 const CONFIG_PATH_ENV = /\bTAILOR_CONFIG_PATH\s*[:=]\s*(["']?)([^\s"'#]+)\1/gu;
-const CHANGE_DIRECTORY = /[\s;&|("']cd\s+(["']?)([^\s"';&|]+)\1\s*(?:&&|;)/gu;
+const CHANGE_DIRECTORY = /(?:^|[\s;&|("'])cd(?:\s+([^;&|]*?))?\s*(?=[;&|])/gu;
+/** A `cd` target relative to the current directory, with no variable or command output in it. */
+const STATIC_DIRECTORY =
+  /^(?!\\?["']?(?:[-~/]|[A-Za-z]:))(?:(\\?["'])([^"'$`%]+)\1|([^\s"'$`%]+))$/u;
 const SUBSHELL = /\([^()]*\)/gu;
+const QUOTED = /(\\?["'])[^]*?(?<!\\)\1/gu;
 /** A line, joined with the lines a trailing `\` continues it onto. */
 const SHELL_LINE = /^(?:.*\\\r?\n)*.*$/gmu;
 const RUN_KEY = /^(\s*(?:-\s+)?)run:[ \t]*(.*)/u;
+/** A `run:` value YAML reads with `''` as one quote, which the same-length `\'` stands for. */
+const SINGLE_QUOTED_RUN = /^\s*(?:-\s+)?run:[ \t]*'/u;
 
 /** A use of config paths in a script or workflow, with where it is. */
 export type ConfigPathUse = {
@@ -82,19 +88,28 @@ function splitPaths(value: string, baseDir: string): string[] {
     .map((entry) => path.normalize(path.join(baseDir, entry)));
 }
 
+function withoutSubshells(command: string): string {
+  const outer = command.replaceAll(SUBSHELL, "");
+  return outer === command ? command : withoutSubshells(outer);
+}
+
 /**
- * The directory a command line is in at an offset, after the `cd` commands before it.
+ * The directory a command line is in at an offset, after the `cd` commands before it. A `cd` in a
+ * subshell or quoted string that ends before the offset does not count, and one to anything but a
+ * `STATIC_DIRECTORY` returns to the directory the command line starts in.
  * @param command - The command line
  * @param index - Offset in it
  * @param baseDir - Project-relative directory it starts in
  * @returns The project-relative directory
  */
 function directoryAt(command: string, index: number, baseDir: string): string {
-  const before = command.slice(0, index).replaceAll(SUBSHELL, "");
-  return [...before.matchAll(CHANGE_DIRECTORY)].reduce(
-    (dir, change) => path.join(dir, change[2]!),
-    baseDir,
+  const before = withoutSubshells(command.slice(0, index)).replaceAll(QUOTED, (quoted) =>
+    /cd\s/u.test(quoted) ? "" : quoted,
   );
+  return [...before.matchAll(CHANGE_DIRECTORY)].reduce((dir, change) => {
+    const target = STATIC_DIRECTORY.exec(change[1] ?? "");
+    return target ? path.join(dir, target[2] ?? target[3]!) : baseDir;
+  }, baseDir);
 }
 
 /**
@@ -135,10 +150,10 @@ export function findConfigPathUses(cache: ModuleCache): ConfigPathUse[] {
     if (name === "package.json") {
       const source = cache.project.read(file) ?? "";
       for (const command of source.matchAll(/"(?:[^"\\]|\\.)*"/gu)) {
-        const text = command[0].replaceAll(/\\(["\\])/gu, "$1");
+        const text = command[0].slice(1, -1).replaceAll(/\\(["\\])/gu, "$1");
         if (!/\btailor\b/u.test(text)) continue;
         uses.push(
-          ...configOptionUses(file, source, { text, start: command.index }, path.dirname(file)),
+          ...configOptionUses(file, source, { text, start: command.index + 1 }, path.dirname(file)),
         );
         const deploys = text.search(DEPLOY_COMMAND) !== -1;
         for (const match of text.matchAll(CONFIG_PATH_ENV)) {
@@ -158,14 +173,15 @@ export function findConfigPathUses(cache: ModuleCache): ConfigPathUse[] {
     const baseDir = isWorkflow ? path.join(path.dirname(file), "../..") : path.dirname(file);
     for (const line of (isWorkflow ? foldRunValues(source) : source).matchAll(SHELL_LINE)) {
       if (/^\s*#/u.test(line[0])) continue;
-      if (isWorkflow && /\btailor\b/u.test(line[0])) {
-        uses.push(...configOptionUses(file, source, { text: line[0], start: line.index }, baseDir));
+      const text = SINGLE_QUOTED_RUN.test(line[0]) ? line[0].replaceAll("''", "\\'") : line[0];
+      if (isWorkflow && /\btailor\b/u.test(text)) {
+        uses.push(...configOptionUses(file, source, { text, start: line.index }, baseDir));
       }
-      for (const match of line[0].matchAll(CONFIG_PATH_ENV)) {
+      for (const match of text.matchAll(CONFIG_PATH_ENV)) {
         uses.push({
           file,
           ...lineAt(source, line.index + match.index),
-          paths: splitPaths(match[2]!, directoryAt(line[0], match.index, baseDir)),
+          paths: splitPaths(match[2]!, directoryAt(text, match.index, baseDir)),
           deploysTogether: true,
         });
       }

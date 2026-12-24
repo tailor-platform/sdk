@@ -232,9 +232,44 @@ describe("v3/config-to-app", () => {
     "cd apps && cd shop; TAILOR_CONFIG_PATH=app.config.ts tailor deploy",
     "(cd apps/shop && tailor deploy -c app.config.ts)",
     "(cd web && pnpm build) && tailor deploy -c apps/shop/app.config.ts && cd web && pnpm start",
-  ])("converts a config with another file name that a script names: %s", async (deploy) => {
+    'cd apps/shop && echo "cd web" && tailor deploy -c app.config.ts',
+    'cd "apps/shop" && cd - && cd "apps/shop" && tailor deploy -c app.config.ts',
+    "cd apps/shop || exit 1; tailor deploy -c app.config.ts",
+    "A='' cd apps/shop && B='' tailor deploy -c app.config.ts",
+  ])(
+    "converts a config with another file name that a script or workflow step names: %s",
+    async (deploy) => {
+      const step = (run: string) =>
+        lines("jobs:", "  deploy:", "    steps:", `      - run: ${run}`);
+      const sources: Array<Record<string, string>> = [
+        { "package.json": `${JSON.stringify({ scripts: { deploy } })}\n` },
+        { ".github/workflows/deploy.yml": step(deploy) },
+        { ".github/workflows/deploy.yml": step(`'${deploy.replaceAll("'", "''")}'`) },
+      ];
+      const projects = sources.map((files) =>
+        createProject({
+          ...files,
+          "apps/shop/app.config.ts": lines(
+            'import { defineConfig } from "@tailor-platform/sdk";',
+            'export default defineConfig({ name: "shop" });',
+          ),
+        }),
+      );
+
+      for (const project of projects) await runOnProject(CODEMODS, project);
+
+      expect(projects.map((project) => project.read("apps/shop/app.config.ts"))).toEqual(
+        projects.map(() => expect.stringContaining("export default defineApp({")),
+      );
+    },
+  );
+
+  test.each([
+    "cd apps/shop && tailor deploy -c app.config.ts",
+    'cd \\"apps/shop\\" && tailor deploy -c app.config.ts',
+  ])("converts a config that a double-quoted workflow step names: %s", async (run) => {
     const project = createProject({
-      "package.json": `${JSON.stringify({ scripts: { deploy } })}\n`,
+      ".github/workflows/deploy.yml": lines("jobs:", "  a:", "    steps:", `      - run: "${run}"`),
       "apps/shop/app.config.ts": lines(
         'import { defineConfig } from "@tailor-platform/sdk";',
         'export default defineConfig({ name: "shop" });',

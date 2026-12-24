@@ -2790,6 +2790,65 @@ describe("v3/config-to-workspace", () => {
     ]);
   });
 
+  const deployBoth = "tailor deploy -c a/tailor.config.ts,b/tailor.config.ts";
+  test.each([
+    ["echoes a `cd`", `echo "cd staging && deploy" && ${deployBoth}`],
+    ["echoes a `cd` in single quotes", `echo 'cd staging; deploy' && ${deployBoth}`],
+    ["changes to a directory in a variable", `cd "$GITHUB_WORKSPACE" && ${deployBoth}`],
+    [
+      "changes the directory in a subshell with a command's output",
+      `(cd staging && VERSION=$(git rev-parse HEAD) pnpm build) && ${deployBoth}`,
+    ],
+    ["comes back or stops", `cd staging && pnpm build; cd .. || exit 1; ${deployBoth}`],
+    [
+      "comes back without output",
+      `cd staging && pnpm build && cd .. > /dev/null 2>&1 && ${deployBoth}`,
+    ],
+    ["changes to a command's output in backticks", `cd "\`pwd\`" && ${deployBoth}`],
+    [
+      "comes back through a variable",
+      `cd staging && pnpm build && cd "$GITHUB_WORKSPACE" && ${deployBoth}`,
+    ],
+    [
+      "comes back through a workflow expression",
+      `cd staging && pnpm build && cd \${{ github.workspace }} && ${deployBoth}`,
+    ],
+    [
+      "comes back to a command's quoted output",
+      `cd staging && pnpm build && cd "$(git rev-parse --show-toplevel || pwd)" && ${deployBoth}`,
+    ],
+    ["comes back with `cd -`", `cd staging && pnpm build && cd - && ${deployBoth}`],
+    ["comes back with a bare `cd`", `cd staging && pnpm build && cd; ${deployBoth}`],
+    ["changes to an absolute directory", `cd /workspace && ${deployBoth}`],
+    ["changes to a quoted absolute directory", `cd "/workspace" && ${deployBoth}`],
+    ["runs a command whose name ends in cd", `pnpm lcd staging && ${deployBoth}`],
+    ["changes to a directory in a Windows variable", `cd %INIT_CWD% && ${deployBoth}`],
+    ["changes to a Windows drive", `cd C:\\shop && ${deployBoth}`],
+    ["changes to a home directory", `cd ~/shop && ${deployBoth}`],
+  ])("merges the configs at the paths a command names when it %s", async (_, command) => {
+    const configs = {
+      "a/tailor.config.ts": dbConfig("a"),
+      "b/tailor.config.ts": dbConfig("b"),
+      "staging/a/tailor.config.ts": dbConfig("sa"),
+      "staging/b/tailor.config.ts": dbConfig("sb"),
+    };
+    const step = (run: string) => lines("jobs:", "  deploy:", "    steps:", `      - run: ${run}`);
+    const sources: Array<Record<string, string>> = [
+      { "package.json": `${JSON.stringify({ scripts: { deploy: command } })}\n` },
+      { ".github/workflows/deploy.yml": step(command) },
+      { ".github/workflows/deploy.yml": step(JSON.stringify(command)) },
+      { ".github/workflows/deploy.yml": step(`'${command.replaceAll("'", "''")}'`) },
+    ];
+    const deleted = [];
+    for (const files of sources) {
+      const result = await runOnProject(CODEMODS, createProject({ ...files, ...configs }));
+      deleted.push(result.filesDeleted);
+    }
+
+    const both = ["a/tailor.config.ts", "b/tailor.config.ts"];
+    expect(deleted).toEqual([both, both, both, both]);
+  });
+
   test("merges configs named other than tailor.config, redirects what imports them, and reports what names them", async () => {
     const importsSharedDb = (specifier: string) =>
       lines(`import { sharedDb } from "${specifier}";`, "export const namespace = sharedDb;");
