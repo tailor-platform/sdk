@@ -59,6 +59,31 @@ describe("v3/resolver-default-permission", () => {
       "resolvers/closed.ts": CLOSED,
       "resolvers/method.ts": resolver("method", "body() {}"),
       "resolvers/maybe.ts": resolver("maybe", "permission: isDev ? undefined : LOGGED_IN"),
+      "resolvers/maybe-built.ts": resolver("built", 'permission: policyFor("admin", undefined)'),
+      "resolvers/maybe-held.ts": lines(
+        "const permission = isDev ? LOGGED_IN : undefined;",
+        resolver("held", "permission"),
+      ),
+      "resolvers/maybe-left.ts": lines(
+        "const none = undefined;",
+        resolver("left", "permission: none && LOGGED_IN"),
+      ),
+      "resolvers/maybe-member.ts": lines(
+        "const none = undefined;",
+        "const own = { admin: isDev ? (LOGGED_IN ?? none) : LOGGED_IN };",
+        "const policies = { ...own };",
+        resolver("member", "permission: policies.admin"),
+      ),
+      "resolvers/maybe-nested.ts": lines(
+        "const policies = { roles: { admin: isDev ? LOGGED_IN : undefined } };",
+        resolver("nested", 'permission: policies.roles!["admin"]'),
+      ),
+      "resolvers/maybe-renamed.ts": lines(
+        "const policies = { roles: { admin: isDev ? LOGGED_IN : undefined } };",
+        "const roles = policies.roles;",
+        "const own = { roles };",
+        resolver("renamed", "permission: own.roles.admin"),
+      ),
       "resolvers/unnamed.ts": resolver("x").replace('name: "x"', "name: NAME"),
     });
 
@@ -71,7 +96,7 @@ describe("v3/resolver-default-permission", () => {
         line: 5,
         excerpt: '"main-resolver": {',
         message:
-          'The codemod wrote `defaultPermission: "allowAnonymous"` on resolver namespace `main-resolver`, so that callers who are not logged in can still call its resolvers in v3. Resolvers without `permission`: maybe, method, open, resolvers/unnamed.ts. Replace the default with the access you want.',
+          'The codemod wrote `defaultPermission: "allowAnonymous"` on resolver namespace `main-resolver`, so that callers who are not logged in can still call its resolvers in v3. Resolvers without `permission`: built, held, left, member, nested, renamed, maybe, method, open, resolvers/unnamed.ts. Replace the default with the access you want.',
       },
     ]);
 
@@ -91,6 +116,18 @@ describe("v3/resolver-default-permission", () => {
     const result = await run({
       "tailor.config.ts": source,
       "closed/constant.ts": CLOSED,
+      "closed/computed.ts": lines(
+        "const policies = { none: undefined };",
+        resolver("computed", "permission: policies[role]"),
+      ),
+      "closed/held.ts": lines(
+        "const none = undefined;",
+        "const isTest = process.env.TEST !== undefined;",
+        'const LOCAL = [{ conditions: [["undefined", "=", none]], permit: true }];',
+        "const policies = { none, admin: isTest || none !== undefined ? LOCAL : none ?? LOCAL };",
+        "const permission = none || (LOCAL && policies.admin);",
+        resolver("held", "permission"),
+      ),
       "closed/method.ts": resolver("method", "permission: LOGGED_IN, body() {}"),
       "closed/namespace.ts": lines(
         'import * as sdk from "@tailor-platform/sdk";',
@@ -408,6 +445,10 @@ describe("v3/resolver-default-permission", () => {
 
   test.each([
     ["a default of its own", `{ files: ["./resolvers/*.ts"], defaultPermission: LOGGED_IN }`],
+    [
+      "a default that depends on a condition",
+      '{ files: ["./resolvers/*.ts"], defaultPermission: isDev !== undefined ? LOGGED_IN : ADMIN }',
+    ],
     ["a default in a spread", '{ ...shared, files: ["./resolvers/*.ts"] }'],
     ["another config as its owner", "{ ...owned }"],
   ])("leaves a namespace with %s", async (_, namespace) => {
@@ -517,6 +558,15 @@ describe("v3/resolver-default-permission", () => {
         'export default defineConfig({ name: "app", resolver: { main: { files: ["./resolvers/*.ts"], defaultPermission: undefined } } });',
       ],
       line: 2,
+      reason: "`defaultPermission` of resolver namespace `main` may be `undefined`",
+    },
+    {
+      form: "a default held in a constant that may be undefined",
+      source: [
+        "const defaultPermission = isDev ? undefined : LOGGED_IN;",
+        'export default defineConfig({ name: "app", resolver: { main: { files: ["./resolvers/*.ts"], defaultPermission } } });',
+      ],
+      line: 3,
       reason: "`defaultPermission` of resolver namespace `main` may be `undefined`",
     },
     {
@@ -681,10 +731,12 @@ describe("v3/resolver-default-permission", () => {
     "...early, resolver: { main: { external: true } }, ...(isCi ? {} : { executor })",
     "...(isDev && { ...local, ...(isCi ? local : {}) })",
     "resolver: { ...held, main: { defaultPermission: LOGGED_IN, ...held.main } }",
+    `inner: wrap((none) => defineConfig({ name: "inner", resolver: { main: { files: ["./resolvers/*.ts"], defaultPermission: none } } }))`,
   ])("says nothing about the config { %s }", async (entries) => {
     const source = lines(
       SDK_IMPORT,
       "const local = { executor: {} };",
+      "const none = undefined;",
       `const held = { main: ${NAMESPACE} };`,
       `export default defineConfig({ ${entries} });`,
     );

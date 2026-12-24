@@ -21,7 +21,9 @@ import {
 } from "../../../../src/ast-grep-helpers";
 import { findDefineConfigCalls } from "../../../../src/define-config";
 import {
+  accessedKey,
   addFirst,
+  constValue,
   contextOf,
   entriesOf,
   objectAt,
@@ -51,8 +53,37 @@ type Analysis = { root: SgNode; edits: Edit[]; findings: Array<{ node: SgNode; m
 /** The resolvers of a namespace without `permission`, and why others may have none. */
 type Survey = { open: string[]; unread: string[] };
 
+/** What an expression evaluates to, read through the `const`s and object literals of its file, or null. */
+function valueAt(root: SgNode, node: SgNode | null): SgNode | null {
+  const value = unwrapExpression(node);
+  if (value?.kind() === "identifier" || value?.kind() === "shorthand_property_identifier") {
+    return valueAt(root, constValue(root, value));
+  }
+  if (!value?.field("object")) return value;
+  const key = accessedKey(value);
+  const object = valueAt(root, value.field("object"));
+  if (key === null || object?.kind() !== "object") return null;
+  return valueAt(root, optionOf(root, object, key).value ?? null);
+}
+
+/** Whether an expression may evaluate to `undefined`, read through the `const`s of its file. */
 function mayBeUndefined(node: SgNode): boolean {
-  return node.text().includes("undefined");
+  const value = valueAt(node.getRoot().root(), node);
+  if (!value) return false;
+  const field = (name: string) => value.field(name)!;
+  switch (value.kind()) {
+    case "ternary_expression":
+      return mayBeUndefined(field("consequence")) || mayBeUndefined(field("alternative"));
+    case "binary_expression":
+      return (
+        mayBeUndefined(field("right")) ||
+        (field("operator").text() === "&&" && mayBeUndefined(field("left")))
+      );
+    case "array":
+      return false;
+    default:
+      return value.text().includes("undefined");
+  }
 }
 
 /** Whether a node calls a function imported from an SDK package, and the one named `name` if given. */
@@ -137,7 +168,7 @@ function surveyNamespace(root: SgNode, namespace: SgNode, dir: string): Survey {
       survey.unread.push(
         `\`${relative}\` does not default-export a \`createResolver()\` call it can read`,
       );
-    } else if (!permission || mayBeUndefined(permission)) {
+    } else if (!permission || mayBeUndefined(valueOrEntry(permission))) {
       const name = option("name");
       survey.open.push((name && literalText(pairValue(name))) ?? relative);
     }

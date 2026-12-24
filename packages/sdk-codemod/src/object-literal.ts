@@ -14,8 +14,13 @@ import {
 import { lineIndent } from "./workspace-config/text";
 import type { Edit, SgNode } from "@ast-grep/napi";
 
-/** The value of the top-level `const` a name refers to, or null when it refers to anything else. */
-function constValue(root: SgNode, name: SgNode): SgNode | null {
+/**
+ * The value of the top-level `const` a name refers to.
+ * @param root - The file's root node
+ * @param name - The identifier or shorthand property
+ * @returns The value, or null when the name refers to anything else
+ */
+export function constValue(root: SgNode, name: SgNode): SgNode | null {
   return isShadowed(name) ? null : topLevelConst(root, name.text());
 }
 
@@ -140,8 +145,12 @@ function pathTo(node: SgNode, declarator: SgNode): KeyPath {
     .toReversed();
 }
 
-/** The key that `a.key` or `a["key"]` reads from its object, or null when it cannot be read. */
-function accessedKey(access: SgNode): string | null {
+/**
+ * The key a member access reads from its object.
+ * @param access - An `a.key` or `a["key"]` expression
+ * @returns The key, or null when it cannot be read from the source
+ */
+export function accessedKey(access: SgNode): string | null {
   return access.field("property")?.text() ?? literalText(access.field("index"));
 }
 
