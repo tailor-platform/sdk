@@ -7,6 +7,7 @@ import {
   protoGqlPermission,
   type GenerateAllManifestsOptions,
 } from "#/cli/tailordb/migrate/snapshot-manifest";
+import { isMigrationRestricted } from "#/cli/tailordb/migrate/snapshot-remote";
 import type { SchemaSnapshot } from "#/cli/tailordb/migrate/snapshot-types";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type {
@@ -38,8 +39,7 @@ export type SnapshotApplyPlan = {
   desiredGqlPermissions: DesiredGqlPermission[];
   gqlPermissionDeletes: RemoteGqlPermission[];
   remoteGqlPermissionTypes: ReadonlySet<string>;
-  /** Names of the fields each remote table has, by table name. */
-  remoteFields: ReadonlyMap<string, ReadonlySet<string>>;
+  remoteTypes: ReadonlyMap<string, ProtoTailorDBType>;
 };
 
 export type PlanSnapshotApplyParams = SnapshotApplyTarget & {
@@ -134,9 +134,7 @@ export async function planSnapshotApply(
     desiredGqlPermissions,
     gqlPermissionDeletes,
     remoteGqlPermissionTypes,
-    remoteFields: new Map(
-      remoteTypes.map((type) => [type.name, new Set(Object.keys(type.schema?.fields ?? {}))]),
-    ),
+    remoteTypes: new Map(remoteTypes.map((type) => [type.name, type])),
   };
 }
 
@@ -146,16 +144,17 @@ export async function planSnapshotApply(
  * has to exist as optional before the manifest itself is sent. Members of an object field stay as
  * they are: for them that check also refuses records without the object.
  * @param manifest - Manifest of the table
- * @param remoteFields - Names of the fields the remote table has
+ * @param remoteType - The table as the remote has it
  * @returns The manifest to send first, or `undefined` when the table lacks no required field
  */
 function withMissingRequiredFieldsOptional(
   manifest: TableManifest,
-  remoteFields: ReadonlySet<string> | undefined,
+  remoteType: ProtoTailorDBType | undefined,
 ): TableManifest | undefined {
+  const remoteFields = new Set(Object.keys(remoteType?.schema?.fields ?? {}));
   const relaxed = structuredClone(manifest);
   const missing = Object.entries(relaxed.schema?.fields ?? {}).filter(
-    ([name, field]) => field.required && !remoteFields?.has(name),
+    ([name, field]) => field.required && !remoteFields.has(name),
   );
   if (missing.length === 0) return undefined;
   for (const [, field] of missing) field.required = false;
@@ -164,9 +163,11 @@ function withMissingRequiredFieldsOptional(
 
 /**
  * Send a plan to the remote: create and update tables, update again those that
- * lacked a required field, upsert and delete GQL permissions, then delete
- * tables. The writes within each step run concurrently, so a failure partway
- * leaves the remote partly updated; running the same plan again converges it.
+ * lacked a required field, upsert and delete GQL permissions, delete tables,
+ * then take the tables out of maintenance mode. The writes within each step run
+ * concurrently, so a failure partway leaves the remote partly updated, with
+ * the tables still in maintenance mode if any step before the last one failed;
+ * running the same plan again converges it.
  * @param params - Remote namespace, snapshot, and the plan to send
  * @param params.client - Operator client instance
  * @param params.workspaceId - Workspace ID
@@ -179,12 +180,17 @@ export async function applySnapshotPlan(params: ApplySnapshotPlanParams): Promis
   const { client, workspaceId, namespace, snapshot, manifestOptions, plan } = params;
   const { creates, updates, deletes, desiredGqlPermissions, gqlPermissionDeletes } = plan;
   const manifests = generateAllTypeManifestsFromSnapshot(snapshot, manifestOptions);
+  const restrictedManifests = generateAllTypeManifestsFromSnapshot(snapshot, {
+    ...manifestOptions,
+    suppressRecordEvents: true,
+    suppressGqlMutations: true,
+  });
 
   // Resolve all manifests before issuing any RPC: a missing manifest
   // indicates an internal inconsistency, and skipping or failing midway
   // would leave the remote schema partially synced.
-  const manifestFor = (tableName: string) => {
-    const manifest = manifests.get(tableName);
+  const manifestFor = (tableName: string, from: typeof manifests) => {
+    const manifest = from.get(tableName);
     if (!manifest) {
       throw internalError(
         `Internal error: no manifest generated for table "${tableName}". No changes were applied.`,
@@ -192,14 +198,23 @@ export async function applySnapshotPlan(params: ApplySnapshotPlanParams): Promis
     }
     return manifest;
   };
-  const createManifests = creates.map((tableName) => manifestFor(tableName));
+  const isRestricted = (tableName: string) =>
+    isMigrationRestricted(plan.remoteTypes.get(tableName)?.schema?.settings);
+  const createManifests = creates.map((tableName) => manifestFor(tableName, manifests));
   const updateManifests = updates.map((tableName) => {
-    const manifest = manifestFor(tableName);
+    const manifest = manifestFor(
+      tableName,
+      isRestricted(tableName) ? restrictedManifests : manifests,
+    );
     return {
       manifest,
-      sentFirst: withMissingRequiredFieldsOptional(manifest, plan.remoteFields.get(tableName)),
+      sentFirst: withMissingRequiredFieldsOptional(manifest, plan.remoteTypes.get(tableName)),
     };
   });
+  const releaseManifests = updates
+    .filter((tableName) => isRestricted(tableName))
+    .map((tableName) => manifestFor(tableName, manifests))
+    .filter((manifest) => !isMigrationRestricted(manifest.schema?.settings));
   const updateTable = (tailordbType: TableManifest) =>
     client.updateTailorDBType({ workspaceId, namespaceName: namespace, tailordbType });
 
@@ -244,4 +259,5 @@ export async function applySnapshotPlan(params: ApplySnapshotPlanParams): Promis
       }),
     ),
   );
+  await Promise.all(releaseManifests.map((manifest) => updateTable(manifest)));
 }

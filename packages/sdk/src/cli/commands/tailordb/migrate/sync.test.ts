@@ -9,6 +9,7 @@ import { errorToJson } from "#/cli/errors/error-json";
 import {
   parsedType,
   remoteType,
+  restrictedRemoteType,
   snapshotType,
   writeDiff,
   writeInitialSchema,
@@ -238,6 +239,21 @@ describe("tailordb migration sync", () => {
       expect(client.deleteTailorDBType).not.toHaveBeenCalled();
       expect(client.setMetadata).not.toHaveBeenCalled();
     });
+  });
+
+  test("sends a table once when its own settings allow no writes and no record events", async () => {
+    const settings = { gqlOperations: { create: false, update: false, delete: false } };
+    writeInitialSchema(state.migrationsDir, { User: { ...snapshotType("User"), settings } });
+    state.localTypes = { User: { ...parsedType("User"), settings }, Post: parsedType("Post") };
+    client.listTailorDBTypes.mockResolvedValue({
+      tailordbTypes: [restrictedRemoteType("User", ["id", "name"])],
+      nextPageToken: "",
+    });
+
+    const result = await runCommand(syncCommand, ["1", "--yes"], { deps });
+
+    expect(result.success).toBe(true);
+    expect(client.updateTailorDBType).toHaveBeenCalledTimes(1);
   });
 
   test("sends a required member of an object field once, as the snapshot has it", async () => {
