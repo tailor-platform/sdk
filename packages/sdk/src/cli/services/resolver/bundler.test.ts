@@ -7,8 +7,10 @@ import { type ProjectSourcesFilter } from "#/cli/bundler/sourcemap-sources";
 import { createBundleCache } from "#/cli/cache/bundle-cache";
 import { createCacheStore } from "#/cli/cache/store";
 import { extractInlineSourcemap } from "#/cli/function/stack-trace";
+import { importBundleMain } from "#/cli/test-helpers/consumer-project";
 import { tempCwd } from "#/cli/test-helpers/temp-cwd";
 import { assertDefined } from "#/utils/assert";
+import { injectMocks } from "#/vitest/mock";
 import { bundleResolvers } from "./bundler";
 import type * as pkgTypes from "pkg-types";
 import type * as rolldown from "rolldown";
@@ -237,6 +239,45 @@ describe("bundleResolvers", () => {
     expect(result.get("inherits")).toContain("caller!==null");
     expect(result.get("inherits")).toContain("access denied");
     expect(result.get("optedOut")).not.toContain("access denied");
+  });
+
+  test("calls the body with the bundled env in place of the one the call passes", async () => {
+    using tmp = tempCwd("sdk-bundler-env-");
+    using _mocks = injectMocks(globalThis);
+    writeSdkDependency(tmp.dir);
+    fs.writeFileSync(
+      path.join(tmp.dir, "resolver.ts"),
+      `export default {\n` +
+        `  operation: "query",\n` +
+        `  name: "env",\n` +
+        `  body: ({ env }) => {\n` +
+        `    const received = { ...env };\n` +
+        `    env.ADDED_BY_BODY = true;\n` +
+        `    return received;\n` +
+        `  },\n` +
+        `  output: { type: "integer", metadata: {}, fields: {} },\n` +
+        `};\n`,
+    );
+    const env = {
+      TEXT: `"double" 'single' \`tick\` \${value} </script> \\ \n\u2028`,
+      COUNT: 2,
+      ENABLED: false,
+    };
+
+    const result = await bundleResolvers({
+      namespace: "env",
+      files: [path.join(tmp.dir, "resolver.ts")],
+      baseDir: tmp.dir,
+      env,
+    });
+
+    const main = await importBundleMain({
+      dir: tmp.dir,
+      code: assertDefined(result.get("env"), "resolver bundle missing"),
+    });
+    const context = { input: {}, caller: null, env: { COUNT: 1, REMOVED: "previous deploy" } };
+    await expect(main(context)).resolves.toEqual(env);
+    await expect(main(context)).resolves.toEqual(env);
   });
 
   test("rebuilds a cached resolver when the namespace default changes", async () => {

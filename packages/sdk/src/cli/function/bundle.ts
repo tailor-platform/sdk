@@ -60,7 +60,7 @@ interface BundleForRunOptions extends Omit<
   sourceFile: string;
   /** Directory to resolve the bundler's tsconfig against (the owning config's directory) */
   baseDir: string;
-  /** Environment variables (injected into workflow job bundles) */
+  /** Environment variables (embedded in the bundle) */
   env?: Record<string, string | number | boolean> | undefined;
   /** Machine user info for injecting principal context into the bundle */
   machineUser: ResolvedMachineUser;
@@ -194,7 +194,7 @@ type GenerateEntryOptions = {
   detected: DetectedFunction;
   /** Absolute path to the source file */
   sourceFile: string;
-  /** Environment variables for workflow job bundles */
+  /** Environment variables to embed */
   env: Record<string, string | number | boolean>;
   machineUser: ResolvedMachineUser;
   workspaceId: string;
@@ -240,7 +240,7 @@ function generateEntry(options: GenerateEntryOptions): string {
       // Mirrors the production resolver bundler (services/resolver/bundler.ts):
       // both call buildResolverValidatedInputExpr so the permission
       // guard and input validation can't drift between the two entry points.
-      // In production, the operationHook injects caller/env into context.
+      // In production, the operationHook injects caller into context.
       // For function run, we embed machine user info since there's no operationHook.
       const principalExpr = buildMachinePrincipalExpr(machineUser, workspaceId);
       const validatedInputExpr = buildResolverValidatedInputExpr({
@@ -272,7 +272,7 @@ function generateEntry(options: GenerateEntryOptions): string {
 
     case "executor": {
       // Mirrors the production executor bundler (services/executor/bundler.ts).
-      // In production, buildExecutorArgsExpr injects actor/env into args.
+      // In production, buildExecutorArgsExpr injects actor into args.
       // For function run, we embed machine user as actor.
       const principalExpr = buildMachinePrincipalExpr(machineUser, workspaceId);
       return ml /* js */ `

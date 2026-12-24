@@ -6,9 +6,11 @@ import { afterEach, describe, expect, test } from "vitest";
 import { loadConfig, loadConfigFile } from "#/cli/config/config-loader";
 import { getErrorDiagnostics } from "#/cli/errors/error-diagnostics";
 import { errorToJson } from "#/cli/errors/error-json";
+import { collectWarnings } from "#/cli/errors/warnings";
 import { extractInlineSourcemap } from "#/cli/function/stack-trace";
 import { importBundleMain } from "#/cli/test-helpers/consumer-project";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { brandedDefault, loadedWorkspace } from "#/cli/test-helpers/workspace-config";
 import { defineConfig, definePlugins } from "#/configure/config/index";
 import { defineApp, defineWorkspace } from "#/configure/config/workspace";
@@ -22,6 +24,7 @@ import { kyselyTypePlugin } from "#/plugin/builtin/kysely-type/index";
 import { PluginManager } from "#/plugin/manager";
 import { assertDefined } from "#/utils/assert";
 import { getRegisteredWaitPoints, restoreWaitPointRegistry } from "#/utils/wait-point-registry";
+import { injectMocks } from "#/vitest/mock";
 import {
   defineApplication,
   defineWorkspaceServices,
@@ -1102,7 +1105,7 @@ export default createWorkflow({ name: "main-workflow", mainJob });
 });
 
 describe("loadApplication previous reuse", () => {
-  test("rebundles only the workflow job that embeds env, reusing everything else", async () => {
+  test("rebundles the functions that embed env, reusing everything else", async () => {
     const tmpDir = tempDirForTest(".application-", { parent: import.meta.dirname });
     const workflowFile = path.join(tmpDir, "workflow.ts");
     fs.writeFileSync(
@@ -1127,7 +1130,22 @@ import { createExecutor, incomingWebhookTrigger } from "@tailor-platform/sdk";
 export default createExecutor({
   name: "webhook-executor",
   trigger: incomingWebhookTrigger({ response: () => ({}) }),
-  operation: { kind: "function", body: () => {} },
+  operation: { kind: "function", body: ({ env }) => console.log(env.siteUrl) },
+});
+`,
+    );
+    const resolverFile = path.join(tmpDir, "resolver.ts");
+    fs.writeFileSync(
+      resolverFile,
+      `
+import { createResolver, t } from "@tailor-platform/sdk";
+
+export default createResolver({
+  name: "site",
+  operation: "query",
+  permission: "allowAnonymous",
+  body: ({ env }) => env.siteUrl,
+  output: t.string(),
 });
 `,
     );
@@ -1137,6 +1155,7 @@ export default createExecutor({
       ...defineConfig({
         name: "testApp",
         staticWebsites: [website],
+        resolver: { main: { files: [resolverFile] } },
         workflow: { files: [workflowFile] },
         executor: { files: [executorFile] },
         env: { siteUrl: website.url },
@@ -1167,14 +1186,17 @@ export default createExecutor({
       previous: first,
     });
 
-    // env re-resolved, and the workflow job that embeds it rebuilt with the real URL.
+    // env re-resolved, and each function that embeds it rebuilt with the real URL.
     expect(second.application.env.siteUrl).toBe("https://site.example.com");
-    const bundledCode = [...(second.workflowBuildResult?.bundledCode.values() ?? [])].join("\n");
-    expect(bundledCode).toContain("https://site.example.com");
-    expect(bundledCode).not.toContain("my-site:url");
+    for (const code of [
+      second.bundledScripts.resolvers.get("main:site"),
+      second.bundledScripts.executors.get("webhook-executor"),
+      second.bundledScripts.workflowJobs.get("main-job"),
+    ]) {
+      expect(code).toContain("https://site.example.com");
+      expect(code).not.toContain("my-site:url");
+    }
 
-    // Executor bundling never depends on env, so it's reused, not rebundled.
-    expect(second.bundledScripts.executors).toBe(first.bundledScripts.executors);
     // Config parsing, TailorDB loading, and service definitions are reused too.
     expect(second.application.executorService).toBe(first.application.executorService);
     expect(second.application.tailorDBServices).toBe(first.application.tailorDBServices);
@@ -1222,7 +1244,23 @@ export default createExecutor({
     await loadApplication({ config, bundleCache: reloadCache.cache, previous: first });
 
     expect(firstCache.saved).toEqual(["executor:webhook-executor", "workflow-job:main-job"]);
-    expect(reloadCache.saved).toEqual(["workflow-job:main-job"]);
+    expect(reloadCache.saved).toEqual(["executor:webhook-executor", "workflow-job:main-job"]);
+  });
+
+  test("does not repeat the warning about executor patterns that match no file", async () => {
+    using _logger = silenceLogger("warn");
+    const tmpDir = tempDirForTest(".application-", { parent: import.meta.dirname });
+    const config = {
+      ...defineConfig({ name: "testApp", executor: { files: ["./executors/*.ts"] } }),
+      path: path.join(tmpDir, "tailor.config.ts"),
+    };
+
+    const { warnings } = await collectWarnings(async () => {
+      const first = await loadApplication({ config });
+      await loadApplication({ config, previous: first });
+    });
+
+    expect(warnings.filter(({ type }) => type === "serviceFilesNotFound")).toHaveLength(1);
   });
 
   test("rebundles with the bundle settings of the first load", async () => {
@@ -1658,7 +1696,6 @@ export default defineConfig({
       hook: "shop-auth",
       env: { region: "jp", siteUrl: "https://shop.example.com" },
     });
-    expect(second.bundledScripts.resolvers).toBe(first.bundledScripts.resolvers);
   });
 });
 
@@ -1680,6 +1717,32 @@ export const mainJob = createWorkflowJob({
 export default createWorkflow({ name: "main-workflow", mainJob });
 `,
     );
+    fs.writeFileSync(
+      path.join(tmpDir, "resolver.ts"),
+      `
+import { createResolver, t } from "@tailor-platform/sdk";
+
+export default createResolver({
+  name: "read-env",
+  operation: "query",
+  permission: "allowAnonymous",
+  body: ({ env }) => JSON.stringify(env),
+  output: t.string(),
+});
+`,
+    );
+    fs.writeFileSync(
+      path.join(tmpDir, "executor.ts"),
+      `
+import { createExecutor, incomingWebhookTrigger } from "@tailor-platform/sdk";
+
+export default createExecutor({
+  name: "read-env",
+  trigger: incomingWebhookTrigger({ response: () => ({}) }),
+  operation: { kind: "function", body: ({ env }) => JSON.stringify(env) },
+});
+`,
+    );
     const auth = (name: string, tier: string) => `{
       ...defineAuth(${JSON.stringify(name)}, {
         machineUserAttributes: { role: db.string() },
@@ -1699,7 +1762,11 @@ export default createWorkflow({ name: "main-workflow", mainJob });
   env: { region: "jp-region", tier: "root-tier", siteUrl: site.url },
   staticWebsites: [site],
   workflow: { files: ["./workflow.ts"], env: { tier: "workflow-tier" } },
-  resolver: { "shop-api": { files: [], env: { tier: "resolver-tier" } } },
+  resolver: {
+    "shop-api": { files: ["./resolver.ts"], env: { tier: "resolver-tier" } },
+    "admin-api": { files: ["./resolver.ts"] },
+  },
+  executor: { files: ["./executor.ts"], env: { tier: "executor-tier" } },
   auth: {
     "shop-auth": ${auth("shop-auth", "shop-auth-tier")},
     "admin-auth": ${auth("admin-auth", "admin-auth-tier")},
@@ -1726,6 +1793,15 @@ ${brandedDefault(kind, workspace)}
     const loaded = await loadConfigFile(configFile);
     if (loaded.kind !== "workspace") throw new Error("expected a workspace config");
     return loaded.workspace;
+  }
+
+  async function embeddedEnv(code: string | undefined): Promise<unknown> {
+    using _mocks = injectMocks(globalThis);
+    const main = await importBundleMain({
+      dir: tmpDir!,
+      code: assertDefined(code, "bundle missing"),
+    });
+    return JSON.parse(String(await main({ env: { tier: "previous deploy" } })));
   }
 
   function siteClient(found: boolean): OperatorClient {
@@ -1961,9 +2037,11 @@ export const customer = db
     });
   });
 
-  test("rebundles the workflow jobs and every hook with the URLs a reload resolves", async () => {
+  test("rebundles every function with the URLs a reload resolves in its env", async () => {
     const workspace = await writeWorkspace();
     workspace.env = { region: "jp-region", tier: "root-tier", hook: "none", callback: "none" };
+    workspace.envOverrides.resolver["shop-api"] = { hook: "shop-site:url/resolver" };
+    workspace.envOverrides.executor = { hook: "shop-site:url/executor" };
     workspace.envOverrides.workflow = { tier: "workflow-tier", hook: "shop-site:url/hook" };
     workspace.envOverrides.auth["admin-auth"] = {
       tier: "admin-auth-tier",
@@ -2001,6 +2079,15 @@ export const customer = db
       tier: "admin-auth-tier",
       callback: "https://shop-site.example.com/callback",
     });
-    expect(second.bundledScripts.resolvers).toBe(first.bundledScripts.resolvers);
+    await expect(
+      embeddedEnv(second.bundledScripts.resolvers.get("shop-api:read-env")),
+    ).resolves.toEqual({ ...workspace.env, hook: "https://shop-site.example.com/resolver" });
+    await expect(
+      embeddedEnv(second.bundledScripts.resolvers.get("admin-api:read-env")),
+    ).resolves.toEqual(workspace.env);
+    await expect(embeddedEnv(second.bundledScripts.executors.get("read-env"))).resolves.toEqual({
+      ...workspace.env,
+      hook: "https://shop-site.example.com/executor",
+    });
   });
 });
