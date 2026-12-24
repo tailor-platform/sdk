@@ -152,9 +152,10 @@ artifacts and the comments:
 
 - Only people who enabled **Pull Request Artifacts** under **Feature preview**
   in their GitHub account see the tab.
-- GitHub Enterprise Server does not have it, so `--pr-artifacts` cannot be
-  combined with `--ghes`. Leave it out there without `--erd-preview` too, or
-  each plan logs a warning that nothing was published.
+- GitHub Enterprise Server does not have it, so leave out `--pr-artifacts`
+  there. `setup ci branch` rejects it together with `--ghes`, but cannot tell a
+  server's repository without `--ghes`: each plan then logs a warning that
+  nothing was published.
 - Fork pull requests publish nothing, as their token cannot write to the pull
   request.
 - GitHub shows an HTML artifact as source until you select **Preview**, or turn
