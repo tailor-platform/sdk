@@ -139,7 +139,6 @@ describe("resolveNeededBindings", () => {
     const result = resolveNeededBindings(freeVars, sourceBindings);
 
     expect(result.declarations).toHaveLength(2);
-    // Dependencies must appear before dependents (topological order)
     expect(result.declarations[0]).toBe("const config = { max: 100 };");
     expect(result.declarations[1]).toBe("const MAX_LENGTH = config.max;");
   });
@@ -155,7 +154,6 @@ describe("resolveNeededBindings", () => {
     const result = resolveNeededBindings(freeVars, sourceBindings);
 
     expect(result.declarations).toHaveLength(2);
-    // Dependencies must appear before dependents (topological order)
     expect(result.declarations[0]).toBe(`const LOCAL_PREFIX = "item-";`);
     expect(result.declarations[1]).toBe(addPrefixSource);
     expect(result.unresolved).toHaveLength(0);
@@ -178,7 +176,6 @@ describe("resolveNeededBindings", () => {
     // Should include: formatAddress (direct), PREFIX (via formatAddress), format import (via formatAddress)
     expect(result.imports).toHaveLength(1);
     expect(result.imports[0]).toContain("format");
-    // Dependencies must appear before dependents (topological order)
     expect(result.declarations[0]).toBe(`const PREFIX = "ADDR";`);
     expect(result.declarations[1]).toBe(
       `function formatAddress(data) { return PREFIX + ": " + format(data); }`,
@@ -219,6 +216,26 @@ describe("resolveNeededBindings", () => {
     const result = resolveNeededBindings(new Set(["isLarge"]), sourceBindings);
 
     expect(result.declarations).toEqual(["const limit = 5;", sourceText]);
+  });
+
+  test("gives the imports and the declarations in the order of the file", () => {
+    const sourceBindings = bindingsMap([
+      ["format", `import { format } from "./format";`, "import"],
+      ["parse", `import { parse } from "./parse";`, "import"],
+      ["isLarge", "const isLarge = (value) => parse(value) > limit;", "declaration"],
+      ["limit", "const limit = format(5);", "declaration"],
+    ]);
+
+    const result = resolveNeededBindings(new Set(["isLarge"]), sourceBindings);
+
+    expect(result.imports).toEqual([
+      `import { format } from "./format";`,
+      `import { parse } from "./parse";`,
+    ]);
+    expect(result.declarations).toEqual([
+      "const isLarge = (value) => parse(value) > limit;",
+      "const limit = format(5);",
+    ]);
   });
 
   test("returns empty when no free variables", () => {

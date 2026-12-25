@@ -147,15 +147,13 @@ export function readTopLevelNames(sourceFilePath: string): TopLevelNames {
  * Resolve all bindings needed by a function, recursively including
  * dependencies of top-level declarations.
  * @param freeVars - Set of free variable names extracted from the function.
- * @param sourceBindings - Available bindings from the source file.
- * @returns Object with needed import statements and declaration texts.
+ * @param sourceBindings - Available bindings from the source file, in its order.
+ * @returns The needed import statements and declaration texts, in the order of the file, and the names read on the way that have no binding, globals among them.
  */
 export function resolveNeededBindings(
   freeVars: Set<string>,
   sourceBindings: Map<string, SourceBinding>,
 ): { imports: string[]; declarations: string[]; unresolved: string[] } {
-  const neededImports = new Set<string>();
-  const neededDeclarations = new Set<string>();
   const unresolved: string[] = [];
   const resolved = new Set<string>();
 
@@ -170,25 +168,24 @@ export function resolveNeededBindings(
         continue;
       }
 
-      if (binding.kind === "import") {
-        neededImports.add(binding.sourceText);
-      } else {
+      if (binding.kind === "declaration") {
         const { code } = transformSync("_.ts", binding.sourceText, TS_TRANSFORM_OPTIONS);
         resolveVars(
           findUndefinedReferences(code, { includeGuardedReferences: true, builtins: new Set() }),
         );
-        neededDeclarations.add(binding.sourceText);
       }
     }
   };
 
   resolveVars(freeVars);
 
-  return {
-    imports: [...neededImports],
-    declarations: [...neededDeclarations],
-    unresolved,
+  const textsOf = (kind: SourceBinding["kind"]): string[] => {
+    const needed = [...sourceBindings.values()].filter(
+      (binding) => binding.kind === kind && resolved.has(binding.name),
+    );
+    return [...new Set(needed.map(({ sourceText }) => sourceText))];
   };
+  return { imports: textsOf("import"), declarations: textsOf("declaration"), unresolved };
 }
 
 /**

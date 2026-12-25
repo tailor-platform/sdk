@@ -220,6 +220,13 @@ describe("buildExecutorCallbacks", () => {
       },
     ],
     [
+      "variables that take their values from an iterator in turn",
+      {
+        top: "const values = [5, 10].values();\nconst low = values.next().value;\nconst high = values.next().value;",
+        callback: "({ total }) => high === 10 && total > low",
+      },
+    ],
+    [
       "a function expression",
       {
         top: "const LIMIT = 5;",
