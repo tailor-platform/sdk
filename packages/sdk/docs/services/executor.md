@@ -76,6 +76,8 @@ Fire when records are created, updated, or deleted:
 - `recordUpdatedTrigger()`: Fires when a record is updated
 - `recordDeletedTrigger()`: Fires when a record is deleted
 
+A write starts them whether it comes from the GraphQL API, [`getDB()`](./tailordb/sql.md), or [`tailor query`](../cli/query.md). A statement that writes several records starts one job for each of them, and a write that rolls back starts none. Three others start none: [`tailor data clone`](../data-clone.md), storing or deleting a [file](./tailordb/index.md#file-fields), and any write to a namespace while a deploy migrates it in [maintenance mode](./tailordb/migration-operations.md#maintenance-mode). To leave out the writes of some callers, test [`actor`](#event-payloads) in `condition`: `({ actor }) => actor?.type !== "machine_user"` leaves out those of every machine user, and `({ actor }) => actor?.attributes.role !== "BATCH"` those of the callers with that role.
+
 Each trigger can include an optional filter function:
 
 ```typescript
@@ -465,7 +467,7 @@ Without an `invoker`, the operation runs as whoever raised the trigger event, or
 
 ## Event Payloads
 
-The SDK exports the args type of each single-event trigger under the trigger's name in PascalCase with `Trigger` replaced by `Args`, such as `RecordCreatedArgs` for `recordCreatedTrigger()`; a multi-event trigger's callbacks receive the union of the args of the events it lists. Editor autocompletion lists each type's fields. `actor`, where present, is the principal that raised the event, or `null` when there is none.
+The SDK exports the args type of each single-event trigger under the trigger's name in PascalCase with `Trigger` replaced by `Args`, such as `RecordCreatedArgs` for `recordCreatedTrigger()`; a multi-event trigger's callbacks receive the union of the args of the events it lists. Editor autocompletion lists each type's fields. `actor`, where present, is the principal that raised the event, or `null` when there is none. Its `type` is `"user"` for someone who signed in and `"machine_user"` for a machine user, `id` is the ID of the user record or of the machine user, and `attributes` holds the values of the [`userProfile`](./auth.md#user-profile) attributes, or those set for the machine user in [`machineUsers`](./auth.md#machine-users). For a write by a function, it is the function's invoker, and for `tailor query`, the machine user the query ran as.
 
 ### Record Event Payloads
 

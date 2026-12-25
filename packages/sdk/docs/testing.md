@@ -493,14 +493,14 @@ The same `config` option applies the config's [`defaultDateRepresentation`](./co
 
 ### Per-Project Configuration
 
-Apply the runtime environment only to unit tests while keeping other test projects (e.g. e2e) in the default Node.js environment:
+To keep other tests, such as E2E tests or those of scripts, in the default Node.js environment, put `tailorRuntime()` in the project of the unit tests:
 
 ```typescript
 export default defineConfig({
-  plugins: [tailorRuntime()],
   test: {
     projects: [
       {
+        plugins: [tailorRuntime()],
         test: {
           name: "unit",
           environment: "tailor-runtime",
@@ -519,7 +519,7 @@ export default defineConfig({
 });
 ```
 
-Inline projects inherit the root-level `tailorRuntime()` plugin by default on Vitest 5. On Vitest 4, add `extends: true` to each project; without it, `node:*` import blocking silently does not run.
+At the root of the config, the plugin applies to every project instead: Node.js module blocking then also refuses the `node:*` imports of files that the tests of the other projects import, such as a script or a helper beside the app. That is so on Vitest 5; on Vitest 4, a project gets the root's plugins only with `extends: true`.
 
 ### Temporal
 
