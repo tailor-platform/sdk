@@ -462,7 +462,9 @@ export function flowDiagram(
       find(updated) ??
       (focused
         ? updated.querySelector<HTMLElement>(`[data-focus="${CSS.escape(other(focused))}"]`)
-        : null);
+        : null) ??
+      // With neither button left, as when another box draws the same steps.
+      (focused?.startsWith("flow-") ? box(updated) : undefined);
     next?.focus({ preventScroll: true });
     // Steps drawn before a card push it along, so scroll by as much to leave it where it was.
     const scroll = updated.querySelector(".flow-scroll");
