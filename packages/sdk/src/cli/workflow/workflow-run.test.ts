@@ -921,6 +921,30 @@ describe("awaitWorkflowRun with a signal that aborts after the result was read",
   });
 });
 
+describe("awaitWorkflowRun with a signal that aborts while the job cannot be read", () => {
+  test("rejects with the reason instead of reporting the outcome as unavailable", async () => {
+    const client = createClient();
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    client.getFunctionExecution.mockImplementation(async () => {
+      controller.abort(reason);
+      return {};
+    });
+
+    await expect(
+      awaitWorkflowRun({
+        client,
+        workspaceId: "ws",
+        profile: undefined,
+        started,
+        pollInterval: 1,
+        timeoutMs: 1000,
+        signal: controller.signal,
+      }),
+    ).rejects.toBe(reason);
+  });
+});
+
 describe("awaitWorkflowRun when removing the resources is slow", () => {
   beforeEach(() => {
     vi.useFakeTimers();

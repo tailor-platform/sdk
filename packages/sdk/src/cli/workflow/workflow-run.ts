@@ -386,6 +386,7 @@ export async function awaitWorkflowRun(
       workflowRemoved: false,
     };
   }
+  params.signal?.throwIfAborted();
   // A succeeded workflow whose script is reported as failed only means the job result was unreadable.
   if (execution.status === WorkflowExecution_Status.SUCCESS && !result.success) {
     return {
@@ -394,7 +395,6 @@ export async function awaitWorkflowRun(
       workflowRemoved: false,
     };
   }
-  params.signal?.throwIfAborted();
   params.onFinished?.(
     execution.jobExecutions.map((job) => ({
       ...toWorkflowJobExecutionInfo(job),
