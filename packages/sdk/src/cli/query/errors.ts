@@ -1,4 +1,5 @@
 import { CLIError, isCLIError, toError } from "#/cli/errors/errors";
+import { RESULT_TOO_LARGE } from "#/cli/function/function-execution";
 import type { QueryEngine } from "./types";
 
 function toErrorMessage(error: unknown): string {
@@ -55,6 +56,15 @@ export function mapQueryExecutionError(args: MapQueryExecutionErrorArgs): Error 
   }
 
   const message = toErrorMessage(args.error);
+
+  if (message === RESULT_TOO_LARGE) {
+    return CLIError({
+      code: "QUERY_RESULT_TOO_LARGE",
+      message: "The query ran, but its result is larger than the 4 MiB that one call can return.",
+      suggestion:
+        "Select fewer rows or fields at once, and leave out any write that is already stored.",
+    });
+  }
 
   if (message.includes("machine user does not exist")) {
     return CLIError({

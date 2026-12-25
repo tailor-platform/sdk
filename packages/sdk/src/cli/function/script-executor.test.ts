@@ -431,6 +431,50 @@ describe("executeScript", () => {
     expect(result.error).toBe("compilation error: invalid syntax");
   });
 
+  test.each([
+    {
+      sent: "a large script and argument that fit",
+      code: "<".repeat(1_900_000),
+      arg: "a".repeat(2_000_000),
+      blamed: "result",
+    },
+    {
+      sent: "a name, script, and argument that reach the limit together",
+      code: "あ".repeat(699_000),
+      arg: "あ".repeat(698_759),
+      blamed: "request",
+    },
+    {
+      sent: "an argument that reaches the limit once escaped",
+      code: "code",
+      arg: "<>&\u2028\u2029".repeat(145_000),
+      blamed: "request",
+    },
+  ])("blames the $blamed for a size error after $sent", async ({ code, arg, blamed }) => {
+    const platformError =
+      "Execution aborted due to out of range. Please check the length of the script and arguments.";
+    const client = createExecScriptMockClient(execution(FunctionExecution_Status.FAILED, "", ""), {
+      executionId: "exec-123",
+      result: platformError,
+    });
+
+    const { result, error } = await executeScript({
+      client,
+      workspaceId: "workspace-1",
+      name: "test-script.js",
+      code,
+      arg,
+      invoker: mockAuthInvoker,
+    });
+
+    const expected = {
+      result:
+        "The script finished, but its result and logs together are larger than the 4 MiB that can be returned.",
+      request: platformError,
+    }[blamed];
+    expect({ result, error }).toEqual({ result: expected, error: expected });
+  });
+
   test("includes response.result in error details alongside execution result", async () => {
     const client = createExecScriptMockClient(
       execution(FunctionExecution_Status.FAILED, "runtime error log", "execution failed"),

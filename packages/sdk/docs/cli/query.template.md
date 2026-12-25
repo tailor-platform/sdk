@@ -8,6 +8,8 @@ politty:
 
 {{politty:command:query}}
 
+A query whose results are together larger than 4 MiB fails with `QUERY_RESULT_TOO_LARGE` after all of it ran: select fewer rows or fields, and leave out any write that is already stored.
+
 **JSON Output**
 
 With `--json`, SQL rows are in `results` and a GraphQL response is in `result`:
