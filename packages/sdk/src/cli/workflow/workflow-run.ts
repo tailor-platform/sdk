@@ -937,16 +937,17 @@ function invalidWorkflowArg(details?: string) {
 /**
  * Refuse an argument the platform cannot start a workflow with: it accepts a
  * JSON object or `null`, and ends the execution without a message otherwise.
- * @param value - Argument parsed from `--arg` or `--arg-file`
+ * @param value - Argument of the run
+ * @returns A copy of the argument as it is serialized, which later changes to `value` do not reach
  */
-export function assertWorkflowArg(value: Jsonifiable | undefined): void {
-  if (value === undefined || value === null) return;
+export function assertWorkflowArg(value: Jsonifiable | undefined): Jsonifiable | undefined {
+  if (value === undefined || value === null) return value;
   if (typeof value !== "object" || Array.isArray(value)) throw invalidWorkflowArg();
   // `toJSON` can turn an object into another kind of value, as a `Date` does.
   const serialized = serializeWorkflowArg(value);
-  if (serialized !== undefined && serialized !== "null" && !serialized.startsWith("{")) {
-    throw invalidWorkflowArg();
-  }
+  if (serialized === undefined) return undefined;
+  if (serialized !== "null" && !serialized.startsWith("{")) throw invalidWorkflowArg();
+  return JSON.parse(serialized) as Jsonifiable;
 }
 
 export interface WorkflowRunHintsParams {

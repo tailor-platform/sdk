@@ -309,6 +309,18 @@ describe("runWorkflowJob", () => {
     expect(startWorkflowRun).not.toHaveBeenCalled();
   });
 
+  test("starts the run with the argument as it was when the call was made", async () => {
+    const arg = { orderId: "a" };
+
+    const running = runWorkflowJobWith(deps, { ...options(), arg });
+    arg.orderId = "b";
+    await running;
+
+    expect(startWorkflowRun).toHaveBeenCalledWith(
+      expect.objectContaining({ arg: { orderId: "a" } }),
+    );
+  });
+
   test("stops waiting for the run when the signal aborts", async () => {
     const { signal } = new AbortController();
 

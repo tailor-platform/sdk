@@ -203,12 +203,12 @@ export async function runWorkflowJobWith(
   const timeoutMs = options.timeoutMs ?? Number.POSITIVE_INFINITY;
   assertPollInterval(pollInterval);
   assertWaitTimeout(timeoutMs);
-  assertWorkflowArg(options.arg);
+  const arg = assertWorkflowArg(options.arg);
   await assertWritable({ profile: options.profile });
   return await withCollectedWarnings(async () => {
     const { result, started, jobExecutions, source } = await executeWorkflowJobRun(deps, {
       ...options,
-      arg: options.arg === undefined ? undefined : { value: options.arg, label: "arg" },
+      arg: arg === undefined ? undefined : { value: arg, label: "arg" },
       pollInterval,
       timeoutMs,
       report: onProgress,
