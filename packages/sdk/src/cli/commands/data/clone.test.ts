@@ -8,7 +8,7 @@ import { describe, test, expect, vi, beforeEach } from "vitest";
 import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
-import { platformLoginForTest } from "#/cli/test-helpers/platform-login";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { brandedDefault } from "#/cli/test-helpers/workspace-config";
 import { logger } from "#/cli/ui/logger";
 import { cloneCommand } from "./clone";
@@ -178,10 +178,11 @@ describe("data clone", () => {
     });
     const suggestion = (result.error as { suggestion?: string }).suggestion;
     expect(suggestion).toContain("tailordb truncate");
+    expect(suggestion).toContain("the project that owns it");
     expect(suggestion).not.toContain("--all");
   });
 
-  test("says that truncate only empties TailorDB records when the target is not empty", async () => {
+  test("says that truncate does not remove IdP users when the target is not empty", async () => {
     client.cloneApplicationData.mockRejectedValue(
       new ConnectError("target is not empty", Code.FailedPrecondition),
     );
@@ -189,25 +190,87 @@ describe("data clone", () => {
     const result = await runCommand(cloneCommand, [...baseArgs, "--copy-idp-users"], { deps });
 
     const suggestion = (result.error as { suggestion?: string }).suggestion;
-    expect(suggestion).toContain("IdP users");
+    expect(suggestion).toContain("does not remove IdP users: with --copy-idp-users");
     expect(suggestion).toContain("separately");
+    expect(suggestion).not.toContain("--copy-files");
   });
 
-  test("suggests an executable truncate with the config only when --name is omitted", async () => {
-    client.cloneApplicationData.mockRejectedValue(
-      new ConnectError("target is not empty", Code.FailedPrecondition),
-    );
+  test.each([
+    {
+      namespaces: "owned and external namespaces",
+      db: {
+        "app-db": { files: [] },
+        "shared-db": { external: true },
+        "ledger-db": { external: true },
+      },
+      commands: [
+        "tailor tailordb truncate --all --workspace-id=dst --profile=staging --config=custom.ts",
+        "tailor tailordb truncate --namespace=shared-db --workspace-id=dst --profile=staging",
+        "tailor tailordb truncate --namespace=ledger-db --workspace-id=dst --profile=staging",
+      ],
+      phrases: [
+        "To empty the application's",
+        "external namespace (shared-db, ledger-db) already contains data",
+        "in the project that owns it, adding --config",
+        "does not remove IdP users",
+      ],
+    },
+    {
+      namespaces: "only an external namespace",
+      db: { "shared-db": { external: true } },
+      commands: [
+        "tailor tailordb truncate --namespace=shared-db --workspace-id=dst --profile=staging",
+      ],
+      phrases: [
+        "external namespace (shared-db) already contains data",
+        "in the project that owns it, adding --config",
+        "does not remove IdP users",
+      ],
+    },
+    {
+      namespaces: "only an owned namespace",
+      db: { "app-db": { files: [] } },
+      commands: [
+        "tailor tailordb truncate --all --workspace-id=dst --profile=staging --config=custom.ts",
+      ],
+      phrases: ["To empty the application's", "does not remove IdP users"],
+    },
+    {
+      namespaces: "no namespace",
+      db: undefined,
+      commands: [],
+      phrases: ["exposes no TailorDB namespace"],
+    },
+  ])(
+    "suggests the truncate commands that empty the target for a config with $namespaces",
+    async ({ db, commands, phrases }) => {
+      platformLoginForTest({ profiles: { staging: { workspaceId: testWorkspaceId } } });
+      configLoader.loadConfigFile.mockResolvedValue({
+        kind: "config",
+        config: { name: "config-app", path: "/project/custom.ts", db },
+        plugins: [],
+      });
+      client.cloneApplicationData.mockRejectedValue(
+        new ConnectError("target is not empty", Code.FailedPrecondition),
+      );
 
-    const result = await runCommand(
-      cloneCommand,
-      ["--from", "src", "--to", "dst", "--yes", "--config", "custom.ts"],
-      { deps },
-    );
+      const result = await runCommand(
+        cloneCommand,
+        ["--from", "src", "--to", "dst", "--yes", "--config", "custom.ts", "--profile", "staging"],
+        { deps },
+      );
 
-    const suggestion = (result.error as { suggestion?: string }).suggestion;
-    expect(suggestion).toContain("tailordb truncate --all");
-    expect(suggestion).toContain("--config=custom.ts");
-  });
+      const suggestion = (result.error as { suggestion?: string }).suggestion ?? "";
+      expect([...suggestion.matchAll(/`([^`]+)`/g)].map(([, command]) => command)).toEqual(
+        commands,
+      );
+      expect(
+        suggestion.match(
+          /To empty the application's|external namespace \([^)]*\) already contains data|in the project that owns it, adding --config|does not remove IdP users|exposes no TailorDB namespace/g,
+        ),
+      ).toEqual(phrases);
+    },
+  );
 
   test("carries the given config into the deploy suggestion when the target has no application", async () => {
     client.getApplication.mockRejectedValue(new ConnectError("not found", Code.NotFound));
@@ -425,8 +488,8 @@ describe("data clone", () => {
       );
 
       const suggestion = (result.error as { suggestion?: string }).suggestion;
-      expect(suggestion).not.toContain("To empty the target's TailorDB records");
-      expect(suggestion).toContain("--copy-idp-users or --copy-files");
+      expect(suggestion).not.toContain("To empty the application's TailorDB namespaces");
+      expect(suggestion).toContain("--copy-idp-users");
     });
   });
 });
