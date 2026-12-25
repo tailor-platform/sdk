@@ -138,8 +138,8 @@ const RUN_STATUS_DESCRIPTIONS: Record<MigrationRunStatus, string> = {
 };
 
 /**
- * Refuse to deploy while a namespace records a `main` run that is not settled, naming the way to
- * settle it that fits how the run stands. Run before reporting the schema the run left as drift,
+ * Refuse to deploy while a namespace records a migration past the next one, or a `main` run that
+ * is not settled, naming the way to settle it that fits how the run stands. Run before reporting the schema the run left as drift,
  * whose remedies the record refuses.
  * @param client - Operator client instance
  * @param workspaceId - Workspace ID
@@ -147,7 +147,7 @@ const RUN_STATUS_DESCRIPTIONS: Record<MigrationRunStatus, string> = {
  * @param state - Checkpoint and in-progress record of the namespace
  * @param commandContext - Config and workspace selection of the deploy, kept in the suggested commands
  */
-async function assertMainRunSettled(
+async function assertRecordSettled(
   client: OperatorClient,
   workspaceId: string,
   namespace: string,
@@ -155,7 +155,15 @@ async function assertMainRunSettled(
   commandContext: MigrationCommandContext,
 ): Promise<void> {
   const record = state.inProgress;
-  if (record?.kind !== "main" || decideMigrationRecovery(state).takesDeploy) return;
+  const decision = decideMigrationRecovery(state);
+  if (record && decision.record === "detached") {
+    throw CLIError({
+      code: "MIGRATION_IN_PROGRESS_INVALID",
+      message: `Migration ${namespace}/${formatMigrationNumber(record.number)} is in progress, but the checkpoint is ${describeMigrationCheckpoint(state.number)}.`,
+      suggestion: describeInProgressWayOut(state, namespace, commandContext),
+    });
+  }
+  if (record?.kind !== "main" || decision.takesDeploy) return;
   const runStatus = await readMigrationRunStatus(client, workspaceId, namespace, record);
   const migrationLabel = `${namespace}/${formatMigrationNumber(record.number)}`;
   const workflowName = migrationWorkflowResourceName(namespace, record.number);
@@ -256,14 +264,7 @@ export async function checkMigrationInProgress(
   if (!inProgress) return { kind: "none" };
   if (record === "covered") return { kind: "stale", migrationNumber: inProgress.number };
   const migrationLabel = `${namespace}/${formatMigrationNumber(inProgress.number)}`;
-  if (record === "detached") {
-    throw CLIError({
-      code: "MIGRATION_IN_PROGRESS_INVALID",
-      message: `Migration ${migrationLabel} is in progress, but the checkpoint is ${describeMigrationCheckpoint(state.number)}.`,
-      suggestion: describeInProgressWayOut(state, namespace, commandContext),
-    });
-  }
-  await assertMainRunSettled(client, workspaceId, namespace, state, commandContext);
+  await assertRecordSettled(client, workspaceId, namespace, state, commandContext);
   if (next?.number !== inProgress.number) {
     throw CLIError({
       code: "MIGRATION_IN_PROGRESS_INVALID",
@@ -504,7 +505,7 @@ export async function validateAndDetectMigrations(
 
       if (hasRemoteDrift) {
         for (const result of remoteVerificationResults) {
-          await assertMainRunSettled(
+          await assertRecordSettled(
             client,
             workspaceId,
             result.namespace,
