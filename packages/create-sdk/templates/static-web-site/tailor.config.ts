@@ -46,6 +46,7 @@ const auth = defineAuth("my-auth", {
     "web-client": {
       redirectURIs: [`${website.url}/callback.html`],
       description: "Web application OAuth2 client",
+      clientType: "browser",
       grantTypes: ["authorization_code", "refresh_token"],
     },
   },
