@@ -117,9 +117,25 @@ userProfile: {
 
 `deploy` and `remove` stop with `SERVICE_IN_USE` instead of deleting the table while `userProfile` still names it, including when another application's config defines the table. The same holds for the table that a SCIM resource names.
 
-**usernameField**: The field in the TailorDB table used as the username. This field must have a unique constraint (`.unique()`) since it is used to uniquely identify users.
+**usernameField**: The field in the TailorDB table used as the username. This field must have a unique constraint (`.unique()`) since it is used to uniquely identify users. A sign-in finds the record whose value equals the name from the identity provider exactly, including upper and lower case, and is refused when there is none after the [`beforeLogin` hook](#before-login-hook) has run. For the built-in IdP, see [Accounts and User Records](./idp.md#accounts-and-user-records).
 
-**attributes**: Specifies which fields from the TailorDB table are used as user attributes. Set to `true` to enable a field. Machine user definitions must assign values to attributes derived from required fields; attributes derived from optional fields may be omitted (see [Machine Users](#machine-users)). Only fields with ValueOperand types (string, boolean, string[], boolean[]) can be used as attributes. The `id` field and datetime/date/time types are excluded.
+**attributes**: Specifies which fields from the TailorDB table are used as user attributes. Set to `true` to enable a field. Machine user definitions must assign values to attributes derived from required fields; attributes derived from optional fields may be omitted (see [Machine Users](#machine-users)). Only fields with ValueOperand types (string, boolean, string[], boolean[]) can be used as attributes. The `id` field and datetime/date/time types are excluded. A signed-in user's attributes are read from the record on every request, so a change to the record counts at once, also for tokens issued before it.
+
+### The `me` Query
+
+With a `userProfile`, the application's GraphQL API has a `me` query, which returns the caller's own record:
+
+```graphql
+query {
+  me {
+    id
+    email
+    role
+  }
+}
+```
+
+`id` is available to every caller with a token. The other fields need a `.gqlPermission()` on the table and a `.permission()` that lets the caller read the record. Without a token, `me` fails with `user not authorized`. A machine user has no record, so it can only select `id`, which is its own ID.
 
 ## Attribute List
 
@@ -386,7 +402,7 @@ A `browser` client cannot set `requireDpop: true`. Changing `clientType` of a de
 **grantTypes**: Supported OAuth 2.0 grant types:
 
 - `authorization_code` - Standard OAuth 2.0 authorization code flow
-- `refresh_token` - Allow refreshing access tokens
+- `refresh_token` - Allow refreshing access tokens. Each refresh returns a new access token and a new refresh token, and the earlier access token stops working at once, so a request that still carries it can fail
 
 **accessTokenLifetimeSeconds**: Optional access token lifetime in seconds. Minimum: 60 seconds, Maximum: 86400 seconds (1 day). If not specified, uses platform default.
 

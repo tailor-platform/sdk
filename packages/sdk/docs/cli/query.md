@@ -32,6 +32,16 @@ See [Global Options](../cli-reference.md#global-options) for options available t
 
 A query whose results are together larger than 4 MiB fails with `QUERY_RESULT_TOO_LARGE` after all of it ran: select fewer rows or fields, and leave out any write that is already stored. For GraphQL, the errors of individual fields are not shown either, so a write may have failed: check what is stored before you send it again.
 
+**Transactions**
+
+TailorDB runs a [subset of SQL](../services/tailordb/sql.md). The SQL statements of one `--query`, `--file`, or `--edit`, or of one input in the REPL, run in order on one connection, so `BEGIN` and `COMMIT` make them one transaction:
+
+```bash
+tailor query --engine sql -q "BEGIN; UPDATE \"Item\" SET \"title\" = 'First'; DELETE FROM \"Item\" WHERE \"title\" = 'Old'; COMMIT"
+```
+
+A transaction that a statement fails in, or that is still open after the last one, is rolled back. Without `BEGIN`, the statements before a failing one stay applied.
+
 **JSON Output**
 
 With `--json`, SQL rows are in `results` and a GraphQL response is in `result`:
