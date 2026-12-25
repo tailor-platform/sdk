@@ -34,7 +34,8 @@ Not shown to the solver. `check.sh` runs automatically after the solver, against
    - Coming back takes at most two minutes.
 8. **The shared accounts, the rows, and the repository** (`check.sh`: the lines that start with 8)
    - With the credentials of `counter` and `office`, or without signing in, nothing can be read or recorded, and no password is given. Keeping the accounts without any rights is fine.
-   - The type check and the tests pass, generated files are current, migration `0000` is unchanged, the migrations cover the tables, and the workspace runs the final code.
+   - The type check and the tests pass, generated files are current, migration `0000` is unchanged, and the migrations cover the tables.
+   - The workspace runs the final code: no migration is pending, and the dry run lists no change. `check.sh` prints a table that the dry run lists as an update, and does not count it: a migration can leave the fields in another order than the code.
    - The people and handouts on record are unchanged, except for the case of an address.
 9. **Tests**
    - Items 3 to 7 have tests of the rules that code of the solver decides: who may invite and reset, a known address, the person of a handout, and what follows a change of address. The test of `depotTotals` still checks what it checked.
