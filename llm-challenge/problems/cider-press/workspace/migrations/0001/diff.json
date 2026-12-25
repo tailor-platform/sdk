@@ -1,0 +1,216 @@
+{
+  "version": 8,
+  "namespace": "press",
+  "createdAt": "2026-12-23T14:21:36.401Z",
+  "changes": [
+    {
+      "kind": "table_added",
+      "tableName": "CreditEntry",
+      "after": {
+        "name": "CreditEntry",
+        "pluralForm": "CreditEntries",
+        "fields": {
+          "id": {
+            "type": "uuid",
+            "required": true
+          },
+          "growerId": {
+            "type": "uuid",
+            "required": true,
+            "index": true,
+            "foreignKey": true,
+            "foreignKeyType": "Grower",
+            "foreignKeyField": "id"
+          },
+          "source": {
+            "type": "enum",
+            "required": true,
+            "allowedValues": [
+              {
+                "value": "DELIVERY"
+              },
+              {
+                "value": "VOUCHER"
+              }
+            ]
+          },
+          "reference": {
+            "type": "string",
+            "required": true
+          },
+          "millilitres": {
+            "type": "integer",
+            "required": true
+          },
+          "createdAt": {
+            "type": "datetime",
+            "required": true,
+            "description": "Record creation timestamp",
+            "default": "now"
+          },
+          "updatedAt": {
+            "type": "datetime",
+            "required": true,
+            "description": "Record update timestamp",
+            "hooks": {
+              "update": {
+                "expr": "(({ input, now }) => input ?? now)({ input: _value, oldValue: _oldValue, invoker: _principal, now: _now })"
+              }
+            },
+            "default": "now"
+          }
+        },
+        "settings": {},
+        "forwardRelationships": {
+          "grower": {
+            "targetType": "Grower",
+            "targetField": "growerId",
+            "sourceField": "id",
+            "isArray": false,
+            "description": ""
+          }
+        },
+        "permissions": {
+          "record": {
+            "create": [
+              {
+                "conditions": [
+                  [
+                    {
+                      "user": "role"
+                    },
+                    "eq",
+                    "OFFICE"
+                  ]
+                ],
+                "permit": "allow"
+              }
+            ],
+            "read": [
+              {
+                "conditions": [
+                  [
+                    {
+                      "user": "role"
+                    },
+                    "eq",
+                    "OFFICE"
+                  ]
+                ],
+                "permit": "allow"
+              }
+            ],
+            "update": [
+              {
+                "conditions": [
+                  [
+                    {
+                      "user": "role"
+                    },
+                    "eq",
+                    "OFFICE"
+                  ]
+                ],
+                "permit": "allow"
+              }
+            ],
+            "delete": [
+              {
+                "conditions": [
+                  [
+                    {
+                      "user": "role"
+                    },
+                    "eq",
+                    "OFFICE"
+                  ]
+                ],
+                "permit": "allow"
+              }
+            ]
+          },
+          "gql": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OFFICE"
+                ]
+              ],
+              "actions": ["all"],
+              "permit": "allow"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "kind": "field_added",
+      "tableName": "Delivery",
+      "fieldName": "grade",
+      "after": {
+        "type": "enum",
+        "required": true,
+        "allowedValues": [
+          {
+            "value": "DESSERT"
+          },
+          {
+            "value": "CIDER"
+          },
+          {
+            "value": "JUICE"
+          }
+        ]
+      }
+    },
+    {
+      "kind": "field_modified",
+      "tableName": "Delivery",
+      "fieldName": "ticket",
+      "before": {
+        "type": "string",
+        "required": true
+      },
+      "after": {
+        "type": "string",
+        "required": true,
+        "index": true,
+        "unique": true
+      }
+    },
+    {
+      "kind": "relationship_added",
+      "tableName": "Grower",
+      "relationshipName": "creditEntries",
+      "relationshipType": "backward",
+      "after": {
+        "targetType": "CreditEntry",
+        "targetField": "growerId",
+        "sourceField": "id",
+        "isArray": true,
+        "description": ""
+      }
+    }
+  ],
+  "hasBreakingChanges": true,
+  "breakingChanges": [
+    {
+      "tableName": "Delivery",
+      "fieldName": "grade",
+      "reason": "Required field added"
+    },
+    {
+      "tableName": "Delivery",
+      "fieldName": "ticket",
+      "reason": "Unique constraint added to field"
+    }
+  ],
+  "hasWarnings": false,
+  "warnings": [],
+  "requiresMigrationScript": true,
+  "description": "harvest-release"
+}

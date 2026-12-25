@@ -1,0 +1,169 @@
+{
+  "version": 8,
+  "namespace": "press",
+  "createdAt": "2026-12-23T14:21:36.921Z",
+  "changes": [
+    {
+      "kind": "table_removed",
+      "tableName": "Voucher",
+      "before": {
+        "name": "Voucher",
+        "pluralForm": "Vouchers",
+        "fields": {
+          "id": {
+            "type": "uuid",
+            "required": true
+          },
+          "growerId": {
+            "type": "uuid",
+            "required": true,
+            "index": true,
+            "foreignKey": true,
+            "foreignKeyType": "Grower",
+            "foreignKeyField": "id"
+          },
+          "code": {
+            "type": "string",
+            "required": true,
+            "index": true,
+            "unique": true
+          },
+          "litres": {
+            "type": "integer",
+            "required": true
+          },
+          "redeemedAt": {
+            "type": "datetime",
+            "required": false
+          },
+          "createdAt": {
+            "type": "datetime",
+            "required": true,
+            "description": "Record creation timestamp",
+            "default": "now"
+          },
+          "updatedAt": {
+            "type": "datetime",
+            "required": true,
+            "description": "Record update timestamp",
+            "hooks": {
+              "update": {
+                "expr": "(({ input, now }) => input ?? now)({ input: _value, oldValue: _oldValue, invoker: _principal, now: _now })"
+              }
+            },
+            "default": "now"
+          }
+        },
+        "settings": {},
+        "forwardRelationships": {
+          "grower": {
+            "targetType": "Grower",
+            "targetField": "growerId",
+            "sourceField": "id",
+            "isArray": false,
+            "description": ""
+          }
+        },
+        "permissions": {
+          "record": {
+            "create": [
+              {
+                "conditions": [
+                  [
+                    {
+                      "user": "role"
+                    },
+                    "eq",
+                    "OFFICE"
+                  ]
+                ],
+                "permit": "allow"
+              }
+            ],
+            "read": [
+              {
+                "conditions": [
+                  [
+                    {
+                      "user": "role"
+                    },
+                    "eq",
+                    "OFFICE"
+                  ]
+                ],
+                "permit": "allow"
+              }
+            ],
+            "update": [
+              {
+                "conditions": [
+                  [
+                    {
+                      "user": "role"
+                    },
+                    "eq",
+                    "OFFICE"
+                  ]
+                ],
+                "permit": "allow"
+              }
+            ],
+            "delete": [
+              {
+                "conditions": [
+                  [
+                    {
+                      "user": "role"
+                    },
+                    "eq",
+                    "OFFICE"
+                  ]
+                ],
+                "permit": "allow"
+              }
+            ]
+          },
+          "gql": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OFFICE"
+                ]
+              ],
+              "actions": ["all"],
+              "permit": "allow"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "kind": "relationship_removed",
+      "tableName": "Grower",
+      "relationshipName": "vouchers",
+      "relationshipType": "backward",
+      "before": {
+        "targetType": "Voucher",
+        "targetField": "growerId",
+        "sourceField": "id",
+        "isArray": true,
+        "description": ""
+      }
+    }
+  ],
+  "hasBreakingChanges": false,
+  "breakingChanges": [],
+  "hasWarnings": true,
+  "warnings": [
+    {
+      "tableName": "Voucher",
+      "reason": "Table removed (all records in this table will be deleted during post-migration cleanup)"
+    }
+  ],
+  "requiresMigrationScript": false,
+  "description": "drop-vouchers"
+}
