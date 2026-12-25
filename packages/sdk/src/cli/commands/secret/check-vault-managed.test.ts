@@ -1,3 +1,4 @@
+import { Code, ConnectError } from "@connectrpc/connect";
 import { describe, expect, test, vi } from "vitest";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { checkVaultManaged, releaseVaultOwnership } from "./check-vault-managed";
@@ -59,14 +60,26 @@ describe("checkVaultManaged", () => {
     expect(result.isManaged).toBe(false);
   });
 
-  test("returns isManaged: false when getMetadata fails", async () => {
+  test.each([
+    { reason: "the vault does not exist", code: Code.NotFound },
+    { reason: "no vault can have the name", code: Code.InvalidArgument },
+  ])("returns isManaged: false when $reason", async ({ code }) => {
     const client = mockOperatorClient({
-      getMetadata: () => Promise.reject(new Error("not found")),
+      getMetadata: () => Promise.reject(new ConnectError("rejected", code)),
     });
 
     const result = await checkVaultManaged({ client, workspaceId: "ws-1", vaultName: "my-vault" });
 
     expect(result.isManaged).toBe(false);
+  });
+
+  test("rejects when the Platform cannot say whether the vault is managed", async () => {
+    const error = new ConnectError("unavailable", Code.Unavailable);
+    const client = mockOperatorClient({ getMetadata: () => Promise.reject(error) });
+
+    await expect(
+      checkVaultManaged({ client, workspaceId: "ws-1", vaultName: "my-vault" }),
+    ).rejects.toBe(error);
   });
 });
 

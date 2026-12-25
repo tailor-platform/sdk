@@ -1,3 +1,4 @@
+import { Code, ConnectError } from "@connectrpc/connect";
 import {
   isWorkspaceManaged,
   resourceTrn,
@@ -39,10 +40,15 @@ export async function checkVaultManaged(
   try {
     const { metadata } = await client.getMetadata({ trn });
     allLabels = metadata?.labels ?? {};
-  } catch {
-    // If metadata fetch fails (e.g., vault doesn't exist yet), proceed silently.
-    // The actual operation will surface the appropriate error.
-    return notManaged;
+  } catch (error) {
+    // The operation itself reports a missing vault, or a name no vault can have.
+    if (
+      error instanceof ConnectError &&
+      (error.code === Code.NotFound || error.code === Code.InvalidArgument)
+    ) {
+      return notManaged;
+    }
+    throw error;
   }
 
   const owner = allLabels[sdkNameLabelKey];
