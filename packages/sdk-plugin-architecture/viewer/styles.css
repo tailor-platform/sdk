@@ -985,17 +985,11 @@ kbd {
 }
 
 /* The diagram takes what the header leaves, and scrolls inside it. */
-.detail .flow-diagram,
-.detail .flow-scroll {
+.detail .flow-diagram {
   display: flex;
   flex: 1;
   flex-direction: column;
   min-height: 0;
-}
-
-.detail .flow-scroll {
-  display: block;
-  max-height: none;
 }
 
 a.flow-card {
@@ -1027,8 +1021,8 @@ a.flow-card {
 }
 
 .flow-card.picked {
-  border-color: var(--primary);
-  outline: 2px solid var(--primary);
+  border-color: var(--foreground);
+  outline: 2px solid var(--foreground);
   outline-offset: -1px;
 }
 
@@ -1158,12 +1152,13 @@ a.flow-card {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 28px;
+  min-height: 32px;
   overflow-wrap: anywhere;
 }
 
 .flow-scroll {
-  max-height: 440px;
+  flex: 1;
+  min-height: 0;
   padding: 12px;
   overflow: auto;
   border: 1px solid var(--border);
@@ -1440,13 +1435,6 @@ a.flow-card:focus-visible {
 .flow-legend-panel .loop,
 .flow-note.loop {
   color: var(--studio-warn);
-}
-
-.who {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  min-width: 0;
 }
 
 .untraced-lines {

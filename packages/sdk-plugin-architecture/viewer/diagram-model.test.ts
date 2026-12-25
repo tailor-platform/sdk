@@ -535,7 +535,7 @@ describe("buildDiagram executors on job events", () => {
       fn("workflowJob", "child"),
       {
         ...fn("executor", "watch"),
-        attrs: { triggerDetail: "workflow.workflow_execution.job_execution.failed" },
+        attrs: { triggerDetail: "workflow.workflow_execution.job_execution.completed" },
       },
     ],
     [
@@ -776,7 +776,7 @@ describe("buildDiagram functions that call others' code", () => {
       ),
       "Order",
     );
-    expect(card(diagram, "from-screen")).toBeDefined();
+    expect(maybes(diagram)).not.toContain("Order > from-screen");
   });
 
   test("still draws what such a function writes in its own file", () => {
@@ -842,7 +842,7 @@ describe("buildDiagram functions that call others' code", () => {
       ]),
       "Order",
     );
-    expect(card(diagram, "from-screen")).toBeDefined();
+    expect(maybes(diagram)).not.toContain("Order > from-screen");
   });
 });
 
@@ -1776,14 +1776,6 @@ describe("buildDiagram what starts an executor no line leads to", () => {
       },
       to: "workflow:billing",
       meta: "Executor · on start of billing",
-    },
-    {
-      attrs: {
-        trigger: "workflow",
-        triggerDetail: "workflow.job_execution.success",
-      },
-      to: "workflow:billing",
-      meta: "Executor · after a job of billing",
     },
   ])("says $meta", ({ attrs, to, meta }: Trigger) => {
     const g = graph(

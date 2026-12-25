@@ -131,12 +131,11 @@ export function eventsOf(executor: GraphNode): string[] {
 }
 
 function byLine(g: GraphIndex, table: GraphNode, relation: GraphEdge["relation"]) {
-  const lines = new Map<string, GraphEdge[]>();
+  const lines = new Set<string>();
   for (const edge of uniqueFrom(edgesIn(g, table.id, relation)).values()) {
-    const line = edge.source ? `${edge.source.file}:${edge.source.line ?? ""}` : edge.from;
-    lines.set(line, [...(lines.get(line) ?? []), edge]);
+    lines.add(edge.source ? `${edge.source.file}:${edge.source.line ?? ""}` : edge.from);
   }
-  return [...lines.values()];
+  return lines.size;
 }
 
 const CRUD = ["create", "read", "update", "delete"];
@@ -192,8 +191,8 @@ export function buildFlowView(graph: AppGraph, state: FlowState): FlowView {
   const showAll = state.showAll || (!used.some(named) && scoped.some(named));
   const listed = showAll ? scoped : used;
   const selected = listed.find(named) ?? listed[0];
-  const writers = (table: GraphNode) => byLine(g, table, "write").length;
-  const readers = (table: GraphNode) => byLine(g, table, "read").length;
+  const writers = (table: GraphNode) => byLine(g, table, "write");
+  const readers = (table: GraphNode) => byLine(g, table, "read");
   const triggers = (table: GraphNode) => uniqueFrom(edgesIn(g, table.id, "trigger")).size;
   const erdHref = selected && erdLink(g, state.erdHref, selected);
   return {

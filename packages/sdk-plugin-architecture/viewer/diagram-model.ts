@@ -90,7 +90,6 @@ interface Step {
 }
 
 const FUNCTION_KINDS = new Set<NodeKind>(["resolver", "executor", "workflowJob", "authHook"]);
-const CHANGE_EVENTS = ["created", "updated", "deleted"];
 /** Odd, so the last sweep places each column by what leads into it. */
 const SWEEPS = 5;
 /** Marks the card after the table of a function that reads and writes it. */
@@ -341,7 +340,7 @@ function within(
   const among = queue.flatMap((id) =>
     (next.get(id) ?? []).filter((step) => included.has(step[side])),
   );
-  const { drawn, noted } = fit(side, among, distance);
+  const { drawn, noted, depth } = fit(side, among, distance);
   const steps = new Map<string, Step[]>();
   for (const step of drawn) push(steps, side === "to" ? step.from : step.to, step);
   const toggles = new Map<string, Toggle>();
@@ -354,7 +353,7 @@ function within(
       toggles.set(id, { key, hidden, opened });
     }
   }
-  return { included, steps, noted, toggles };
+  return { included, steps, noted, toggles, depth };
 }
 
 /**
@@ -406,40 +405,7 @@ function fit(side: "to" | "from", steps: Step[], distance: Map<string, number>) 
     push(onward, from, to);
     drawn.push(step);
   }
-  return { drawn, noted };
-}
-
-/**
- * Walk the steps away from `root`, and give each node reached the length of its longest path.
- * A step back onto the path being walked is a loop, and is set aside.
- */
-function walk(root: string, next: (id: string) => [id: string, step: Step][]) {
-  const state = new Map<string, "walking" | "done">();
-  const order: string[] = [];
-  const kept: Step[] = [];
-  const loops: Step[] = [];
-  const onward = new Map<string, string[]>();
-  const visit = (id: string) => {
-    state.set(id, "walking");
-    for (const [to, step] of next(id)) {
-      if (state.get(to) === "walking") loops.push(step);
-      else {
-        kept.push(step);
-        push(onward, id, to);
-        if (!state.has(to)) visit(to);
-      }
-    }
-    state.set(id, "done");
-    order.push(id);
-  };
-  visit(root);
-  const depth = new Map([[root, 0]]);
-  for (const id of order.toReversed()) {
-    for (const to of onward.get(id) ?? []) {
-      depth.set(to, Math.max(depth.get(to) ?? 0, (depth.get(id) ?? 0) + 1));
-    }
-  }
-  return { depth, kept, loops };
+  return { drawn, noted, depth };
 }
 
 /** What sets an executor off, in words. */
@@ -454,10 +420,7 @@ function triggerOf(g: GraphIndex, executor: GraphNode): string | undefined {
   if (!source) return TRIGGER_NAMES[trigger];
   if (trigger === "record") return `${changeLabel(executor)} of ${source.name}`;
   if (trigger === "resolver") return `after ${source.name}`;
-  if (trigger === "workflow") {
-    const events = workflowEventLabel(executor);
-    return events ? `${events} of ${source.name}` : `after a job of ${source.name}`;
-  }
+  if (trigger === "workflow") return `${workflowEventLabel(executor)} of ${source.name}`;
   return TRIGGER_NAMES[trigger];
 }
 
@@ -474,13 +437,11 @@ function metaOf(g: GraphIndex, node: GraphNode, started: boolean): string {
     : kind;
 }
 
-/** Which events of a workflow or its jobs an executor runs on, when it runs on those only. */
+/** Which events of a workflow or its jobs an executor on them runs on. */
 function workflowEventLabel(executor: GraphNode | undefined): string | undefined {
   const detail = executor?.attrs?.triggerDetail;
   if (typeof detail !== "string") return undefined;
-  const events = detail.split(",");
-  if (!events.every((event) => event.includes(".workflow_execution."))) return undefined;
-  const names = events.map((event) => {
+  const names = detail.split(",").map((event) => {
     const name = event.slice(event.lastIndexOf(".") + 1);
     const job = event.includes(".job_execution.") ? "job " : "";
     return `${job}${WORKFLOW_EVENT_NAMES[name] ?? name}`;
@@ -501,15 +462,9 @@ function labelOf(g: GraphIndex, step: Step): string {
 function changeLabel(executor: GraphNode | undefined): string {
   const events = executor ? eventsOf(executor) : [];
   const names = events.map((event) => RECORD_EVENTS[event] ?? event);
-  return names.length === 0 || names.length === CHANGE_EVENTS.length
+  return names.length === 0 || names.length === Object.keys(RECORD_EVENTS).length
     ? "on change"
     : `on ${names.join(", ")}`;
-}
-
-function runsOnEveryChange(g: GraphIndex, executor: string): boolean {
-  const node = g.nodes.get(nodeIdOf(executor));
-  const events = node ? eventsOf(node) : [];
-  return events.length === 0 || CHANGE_EVENTS.every((event) => events.includes(event));
 }
 
 /**
@@ -570,6 +525,7 @@ function renamed(side: ReturnType<typeof within>, nodes: Set<string>): ReturnTyp
   const step = (one: Step) => ({ ...one, from: as(one.from), to: as(one.to) });
   return {
     included: new Set([...side.included].map(as)),
+    depth: new Map([...side.depth].map(([id, at]) => [as(id), at])),
     steps: new Map([...side.steps].map(([id, steps]) => [as(id), steps.map(step)])),
     noted: side.noted.map((one) => ({ ...one, step: step(one.step) })),
     toggles: new Map([...side.toggles].map(([id, toggle]) => [as(id), toggle])),
@@ -694,33 +650,35 @@ export function buildDiagram(
   );
   const upstreamShown = renamed(upstream, twiceDrawn);
 
-  const after = walk(root, (id) =>
-    (downstreamShown.steps.get(id) ?? []).map((step) => [step.to, step]),
-  );
-  const before = walk(root, (id) =>
-    (upstreamShown.steps.get(id) ?? []).map((step) => [step.from, step]),
-  );
-  const back = [...after.depth.keys()].flatMap((id) =>
+  const after = downstreamShown.depth;
+  const before = upstreamShown.depth;
+  const back = [...after.keys()].flatMap((id) =>
     (out.get(id) ?? []).filter((step) => onUpstreamOnly(step.to)),
   );
   const onDownstreamOnly = (id: string) =>
     id !== root && downstreamShown.included.has(id) && !upstream.included.has(id);
   // No side walks from a box before the table to one after it, so neither would mention the step.
-  const across = [...before.depth.keys()].filter(onUpstreamOnly).flatMap((id) => {
+  const across = [...before.keys()].filter(onUpstreamOnly).flatMap((id) => {
     // While the half of a split function after the table is folded, this card speaks for it.
     const folded = downstreamShown.included.has(id + AFTER) ? [] : (out.get(id + AFTER) ?? []);
     return [...(out.get(id) ?? []), ...folded.map((step) => ({ ...step, from: id }))].filter(
       (step) => onDownstreamOnly(step.to),
     );
   });
-  const layer = new Map(after.depth);
-  for (const [id, depth] of before.depth) if (id !== root) layer.set(id, -depth);
-  const drawn = [...new Set([...after.kept, ...before.kept])];
-  const loops = new Set([...after.loops, ...before.loops, ...back]);
-  const noted = new Map([...loops].map((step) => [step, "↺"]));
+  const layer = new Map(after);
+  for (const [id, depth] of before) if (id !== root) layer.set(id, -depth);
+  const drawn = [downstreamShown, upstreamShown]
+    .flatMap((side) => [...side.steps.values()].flat())
+    .toSorted(
+      (a, b) =>
+        layer.get(a.from)! - layer.get(b.from)! ||
+        nameOf(a.from).localeCompare(nameOf(b.from)) ||
+        nameOf(a.to).localeCompare(nameOf(b.to)),
+    );
+  const noted = new Map(back.map((step) => [step, "↺"]));
   for (const step of across) noted.set(step, "→");
-  // A watcher is beside the main job, not before or after it, so no walk from the job reaches it.
-  for (const id of before.depth.keys()) {
+  // A watcher is beside the main job, not before or after it, so neither side of the job reaches it.
+  for (const id of before.keys()) {
     if (!watched.has(id) || !onUpstreamOnly(id)) continue;
     for (const step of out.get(id) ?? []) {
       if (step.verb === "after" && !layer.has(step.to)) noted.set(step, "→");
@@ -762,18 +720,20 @@ export function buildDiagram(
 
   // From every write, not only the drawn ones, so that opening a box leaves its lines as they were.
   const written = new Set(usable.flatMap((s) => (s.verb === "writes" ? [s.to] : [])));
-  const lines = passes.map(({ step, from, keys }) => ({
-    from: step.from,
-    to: step.to,
-    label: labelOf(g, step),
-    maybe:
-      step.maybe === true ||
-      step.verb === "runs" ||
-      (step.verb === "on change" &&
-        written.has(nodeIdOf(step.from)) &&
-        !runsOnEveryChange(g, step.to)),
-    slots: keys.map((key, i) => ({ column: from + i, row: rows.get(key)! })),
-  }));
+  const lines = passes.map(({ step, from, keys }) => {
+    const label = labelOf(g, step);
+    return {
+      from: step.from,
+      to: step.to,
+      label,
+      maybe:
+        step.maybe === true ||
+        step.verb === "runs" ||
+        // It runs on some changes only, and which one a write makes is not known.
+        (step.verb === "on change" && label !== "on change" && written.has(nodeIdOf(step.from))),
+      slots: keys.map((key, i) => ({ column: from + i, row: rows.get(key)! })),
+    };
+  });
 
   const cards = [...layer].map(([id, at]): DiagramCard => {
     const node = g.nodes.get(nodeIdOf(id))!;
