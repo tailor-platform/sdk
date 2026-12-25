@@ -119,9 +119,27 @@ function runnerOf(g: GraphIndex, id: string): string | undefined {
   return node?.kind === "workflow" ? mainJobOf(g, node)?.id : node?.id;
 }
 
-function stepOf(g: GraphIndex, edge: GraphEdge): Step | undefined {
-  const from = runnerOf(g, edge.from);
-  const to = runnerOf(g, edge.to);
+/**
+ * The workflows that executors watch as a whole. Each is drawn as a box of its own before the job
+ * it starts with, as their events are not those of any one job.
+ */
+function watchedWorkflows(g: GraphIndex): Set<string> {
+  const watched = g.edges.filter((edge) => {
+    const detail = g.nodes.get(edge.from)?.attrs?.triggerDetail;
+    return (
+      edge.relation === "trigger" &&
+      g.nodes.get(edge.to)?.kind === "workflow" &&
+      typeof detail === "string" &&
+      !detail.includes(".job_execution.")
+    );
+  });
+  return new Set(watched.map((edge) => edge.to));
+}
+
+function stepOf(g: GraphIndex, edge: GraphEdge, watched: Set<string>): Step | undefined {
+  const endOf = (id: string) => (watched.has(id) ? id : runnerOf(g, id));
+  const from = endOf(edge.from);
+  const to = endOf(edge.to);
   if (from === undefined || to === undefined) return undefined;
   const file = edge.source?.file;
   if (edge.relation === "read" || edge.relation === "readSecret") {
@@ -135,7 +153,9 @@ function stepOf(g: GraphIndex, edge: GraphEdge): Step | undefined {
   if (edge.relation !== "trigger") return undefined;
   const source = g.nodes.get(to);
   if (source?.kind === "tailordbType") return { from: to, to: from, verb: "on change" };
-  if (source && FUNCTION_KINDS.has(source.kind)) return { from: to, to: from, verb: "after" };
+  if (source && (FUNCTION_KINDS.has(source.kind) || source.kind === "workflow")) {
+    return { from: to, to: from, verb: "after" };
+  }
   return undefined;
 }
 
@@ -155,7 +175,12 @@ function jobsOf(g: GraphIndex, workflow: GraphNode): string[] {
  * The steps an edge stands for. An executor on the job events of a workflow runs after any of its
  * jobs, not only after the one the workflow starts with.
  */
-function stepsFrom(g: GraphIndex, edge: GraphEdge, shared: Set<string>): Step[] {
+function stepsFrom(
+  g: GraphIndex,
+  edge: GraphEdge,
+  shared: Set<string>,
+  watched: Set<string>,
+): Step[] {
   const executor = g.nodes.get(edge.from);
   const workflow = g.nodes.get(edge.to);
   const detail = executor?.attrs?.triggerDetail;
@@ -163,7 +188,7 @@ function stepsFrom(g: GraphIndex, edge: GraphEdge, shared: Set<string>): Step[] 
   const onJobs = onWorkflow && typeof detail === "string" && detail.includes(".job_execution.");
   const steps: Step[] = onJobs
     ? jobsOf(g, workflow).map((job) => ({ from: job, to: edge.from, verb: "after" }))
-    : [stepOf(g, edge) ?? []].flat();
+    : [stepOf(g, edge, watched) ?? []].flat();
   // A job another workflow runs too does not set the executor off when that one runs it.
   return onWorkflow
     ? steps.map((step) => (shared.has(step.from) ? { ...step, maybe: true } : step))
@@ -194,9 +219,14 @@ function dispatchersOf(g: GraphIndex, steps: Step[]) {
   const dispatchers = new Map<string, Set<string>>();
   for (const node of g.nodes.values()) {
     if (!FUNCTION_KINDS.has(node.kind)) continue;
+    const leadingTo = (id: string) =>
+      steps.filter((s) => s.to === id && s.verb !== "read" && s.verb !== "on change");
     const starters = new Set(
-      steps
-        .filter((step) => step.to === node.id && step.verb !== "read" && step.verb !== "on change")
+      leadingTo(node.id)
+        // What starts a workflow starts its main job through the workflow's own box.
+        .flatMap((step) =>
+          g.nodes.get(step.from)?.kind === "workflow" ? leadingTo(step.from) : [step],
+        )
         .map((step) => g.nodes.get(step.from)?.source?.file),
     );
     const files = new Set(
@@ -564,7 +594,12 @@ export function buildDiagram(
   if (root === undefined) return { cards: [], lines: [], tables: [], columns: 0, rows: 0 };
 
   const shared = sharedJobs(g);
-  const all = g.edges.flatMap((edge) => stepsFrom(g, edge, shared));
+  const watched = watchedWorkflows(g);
+  const all = g.edges.flatMap((edge) => stepsFrom(g, edge, shared, watched));
+  for (const id of watched) {
+    const main = mainJobOf(g, g.nodes.get(id)!);
+    if (main) all.push({ from: id, to: main.id, verb: "starts" });
+  }
   const dispatchers = dispatchersOf(g, all);
   const isLeftOut = (id: string) =>
     id !== root && g.nodes.get(id)?.kind === "tailordbType" && leftOut.has(tableKey(id));
@@ -665,6 +700,13 @@ export function buildDiagram(
   const loops = new Set([...after.loops, ...before.loops, ...back]);
   const noted = new Map([...loops].map((step) => [step, "↺"]));
   for (const step of across) noted.set(step, "→");
+  // A watcher is beside the main job, not before or after it, so no walk from the job reaches it.
+  for (const id of before.depth.keys()) {
+    if (!watched.has(id) || !onUpstreamOnly(id)) continue;
+    for (const step of out.get(id) ?? []) {
+      if (step.verb === "after" && !layer.has(step.to)) noted.set(step, "→");
+    }
+  }
   for (const { step, loop } of [...downstreamShown.noted, ...upstreamShown.noted]) {
     noted.set(step, loop ? "↺" : "→");
   }

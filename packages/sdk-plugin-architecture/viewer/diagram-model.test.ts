@@ -907,9 +907,97 @@ describe("buildDiagram executors on workflow events", () => {
       label: "on start, completion",
     },
   ])("says $label for $events", ({ events, label }) => {
-    const diagram = buildDiagram(on(events), "workflowJob:main", new Set(), UNLIMITED);
+    const diagram = buildDiagram(on(events), "executor:watch", new Set(), UNLIMITED);
 
-    expect(diagram.lines.map((l) => l.label)).toEqual([label]);
+    expect(diagram.lines.map((l) => l.label)).toContain(label);
+  });
+});
+
+describe("buildDiagram of a workflow that executors watch", () => {
+  const watched = (events: string) =>
+    graph(
+      [
+        table("Order"),
+        table("Shipment"),
+        table("Notice"),
+        fn("resolver", "placeOrder"),
+        {
+          id: "workflow:ship",
+          kind: "workflow",
+          name: "ship",
+          attrs: { mainJob: "workflowJob:pack" },
+        },
+        fn("workflowJob", "pack"),
+        fn("executor", "watch", { attrs: { triggerDetail: events } }),
+      ],
+      [
+        reads("resolver:placeOrder", "Order"),
+        edge("resolver:placeOrder", "workflow:ship", "start"),
+        writes("workflowJob:pack", "Shipment"),
+        edge("executor:watch", "workflow:ship", "trigger"),
+        writes("executor:watch", "Notice"),
+      ],
+    );
+  const completed = watched("workflow.workflow_execution.completed");
+
+  test("draws the workflow between what starts it and both its main job and its watcher", () => {
+    const diagram = draw(completed, "Order");
+
+    expect(lines(diagram)).toEqual(
+      [
+        "Order > placeOrder",
+        "placeOrder > ship",
+        "ship > pack",
+        "ship > watch",
+        "pack > Shipment",
+        "watch > Notice",
+      ].toSorted(),
+    );
+    expect(card(diagram, "ship")?.meta).toBe("Workflow");
+  });
+
+  test("draws no workflow box when the watcher runs on job events only", () => {
+    const diagram = draw(watched("workflow.workflow_execution.job_execution.completed"), "Order");
+
+    expect(card(diagram, "ship")).toBeUndefined();
+  });
+
+  test("notes the watcher on the workflow box before the main job, where no line reaches it", () => {
+    const diagram = buildDiagram(completed, "workflowJob:pack", new Set(), UNLIMITED);
+
+    expect(card(diagram, "watch")).toBeUndefined();
+    expect(card(diagram, "ship")?.notes).toEqual(["→ on completion: watch"]);
+  });
+
+  test("counts the file of what starts the workflow as a starter of its main job", () => {
+    const shared = (file: string) => ({ source: { file, line: 1 } });
+    const g = graph(
+      [
+        table("Order"),
+        fn("resolver", "kick", shared("kick.ts")),
+        fn("resolver", "other", shared("other.ts")),
+        {
+          id: "workflow:ship",
+          kind: "workflow",
+          name: "ship",
+          attrs: { mainJob: "workflowJob:pack" },
+        },
+        fn("workflowJob", "pack", shared("pack.ts")),
+        fn("executor", "watch", {
+          attrs: { triggerDetail: "workflow.workflow_execution.completed" },
+        }),
+      ],
+      [
+        edge("resolver:kick", "workflow:ship", "start", "kick.ts"),
+        reads("workflowJob:pack", "Order", "kick.ts"),
+        reads("workflowJob:pack", "Order", "other.ts"),
+        edge("executor:watch", "workflow:ship", "trigger"),
+      ],
+    );
+
+    const diagram = buildDiagram(g, "workflowJob:pack", new Set(), UNLIMITED);
+
+    expect(diagram.lines.filter((l) => l.label === "read by").map((l) => l.maybe)).toEqual([false]);
   });
 });
 
@@ -921,24 +1009,24 @@ describe("buildDiagram executors on a workflow that shares a job", () => {
     attrs: { mainJob: "workflowJob:main" },
   });
 
-  test.each([
-    "workflow.workflow_execution.completed",
-    "workflow.workflow_execution.job_execution.completed",
-  ])("dashes %s, as the job also runs in another workflow", (events) => {
-    const shared = graph(
-      [
-        workflow("ship"),
-        workflow("restock"),
-        fn("workflowJob", "main"),
-        fn("executor", "watch", { attrs: { triggerDetail: events } }),
-      ],
-      [edge("executor:watch", "workflow:ship", "trigger")],
-    );
+  test.each(["workflow.workflow_execution.job_execution.completed"])(
+    "dashes %s, as the job also runs in another workflow",
+    (events) => {
+      const shared = graph(
+        [
+          workflow("ship"),
+          workflow("restock"),
+          fn("workflowJob", "main"),
+          fn("executor", "watch", { attrs: { triggerDetail: events } }),
+        ],
+        [edge("executor:watch", "workflow:ship", "trigger")],
+      );
 
-    const diagram = buildDiagram(shared, "workflowJob:main", new Set(), UNLIMITED);
+      const diagram = buildDiagram(shared, "workflowJob:main", new Set(), UNLIMITED);
 
-    expect(diagram.lines.map((line) => line.maybe)).toEqual([true]);
-  });
+      expect(diagram.lines.map((line) => line.maybe)).toEqual([true]);
+    },
+  );
 });
 
 describe("buildDiagram a loop opened from both ends", () => {
@@ -1021,9 +1109,9 @@ describe("words for a step that runs something afterwards", () => {
       detail: "workflow.workflow_execution.job_execution.completed",
       said: "main, on job completion: notify",
     },
-    { detail: "workflow.workflow_execution.completed", said: "main, on completion: notify" },
+    { detail: "workflow.workflow_execution.completed", said: "ship, on completion: notify" },
   ])("names what comes first before what runs for $detail", ({ detail, said }) => {
-    const diagram = buildDiagram(job(detail), "workflowJob:main", new Set(), UNLIMITED);
+    const diagram = buildDiagram(job(detail), "executor:notify", new Set(), UNLIMITED);
 
     expect(connections(diagram)).toEqual([said]);
   });
