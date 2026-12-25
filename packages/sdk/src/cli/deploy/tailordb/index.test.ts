@@ -3731,8 +3731,7 @@ describe("applyTailorDB migration label reconciliation", () => {
 
       await expect(runValidation(client, makePlanResult(true))).rejects.toMatchObject({
         code: "MIGRATION_IN_PROGRESS_INVALID",
-        message:
-          "Migration test-tailordb/0002 is in progress, but the next pending migration is 0001.",
+        message: "Migration test-tailordb/0002 is in progress, but the checkpoint is 0000.",
       });
     });
 

@@ -16,6 +16,8 @@ import {
   isStaleMigrationInProgress,
 } from "#/cli/tailordb/migrate/recovery-decision";
 import {
+  describeMigrationCheckpoint,
+  describeInProgressWayOut,
   COMPLETED_STEPS_ON_RESUME,
   describeMainRunSettlement,
   formatMigrationResolveHint,
@@ -227,7 +229,7 @@ export interface MigrationInProgressCheck {
   workspaceId: string;
   namespace: string;
   /** Checkpoint and in-progress record of the namespace. */
-  state: Pick<RemoteMigrationState, "number" | "inProgress" | "inProgressInvalid">;
+  state: RemoteMigrationState;
   /** The namespace's first pending migration, if any. */
   next: Pick<PendingMigration, "number" | "scriptForm"> | undefined;
   /** Config and workspace selection of the command, kept in the suggested commands. */
@@ -257,6 +259,13 @@ export async function checkMigrationInProgress(
   if (!inProgress) return { kind: "none" };
   if (record === "covered") return { kind: "stale", migrationNumber: inProgress.number };
   const migrationLabel = `${namespace}/${formatMigrationNumber(inProgress.number)}`;
+  if (record === "detached") {
+    throw CLIError({
+      code: "MIGRATION_IN_PROGRESS_INVALID",
+      message: `Migration ${migrationLabel} is in progress, but the checkpoint is ${describeMigrationCheckpoint(state.number)}.`,
+      suggestion: describeInProgressWayOut(state, namespace, commandContext),
+    });
+  }
   await assertMainRunSettled(client, workspaceId, namespace, state, commandContext);
   if (next?.number !== inProgress.number) {
     throw CLIError({
