@@ -49,7 +49,7 @@
     "@tailor-platform/shared": "workspace:^",
     "@types/mime-types": "3.0.1",
     "@types/node": "26.6.12",
-    "oxlint": "1.98.0",
+    "oxlint": "1.99.0",
     "tsdown": "0.23.11",
     "tsrs": "7.1.0",
     "typescript": "7.1.2",
