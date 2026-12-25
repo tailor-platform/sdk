@@ -67,6 +67,8 @@ export interface Diagram {
   tables: { key: string; name: string; included: boolean }[];
   columns: number;
   rows: number;
+  /** The selection does not run code the analysis reads, so no line says nothing of what it does. */
+  unread?: boolean;
 }
 
 /** Pixel size of a card and of the gaps between cards. */
@@ -111,6 +113,9 @@ const TRIGGER_NAMES: Record<string, string> = {
   incomingWebhook: "webhook",
   idp: "IdP user event",
   auth: "access token event",
+  // Said when what it runs on is outside the application, and so not in the graph.
+  record: "table change",
+  resolver: "resolver run",
 };
 
 /** The function a start or trigger reaches: a workflow stands for the job it starts with. */
@@ -571,6 +576,16 @@ function renamed(side: ReturnType<typeof within>, nodes: Set<string>): ReturnTyp
   };
 }
 
+/** The nodes that steps lead to from `root`, or lead from to it. */
+function reached(root: string, steps: Step[], near: "from" | "to"): Set<string> {
+  const far = near === "from" ? "to" : "from";
+  const next = new Map<string, string[]>();
+  for (const step of steps) push(next, step[near], step[far]);
+  const seen = new Set([root]);
+  for (const id of seen) for (const to of next.get(id) ?? []) seen.add(to);
+  return seen;
+}
+
 /**
  * Lay out what leads into a table or function and what follows from it, as far as the limit says.
  * @param graph - Application graph
@@ -691,9 +706,13 @@ export function buildDiagram(
   const onDownstreamOnly = (id: string) =>
     id !== root && downstreamShown.included.has(id) && !upstream.included.has(id);
   // No side walks from a box before the table to one after it, so neither would mention the step.
-  const across = [...before.depth.keys()]
-    .filter(onUpstreamOnly)
-    .flatMap((id) => (out.get(id) ?? []).filter((step) => onDownstreamOnly(step.to)));
+  const across = [...before.depth.keys()].filter(onUpstreamOnly).flatMap((id) => {
+    // While the half of a split function after the table is folded, this card speaks for it.
+    const folded = downstreamShown.included.has(id + AFTER) ? [] : (out.get(id + AFTER) ?? []);
+    return [...(out.get(id) ?? []), ...folded.map((step) => ({ ...step, from: id }))].filter(
+      (step) => onDownstreamOnly(step.to),
+    );
+  });
   const layer = new Map(after.depth);
   for (const [id, depth] of before.depth) if (id !== root) layer.set(id, -depth);
   const drawn = [...new Set([...after.kept, ...before.kept])];
@@ -836,8 +855,11 @@ export function buildDiagram(
   for (const card of cards) {
     if (card.kind === "tailordbType" && card.node !== root) offered.set(card.node, true);
   }
-  for (const node of g.nodes.values()) {
-    if (node.kind === "tailordbType" && isLeftOut(node.id)) offered.set(node.id, false);
+  // Only those a flow through the selection passes, however far, as the rest change nothing here.
+  const flow = all.filter((step) => !aside(step) && !handedOn(step));
+  const joined = new Set([...reached(root, flow, "from"), ...reached(root, flow, "to")]);
+  for (const id of joined) {
+    if (isLeftOut(id)) offered.set(id, false);
   }
   const tables = [...offered]
     .map(([id, included]) => ({ key: tableKey(id), name: g.nodes.get(id)!.name, included }))
@@ -849,6 +871,7 @@ export function buildDiagram(
     tables,
     columns,
     rows: Math.max(...rows.values()) + 1,
+    unread: g.nodes.get(root)!.attrs?.runsCode === false,
   };
 }
 
@@ -934,9 +957,10 @@ export function waysOf(lines: Diagram["lines"]): string[] {
   });
 }
 
-/** Whether nothing is drawn or noted as joined to the selection. */
+/** Whether it can be said that nothing is joined to the selection. */
 export function standsAlone(diagram: Diagram): boolean {
   return (
+    !diagram.unread &&
     diagram.cards.length < 2 &&
     diagram.tables.length === 0 &&
     diagram.cards.every((card) => card.notes.length === 0 && !card.before && !card.after)

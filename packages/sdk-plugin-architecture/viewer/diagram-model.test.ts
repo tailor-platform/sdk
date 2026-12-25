@@ -1163,6 +1163,21 @@ describe("buildDiagram left-out tables", () => {
   test("never leaves out the selected table", () => {
     expect(card(draw(g, "Order", ["Order"]), "Order")).toBeDefined();
   });
+
+  test("offers a left-out table further along the flow than the one that cuts it off", () => {
+    expect(draw(g, "Order", ["RunLog", "Invoice"]).tables).toEqual([
+      { key: "main/Invoice", name: "Invoice", included: false },
+      { key: "main/RunLog", name: "RunLog", included: false },
+    ]);
+  });
+
+  test("does not count a left-out table that no flow joins to the selection", () => {
+    const unused = graph([table("Audit"), table("RunLog")], []);
+    const diagram = draw(unused, "Audit", ["RunLog"]);
+
+    expect(diagram.tables).toEqual([]);
+    expect(isBare(diagram)).toBe(true);
+  });
 });
 
 describe("noteLines", () => {
@@ -1664,6 +1679,22 @@ describe("buildDiagram steps from before the table to after it", () => {
     expect(card(asShown(g, "main/Order"), "create")?.notes).toContain("→ starts ship");
   });
 
+  test("notes what a folded read-writer writes on the card before the table", () => {
+    const readers = ["a", "b", "c", "d", "e", "f"].map((name) => fn("executor", name));
+    const g = graph(
+      [table("Order"), table("AuditLog"), fn("resolver", "update"), ...readers],
+      [
+        ...readers.map((reader) => reads(reader.id, "Order")),
+        writes("executor:a", "AuditLog"),
+        reads("resolver:update", "Order"),
+        writes("resolver:update", "Order"),
+        writes("resolver:update", "AuditLog"),
+      ],
+    );
+
+    expect(card(asShown(g, "main/Order"), "update")?.notes).toContain("→ writes AuditLog");
+  });
+
   test("notes that a table drawn before is read by a function after", () => {
     const g = graph(
       [table("Order"), table("Cart"), fn("resolver", "create"), fn("resolver", "ship")],
@@ -1770,6 +1801,27 @@ describe("buildDiagram what starts an executor no line leads to", () => {
   });
 });
 
+describe("buildDiagram an executor on something outside the application", () => {
+  interface Outside {
+    attrs: Record<string, string>;
+    meta: string;
+  }
+
+  test.each<Outside>([
+    {
+      attrs: { trigger: "record", triggerDetail: "tailordb.type_record.created" },
+      meta: "Executor · table change",
+    },
+    { attrs: { trigger: "resolver" }, meta: "Executor · resolver run" },
+  ])("says $meta on its box", ({ attrs, meta }: Outside) => {
+    const alone = graph([fn("executor", "watch", { attrs })], []);
+    const diagram = buildDiagram(alone, "executor:watch", new Set(), UNLIMITED);
+
+    expect(card(diagram, "watch")?.meta).toBe(meta);
+    expect(isBare(diagram)).toBe(false);
+  });
+});
+
 describe("buildDiagram trigger lines of a table whose writer is folded", () => {
   test("is already a maybe before the writer is drawn", () => {
     const g = graph(
@@ -1796,6 +1848,19 @@ describe("standsAlone", () => {
     const read = graph([table("Order"), fn("resolver", "list")], [reads("resolver:list", "Order")]);
 
     expect(standsAlone(draw(read, "Order"))).toBe(false);
+  });
+});
+
+describe("buildDiagram a function that does not run code", () => {
+  test("a function that does not run code claims nothing it does not do", () => {
+    const g = graph(
+      [fn("executor", "sync", { attrs: { operation: "graphql", runsCode: false } })],
+      [],
+    );
+    const diagram = buildDiagram(g, "executor:sync", new Set(), UNLIMITED);
+
+    expect(standsAlone(diagram)).toBe(false);
+    expect(diagram.cards.map((c) => c.name)).toEqual(["sync"]);
   });
 });
 
