@@ -475,7 +475,7 @@ describe("buildDiagram of an executor that writes the table it runs on", () => {
       );
       const diagram = buildDiagram(g, "executor:tally", new Set(), UNLIMITED);
 
-      expect(diagram.cards.flatMap((c) => c.notes)).toEqual(["↺ on update: tally"]);
+      expect(diagram.cards.flatMap((c) => c.notes)).toEqual(["↺ on update: tally (maybe)"]);
       expect(diagram.cards.filter((c) => c.name === "Order")).toHaveLength(alsoReads ? 2 : 1);
     },
   );

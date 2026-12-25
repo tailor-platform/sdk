@@ -725,17 +725,20 @@ export function buildDiagram(
 
   // From every write, not only the drawn ones, so that opening a box leaves its lines as they were.
   const written = new Set(usable.flatMap((s) => (s.verb === "writes" ? [s.to] : [])));
+  const uncertain = (step: Step) =>
+    step.maybe === true ||
+    step.verb === "runs" ||
+    // It runs on some changes only, and which one a write makes is not known.
+    (step.verb === "on change" &&
+      labelOf(g, step) !== "on change" &&
+      written.has(nodeIdOf(step.from)));
   const lines = passes.map(({ step, from, keys }) => {
     const label = labelOf(g, step);
     return {
       from: step.from,
       to: step.to,
       label,
-      maybe:
-        step.maybe === true ||
-        step.verb === "runs" ||
-        // It runs on some changes only, and which one a write makes is not known.
-        (step.verb === "on change" && label !== "on change" && written.has(nodeIdOf(step.from))),
+      maybe: uncertain(step),
       slots: keys.map((key, i) => ({ column: from + i, row: rows.get(key)! })),
     };
   });
@@ -748,17 +751,21 @@ export function buildDiagram(
       const label = labelOf(g, step);
       const words = label === "after" ? "followed by" : saysWhen(label) ? `${label}:` : label;
       const key = `${mark} ${words}`;
-      const names = targets.get(key) ?? new Map<string, NodeKind>();
+      const sure = uncertain(step) ? " (maybe)" : "";
+      const names = targets.get(`${key}\n${sure}`) ?? new Map<string, NodeKind>();
       const to = g.nodes.get(nodeIdOf(step.to))!;
-      targets.set(key, names.set(to.name, to.kind));
+      targets.set(`${key}\n${sure}`, names.set(to.name, to.kind));
     }
     const notes: string[] = [];
     const briefs: string[] = [];
-    const note = (words: string, names: string[], noun: string) => {
-      notes.push(`${words} ${names.join(", ")}`);
-      briefs.push(`${words} ${count(names.length, noun)}`);
+    const note = (words: string, names: string[], noun: string, sure = "") => {
+      notes.push(`${words} ${names.join(", ")}${sure}`);
+      briefs.push(`${words} ${count(names.length, noun)}${sure}`);
     };
-    for (const [key, to] of targets) note(key, [...to.keys()], nounOf([...to.values()]));
+    for (const [key, to] of targets) {
+      const [words, sure] = key.split("\n") as [string, string];
+      note(words, [...to.keys()], nounOf([...to.values()]), sure);
+    }
     const mayOnly = (reading: Step[]) => reading.every((step) => step.maybe);
     if (both.has(id)) {
       const reading = usable.filter(
