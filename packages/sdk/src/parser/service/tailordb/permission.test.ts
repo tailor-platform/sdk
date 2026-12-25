@@ -540,7 +540,7 @@ describe("findMissingPermissionConfig", () => {
     expect(result).toEqual({ missingPermission: false, missingGqlPermission: false });
   });
 
-  test("reports missing permission even when GraphQL exposure is fully disabled", () => {
+  test("reports missing permission even when every GraphQL operation is disabled", () => {
     const result = findMissingPermissionConfig(
       {},
       {
@@ -553,7 +553,7 @@ describe("findMissingPermissionConfig", () => {
     expect(result).toEqual({ missingPermission: true, missingGqlPermission: false });
   });
 
-  test("does not report missing gqlPermission when GraphQL exposure is fully disabled", () => {
+  test("does not report missing gqlPermission when every GraphQL operation is disabled", () => {
     const result = findMissingPermissionConfig(
       { record: { create: [], read: [], update: [], delete: [] } },
       { create: false, update: false, delete: false, read: false },

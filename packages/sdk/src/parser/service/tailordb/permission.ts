@@ -140,7 +140,7 @@ export function findOmittedPermitRules(rawPermissions: RawPermissions): string[]
 }
 
 /**
- * Check whether GraphQL exposure is fully disabled for a table, given its
+ * Check whether every GraphQL operation is turned off for a table, given its
  * effective gqlOperations (the table's own setting, falling back to the
  * TailorDB namespace default). `undefined` means the default of all
  * operations enabled, so it is never considered fully disabled.
@@ -165,7 +165,7 @@ export function isGqlOperationsFullyDisabled(gqlOperations: GqlOperations | unde
 export interface MissingTypePermissionConfig {
   /** Whether record-level permission (`.permission()`) is missing */
   missingPermission: boolean;
-  /** Whether GraphQL permission (`.gqlPermission()`) is missing while GraphQL exposure is enabled */
+  /** Whether GraphQL permission (`.gqlPermission()`) is missing while a GraphQL operation is enabled */
   missingGqlPermission: boolean;
 }
 
@@ -173,10 +173,9 @@ export interface MissingTypePermissionConfig {
  * Find missing permission configuration for a TailorDB table.
  *
  * Record-level permission is always required: TailorDB denies all record
- * operations for a table without it, regardless of whether the table is
- * exposed via GraphQL. GraphQL permission is required whenever GraphQL
- * exposure is enabled for the table (the default, unless every operation is
- * explicitly disabled via `gqlOperations`).
+ * operations for a table without it, whatever its `gqlOperations`. GraphQL
+ * permission is required unless every operation is explicitly disabled via
+ * `gqlOperations`.
  * @param rawPermissions - Raw permissions definition for the table
  * @param effectiveGqlOperations - The table's own gqlOperations, falling back to the namespace default
  * @returns Which permission configuration, if any, is missing
