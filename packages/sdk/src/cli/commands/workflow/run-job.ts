@@ -81,6 +81,8 @@ export interface RunWorkflowJobOptions {
    * Stops waiting when it aborts, rejecting with its reason. A run that has not been started yet
    * is not started. A run that has started keeps going,
    * and its temporary resources stay until `tailor workflow prune` or a later run removes them.
+   * An abort that arrives while the resources of a finished run are being removed, after its result
+   * has been read, does not discard it: the call returns the result.
    */
   signal?: AbortSignal | undefined;
   /** Receives what happens while the job is run */

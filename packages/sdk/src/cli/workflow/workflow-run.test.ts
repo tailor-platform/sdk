@@ -860,6 +860,36 @@ describe("awaitWorkflowRun following a run", () => {
   });
 });
 
+describe("awaitWorkflowRun with a signal that aborts after the result was read", () => {
+  test("removes the resources and returns the result without a warning", async () => {
+    const client = createClient();
+    const controller = new AbortController();
+    client.deleteWorkflow.mockImplementationOnce(async () => {
+      controller.abort(new Error("stop"));
+      return {};
+    });
+
+    const { value: outcome, warnings } = await collectWarnings(() =>
+      awaitWorkflowRun({
+        client,
+        workspaceId: "ws",
+        profile: undefined,
+        started,
+        pollInterval: 1,
+        timeoutMs: 1000,
+        signal: controller.signal,
+      }),
+    );
+
+    expect(outcome).toMatchObject({ state: "finished", result: { success: true } });
+    expect(warnings).toEqual([]);
+    expect(client.deleteFunctionRegistry).toHaveBeenCalledWith(
+      expect.objectContaining({ workspaceId: "ws" }),
+      expect.anything(),
+    );
+  });
+});
+
 describe("awaitWorkflowRun when removing the resources is slow", () => {
   beforeEach(() => {
     vi.useFakeTimers();
