@@ -509,7 +509,7 @@ The lock covers the whole workspace, so deploys of different applications to one
 
 **Commands in a deploy hook:** A `tailor` command that an `onDeployed` hook runs with `ctx.exec` uses the lock of the deploy when it changes the same workspace, so it neither waits nor fails. So does one that the hook starts another way, unless a script of yours runs several `deploy()` calls at the same time.
 
-To see who holds the lock, run [`tailor workspace lock get`](#workspace-lock-get). To stop a run that must not go on and that you cannot interrupt, pass the lock ID it shows to [`tailor workspace lock release`](#workspace-lock-release).
+To see who holds the lock, run [`tailor workspace lock get`](./workspace.md#workspace-lock-get). To stop a run that must not go on and that you cannot interrupt, pass the lock ID it shows to [`tailor workspace lock release`](./workspace.md#workspace-lock-release).
 
 ## profile
 
