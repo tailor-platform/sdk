@@ -165,13 +165,25 @@ function resolveBinding(
   return null;
 }
 
-function resolveValue(
+/**
+ * Read the expression a node evaluates to: the node itself, or what a `const` is initialized with,
+ * without the `as` and `satisfies` written around it.
+ * @param cache - Module cache
+ * @param module - Module the node appears in
+ * @param node - Node to read
+ * @returns The expression and its module, or null
+ */
+export function resolveExpression(
   cache: ModuleCache,
   module: SourceModule,
   node: SgNode | null,
-): SgNode | null {
-  if (!isIdentifierNode(node)) return node;
-  return resolveBinding(cache, module, node)?.value ?? null;
+): { value: SgNode; module: SourceModule } | null {
+  const inner = withoutTypeOperators(node);
+  const found = isIdentifierNode(inner)
+    ? resolveBinding(cache, module, inner)
+    : { value: inner, module };
+  const value = withoutTypeOperators(found?.value ?? null);
+  return found && value && { value, module: found.module };
 }
 
 const TYPE_OPERATORS: ReadonlySet<string> = new Set(["as_expression", "satisfies_expression"]);
@@ -210,7 +222,7 @@ export function evaluatesToObject(
   module: SourceModule,
   node: SgNode | null,
 ): boolean {
-  return withoutTypeOperators(resolveValue(cache, module, node))?.kind() === "object";
+  return resolveExpression(cache, module, node)?.value.kind() === "object";
 }
 
 /**
@@ -226,7 +238,7 @@ export function resolveString(
   module: SourceModule,
   node: SgNode | null,
 ): string | null {
-  return literalText(withoutTypeOperators(resolveValue(cache, module, node)));
+  return literalText(resolveExpression(cache, module, node)?.value);
 }
 
 /**
@@ -318,7 +330,7 @@ function namespaceRefs(
       }).map((ref) => ({ ...ref, node: entry }));
     }
     const isExternal = isExternalObject(
-      withoutTypeOperators(resolveValue(cache, held.module, entryValue(written))),
+      resolveExpression(cache, held.module, entryValue(written))?.value ?? null,
     );
     if (written.kind() === "shorthand_property_identifier") {
       const name = written.text();
