@@ -914,6 +914,20 @@ export function assertWaitTimeout(
   });
 }
 
+function assertSerializable(value: object): void {
+  try {
+    JSON.stringify(value);
+  } catch (error) {
+    throw CLIError({
+      code: "WORKFLOW_RUN_ARG_NOT_OBJECT",
+      message: "The argument of a workflow run must be a JSON object.",
+      details: error instanceof Error ? error.message : String(error),
+      suggestion: "Pass only values that JSON can represent (`arg`).",
+      command: "workflow run",
+    });
+  }
+}
+
 /**
  * Refuse an argument the platform cannot start a workflow with: it accepts a
  * JSON object or `null`, and ends the execution without a message otherwise.
@@ -921,7 +935,10 @@ export function assertWaitTimeout(
  */
 export function assertWorkflowArg(value: Jsonifiable | undefined): void {
   if (value === undefined || value === null) return;
-  if (typeof value === "object" && !Array.isArray(value)) return;
+  if (typeof value === "object" && !Array.isArray(value)) {
+    assertSerializable(value);
+    return;
+  }
   throw CLIError({
     code: "WORKFLOW_RUN_ARG_NOT_OBJECT",
     message: "The argument of a workflow run must be a JSON object.",
