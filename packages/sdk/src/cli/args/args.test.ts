@@ -473,6 +473,9 @@ describe("requestedJsonModeSource", () => {
     { argv: ["workspace", "list", "--json", "--no-json"], env: undefined, expected: undefined },
     { argv: ["--no-json", "workspace", "list", "--json"], env: undefined, expected: "flag" },
     { argv: ["workspace", "list", "--no-json"], env: "1", expected: undefined },
+    { argv: ["-jp", "dev", "workspace", "list"], env: undefined, expected: "flag" },
+    { argv: ["-jpdev", "workspace", "list"], env: undefined, expected: "flag" },
+    { argv: ["workspace", "list", "--json", "--noJson"], env: undefined, expected: undefined },
   ])("returns $expected for $argv with TAILOR_JSON_OUTPUT=$env", ({ argv, env, expected }) => {
     vi.stubEnv("TAILOR_JSON_OUTPUT", env);
     expect(requestedJsonModeSource(argv)).toBe(expected);

@@ -719,7 +719,16 @@ describe("explicitProfileFromArgs", () => {
     [["deploy", "--profile"], undefined],
     [["deploy", "--profile", "--json"], undefined],
     [["deploy", "--", "--profile", "staging"], undefined],
+    [["-pstaging", "deploy"], "staging"],
+    [["-jp", "staging", "deploy"], "staging"],
+    [["-jpstaging", "deploy"], "staging"],
+    [["deploy", "--profile="], undefined],
   ])("extracts profile from %j", (args, expected) => {
     expect(explicitProfileFromArgs(args)).toBe(expected);
+  });
+
+  test("reads a profile bundled after the plugin's verbose alias", () => {
+    expect(explicitProfileFromArgs(["-vp", "staging"], { verboseAlias: "v" })).toBe("staging");
+    expect(explicitProfileFromArgs(["-vp", "staging"])).toBeUndefined();
   });
 });

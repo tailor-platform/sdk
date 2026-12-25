@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import { parseEnv } from "node:util";
-import { arg, extractFields, parseArgv, toCamelCase, type ArgSource } from "@politty/zod";
+import { arg, extractFields, extractGlobalArgs, parseArgv, type ArgSource } from "@politty/zod";
 import { PageDirection } from "@tailor-platform/tailor-proto/resource_pb";
 import * as path from "pathe";
 import { z } from "zod";
@@ -229,30 +229,6 @@ function parseGlobalFlag(tokens: string[], name: string): unknown {
 }
 
 /**
- * Read the value the command line gives a global boolean flag. Tokens after
- * `--` are positional values, never flags.
- * @param argv - Command-line arguments after the executable and script path
- * @param name - Flag name
- * @param alias - Short alias of the flag, if it has one
- * @returns `true`, `false`, a rejected value unchanged, or undefined when argv does not set it
- */
-function globalFlagValue(argv: readonly string[], name: string, alias?: string): unknown {
-  const separator = argv.indexOf("--");
-  const options = separator === -1 ? argv : argv.slice(0, separator);
-  return parseGlobalFlag(
-    options.filter((value) => {
-      const [token] = value.split("=", 1);
-      return (
-        token === `--${name}` ||
-        value === `--no-${name}` ||
-        (alias !== undefined && token === `-${alias}`)
-      );
-    }),
-    name,
-  );
-}
-
-/**
  * Report whether the command line turns `--json` on.
  *
  * A failure during argument parsing or validation ends the command before the
@@ -261,7 +237,7 @@ function globalFlagValue(argv: readonly string[], name: string, alias?: string):
  * @returns True when argv sets `--json` or `-j` to true
  */
 export function jsonFlagRequested(argv: readonly string[]): boolean {
-  return globalFlagValue(argv, JSON_ARG_NAME, JSON_ARG_ALIAS) === true;
+  return earlyGlobalArgs(argv)[JSON_ARG_NAME] === true;
 }
 
 /**
@@ -271,7 +247,7 @@ export function jsonFlagRequested(argv: readonly string[]): boolean {
  * @returns What requested JSON output, or undefined when it is off
  */
 export function requestedJsonModeSource(argv: readonly string[]): JsonModeSource | undefined {
-  const flag = globalFlagValue(argv, JSON_ARG_NAME, JSON_ARG_ALIAS);
+  const flag = earlyGlobalArgs(argv)[JSON_ARG_NAME];
   if (flag === true) return jsonFlagSource();
   if (flag !== undefined) return undefined;
   const env = readRawEnv("TAILOR_JSON_OUTPUT");
@@ -308,7 +284,7 @@ function jsonFlagSource(): "both" | "flag" {
  * @param argv - Command-line arguments after the executable and script path
  */
 export function resolveEarlyFailure(error: unknown, argv: readonly string[]): void {
-  const verbose = globalFlagValue(argv, VERBOSE_ARG_NAME);
+  const verbose = earlyGlobalArgs(argv)[VERBOSE_ARG_NAME];
   if (typeof verbose === "boolean") logger.verbose = verbose;
   const source = requestedJsonModeSource(argv);
   if (!source) return;
@@ -398,20 +374,33 @@ export function createCommonArgs(options: CommonArgsOptions = {}) {
  */
 export const commonArgs = createCommonArgs();
 
-interface NamedOption {
-  cliName: string;
-  alias?: readonly string[] | undefined;
+/**
+ * Read the global options from the command line before the command is resolved,
+ * wherever they sit relative to the subcommand name. Nothing after `--` is read.
+ * @param argv - Command-line arguments after the executable and script path
+ * @param options - Options passed to {@link createCommonArgs} for the global arguments
+ * @returns The raw values argv gives each option, by field name; an option that takes a value
+ *   but is given none is `true`
+ */
+function earlyGlobalArgs(
+  argv: readonly string[],
+  options: CommonArgsOptions = {},
+): Record<string, unknown> {
+  return extractGlobalArgs(
+    argv,
+    extractFields(z.strictObject({ ...createCommonArgs(options), profile: workspaceArgs.profile })),
+  );
 }
 
 /**
- * Spell an option every way the CLI accepts it on the command line.
- * @param option - Option field as `extractFields` describes it
- * @returns `-x` for each one-letter name, and the kebab-case and camelCase forms of each longer one
+ * Keep the values of a repeatable option that are strings.
+ * @param value - What {@link earlyGlobalArgs} read for the option
+ * @returns The values given with the option, without a bare `true` from a missing value
  */
-function flagTokensOf(option: NamedOption): string[] {
-  return [option.cliName, ...(option.alias ?? [])].flatMap((name) =>
-    name.length === 1 ? [`-${name}`] : [`--${name}`, `--${toCamelCase(name)}`],
-  );
+function stringValues(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === "string")
+    : [];
 }
 
 /** Env file paths given on the command line, in the order given. */
@@ -420,68 +409,8 @@ interface EnvFileArgs {
   envFilesIfExists: string[];
 }
 
-const envFileArgKeys = new Map<string, keyof EnvFileArgs>([
-  ["env-file", "envFiles"],
-  ["env-file-if-exists", "envFilesIfExists"],
-]);
-
-const envFileArgKeyByToken: ReadonlyMap<string, keyof EnvFileArgs> = new Map(
-  extractFields(z.strictObject(commonArgs)).fields.flatMap((field) => {
-    const key = envFileArgKeys.get(field.name);
-    if (key === undefined) return [];
-    return flagTokensOf(field).map((token) => [token, key] as const);
-  }),
-);
-
 /**
- * List the short aliases of the global boolean flags.
- * @param options - Per-plugin adjustments the common arguments were built with
- * @returns Every alias of a boolean flag in the common arguments
- */
-function globalBooleanAliases(options: CommonArgsOptions): ReadonlySet<string> {
-  return new Set(
-    extractFields(z.strictObject(createCommonArgs(options)))
-      .fields.filter((field) => field.type === "boolean")
-      .flatMap((field) => field.alias ?? []),
-  );
-}
-
-interface OptionToken {
-  flag: string;
-  value: string | undefined;
-}
-
-/**
- * Split an option token into its flag and the value it carries. A short-option
- * bundle such as `-je.env` yields its first option that is not a global
- * boolean, with the rest of the bundle as the value.
- * @param token - Command-line token
- * @param booleanAliases - Short aliases of the global boolean flags
- * @returns The flag, and its value when the token carries one
- */
-function splitOptionToken(token: string, booleanAliases: ReadonlySet<string>): OptionToken {
-  if (
-    token.startsWith("-") &&
-    !token.startsWith("--") &&
-    token.length > 2 &&
-    !token.includes("=")
-  ) {
-    const chars = Array.from(token.slice(1));
-    const index = chars.findIndex((char) => !booleanAliases.has(char));
-    if (index === -1) return { flag: token, value: undefined };
-    const value = chars.slice(index + 1).join("");
-    return { flag: `-${chars[index]}`, value: value === "" ? undefined : value };
-  }
-  const separator = token.indexOf("=");
-  return separator === -1
-    ? { flag: token, value: undefined }
-    : { flag: token.slice(0, separator), value: token.slice(separator + 1) };
-}
-
-/**
- * Read the env file paths given on the command line. A short-option bundle
- * counts only when every option before `-e` in it is a global boolean, as in
- * `-je .env`.
+ * Read the env file paths given on the command line.
  * @param argv - Command-line arguments after the executable and script path
  * @param options - Options passed to {@link createCommonArgs} for the global arguments
  * @returns Every `--env-file` and `--env-file-if-exists` value before `--`
@@ -490,24 +419,25 @@ export function readEnvFileArgs(
   argv: readonly string[],
   options: CommonArgsOptions = {},
 ): EnvFileArgs {
-  const result: EnvFileArgs = { envFiles: [], envFilesIfExists: [] };
-  const booleanAliases = globalBooleanAliases(options);
-  const tokens = optionTokens(argv);
-  for (let index = 0; index < tokens.length; index++) {
-    const { flag, value: inlineValue } = splitOptionToken(tokens[index] ?? "", booleanAliases);
-    const key = envFileArgKeyByToken.get(flag);
-    if (key === undefined) continue;
-    if (inlineValue !== undefined) {
-      result[key].push(inlineValue);
-      continue;
-    }
-    const value = tokens[index + 1];
-    if (value !== undefined && !value.startsWith("-")) {
-      result[key].push(value);
-      index++;
-    }
-  }
-  return result;
+  const given = earlyGlobalArgs(argv, options);
+  return {
+    envFiles: stringValues(given["env-file"]),
+    envFilesIfExists: stringValues(given["env-file-if-exists"]),
+  };
+}
+
+/**
+ * Read the profile the command line names, before the command is resolved.
+ * @param argv - Command-line arguments after the executable and script path
+ * @param options - Options passed to {@link createCommonArgs} for the global arguments
+ * @returns The `--profile` or `-p` value, or undefined when argv gives none or an empty one
+ */
+export function readProfileArg(
+  argv: readonly string[],
+  options: CommonArgsOptions = {},
+): string | undefined {
+  const profile = earlyGlobalArgs(argv, options).profile;
+  return typeof profile === "string" && profile !== "" ? profile : undefined;
 }
 
 let envFilesFromArgv: EnvFileArgs = { envFiles: [], envFilesIfExists: [] };
