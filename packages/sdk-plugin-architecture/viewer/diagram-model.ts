@@ -1,5 +1,6 @@
 import { eventsOf, mainJobOf, tableKey } from "./flow-model";
-import { count, edgesOut, indexGraph, KIND_LABELS, type GraphIndex } from "./graph";
+import { count, edgesOut, indexGraph, KIND_LABELS, push, type GraphIndex } from "./graph";
+import { RECORD_EVENTS } from "./model";
 import type { AppGraph, GraphEdge, GraphNode, NodeKind } from "@tailor-platform/sdk/cli";
 
 /** A place in the diagram's grid. */
@@ -31,7 +32,7 @@ export interface DiagramCard extends Slot {
 interface Toggle {
   /** What the card goes by in `expanded`. */
   key: string;
-  /** Next steps that are not drawn; 0 when the card was opened. */
+  /** Next steps that are not drawn. */
   hidden: number;
   /** Times more next steps were asked for, which removing the key from `expanded` takes back. */
   opened: number;
@@ -80,7 +81,7 @@ interface Step {
   from: string;
   to: string;
   verb: "read" | "writes" | "starts" | "on change" | "after" | "runs" | "user profile";
-  /** The file whose code reads or writes. */
+  /** The file whose code reads, writes or starts. */
   file?: string;
   /** The analysis cannot tell whether a run takes this step. */
   maybe?: boolean;
@@ -88,11 +89,6 @@ interface Step {
 
 const FUNCTION_KINDS = new Set<NodeKind>(["resolver", "executor", "workflowJob", "authHook"]);
 const CHANGE_EVENTS = ["created", "updated", "deleted"];
-const EVENT_NAMES: Record<string, string> = {
-  created: "create",
-  updated: "update",
-  deleted: "delete",
-};
 /** Odd, so the last sweep places each column by what leads into it. */
 const SWEEPS = 5;
 /** Marks the card after the table of a function that reads and writes it. */
@@ -117,12 +113,6 @@ const TRIGGER_NAMES: Record<string, string> = {
   auth: "access token event",
 };
 
-function push<K, T>(map: Map<K, T[]>, key: K, value: T): void {
-  const list = map.get(key);
-  if (list) list.push(value);
-  else map.set(key, [value]);
-}
-
 /** The function a start or trigger reaches: a workflow stands for the job it starts with. */
 function runnerOf(g: GraphIndex, id: string): string | undefined {
   const node = g.nodes.get(id);
@@ -139,7 +129,9 @@ function stepOf(g: GraphIndex, edge: GraphEdge): Step | undefined {
   }
   if (edge.relation === "userProfile") return { from: to, to: from, verb: "user profile" };
   if (edge.relation === "write") return { from, to, verb: "writes", file };
-  if (edge.relation === "start" || edge.relation === "invoke") return { from, to, verb: "starts" };
+  if (edge.relation === "start" || edge.relation === "invoke") {
+    return { from, to, verb: "starts", file };
+  }
   if (edge.relation !== "trigger") return undefined;
   const source = g.nodes.get(to);
   if (source?.kind === "tailordbType") return { from: to, to: from, verb: "on change" };
@@ -222,7 +214,8 @@ function dispatchersOf(g: GraphIndex, steps: Step[]) {
     if (files.size < 2) continue;
     const runs = new Set([...files].flatMap((file) => definedIn.get(file) ?? []));
     for (const step of steps) {
-      if (step.from === node.id && step.verb === "starts") runs.add(step.to);
+      const elsewhere = step.file !== undefined && step.file !== node.source?.file;
+      if (step.from === node.id && step.verb === "starts" && elsewhere) runs.add(step.to);
     }
     runs.delete(node.id);
     dispatchers.set(node.id, runs);
@@ -313,9 +306,7 @@ function within(
   const among = queue.flatMap((id) =>
     (next.get(id) ?? []).filter((step) => included.has(step[side])),
   );
-  const { drawn, noted } = Number.isFinite(limit.steps)
-    ? fit(side, among, distance)
-    : { drawn: among, noted: [] };
+  const { drawn, noted } = fit(side, among, distance);
   const steps = new Map<string, Step[]>();
   for (const step of drawn) push(steps, side === "to" ? step.from : step.to, step);
   const toggles = new Map<string, Toggle>();
@@ -371,7 +362,6 @@ function fit(side: "to" | "from", steps: Step[], distance: Map<string, number>) 
           pending.push(child);
         }
       }
-      if (id === from) loop = true;
     }
     if (loop || long || pushes) {
       noted.push({ step, loop });
@@ -417,16 +407,31 @@ function walk(root: string, next: (id: string) => [id: string, step: Step][]) {
   return { depth, kept, loops };
 }
 
-function metaOf(node: GraphNode, started: boolean): string {
+/** What sets an executor off, in words. */
+function triggerOf(g: GraphIndex, executor: GraphNode): string | undefined {
+  const trigger = executor.attrs?.trigger;
+  if (typeof trigger !== "string") return undefined;
+  const detail = executor.attrs?.triggerDetail;
+  // The times of a schedule say more than the word does.
+  if (trigger === "schedule" && typeof detail === "string") return detail;
+  const id = g.outgoing.get(executor.id)?.find((edge) => edge.relation === "trigger")?.to;
+  const source = id === undefined ? undefined : g.nodes.get(id);
+  if (!source) return TRIGGER_NAMES[trigger];
+  if (trigger === "record") return `${changeLabel(executor)} of ${source.name}`;
+  if (trigger === "resolver") return `after ${source.name}`;
+  if (trigger === "workflow") {
+    const events = workflowEventLabel(executor);
+    return events ? `${events} of ${source.name}` : `after a job of ${source.name}`;
+  }
+  return TRIGGER_NAMES[trigger];
+}
+
+function metaOf(g: GraphIndex, node: GraphNode, started: boolean): string {
   const kind = KIND_LABELS[node.kind];
-  const trigger = node.attrs?.trigger;
   if (started) return kind;
-  if (node.kind === "executor" && typeof trigger === "string") {
-    const detail = node.attrs?.triggerDetail;
-    // The times of a schedule say more than the word does.
-    const name =
-      trigger === "schedule" && typeof detail === "string" ? detail : TRIGGER_NAMES[trigger];
-    return name === undefined ? kind : `${kind} · ${name}`;
+  if (node.kind === "executor") {
+    const trigger = triggerOf(g, node);
+    return trigger === undefined ? kind : `${kind} · ${trigger}`;
   }
   const operation = node.attrs?.operation;
   return node.kind === "resolver" && typeof operation === "string"
@@ -454,8 +459,13 @@ function labelOf(g: GraphIndex, step: Step): string {
   const executor = g.nodes.get(nodeIdOf(step.to));
   if (step.verb === "after") return workflowEventLabel(executor) ?? step.verb;
   if (step.verb !== "on change") return step.verb;
+  return changeLabel(executor);
+}
+
+/** Which changes of a table an executor runs on. */
+function changeLabel(executor: GraphNode | undefined): string {
   const events = executor ? eventsOf(executor) : [];
-  const names = events.map((event) => EVENT_NAMES[event] ?? event);
+  const names = events.map((event) => RECORD_EVENTS[event] ?? event);
   return names.length === 0 || names.length === CHANGE_EVENTS.length
     ? "on change"
     : `on ${names.join(", ")}`;
@@ -566,12 +576,23 @@ export function buildDiagram(
     (step.verb === "user profile" && step.from !== root) ||
     (g.nodes.get(step.from)?.kind === "secret" && step.to !== root);
   const picks = (step: Step) =>
-    borrowed(step) || (step.verb === "starts" && dispatchers.has(step.from));
+    borrowed(step) || (step.verb === "starts" && elsewhere(step.from, step));
   // Selected itself, a dispatcher shows what it picks between in place of what that code does.
   const ofRoot = (step: Step) => (step.verb === "read" ? step.to : step.from) === root;
   // No card it picks between would carry a secret, so the dispatcher keeps it.
   const handedOn = (step: Step) =>
-    picks(step) && ofRoot(step) && g.nodes.get(step.from)?.kind !== "secret";
+    picks(step) &&
+    ofRoot(step) &&
+    g.nodes.get(step.from)?.kind !== "secret" &&
+    (step.verb === "starts" || [...(dispatchers.get(root) ?? [])].some((fn) => takes(fn, step)));
+  const takes = (fn: string, step: Step) =>
+    all.some(
+      (other) =>
+        other.verb === step.verb &&
+        (step.verb === "read"
+          ? other.to === fn && other.from === step.from
+          : other.from === fn && other.to === step.to),
+    );
   const seen = new Set<string>();
   const usable = all
     .filter((step) => !aside(step) && !handedOn(step))
@@ -599,13 +620,13 @@ export function buildDiagram(
 
   // Drawn whatever the box shows of its next steps, as nothing else says it has them.
   const isAside = (id: string) => ["auth", "secret"].includes(g.nodes.get(id)?.kind ?? "");
-  const nameOfStep = (id: string) => g.nodes.get(nodeIdOf(id))?.name ?? id;
+  const nameOf = (key: string) => g.nodes.get(nodeIdOf(key))?.name ?? key;
   const near = (
     side: "to" | "from",
     next: Map<string, Step[]>,
     skip: (id: string) => boolean,
     expanded: DiagramLimit["expanded"],
-  ) => within(root, side, next, skip, { ...limit, expanded }, nameOfStep, isAside);
+  ) => within(root, side, next, skip, { ...limit, expanded }, nameOf, isAside);
   // A node drawn before anything is opened keeps its side. One that a click reaches from both
   // ends of a loop is drawn at each, so that opening one end does not take it from the other.
   const downstream = near("to", out, () => false, new Map()).included;
@@ -628,11 +649,18 @@ export function buildDiagram(
   const back = [...after.depth.keys()].flatMap((id) =>
     (out.get(id) ?? []).filter((step) => onUpstreamOnly(step.to)),
   );
+  const onDownstreamOnly = (id: string) =>
+    id !== root && downstreamShown.included.has(id) && !upstream.included.has(id);
+  // No side walks from a box before the table to one after it, so neither would mention the step.
+  const across = [...before.depth.keys()]
+    .filter(onUpstreamOnly)
+    .flatMap((id) => (out.get(id) ?? []).filter((step) => onDownstreamOnly(step.to)));
   const layer = new Map(after.depth);
   for (const [id, depth] of before.depth) if (id !== root) layer.set(id, -depth);
   const drawn = [...new Set([...after.kept, ...before.kept])];
   const loops = new Set([...after.loops, ...before.loops, ...back]);
   const noted = new Map([...loops].map((step) => [step, "↺"]));
+  for (const step of across) noted.set(step, "→");
   for (const { step, loop } of [...downstreamShown.noted, ...upstreamShown.noted]) {
     noted.set(step, loop ? "↺" : "→");
   }
@@ -660,7 +688,6 @@ export function buildDiagram(
   });
 
   const columns = Math.max(...items.keys()) + 1;
-  const nameOf = (key: string) => g.nodes.get(nodeIdOf(key))?.name ?? key;
   const rows = rowsOf(
     Array.from({ length: columns }, (_, column) => items.get(column) ?? []),
     leftOf,
@@ -668,9 +695,8 @@ export function buildDiagram(
     nameOf,
   );
 
-  const written = new Set(
-    drawn.concat([...noted.keys()]).flatMap((s) => (s.verb === "writes" ? [nodeIdOf(s.to)] : [])),
-  );
+  // From every write, not only the drawn ones, so that opening a box leaves its lines as they were.
+  const written = new Set(usable.flatMap((s) => (s.verb === "writes" ? [s.to] : [])));
   const lines = passes.map(({ step, from, keys }) => ({
     from: step.from,
     to: step.to,
@@ -745,6 +771,7 @@ export function buildDiagram(
       kind: node.kind,
       name: node.name,
       meta: metaOf(
+        g,
         node,
         drawn.some((s) => s.to === id && s.verb !== "read"),
       ),
@@ -861,16 +888,21 @@ export function waysOf(lines: Diagram["lines"]): string[] {
   });
 }
 
-/** Whether a diagram is one box with nothing to say about it, or nothing at all. */
-export function isBare(diagram: Diagram): boolean {
+/** Whether nothing is drawn or noted as joined to the selection. */
+export function standsAlone(diagram: Diagram): boolean {
   return (
     diagram.cards.length < 2 &&
     diagram.tables.length === 0 &&
+    diagram.cards.every((card) => card.notes.length === 0 && !card.before && !card.after)
+  );
+}
+
+/** Whether a diagram is one box with nothing to say about it, or nothing at all. */
+export function isBare(diagram: Diagram): boolean {
+  return (
+    standsAlone(diagram) &&
     diagram.cards.every(
       (card) =>
-        card.notes.length === 0 &&
-        !card.before &&
-        !card.after &&
         card.description === undefined &&
         // A box for an executor is the only place that says what starts it.
         !(card.kind === "executor" && card.meta !== KIND_LABELS.executor),
@@ -944,7 +976,6 @@ interface Bus {
   ways: Map<number, string>;
   /** Where the lines leave the slot. */
   out: number;
-  targets: Set<number>;
 }
 
 /**
@@ -1030,9 +1061,7 @@ export function route(diagram: Diagram, size: DiagramSize) {
         ways: new Map<number, string>(),
         row: line.slots[at]!.row,
         out: heights[index]![at]!,
-        targets: new Set<number>(),
       };
-      bus.targets.add(line.slots[at + 1]!.row);
       bus.ways.set(line.slots[at + 1]!.row, said[index]!);
       buses.set(busOf(hop), bus);
     }
@@ -1051,8 +1080,8 @@ export function route(diagram: Diagram, size: DiagramSize) {
       trunks.set(trunkOf(bus), trunk);
       used.add(bus.out);
     }
-    for (const target of new Set([...buses.values()].flatMap((bus) => [...bus.targets]))) {
-      const into = [...trunks.values()].filter((o) => o.buses[0]!.targets.has(target));
+    for (const target of new Set([...buses.values()].flatMap((bus) => [...bus.ways.keys()]))) {
+      const into = [...trunks.values()].filter((o) => o.buses[0]!.ways.has(target));
       const level = into.find((trunk) => trunk.buses.some((bus) => bus.row === target));
       const room = size.height / 2 - 4;
       // Never nothing, or looking for a free height would not end.

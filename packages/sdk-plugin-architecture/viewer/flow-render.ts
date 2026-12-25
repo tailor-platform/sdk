@@ -1,7 +1,7 @@
 import { ExternalLink } from "lucide-static";
 import { wordsOf, type Diagram, type DiagramLimit } from "./diagram-model";
 import { flowDiagram } from "./diagram-render";
-import { closeOnOutside, h, onClick, type Child } from "./dom";
+import { breakable, closeOnOutside, h, onClick, type Child } from "./dom";
 import {
   flowHash,
   navigatedSince,
@@ -224,8 +224,7 @@ function hideUnmatched(list: HTMLElement, query: string): void {
 
 /** A name in the list, all of it, going on to the next line between words. */
 function listName(name: string): HTMLElement {
-  const parts = wordsOf(name).flatMap((word, i) => (i === 0 ? [word] : [h("wbr"), word]));
-  return h("span", { class: "tname" }, ...parts);
+  return h("span", { class: "tname" }, ...breakable(wordsOf(name)));
 }
 
 let tableFilter = "";
@@ -366,6 +365,9 @@ function detailPane(
   );
 }
 
+const UNUSED_TABLE = "The analysis found no function that reads or writes it.";
+const UNUSED_FUNCTION = "The analysis found no table it reads or writes, and nothing it starts.";
+
 function detail(view: FlowView, state: FlowHash, diagram: BuildDiagram): HTMLElement {
   const table = view.selected;
   if (!table) return h("div", {});
@@ -395,8 +397,9 @@ function detail(view: FlowView, state: FlowHash, diagram: BuildDiagram): HTMLEle
       table.key,
       (leftOut, expanded) => diagram(table.key, leftOut, expanded),
       state,
+      UNUSED_TABLE,
     ),
-    "The analysis found no function that reads or writes it.",
+    UNUSED_TABLE,
   );
 }
 
@@ -586,8 +589,14 @@ function functionDetail(view: FunctionsView, state: FlowHash, diagram: BuildDiag
           `${fn.untraced.length} ${fn.untraced.length === 1 ? "line" : "lines"} not traced`,
         ),
     ),
-    flowDiagram(view.app, fn.key, (leftOut, expanded) => diagram(fn.key, leftOut, expanded), state),
-    "The analysis found no table it reads or writes, and nothing it starts.",
+    flowDiagram(
+      view.app,
+      fn.key,
+      (leftOut, expanded) => diagram(fn.key, leftOut, expanded),
+      state,
+      UNUSED_FUNCTION,
+    ),
+    UNUSED_FUNCTION,
   );
 }
 

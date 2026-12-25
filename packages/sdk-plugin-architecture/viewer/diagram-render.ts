@@ -2,6 +2,7 @@ import {
   arrivals,
   waysOf,
   isBare,
+  standsAlone,
   connections,
   noteLines,
   LABEL_START,
@@ -13,7 +14,8 @@ import {
   type DiagramLimit,
   type DiagramSize,
 } from "./diagram-model";
-import { closeOnOutside, h, icon, type Child } from "./dom";
+import { breakable, closeOnOutside, h, icon, SVG_NS, type Child } from "./dom";
+import { arrowMarker } from "./edges";
 import { flowHash, inPageFlowHash, tableKey, type FlowHash } from "./flow-model";
 import { styleOf } from "./icons";
 import { keepScroll } from "./page";
@@ -21,7 +23,6 @@ import { keepScroll } from "./page";
 const SIZE: DiagramSize = { width: 232, height: 80, gapX: 112, gapY: 12 };
 /** Next steps a button adds to a card at a time. */
 export const PAGE = 20;
-const SVG_NS = "http://www.w3.org/2000/svg";
 /** How far a wheel that counts in lines scrolls for one of them. */
 const LINE_HEIGHT = 16;
 /** Kept so a re-render neither closes the table picker nor scrolls a diagram the reader moved. */
@@ -107,18 +108,8 @@ function lines(diagram: Diagram, paths: string[], width: number, height: number)
     height: String(height),
     "aria-hidden": "true",
   });
-  const marker = svgEl("marker", {
-    id: "flow-arrow",
-    viewBox: "0 0 10 10",
-    refX: "9",
-    refY: "5",
-    markerWidth: "7",
-    markerHeight: "7",
-    orient: "auto",
-  });
-  marker.append(svgEl("path", { d: "M0 0L10 5L0 10z" }));
   const defs = svgEl("defs", {});
-  defs.append(marker);
+  defs.append(arrowMarker("flow-arrow"));
   svg.append(defs);
   const ways = waysOf(diagram.lines);
   for (const [index, line] of diagram.lines.entries()) {
@@ -211,7 +202,7 @@ function cardEl(card: DiagramCard, state: FlowHash, size: DiagramSize, x: number
       {
         class: `flow-name ${tall > 1 ? "long" : ""} ${tall > 2 ? "smaller" : ""} ${card.notes.length === 0 ? "alone" : ""}`,
       },
-      ...words.flatMap((word, i) => (i === 0 ? [word] : [h("wbr"), word])),
+      ...breakable(words),
     ),
     card.description !== undefined &&
       h("span", { class: "flow-description open-only" }, card.description),
@@ -402,13 +393,15 @@ function picker(diagram: Diagram, choose: (key: string, included: boolean) => vo
  * @param table - Key of the selected table
  * @param build - Lays out the flow without the given tables, with the given cards opened
  * @param state - The screen's state, for links
- * @returns The section, or `false` when nothing leads into or out of the table
+ * @param none - What to say when nothing is joined to the table
+ * @returns The section, or `false` when there is nothing to show about the table
  */
 export function flowDiagram(
   app: string,
   table: string,
   build: (leftOut: Set<string>, expanded: DiagramLimit["expanded"]) => Diagram,
   state: FlowHash,
+  none: string,
 ): HTMLElement | false {
   const leftOut = unstored.get(app) ?? storedLeftOut(app);
   const expanded = state.open
@@ -437,7 +430,7 @@ export function flowDiagram(
     const parent = section.parentElement;
     const held = room.get(table);
     room.delete(table);
-    const updated = flowDiagram(app, table, build, state);
+    const updated = flowDiagram(app, table, build, state, none);
     if (!parent || !updated) {
       if (held !== undefined) room.set(table, held);
       return;
@@ -651,6 +644,7 @@ export function flowDiagram(
           redraw();
         }),
     ),
+    standsAlone(diagram) && h("p", { class: "empty" }, none),
     scroller,
     h(
       "ul",

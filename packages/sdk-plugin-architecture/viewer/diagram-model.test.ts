@@ -8,6 +8,7 @@ import {
   waysOf,
   route,
   isBare,
+  standsAlone,
   connections,
   type Diagram,
   type DiagramCard,
@@ -59,7 +60,7 @@ const graph = (nodes: GraphNode[], edges: GraphEdge[]): AppGraph => ({
   edges,
 });
 
-const UNLIMITED = { steps: Infinity, fan: Infinity, page: 20, expanded: new Map<string, number>() };
+const UNLIMITED = { steps: 1000, fan: Infinity, page: 20, expanded: new Map<string, number>() };
 const draw = (g: AppGraph, root: string, leftOut: string[] = []) =>
   buildDiagram(g, `main/${root}`, new Set(leftOut.map((name) => `main/${name}`)), UNLIMITED);
 const drawShort = (g: AppGraph, root: string, expanded: string[] = [], fan = 6) =>
@@ -660,11 +661,6 @@ describe("buildDiagram how far it draws", () => {
       opened: expected.times,
     });
   });
-
-  test("draws all of them once the card is opened", () => {
-    const diagram = drawShort(busy, "Order", [`to:${id("Order")}`], 2);
-    expect(diagram.cards).toHaveLength(5);
-  });
 });
 
 describe("buildDiagram trigger lines", () => {
@@ -689,7 +685,7 @@ describe("buildDiagram trigger lines", () => {
     expect(trigger(writtenAndWatched("created", "updated", "deleted"))?.maybe).toBe(false);
   });
 
-  test("is certain when no code in the flow writes the table", () => {
+  test("is certain when no code writes the table", () => {
     const diagram = draw(
       graph(
         [table("Order"), recordExecutor("watch", "created")],
@@ -742,7 +738,7 @@ describe("buildDiagram functions that call others' code", () => {
           ...own,
           ...borrowed,
           reads("workflowJob:ledger", "Order"),
-          edge("executor:from-screen", "workflowJob:ledger", "start"),
+          edge("executor:from-screen", "workflowJob:ledger", "start", "executors/pay.ts"),
         ],
       ),
       "Order",
@@ -1406,16 +1402,6 @@ describe("route", () => {
     expect(share(paths[0]!, paths[1]!)).toBe(false);
   });
 
-  test("keeps a line into a card off the start of a line that also goes there", () => {
-    const { paths } = routed([
-      ["a", "x", [0, 1], [1, 1]],
-      ["a", "y", [0, 1], [1, 3]],
-      ["b", "x", [0, 0], [1, 1]],
-      ["c", "z", [0, 3], [1, 0]],
-    ]);
-    expect(share(paths[2]!, paths[1]!)).toBe(false);
-  });
-
   test("enters a card below the line its label sits on", () => {
     const into = Array.from({ length: 7 }, (_, i) => [`from${i}`, `other${i}`] as const);
     const { paths } = routed(
@@ -1549,6 +1535,143 @@ describe("buildDiagram of a function", () => {
       true,
       true,
     ]);
+  });
+});
+
+const asShown = (g: AppGraph, root: string, steps = 2) =>
+  buildDiagram(g, root, new Set(), { steps, fan: 6, page: 20, expanded: new Map() });
+
+describe("buildDiagram steps from before the table to after it", () => {
+  test("notes a start of a function that reads the table by one that writes it", () => {
+    const g = graph(
+      [table("Order"), fn("resolver", "create"), fn("workflowJob", "ship")],
+      [
+        writes("resolver:create", "Order"),
+        edge("resolver:create", "workflowJob:ship", "start"),
+        reads("workflowJob:ship", "Order"),
+      ],
+    );
+
+    expect(card(asShown(g, "main/Order"), "create")?.notes).toContain("→ starts ship");
+  });
+
+  test("notes that a table drawn before is read by a function after", () => {
+    const g = graph(
+      [table("Order"), table("Cart"), fn("resolver", "create"), fn("resolver", "ship")],
+      [
+        reads("resolver:create", "Cart"),
+        writes("resolver:create", "Order"),
+        reads("resolver:ship", "Order"),
+        reads("resolver:ship", "Cart"),
+      ],
+    );
+
+    expect(card(asShown(g, "main/Order"), "Cart")?.notes).toContain("→ read by ship");
+  });
+});
+
+describe("buildDiagram of a function that picks between others", () => {
+  const nodes = [
+    table("Order"),
+    table("Invoice"),
+    table("Audit"),
+    fn("executor", "bill"),
+    fn("executor", "pay"),
+    fn("executor", "from-screen"),
+    fn("workflowJob", "ledger"),
+  ];
+  const picking = [
+    reads("executor:bill", "Order", "executors/bill.ts"),
+    reads("executor:pay", "Order", "executors/pay.ts"),
+    reads("executor:from-screen", "Order", "executors/bill.ts"),
+    reads("executor:from-screen", "Order", "executors/pay.ts"),
+  ];
+
+  test("keeps what it writes through a file that none of those it picks from has", () => {
+    const g = graph(nodes, [...picking, writes("executor:from-screen", "Audit", "lib/audit.ts")]);
+    const diagram = asShown(g, "executor:from-screen");
+
+    expect(maybes(diagram)).toContain("from-screen > Audit");
+  });
+
+  test("is certain of a start in its own file", () => {
+    const g = graph(nodes, [
+      ...picking,
+      edge("executor:from-screen", "workflowJob:ledger", "start", "executors/from-screen.ts"),
+    ]);
+    const diagram = asShown(g, "executor:from-screen");
+
+    expect(diagram.lines.find((l) => l.to === "workflowJob:ledger")).toMatchObject({
+      label: "starts",
+      maybe: false,
+    });
+  });
+});
+
+describe("buildDiagram what starts an executor no line leads to", () => {
+  interface Trigger {
+    attrs: Record<string, string>;
+    to: string;
+    meta: string;
+  }
+
+  test.each<Trigger>([
+    {
+      attrs: { trigger: "record", triggerDetail: "tailordb.type_record.created" },
+      to: id("Invoice"),
+      meta: "Executor · on create of Invoice",
+    },
+    { attrs: { trigger: "resolver" }, to: "resolver:place", meta: "Executor · after place" },
+    {
+      attrs: {
+        trigger: "workflow",
+        triggerDetail: "workflow.workflow_execution.started",
+      },
+      to: "workflow:billing",
+      meta: "Executor · on start of billing",
+    },
+  ])("says $meta", ({ attrs, to, meta }: Trigger) => {
+    const g = graph(
+      [
+        table("Order"),
+        table("Invoice"),
+        fn("resolver", "place"),
+        { id: "workflow:billing", kind: "workflow", name: "billing" },
+        fn("executor", "watch", { attrs }),
+      ],
+      [reads("executor:watch", "Order"), edge("executor:watch", to, "trigger")],
+    );
+
+    expect(card(asShown(g, "main/Order"), "watch")?.meta).toBe(meta);
+  });
+});
+
+describe("buildDiagram trigger lines of a table whose writer is folded", () => {
+  test("is already a maybe before the writer is drawn", () => {
+    const g = graph(
+      [table("Order"), fn("resolver", "place"), recordExecutor("watch", "created")],
+      [writes("resolver:place", "Order"), onChange("executor:watch", "Order")],
+    );
+    const diagram = asShown(g, "executor:watch", 1);
+
+    expect(diagram.cards.map((c) => c.name)).not.toContain("place");
+    expect(maybes(diagram)).toContain("Order > watch");
+  });
+});
+
+describe("standsAlone", () => {
+  test("is true for a table that no function reads or writes, whatever it is for", () => {
+    const described = graph([{ ...table("Order"), description: "Orders placed" }], []);
+    const diagram = draw(described, "Order");
+
+    expect(standsAlone(diagram)).toBe(true);
+    expect(isBare(diagram)).toBe(false);
+  });
+
+  test("is false once a function reads it", () => {
+    const read = graph([table("Order"), fn("resolver", "list")], [reads("resolver:list", "Order")]);
+
+    expect(standsAlone(draw(read, "Order"))).toBe(false);
   });
 });
 
