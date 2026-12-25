@@ -11,6 +11,12 @@ type EnumConstantsPluginOptions = {
   distPath: string;
 };
 
+declare module "@tailor-platform/sdk/plugin" {
+  interface PluginConfigRegistry {
+    "@tailor-platform/enum-constants": EnumConstantsPluginOptions;
+  }
+}
+
 /**
  * Plugin that generates enum constants from TailorDB table definitions.
  * @param options - Plugin options

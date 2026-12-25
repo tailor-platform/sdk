@@ -20,6 +20,7 @@ import { defineIdp } from "#/configure/services/idp/index";
 import { defineSecretManager } from "#/configure/services/secrets/index";
 import { defineStaticWebSite } from "#/configure/services/staticwebsite/index";
 import { db } from "#/configure/services/tailordb/schema";
+import { enumConstantsPlugin } from "#/plugin/builtin/enum-constants/index";
 import { kyselyTypePlugin } from "#/plugin/builtin/kysely-type/index";
 import { PluginManager } from "#/plugin/manager";
 import { assertDefined } from "#/utils/assert";
@@ -1476,6 +1477,16 @@ describe("loadApplication source text in inline sourcemaps", () => {
     return (traceMap.sourcesContent ?? []).filter((text) => text != null).join("\n");
   }
 
+  function projectSources(code: string): string[] {
+    const traceMap = extractInlineSourcemap(code);
+    if (!traceMap) throw new Error("Expected the bundle to carry an inline sourcemap");
+    return traceMap.sources.flatMap((source) =>
+      source?.includes("/.application-") && !source.includes("/node_modules/")
+        ? [source.replace(/^.*\/\.application-[^/]*\//, "")]
+        : [],
+    );
+  }
+
   async function loadBundles(inlineSourcemapDependencySources: boolean | undefined) {
     const tmpDir = tempDirForTest(".application-", { parent: import.meta.dirname });
     const libDir = path.join(tmpDir, "node_modules", "application-sourcemap-lib");
@@ -1488,16 +1499,27 @@ describe("loadApplication source text in inline sourcemaps", () => {
       path.join(libDir, "index.js"),
       `export const marker = () => "${INSTALLED_MARKER}";\n`,
     );
+    fs.mkdirSync(path.join(tmpDir, "generated"));
+    fs.writeFileSync(
+      path.join(tmpDir, "generated/db.ts"),
+      `const createGetDB = () => (name: string) => name.toLowerCase();\nexport const getDB = createGetDB();\n`,
+    );
+    fs.writeFileSync(
+      path.join(tmpDir, "generated/enums.ts"),
+      `export const Status = { open: "OPEN", closed: "CLOSED" } as const;\n`,
+    );
     const workflowFile = path.join(tmpDir, "workflow.ts");
     fs.writeFileSync(
       workflowFile,
       `
 import { createWorkflow, createWorkflowJob } from "@tailor-platform/sdk";
 import { marker } from "application-sourcemap-lib";
+import { getDB } from "./generated/db";
+import { Status } from "./generated/enums";
 
 export const mainJob = createWorkflowJob({
   name: "main-job",
-  body: () => ({ value: marker() }),
+  body: () => ({ value: marker() + getDB(JSON.stringify(Status)) }),
 });
 
 export default createWorkflow({ name: "main-workflow", mainJob });
@@ -1509,11 +1531,13 @@ export default createWorkflow({ name: "main-workflow", mainJob });
       `
 import { createExecutor, incomingWebhookTrigger } from "@tailor-platform/sdk";
 import { marker } from "application-sourcemap-lib";
+import { getDB } from "./generated/db";
+import { Status } from "./generated/enums";
 
 export default createExecutor({
   name: "webhook-executor",
   trigger: incomingWebhookTrigger({ response: () => ({}) }),
-  operation: { kind: "function", body: () => { marker(); } },
+  operation: { kind: "function", body: () => { console.log(marker(), getDB(JSON.stringify(Status))); } },
 });
 `,
     );
@@ -1523,11 +1547,13 @@ export default createExecutor({
       `
 import { createResolver, t } from "@tailor-platform/sdk";
 import { marker } from "application-sourcemap-lib";
+import { getDB } from "./generated/db";
+import { Status } from "./generated/enums";
 
 export default createResolver({
   name: "marker",
   operation: "query",
-  body: () => marker(),
+  body: () => marker() + getDB(JSON.stringify(Status)),
   output: t.string(),
 });
 `,
@@ -1543,8 +1569,14 @@ export default createResolver({
       path: path.join(tmpDir, "tailor.config.ts"),
     };
 
-    const first = await loadApplication({ config });
-    const second = await loadApplication({ config, previous: first });
+    const pluginManager = new PluginManager(
+      definePlugins(
+        kyselyTypePlugin({ distPath: "./generated/db.ts" }),
+        enumConstantsPlugin({ distPath: "./generated/enums.ts" }),
+      ),
+    );
+    const first = await loadApplication({ config, pluginManager });
+    const second = await loadApplication({ config, pluginManager, previous: first });
     return {
       resolver: [...first.bundledScripts.resolvers.values()].join("\n"),
       executor: [...first.bundledScripts.executors.values()].join("\n"),
@@ -1571,6 +1603,17 @@ export default createResolver({
     expect(embeddedSourceText(bundles.executor)).toContain(INSTALLED_MARKER);
     expect(embeddedSourceText(bundles.workflowJob)).toContain(INSTALLED_MARKER);
     expect(embeddedSourceText(bundles.rebundledWorkflowJob)).toContain(INSTALLED_MARKER);
+  });
+
+  test("leaves the files that kyselyTypePlugin and enumConstantsPlugin generate out of the sourcemap", async () => {
+    const bundles = await loadBundles(undefined);
+
+    expect(Object.values(bundles).map(projectSources)).toEqual([
+      ["resolver.ts"],
+      ["executor.ts"],
+      ["workflow.ts"],
+      ["workflow.ts"],
+    ]);
   });
 });
 

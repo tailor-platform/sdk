@@ -77,6 +77,7 @@ import {
 } from "#/parser/service/tailordb-replication/index";
 import { TailorDBServiceConfigSchema } from "#/parser/service/tailordb/index";
 import { collectWaitPointKeyFailures } from "#/parser/service/workflow/wait-point-key";
+import { EnumConstantsGeneratorID } from "#/plugin/builtin/enum-constants/index";
 import { KyselyGeneratorID } from "#/plugin/builtin/kysely-type/index";
 import { readSecretEntry } from "#/utils/secret-entry";
 import { getScopedWaitPoints } from "#/utils/wait-point-registry";
@@ -1558,6 +1559,10 @@ async function loadServices(params: LoadServicesParams): Promise<LoadedServices>
     sdkBuilderAnnotationCache,
     kyselyTemporal: pluginManager?.getPluginConfig(KyselyGeneratorID)?.temporal,
     kyselyDecimal: pluginManager?.getPluginConfig(KyselyGeneratorID)?.decimal,
+    unmappedSources: [
+      pluginManager?.getPluginConfig(KyselyGeneratorID)?.distPath,
+      pluginManager?.getPluginConfig(EnumConstantsGeneratorID)?.distPath,
+    ].flatMap((distPath) => (distPath ? [path.resolve(baseDir, distPath)] : [])),
     pluginExecutorFiles,
   } satisfies ReusableBuildState;
   const bundleSettings = { ...reusableBuildState, cache: bundleCache };

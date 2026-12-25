@@ -25,6 +25,7 @@ import {
   createTsconfigPathsPlugin,
   type TsconfigLookupCache,
 } from "#/cli/bundler/tsconfig-paths-plugin";
+import { createUnmappedSourcesPlugin } from "#/cli/bundler/unmapped-sources-plugin";
 import { createVirtualEntry } from "#/cli/bundler/virtual-entry";
 import { computeBundlerContextHash, withCache, type BundleCache } from "#/cli/cache/bundle-cache";
 import { createHookFailures, type HookFailures } from "#/cli/services/hook-failures";
@@ -47,6 +48,8 @@ export interface FunctionBundleSettings {
   inlineSourcemapDependencySources?: boolean | string[] | undefined;
   /** Which of the project's own sources keep their text in inline sourcemaps */
   inlineSourcemapProjectSources?: ProjectSourcesFilter | undefined;
+  /** Files left out of inline sourcemaps, so an edit that does not change their code leaves the bundle as it was */
+  unmappedSources?: readonly string[] | undefined;
   /** Controls which console calls are kept in bundled code */
   bundleLogLevel?: LogLevel | undefined;
   /** Overrides how unused code is removed from bundled code */
@@ -125,6 +128,7 @@ export async function buildFunctionBundle(options: BuildFunctionBundleOptions): 
     inlineSourcemap,
     inlineSourcemapDependencySources,
     inlineSourcemapProjectSources,
+    unmappedSources = [],
     bundleLogLevel = "DEBUG",
     bundleTreeshake,
     tsconfigCache,
@@ -150,6 +154,7 @@ export async function buildFunctionBundle(options: BuildFunctionBundleOptions): 
       decimalDefault,
       kyselyTemporal,
       kyselyDecimal,
+      unmappedSources,
     ]),
     tsconfig,
     inlineSourcemap,
@@ -188,6 +193,7 @@ export async function buildFunctionBundle(options: BuildFunctionBundleOptions): 
           kyselyDecimal,
         }),
         createSdkBuilderPurePlugin(sdkBuilderAnnotationCache),
+        createUnmappedSourcesPlugin(unmappedSources),
         ...cachePlugins,
       ];
 

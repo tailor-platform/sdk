@@ -52,7 +52,12 @@ export interface ResolvedMachineUser {
 
 interface BundleForRunOptions extends Omit<
   FunctionBundleSettings,
-  "startContext" | "cache" | "tsconfigCache" | "sdkBuilderAnnotationCache" | "allowedRuntimeGlobals"
+  | "startContext"
+  | "cache"
+  | "tsconfigCache"
+  | "sdkBuilderAnnotationCache"
+  | "allowedRuntimeGlobals"
+  | "unmappedSources"
 > {
   /** Detected function info */
   detected: DetectedFunction;

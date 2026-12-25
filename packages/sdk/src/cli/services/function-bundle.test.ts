@@ -583,25 +583,49 @@ describe("buildFunctionBundle cache", () => {
     expect(await bundleEmbedding("FIRST_VALUE")).toContain("FIRST_VALUE");
     expect(await bundleEmbedding("SECOND_VALUE")).toContain("SECOND_VALUE");
   });
+
+  test.each<[string, (importedFile: string) => Partial<BuildFunctionBundleOptions>]>([
+    ["the plugin's temporal option", () => ({ kyselyTemporal: true })],
+    ["the list of unmapped sources", (importedFile) => ({ unmappedSources: [importedFile] })],
+  ])("rebuilds a cached bundle when %s changes", async (_name, changed) => {
+    using tmp = tempCwd("sdk-function-bundle-cached-option-");
+    const importedFile = path.join(tmp.dir, "gate.ts");
+    fs.writeFileSync(
+      importedFile,
+      `const readGate = () => ({\n` +
+        `  temporal: globalThis.process?.env.__TAILOR_PLATFORM_BUNDLE_KYSELY_TEMPORAL === "true",\n` +
+        `});\n` +
+        `export const gate = readGate();\n`,
+    );
+    const sourceFile = writeFunction(
+      tmp.dir,
+      `import { gate } from "../gate";\nexport default async () => gate;\n`,
+    );
+    const options = {
+      inlineSourcemap: true,
+      cache: createBundleCache(createCacheStore({ cacheDir: path.join(tmp.dir, ".cache") })),
+    };
+
+    const before = await bundle(sourceFile, options);
+    const after = await bundle(sourceFile, { ...options, ...changed(importedFile) });
+
+    expect(after).not.toBe(before);
+  });
 });
 
 describe("buildFunctionBundle kysely temporal", () => {
   const GATE = "__TAILOR_PLATFORM_BUNDLE_KYSELY_TEMPORAL";
 
-  function writeGateFunction(projectDir: string): string {
-    fs.writeFileSync(
-      path.join(projectDir, "gate.ts"),
-      `export const temporal = globalThis.process?.env.${GATE} === "true";\n`,
-    );
-    return writeFunction(
-      projectDir,
-      `import { temporal } from "../gate";\nexport default async () => temporal;\n`,
-    );
-  }
-
   test("folds the gate a module the function imports reads", async () => {
     using tmp = tempCwd("sdk-function-bundle-kysely-temporal-");
-    const sourceFile = writeGateFunction(tmp.dir);
+    fs.writeFileSync(
+      path.join(tmp.dir, "gate.ts"),
+      `export const temporal = globalThis.process?.env.${GATE} === "true";\n`,
+    );
+    const sourceFile = writeFunction(
+      tmp.dir,
+      `import { temporal } from "../gate";\nexport default async () => temporal;\n`,
+    );
 
     const withTemporal = await bundle(sourceFile, { kyselyTemporal: true });
     const withoutTemporal = await bundle(sourceFile);
@@ -610,17 +634,6 @@ describe("buildFunctionBundle kysely temporal", () => {
     expect(withTemporal).toMatch(/=>\s*(?:true|!0)/);
     expect(withoutTemporal).not.toContain(GATE);
     expect(withoutTemporal).toMatch(/=>\s*(?:false|!1)/);
-  });
-
-  test("rebuilds a cached bundle when the plugin's temporal option changes", async () => {
-    using tmp = tempCwd("sdk-function-bundle-kysely-temporal-cache-");
-    const sourceFile = writeGateFunction(tmp.dir);
-    const cache = createBundleCache(createCacheStore({ cacheDir: path.join(tmp.dir, ".cache") }));
-
-    const withoutTemporal = await bundle(sourceFile, { cache });
-    const withTemporal = await bundle(sourceFile, { cache, kyselyTemporal: true });
-
-    expect(withTemporal).not.toBe(withoutTemporal);
   });
 });
 
@@ -664,5 +677,39 @@ describe("buildFunctionBundle inline sourcemaps", () => {
 
     expect(first).toContain("STABLE_MARKER");
     expect(await bundle(sourceFile, { inlineSourcemap: true })).toBe(first);
+  });
+
+  test("gives the same bundle when only the types of an unmapped source change", async () => {
+    using tmp = tempCwd("sdk-function-bundle-sourcemap-unmapped-");
+    const sourceFile = writeFunction(
+      tmp.dir,
+      `import { getDB } from "./generated";\n` +
+        `export default async () => {\n` +
+        `  throw new Error(getDB("OWN_SOURCE"));\n` +
+        `};\n`,
+    );
+    const linkedDir = path.join(tmp.dir, "linked");
+    fs.symlinkSync(path.dirname(sourceFile), linkedDir, "junction");
+    const bundleWithFields = (fields: string) => {
+      fs.writeFileSync(
+        path.join(tmp.dir, "src/generated.ts"),
+        `export interface Item {\n${fields}}\n` +
+          `const createGetDB = () => (name: string) => name.toLowerCase();\n` +
+          `export const getDB = createGetDB();\n`,
+      );
+      return bundle(sourceFile, {
+        inlineSourcemap: true,
+        unmappedSources: [path.join(linkedDir, "generated.ts")],
+      });
+    };
+
+    const code = await bundleWithFields("  id: string;\n");
+
+    expect(await bundleWithFields("  id: string;\n  memo: string;\n")).toBe(code);
+    const traceMap = assertDefined(extractInlineSourcemap(code), "inline sourcemap missing");
+    expect(originalPositionAt(traceMap, code, code.indexOf("throw"))).toMatchObject({
+      source: expect.stringContaining("src/function.ts"),
+      line: 3,
+    });
   });
 });
