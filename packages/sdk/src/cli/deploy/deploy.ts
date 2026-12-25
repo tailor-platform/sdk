@@ -117,6 +117,8 @@ import {
 } from "./pending-confirmations";
 import { buildDeploymentPlans, type DeployPlan, type DeploymentPlanOptions } from "./plan-report";
 import { reportDeployProgress, withDeployProgress } from "./progress";
+import { keepProtectedResourcesOf } from "./protected-resources";
+import { fetchProtectedResources, type ProtectedResources } from "./protection-label";
 import { planPipeline } from "./resolver";
 import { assertResourcesNotInUse } from "./resources-in-use";
 import { type ConfirmDeployPlan, confirmationReview, type ReviewDeployPlan } from "./review";
@@ -689,6 +691,7 @@ async function planDeploymentTarget(
       applications,
       owner,
       forceApplyAll,
+      kept: previous?.kept ?? [],
       functionRegistry,
       tailorDB,
       tailorDBReplication,
@@ -873,6 +876,8 @@ export interface AppliedDeployResult {
   warnings?: Array<DeployPlan["warnings"][number] | DeployRunWarning>;
   /** Custom domains that produced no change, with the reason; left out when there are none. */
   notes?: DeployPlan["notes"];
+  /** Protected resources the deploy left in place; left out when there are none. */
+  kept?: DeployPlan["kept"];
   /** The app ids the deploy generated, kept, or moved, in the order it wrote them; left out when none. */
   appIdChanges?: AppIdChange[];
   /** True when the deploy created its workspace; left out otherwise. */
@@ -1215,6 +1220,7 @@ async function deployToWorkspace(run: ResolvedDeployRun): Promise<DeployResult> 
   type PlanReuse = {
     skip: ReadonlySet<ReusablePlanKind>;
     previousDeployments: ReadonlyArray<PlannedDeployment>;
+    protection: ProtectedResources;
   };
   const plan = async (targets: ReadonlyArray<BuiltDeploymentTarget>, reuse?: PlanReuse) => {
     const planTargets = targets.map((target) => ({
@@ -1240,7 +1246,7 @@ async function deployToWorkspace(run: ResolvedDeployRun): Promise<DeployResult> 
       !options.dryRun,
       expectedLocalStaticWebsiteNames,
     );
-    const deployments = await planDeploymentTargets({
+    const planned = await planDeploymentTargets({
       targets: planTargets,
       runInputs,
       client: metadataClient,
@@ -1255,8 +1261,10 @@ async function deployToWorkspace(run: ResolvedDeployRun): Promise<DeployResult> 
       skip: reuse?.skip,
       previousDeployments: reuse?.previousDeployments,
     });
-    dropCrossDeploymentManagedDeletes(deployments);
-    scheduleRenamedAppDeletes(deployments);
+    dropCrossDeploymentManagedDeletes(planned);
+    scheduleRenamedAppDeletes(planned);
+    const protection = reuse?.protection ?? (await fetchProtectedResources(client, workspaceId));
+    const deployments = keepProtectedResourcesOf(planned, protection);
     for (const deployment of deployments) {
       assertResourcesFromOwnConfig(deployment.source, {
         applications: deployment.applications,
@@ -1266,10 +1274,10 @@ async function deployToWorkspace(run: ResolvedDeployRun): Promise<DeployResult> 
     }
     await assertResourcesNotInUse({ deployments, command: "deploy", client, workspaceId });
     assertNoSingleRunTransferHandoff(deployments);
-    return { planTargets, metadataClient, runInputs, deployments };
+    return { planTargets, metadataClient, runInputs, deployments, protection };
   };
 
-  const { planTargets, metadataClient, runInputs, deployments } = await plan(targets);
+  const { planTargets, metadataClient, runInputs, deployments, protection } = await plan(targets);
   assertSkipNamespacesKnown(
     options.migrationSkipSteps ?? new Map(),
     new Set(
@@ -1352,6 +1360,7 @@ async function deployToWorkspace(run: ResolvedDeployRun): Promise<DeployResult> 
     const rebuilt = await plan(rebuiltTargets, {
       skip: new Set(REUSABLE_PLAN_KINDS),
       previousDeployments: deployments,
+      protection,
     });
     assertEnvResolvedAfterRebuild(rebuilt.deployments, expectedLocalStaticWebsiteNames);
     reviewedPlan = await reviewDeploymentPlans({
@@ -1367,7 +1376,7 @@ async function deployToWorkspace(run: ResolvedDeployRun): Promise<DeployResult> 
     ...reviewedPlan.warnings.filter(({ type }) => type !== "missingDependentApp"),
     ...missingDependentAppWarnings,
   ];
-  const { notes } = reviewedPlan;
+  const { notes, kept } = reviewedPlan;
 
   const loadApplications = internalContext?.loadApplications && labelRejections.length === 0;
   const deployed =
@@ -1419,6 +1428,7 @@ async function deployToWorkspace(run: ResolvedDeployRun): Promise<DeployResult> 
     ...(deployedHooks.length ? { deployedHooks } : {}),
     ...(warnings.length ? { warnings } : {}),
     ...(notes.length ? { notes } : {}),
+    ...(kept ? { kept } : {}),
     ...(reports.appIdChanges.length ? { appIdChanges: reports.appIdChanges } : {}),
     ...(workspace.created ? { workspaceCreated: true } : {}),
     ...(reclaimedRuns ? { reclaimedWorkflowRuns: reclaimedRuns } : {}),

@@ -1,5 +1,6 @@
 // What one TailorDB namespace must hold while `tailor deploy` runs its pending migrations.
-// migration-model.test.ts replays each simulated trace against applyTailorDB.
+// migration-model.test.ts replays each simulated trace against applyTailorDB, beside a protected
+// table, which every step must leave as it is and this specification leaves out.
 module migrationDeploy {
   type Table = str
 

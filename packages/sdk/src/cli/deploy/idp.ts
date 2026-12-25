@@ -287,6 +287,7 @@ export async function planIdP(context: PlanContext) {
     conflicts,
     unmanaged,
     takeovers,
+    kept,
     resourceOwners,
   } = await planServices(
     client,
@@ -315,6 +316,7 @@ export async function planIdP(context: PlanContext) {
     conflicts,
     unmanaged,
     takeovers,
+    kept,
     resourceOwners,
   };
 }
@@ -562,6 +564,8 @@ type DeleteClient = {
   vaultOnly?: boolean | undefined;
 };
 
+type UnchangedClient = { name: string; namespaceName: string };
+
 async function planClients(
   client: OperatorClient,
   workspaceId: string,
@@ -569,7 +573,13 @@ async function planClients(
   deletedServices: string[],
   forceApplyAll = false,
 ) {
-  const changeSet = createChangeSet<CreateClient, UpdateClient, DeleteClient>("IdP clients");
+  const changeSet = createChangeSet<
+    CreateClient,
+    UpdateClient,
+    DeleteClient,
+    never,
+    UnchangedClient
+  >("IdP clients");
 
   const fetchClients = (namespaceName: string) => {
     return fetchAllTolerant(async (pageToken, maxPageSize) => {
@@ -611,7 +621,7 @@ async function planClients(
         request: { workspaceId, namespaceName, client: { name } },
       }),
       update: (name) => ({ name, workspaceId, namespaceName }),
-      unchanged: (name) => ({ name }),
+      unchanged: (name) => ({ name, namespaceName }),
       delete: (name) => {
         const request = { workspaceId, namespaceName, name };
         if (isDeletableName(name)) return { name, request };

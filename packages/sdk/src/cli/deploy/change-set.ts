@@ -41,6 +41,9 @@ export function updateAnnotationSuffix(item: UpdateAnnotation): string {
   return "";
 }
 
+/** An unchanged resource that lives in a service namespace. */
+export type UnchangedInNamespace = HasName & { request: { namespaceName: string } };
+
 export type ChangeSet<
   C extends HasName,
   U extends HasName,

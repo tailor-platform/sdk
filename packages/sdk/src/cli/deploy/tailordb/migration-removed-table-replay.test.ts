@@ -9,8 +9,11 @@
  */
 
 import { describe, test, expect, vi, beforeEach } from "vitest";
+import { CLIError } from "#/cli/errors/errors";
+import { collectWarnings } from "#/cli/errors/warnings";
 import { reconstructSnapshotFromMigrations } from "#/cli/tailordb/migrate/snapshot";
 import { protoGqlPermission } from "#/cli/tailordb/migrate/snapshot-manifest";
+import { namespacedNames } from "#/cli/tailordb/publish-events";
 import * as migrationModule from "./migration";
 import {
   createPlanResult,
@@ -19,6 +22,7 @@ import {
   gqlPermissionDeletion,
   gqlPermissionEntry,
   mkPendingMigration,
+  mockPendingMigrations,
   type RemoteCheckpoint,
   snapshotAt,
   snapshotTable,
@@ -39,6 +43,11 @@ vi.mock("./migration", async (importOriginal) => ({
   detectPendingMigrations: vi.fn(),
   executeMigrations: vi.fn().mockResolvedValue(undefined),
   updateMigrationLabel: vi.fn(),
+}));
+
+vi.mock("./migration-workflow", async (importOriginal) => ({
+  ...(await importOriginal()),
+  removeMigrationWorkflowResources: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock("#/cli/tailordb/migrate/config", () => ({
@@ -653,6 +662,121 @@ describe("migration flow: replaying a history that removes tables", () => {
     expect(createOrdersOf(client, "Archive")).toHaveLength(0);
     expect(deleteOrders(client, NAMESPACE, "Archive").table).toHaveLength(1);
   });
+
+  test.for([
+    { outcome: "succeeds", failure: undefined, checkpointNumber: 2 },
+    { outcome: "fails", failure: new Error("script failed"), checkpointNumber: 1 },
+  ])(
+    "leaves protected tables alone when the migration that removes one $outcome after an earlier one committed",
+    async ({ failure, checkpointNumber }) => {
+      const itemWithNote = snapshotTable("Item", {
+        ...nameField,
+        note: { type: "string", required: false },
+      });
+      const addNote: DiffChange = {
+        kind: "field_added",
+        tableName: "Item",
+        fieldName: "note",
+        after: { type: "string", required: false },
+      };
+      snapshotState.tablesByVersion = {
+        0: { Item: item, Archive: archive },
+        1: { Item: itemWithNote, Archive: archive },
+        2: { Item: itemWithNote },
+      };
+      startAtCheckpoint(0);
+      const planResult = createPlanResult({
+        type: { unchanged: [typeUnchanged("Item")] },
+        local: [itemWithNote],
+      });
+      planResult.context.pendingMigrations = checkpoint.mockPending([
+        mkPendingMigration([addNote], { hasScript: false }),
+        mkPendingMigration([tableRemoved(archive)], { number: 2 }),
+      ]);
+      if (failure) vi.mocked(migrationModule.executeMigrations).mockRejectedValueOnce(failure);
+      const client = checkpoint.createMockClient({
+        listTailorDBTypes: {
+          tailordbTypes: ["Item", "Archive", "External"].map((name) => ({ name, schema: {} })),
+        },
+      });
+
+      const [applied] = await Promise.allSettled([
+        applyTailorDB(client, planResult, "create-update", {
+          keptTables: namespacedNames(
+            ["Archive", "External"].map((name) => ({ namespace: NAMESPACE, name })),
+          ),
+        }),
+      ]);
+
+      expect(applied.status).toBe(failure ? "rejected" : "fulfilled");
+      expect(checkpoint.state.number).toBe(checkpointNumber);
+      expect(new Set(tailordbTypeWrites(client).map(({ name }) => name))).toEqual(
+        new Set(["Item"]),
+      );
+      expect(deleteOrders(client, NAMESPACE, "Archive")).toEqual({ table: [], permission: [] });
+    },
+  );
+
+  test.for([
+    { outcome: "rolls back", rollbackOnFailure: true, stillRestricted: [] },
+    { outcome: "stays in progress", rollbackOnFailure: false, stillRestricted: ["Item"] },
+  ])(
+    "leaves a protected table alone when a resumed migration that removes it $outcome",
+    async ({ rollbackOnFailure, stillRestricted }) => {
+      snapshotState.tablesByVersion = { 0: { Item: item, Archive: archive }, 1: { Item: item } };
+      startAtCheckpoint(0);
+      const planResult = createPlanResult({
+        type: { unchanged: [typeUnchanged("Item")] },
+        local: [item],
+      });
+      planResult.context.pendingMigrations = mockPendingMigrations(
+        [
+          {
+            ...mkPendingMigration([tableRemoved(archive)]),
+            scriptForm: {
+              kind: "steps",
+              order: ["backfill"],
+              ...(rollbackOnFailure && { rollbackOnFailure }),
+            },
+          },
+        ],
+        () => ({
+          number: 0,
+          historyId: null,
+          inProgress: { number: 1, executionId: "exec-1", kind: "steps" },
+        }),
+      );
+      vi.mocked(migrationModule.executeMigrations).mockRejectedValueOnce(
+        CLIError({
+          code: "MIGRATION_PARTIALLY_APPLIED",
+          message: "failed at backfill",
+          context: { completedSteps: [], failedSteps: ["backfill"], runEnded: true },
+        }),
+      );
+      const client = checkpoint.createMockClient({
+        listTailorDBTypes: {
+          tailordbTypes: ["Item", "Archive"].map((name) => ({ name, schema: {} })),
+        },
+      });
+
+      const { warnings } = await collectWarnings(() =>
+        expect(
+          applyTailorDB(client, planResult, "create-update", {
+            keptTables: namespacedNames([{ namespace: NAMESPACE, name: "Archive" }]),
+          }),
+        ).rejects.toThrow("failed at backfill"),
+      );
+
+      expect(tailordbTypeWrites(client).map(({ name }) => name)).not.toContain("Archive");
+      expect(
+        warnings.flatMap((warning) =>
+          warning.type === "migrationPartiallyApplied"
+            ? warning.context.restrictedTables.flatMap(({ tables }) => tables)
+            : [],
+        ),
+      ).toEqual(stillRestricted);
+    },
+  );
 
   test("does not create a table a pending migration adds that the last pending migration keeps while the local definitions lack it, since no migration deletes it again", async () => {
     snapshotState.tablesByVersion = { 0: { Item: item }, 1: { Item: item, Archive: archive } };

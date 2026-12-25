@@ -128,6 +128,7 @@ type AddCustomDomainEntry = {
 
 type RemoveCustomDomainEntry = {
   name: string;
+  staticWebsiteName: string;
   request: MessageInitShape<typeof RemoveCustomDomainRequestSchema>;
 };
 
@@ -137,9 +138,12 @@ type RemoveCustomDomainEntry = {
  */
 type AdoptCustomDomainEntry = {
   name: string;
+  staticWebsiteName: string;
   metaRequest: MetadataLabelWrite;
   details?: readonly string[] | undefined;
 };
+
+type UnchangedCustomDomainEntry = Pick<AdoptCustomDomainEntry, "name" | "staticWebsiteName">;
 
 type RequestCustomDomainTransferEntry = {
   name: string;
@@ -280,7 +284,13 @@ type CustomDomainPlan = {
   workspaceId: string;
   owner: DeployOwner;
   ownership: OwnershipTracker;
-  changeSet: ChangeSet<AddCustomDomainEntry, AdoptCustomDomainEntry, RemoveCustomDomainEntry>;
+  changeSet: ChangeSet<
+    AddCustomDomainEntry,
+    AdoptCustomDomainEntry,
+    RemoveCustomDomainEntry,
+    never,
+    UnchangedCustomDomainEntry
+  >;
   transferChangeSet: ChangeSet<
     RequestCustomDomainTransferEntry,
     never,
@@ -407,11 +417,13 @@ async function planDomainPresence(plan: CustomDomainPlan, website: WebsiteDomain
     if (owned) {
       changeSet.unchanged.push({
         name: domain,
+        staticWebsiteName: name,
         ...labelRefreshOf(existing.allLabels, metaRequest),
       });
     } else {
       changeSet.updates.push({
         name: domain,
+        staticWebsiteName: name,
         metaRequest,
         details: ["takes SDK ownership; the domain itself is unchanged"],
       });
@@ -434,12 +446,14 @@ function planDomainRemovals(plan: CustomDomainPlan, website: WebsiteDomains): vo
       ? ownership.ownsRemaining(labels, {
           resourceType: "staticwebsite.custom_domain",
           resourceName: domain,
+          namespace: website.name,
         })
       : isOwnedBy(labels, owner);
   for (const { domain, allLabels } of website.existing.values()) {
     if (!website.desired.has(domain) && removesDomain(allLabels, domain)) {
       changeSet.deletes.push({
         name: domain,
+        staticWebsiteName: website.name,
         request: { workspaceId, domain },
       });
     }
@@ -569,7 +583,9 @@ export async function planStaticWebsite(context: PlanContext) {
   const customDomainChangeSet = createChangeSet<
     AddCustomDomainEntry,
     AdoptCustomDomainEntry,
-    RemoveCustomDomainEntry
+    RemoveCustomDomainEntry,
+    never,
+    UnchangedCustomDomainEntry
   >("CustomDomains");
   const customDomainTransferChangeSet = createChangeSet<
     RequestCustomDomainTransferEntry,

@@ -196,6 +196,7 @@ function untrackedMockClient() {
   return mockOperatorClient({
     createTailorDBService: {},
     getMetadata: { metadata: { labels: {} } },
+    listMetadata: { results: [], nextPageToken: "" },
     setMetadata: {},
     listTailorDBTypes: { tailordbTypes: [] },
     createTailorDBType: acceptSerializable(CreateTailorDBTypeRequestSchema),

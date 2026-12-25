@@ -68,7 +68,11 @@ function check(
   });
 }
 
-function deployment(application: ApplicationShape, results: PlanResults) {
+function deployment(
+  application: ApplicationShape,
+  results: PlanResults,
+  kept: PlannedDeployment["kept"] = [],
+) {
   const full = {
     subgraphs: [],
     authServices: [],
@@ -79,6 +83,7 @@ function deployment(application: ApplicationShape, results: PlanResults) {
     owner: applicationOwner(full),
     application: full,
     applications: [deployApplicationOf(full)],
+    kept,
     ...results,
   } as unknown as PlannedDeployment;
 }
@@ -1207,6 +1212,29 @@ describe("assertResourcesNotInUse for executors, resolvers, and AI gateways", ()
         pipelineResolverView: PipelineResolverView.FULL,
       }),
     );
+  });
+
+  test("rejects a deleted machine user that a protected resolver the run leaves in place uses", async () => {
+    const owner = deletingAdmin();
+    owner.pipeline.existingResolvers = new Map([
+      ["main", { existingResolvers: [], existingResolverDetails: new Map() }],
+    ]);
+    owner.pipeline.existingServices = {
+      main: { resource: {} as never, allLabels: { "sdk-name": "core" } },
+    };
+    const client = mockOperatorClient({
+      listPipelineResolvers: {
+        pipelineResolvers: [resolverInvoking("external")],
+        nextPageToken: "",
+      },
+    });
+    const kept = [
+      { resourceType: "pipeline.resolver", namespace: "main", name: "external" },
+    ] as const;
+
+    await expect(
+      check([deployment({ name: "core" }, owner, kept)], "deploy", client),
+    ).rejects.toThrow('resolver "external" in namespace "main"');
   });
 
   test("reads no executor, resolver, Auth config, or OTLP exporter when the run deletes no machine user, workflow, application, secret, IdP client, or table", async () => {

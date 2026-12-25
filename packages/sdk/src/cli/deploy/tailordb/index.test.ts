@@ -3156,6 +3156,7 @@ describe("applyTailorDB migration label reconciliation", () => {
         withOperatorClientMocks(
           mockOperatorClient({
             getMetadata: { metadata: { labels: remoteLabels } },
+            listMetadata: { results: [], nextPageToken: "" },
             setMetadata: {},
             createTailorDBService: {},
             createTailorDBType: {},
@@ -3761,6 +3762,7 @@ describe("applyTailorDB migration label reconciliation", () => {
         getMetadata: {
           metadata: { labels: { "sdk-migration": "m0000" } },
         },
+        listMetadata: { results: [], nextPageToken: "" },
         setMetadata: {},
         listTailorDBTypes: {
           tailordbTypes: [

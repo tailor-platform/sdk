@@ -29,6 +29,7 @@ import {
   type TailorDBSnapshotType,
 } from "#/cli/tailordb/migrate/snapshot";
 import { handlePreconditionViolation } from "#/cli/tailordb/migrate/types";
+import { type NamespacedNames, namespacedNames } from "#/cli/tailordb/publish-events";
 import { assertDefined } from "#/utils/assert";
 import { resourceTrn, writeLabelRefreshes, writeMetadataLabels } from "../label";
 import { reportDeployProgress } from "../progress";
@@ -429,6 +430,8 @@ export type ApplyTailorDBOptions = {
   holdMaintenanceMode?: ((release: MaintenanceModeRelease) => void) | undefined;
   /** The code the config's functions had before this deploy, to bring back when a migration fails. */
   previousFunctions?: PreviousFunctions | undefined;
+  /** Protected tables the plan leaves in place, which maintenance mode must not touch either. */
+  keptTables?: NamespacedNames | undefined;
 };
 
 /**
@@ -558,6 +561,7 @@ async function applyCreateUpdate(
       tracking,
       holdMaintenanceMode: maintenanceMode === "deploy" ? options.holdMaintenanceMode : undefined,
       previousFunctions: options.previousFunctions,
+      keptTables: options.keptTables ?? namespacedNames([]),
     });
   } else {
     await applyWithoutMigrations(
@@ -607,6 +611,7 @@ async function applyWithMigrations(
     client,
     migrationContext.workspaceId,
     migratingNamespaces,
+    input.keptTables,
   );
   const liveTables = liveTablesOf(restrictionState);
   const validation = withDiffsForResume(input.validation, restrictionState);

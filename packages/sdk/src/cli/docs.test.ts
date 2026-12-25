@@ -95,6 +95,7 @@ const platform = mockOperatorClient({
   },
   getStaticWebsite: { staticwebsite: { url: "https://legacy-site.example.com" } },
   getMetadata: { metadata: { labels: {} } },
+  listMetadata: { results: [], nextPageToken: "" },
   setMetadata: {},
   ...deployLockRpcs(),
   listWorkflowJobFunctions: { jobFunctions: [], nextPageToken: "" },

@@ -365,7 +365,9 @@ describe("planStaticWebsite", () => {
     expect(result.changeSet.updates).toEqual([]);
     expect(result.changeSet.unchanged).toEqual([{ name: "site-a", labelRefresh }]);
     expect(result.customDomainChangeSet.updates).toEqual([]);
-    expect(result.customDomainChangeSet.unchanged).toEqual([{ name: "example.com", labelRefresh }]);
+    expect(result.customDomainChangeSet.unchanged).toEqual([
+      { name: "example.com", staticWebsiteName: "site-a", labelRefresh },
+    ]);
   });
 
   test("for a workspace config, takes over a website's custom domains and deletes the ones it dropped", async () => {
@@ -376,6 +378,11 @@ describe("planStaticWebsite", () => {
         customDomains: [
           { domain: "keep.example.com", sdkManaged: true },
           { domain: "old.example.com", sdkManaged: true },
+          {
+            domain: "external.example.com",
+            sdkManaged: true,
+            labels: { "sdk-managed": "workspace", "sdk-keep": "true" },
+          },
         ],
       },
     ]);
@@ -391,6 +398,13 @@ describe("planStaticWebsite", () => {
     ]);
     expect(result.customDomainChangeSet.deletes.map(({ name }) => name)).toEqual([
       "old.example.com",
+    ]);
+    expect(result.kept).toEqual([
+      {
+        resourceType: "staticwebsite.custom_domain",
+        name: "external.example.com",
+        namespace: "site-a",
+      },
     ]);
     expect(
       result.takeovers.map(({ resourceType, resourceName, action }) => ({
@@ -983,6 +997,7 @@ describe("applyStaticWebsite custom domains", () => {
     });
     result.customDomainChangeSet.deletes.push({
       name: "old.example.com",
+      staticWebsiteName: "site-a",
       request: { workspaceId, domain: "old.example.com" },
     });
     result.customDomainTransferChangeSet.deletes.push({
@@ -1039,6 +1054,7 @@ describe("applyStaticWebsite custom domains", () => {
     const result = planWith({});
     result.customDomainChangeSet.updates.push({
       name: "adopted.example.com",
+      staticWebsiteName: "site-a",
       metaRequest: meta("trn-adopted"),
     });
 

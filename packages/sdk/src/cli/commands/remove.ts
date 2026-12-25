@@ -29,6 +29,8 @@ import { planFunctionRegistry } from "#/cli/deploy/function-registry";
 import { planIdP } from "#/cli/deploy/idp";
 import { applicationOwner } from "#/cli/deploy/label";
 import { MANAGED_RESOURCES, managedResourceRef } from "#/cli/deploy/managed-resources";
+import { keepProtectedResources, keptResourceLines } from "#/cli/deploy/protected-resources";
+import { fetchProtectedResources, type KeptResource } from "#/cli/deploy/protection-label";
 import { planPipeline } from "#/cli/deploy/resolver";
 import { assertResourcesNotInUse } from "#/cli/deploy/resources-in-use";
 import { planSecretManager } from "#/cli/deploy/secret-manager";
@@ -76,7 +78,7 @@ export interface RemoveOptions {
 
 /** What {@link remove} removed. */
 export type RemoveResult = {
-  /** False when the application had no resources to remove */
+  /** False when nothing was removed, also when the `sdk-keep` label protects every resource left */
   changed: boolean;
   workspaceId: string;
   /** Name of the application whose resources were removed */
@@ -89,6 +91,11 @@ export type RemoveResult = {
   complete: boolean;
   /** The resources the removal deleted, in the order `tailor remove` lists them */
   removed: RemovedResource[];
+  /**
+   * The resources the removal left in place because the `sdk-keep` label protects them, in the
+   * order `tailor remove` lists them; left out when there are none
+   */
+  kept?: KeptResource[];
   /** What the removal warned about, in the order it warned; left out when there is nothing */
   warnings?: CLIWarning[];
 };
@@ -191,6 +198,7 @@ const REMOVAL_LISTING_ORDER: ReadonlyArray<ManagedResourceType> = [
 
 interface PlannedRemoval {
   removed: RemovedResource[];
+  kept: KeptResource[];
   /** The planned deletions as `tailor remove` lists them */
   lines: string[];
 }
@@ -237,11 +245,15 @@ async function execRemove(
     secretManager: await planSecretManager(ctx),
   } satisfies PlanResults;
 
-  // No cross-deployment pass runs here, and nothing drops these deletes, so the
-  // planned deletions are already final.
+  // No cross-deployment pass runs here, so the planned deletions are final once the protected
+  // resources are left out.
+  const kept = keepProtectedResources(
+    [plans],
+    await fetchProtectedResources(client, workspaceId),
+  ).flat();
   assertStaticWebsiteDeletesNotOffered(plans.staticWebsite);
   await assertResourcesNotInUse({
-    deployments: [{ owner, application, applications: ctx.applications, ...plans }],
+    deployments: [{ owner, application, applications: ctx.applications, kept, ...plans }],
     command: "remove",
     client,
     workspaceId,
@@ -264,13 +276,23 @@ async function execRemove(
       return { resourceType, name, ...(namespace !== undefined && { namespace }) };
     }),
   );
-  const result = { workspaceId, application: application.name, complete: !leftBehind, removed };
+  const result = {
+    workspaceId,
+    application: application.name,
+    complete: !leftBehind,
+    removed,
+    ...(kept.length > 0 && { kept }),
+  };
   if (removed.length === 0) {
     return { changed: false, ...result };
   }
 
   if (confirm) {
-    await confirm({ removed, lines: deletions.flatMap(({ changeSet }) => changeSet.lines()) });
+    await confirm({
+      removed,
+      kept,
+      lines: deletions.flatMap(({ changeSet }) => changeSet.lines()),
+    });
   }
 
   deploySignal()?.throwIfAborted();
@@ -362,7 +384,8 @@ export const removeCommand = defineAppCommand({
             logger.newline();
           },
           confirm: async (planned) => {
-            if (planned.lines.length > 0) logger.log(planned.lines.join("\n"));
+            const lines = [...planned.lines, ...keptResourceLines(planned.kept)];
+            if (lines.length > 0) logger.log(lines.join("\n"));
             await confirmOrCancel(args.yes ? "yes" : "prompt", {
               question: "Are you sure you want to remove all resources?",
               proceeding: "Removing all resources",
@@ -376,6 +399,7 @@ export const removeCommand = defineAppCommand({
       );
 
       printMutationResult(removal);
+      if (removal.kept && !removal.changed) logger.log(keptResourceLines(removal.kept).join("\n"));
       if (!removal.complete) {
         logger.warn(ml`
         Resources tagged with "${removal.application}" were left in place: they carry an application id this config does not match.
@@ -383,6 +407,10 @@ export const removeCommand = defineAppCommand({
       `);
         return;
       }
-      logger.success(`Successfully removed all resources managed by "${removal.application}".`);
+      logger.success(
+        removal.kept
+          ? `Successfully removed the resources managed by "${removal.application}", except the protected ones listed above.`
+          : `Successfully removed all resources managed by "${removal.application}".`,
+      );
     }),
 });

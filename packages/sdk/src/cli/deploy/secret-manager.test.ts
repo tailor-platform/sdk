@@ -414,6 +414,9 @@ describe("planSecretManager update-time evidence", () => {
 
     const result = await planSecretManager(ctx);
     expect(result.secretChangeSet.updates).toHaveLength(0);
+    expect(result.secretChangeSet.unchanged).toEqual([
+      { name: "my-vault/existing-secret", vaultName: "my-vault" },
+    ]);
   });
 
   test("updates when the remote updateTime differs from stored evidence", async () => {
@@ -601,6 +604,7 @@ describe("planSecretManager create-only secrets", () => {
       expect(result.secretChangeSet.creates).toEqual([]);
       expect(result.secretChangeSet.updates).toEqual([]);
       expect(result.secretChangeSet.deletes).toEqual([]);
+      expect(result.secretChangeSet.unchanged).toEqual([]);
       expect(registerSecret).toHaveBeenCalledWith("generated");
     },
   );
@@ -1218,6 +1222,7 @@ describe("planSecretManager ignoreNullishValues", () => {
       expect(result.secretChangeSet.creates).toHaveLength(0);
       expect(result.secretChangeSet.updates).toHaveLength(0);
       expect(result.secretChangeSet.deletes).toHaveLength(0);
+      expect(result.secretChangeSet.unchanged).toHaveLength(0);
       expect(result.skippedSecrets).toEqual([`my-vault/${secretName}`]);
     },
   );
