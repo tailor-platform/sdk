@@ -193,7 +193,8 @@ function cardEl(card: DiagramCard, state: FlowHash, size: DiagramSize, x: number
   const children: Child[] = [
     h(
       "span",
-      { class: "flow-meta" },
+      // Under the buttons a long name leaves no line for the kind, which the heading says too.
+      { class: `flow-meta ${buttonsOnBothSides && tall > 1 ? "open-only" : ""}` },
       icon(card.kind, true),
       h("span", { class: "flow-meta-text" }, card.meta),
     ),
