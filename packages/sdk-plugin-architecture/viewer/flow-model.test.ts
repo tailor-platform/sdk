@@ -326,6 +326,18 @@ describe("mainJobOf", () => {
 });
 
 describe("buildFunctionsView", () => {
+  test("says a function that runs no code runs none, not that it uses no table", () => {
+    const hook: GraphNode = {
+      id: "executor:sync",
+      kind: "executor",
+      name: "sync",
+      attrs: { operation: "graphql", runsCode: false },
+    };
+    const view = buildFunctionsView(fixtureGraph({ nodes: [hook] }), state({ fn: hook.id }));
+    const row = view.groups.flatMap((group) => group.rows).find((r) => r.key === hook.id);
+    expect(row?.summary).toBe("Runs no code");
+  });
+
   test("lists resolvers by namespace, then executors, each with what it does", () => {
     const view = buildFunctionsView(fixtureGraph(), { byFunction: true, showAll: false });
     expect(

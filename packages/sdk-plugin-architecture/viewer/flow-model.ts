@@ -389,6 +389,7 @@ function functionSummary(g: GraphIndex, fn: GraphNode): string {
     starts > 0 && `starts ${starts}`,
   ].filter((part) => part !== false);
   if (parts.length > 0) return parts.join(" · ");
+  if (fn.attrs?.runsCode === false) return "Runs no code";
   return fn.attrs?.analyzed === false ? "Not analyzed" : "No table use found";
 }
 
