@@ -1376,7 +1376,7 @@ describe("tailordb migration validate", () => {
         error: expect.objectContaining({
           code: "MIGRATION_IN_PROGRESS_INVALID",
           message:
-            "Migration tailordb/0002 is in progress, but the next pending migration is 0001.",
+            "Migration tailordb/0002 is in progress, but the migration after checkpoint 0000 is 0001.",
         }),
       });
     });
@@ -1433,6 +1433,23 @@ describe("tailordb migration validate", () => {
       });
     });
 
+    test("asks to restore the changed label for a `main` record that skips past the next migration, which resolve refuses", async () => {
+      using stdout = captureStdout();
+      using _json = jsonMode();
+      writeStepsMigration();
+      recordLabels({ "sdk-migration": "m0000", "sdk-migration-in-progress": "m0002-main" });
+
+      const result = await runCommand(validateCommand, [], { deps });
+
+      expect(result.success).toBe(false);
+      const [report] = JSON.parse(stdout.output);
+      expect(report.migrationInProgress.error).toMatchObject({
+        code: "MIGRATION_IN_PROGRESS_INVALID",
+        suggestion: expect.stringContaining("restore the changed label"),
+      });
+      expect(report.migrationInProgress.error).not.toHaveProperty("next");
+    });
+
     test("reports a `main` run whose outcome an earlier deploy did not settle", async () => {
       using stdout = captureStdout();
       using _json = jsonMode();
@@ -1466,6 +1483,16 @@ describe("tailordb migration validate", () => {
         record: "a readable record",
         inProgressLabel: "m0006",
         error: { code: "MIGRATION_IN_PROGRESS_CONFLICT" },
+      },
+      {
+        record: "the leftover record of a migration the checkpoint covers",
+        inProgressLabel: "m0005-main",
+        error: {
+          code: "MIGRATION_IN_PROGRESS_CONFLICT",
+          suggestion: expect.stringContaining(
+            "run 'tailor deploy' first, which finishes a multi-step migration and removes the record",
+          ),
+        },
       },
       {
         record: "a record it cannot read",

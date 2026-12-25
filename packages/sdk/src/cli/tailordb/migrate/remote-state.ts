@@ -367,6 +367,21 @@ function deployAction(context: MigrationCommandContext): CLIErrorNextAction {
   return { command: "tailor", args: ["deploy", ...migrationContextArgs(context)] };
 }
 
+function syncToCheckpointAction(
+  state: RemoteMigrationState,
+  namespace: string,
+  context: MigrationCommandContext,
+): CLIErrorNextAction {
+  return {
+    command: "tailor",
+    args: namespaceMigrationArgs({
+      ...context,
+      subcommand: ["sync", formatMigrationNumber(state.number ?? 0)],
+      namespace,
+    }),
+  };
+}
+
 /**
  * A deploy as the release of a maintenance mode record.
  * @param context - Config and workspace selection of the current run
@@ -411,14 +426,7 @@ export function maintenanceModeReleaseAction(
     case "deployOrSync":
       return {
         ...deployMaintenanceModeRelease(context),
-        fallback: {
-          command: "tailor",
-          args: namespaceMigrationArgs({
-            ...context,
-            subcommand: ["sync", formatMigrationNumber(state.number ?? 0)],
-            namespace,
-          }),
-        },
+        fallback: syncToCheckpointAction(state, namespace, context),
       };
   }
 }
@@ -476,8 +484,11 @@ export function describeInProgressWayOut(
       ...actions.map((action) => `- ${formatInProgressMigrationAction(action)}`),
     ].join("\n");
   }
-  if (decideMigrationRecovery(state).recordWay === "deploy") {
-    return `Run ${formatCommandHint(deployAction(context))} first, which removes the record.`;
+  if (decideMigrationRecovery(state).recordWay === "deployOrSync") {
+    return (
+      `Run ${formatCommandHint(deployAction(context))} first, which removes the record. ` +
+      `If the deploy stops with MIGRATION_REMOTE_DRIFT, run ${formatCommandHint(syncToCheckpointAction(state, namespace, context))} instead, which also removes the record.`
+    );
   }
   if (state.inProgressInvalid) {
     return "The namespace metadata was edited outside the SDK. Restore the in-progress labels it recorded first.";
@@ -503,11 +514,22 @@ function describeInProgressRecord(
     : `Migration ${namespace}/${number} is partially applied by an earlier deploy.`;
 }
 
+function migrationInProgressError(
+  state: RemoteMigrationState,
+  namespace: string,
+  context: MigrationCommandContext,
+): CLIError {
+  const isLeftover = decideMigrationRecovery(state).recordWay === "deployOrSync";
+  return CLIError({
+    code: "MIGRATION_IN_PROGRESS",
+    message: describeInProgressRecord(state, namespace, isLeftover),
+    suggestion: describeInProgressWayOut(state, namespace, context),
+  });
+}
+
 /**
- * Refuse a command that rewrites migration state while a migration is
- * partially applied, which only a deploy or `migration resolve` can finish
- * consistently, or its `main` run is unsettled, which only `migration resolve`
- * can settle consistently.
+ * Refuse a command that reads or renumbers the migration history while the namespace holds an
+ * in-progress record, even one its checkpoint already covers.
  * @param state - Remote migration state of the namespace
  * @param namespace - TailorDB namespace
  * @param context - Config and workspace selection of the current run
@@ -517,11 +539,22 @@ export function assertNoMigrationInProgress(
   namespace: string,
   context: MigrationCommandContext,
 ): void {
-  const { sync, recordWay } = decideMigrationRecovery(state);
-  if (sync === "accepted") return;
-  throw CLIError({
-    code: "MIGRATION_IN_PROGRESS",
-    message: describeInProgressRecord(state, namespace, recordWay === "deploy"),
-    suggestion: describeInProgressWayOut(state, namespace, context),
-  });
+  if (decideMigrationRecovery(state).rebaseline === "accepted") return;
+  throw migrationInProgressError(state, namespace, context);
+}
+
+/**
+ * Refuse to sync over a migration that is partially applied or whose run is unsettled, which only
+ * a deploy or `migration resolve` can finish consistently.
+ * @param state - Remote migration state of the namespace
+ * @param namespace - TailorDB namespace
+ * @param context - Config and workspace selection of the current run
+ */
+export function assertSyncable(
+  state: RemoteMigrationState,
+  namespace: string,
+  context: MigrationCommandContext,
+): void {
+  if (decideMigrationRecovery(state).sync === "accepted") return;
+  throw migrationInProgressError(state, namespace, context);
 }

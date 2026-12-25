@@ -49,6 +49,15 @@ const client = mockOperatorClient({
   setMetadata: {},
 });
 
+const { removeMigrationWorkflowResources } = vi.hoisted(() => ({
+  removeMigrationWorkflowResources: vi.fn(),
+}));
+
+vi.mock("#/cli/deploy/tailordb/migration-workflow", async (importOriginal) => ({
+  ...(await importOriginal()),
+  removeMigrationWorkflowResources,
+}));
+
 vi.mock("#/cli/config/config-loader", () => ({
   loadConfigFile: vi.fn(),
 }));
@@ -158,6 +167,7 @@ describe("tailordb migration sync", () => {
     client.deleteTailorDBGQLPermission.mockReset();
     client.getMetadata.mockReset();
     client.setMetadata.mockReset();
+    removeMigrationWorkflowResources.mockReset();
   });
 
   test("applies creates/updates/deletes for the target snapshot and sets the label", async () => {
@@ -316,6 +326,40 @@ describe("tailordb migration sync", () => {
 
     expect(result.success).toBe(true);
     expect(labels).toEqual({ "sdk-migration": "m0001", "sdk-name": "my-app" });
+  });
+
+  test.each(["m0001", "m0001-main"])(
+    "removes the record %s of a migration the checkpoint covers, with the temporary resources of its run",
+    async (record) => {
+      let labels: Record<string, string> = {
+        "sdk-migration": "m0002",
+        "sdk-migration-in-progress": record,
+        "sdk-name": "my-app",
+      };
+      client.getMetadata.mockImplementation(async () => ({ metadata: { labels } }));
+      client.setMetadata.mockImplementation(async (request) => {
+        labels = { ...request.labels };
+        return {};
+      });
+
+      const result = await runCommand(syncCommand, ["0", "--yes"], { deps });
+
+      expect(result.success).toBe(true);
+      expect(labels).toEqual({ "sdk-migration": "m0000", "sdk-name": "my-app" });
+      expect(removeMigrationWorkflowResources.mock.calls).toEqual([
+        [expect.anything(), workspaceId, "tailordb", 1],
+      ]);
+    },
+  );
+
+  test("removes the temporary resources before the checkpoint moves back and lets another deploy run the migration again", async () => {
+    client.getMetadata.mockResolvedValue({
+      metadata: { labels: { "sdk-migration": "m0002", "sdk-migration-in-progress": "m0001-main" } },
+    });
+
+    await runCommand(syncCommand, ["0", "--yes"], { deps });
+
+    expect(removeMigrationWorkflowResources).toHaveBeenCalledBefore(client.setMetadata);
   });
 
   test("refuses to sync while a migration is in progress", async () => {

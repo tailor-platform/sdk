@@ -8,7 +8,11 @@ import { configOf, defineConfigFileServices } from "#/cli/config/config-file";
 import { loadConfigFile, type LoadedConfigFile } from "#/cli/config/config-loader";
 import { localTailorDBTriggerNamespace } from "#/cli/deploy/executor";
 import { resourceTrn } from "#/cli/deploy/label";
-import { clearMaintenanceModeRecord, updateMigrationLabel } from "#/cli/deploy/tailordb/migration";
+import {
+  clearMaintenanceModeRecord,
+  removeRunResources,
+  updateMigrationLabel,
+} from "#/cli/deploy/tailordb/migration";
 import { CLIError, formatCommandHint } from "#/cli/errors/errors";
 import { cliDeps, type CliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
@@ -31,7 +35,7 @@ import {
 import { parseMigrationNumberArg } from "#/cli/tailordb/migrate/migration-number";
 import {
   assertLocalMigrationHistory,
-  assertNoMigrationInProgress,
+  assertSyncable,
   fetchRemoteMigrationState,
 } from "#/cli/tailordb/migrate/remote-state";
 import {
@@ -223,7 +227,7 @@ async function sync(deps: CliDeps, options: SyncOptions): Promise<SyncResult> {
     workspaceId,
     profile: options.profile,
   });
-  assertNoMigrationInProgress(currentState, target.namespace, commandContext);
+  assertSyncable(currentState, target.namespace, commandContext);
   const historyId = snapshot.rebaseline?.historyId;
   const historyOverwrite = assertLocalMigrationHistory({
     state: currentState,
@@ -336,6 +340,10 @@ async function sync(deps: CliDeps, options: SyncOptions): Promise<SyncResult> {
   const removesMaintenanceRecord = currentState.maintenanceModeCheckpoint !== null;
   if (removesMaintenanceRecord) {
     await clearMaintenanceModeRecord(client, workspaceId, target.namespace);
+  }
+  // Not after the label update, which lets another deploy create resources with the same names.
+  if (currentState.inProgress) {
+    await removeRunResources(client, workspaceId, target.namespace, currentState.inProgress.number);
   }
   const labelChanged = await updateMigrationLabel(
     client,
