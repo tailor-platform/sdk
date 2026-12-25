@@ -4,6 +4,7 @@ import { serializeDateFields } from "../../runtime/date";
 import { Temporal } from "../../runtime/temporal";
 import { mockTailordb, mockWorkflow } from "../mock";
 import { generateId } from "./fixtures/uses-web-crypto";
+import type { AddressInfo } from "node:net";
 
 test("web crypto API works in tailor-runtime", () => {
   const id = generateId();
@@ -40,7 +41,7 @@ test("__tailorRuntimeActive flag is set when the environment is active", () => {
 });
 
 test("Web Standard / ECMAScript globals remain available after whitelist cleanup", () => {
-  // The environment removes everything not on ALLOWED_GLOBALS. These are
+  // The environment hides everything not on ALLOWED_GLOBALS. These are
   // intentionally on the whitelist (sourced from `globals.builtin` and
   // `globals.shared-node-browser`), so they must survive.
   expect(typeof console).toBe("object");
@@ -50,6 +51,32 @@ test("Web Standard / ECMAScript globals remain available after whitelist cleanup
   expect(typeof Math).toBe("object");
   expect(typeof setTimeout).toBe("function");
   expect(typeof Promise).toBe("function");
+});
+
+test("fetch, Response, and Request carry bodies", async () => {
+  expect(await Response.json({ ok: true }).json()).toEqual({ ok: true });
+  expect(await new Request("http://localhost/", { method: "POST", body: "a" }).text()).toBe("a");
+
+  const { createServer } = await import("node:http");
+  const server = createServer((request, response) => request.pipe(response));
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  try {
+    const { port } = server.address() as AddressInfo;
+    const response = await fetch(`http://127.0.0.1:${port}/`, { method: "POST", body: "b" });
+    expect(await response.text()).toBe("b");
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
+test("a value assigned to a hidden global is visible to user code but not to Node", async () => {
+  const g = globalThis as Record<string, unknown>;
+  g.Buffer = Uint8Array;
+  expect(Buffer).toBe(Uint8Array);
+  expect(await new Response("a").text()).toBe("a");
+  g.Buffer = undefined;
+  expect(typeof Buffer).toBe("undefined");
 });
 
 test("Temporal is available in the platform environment without Node flags", () => {

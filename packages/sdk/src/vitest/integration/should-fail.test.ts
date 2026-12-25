@@ -6,10 +6,18 @@ test("importing production code that uses node:crypto should throw", async () =>
   );
 });
 
-test("Buffer is not available as a global", () => {
-  expect(typeof Buffer).toBe("undefined");
-});
-
-test("setImmediate is not available as a global", () => {
-  expect(typeof setImmediate).toBe("undefined");
+test("Node.js globals stay undefined while Node reads them for a Response", async () => {
+  const { prepareStackTrace } = Error;
+  Error.stackTraceLimit = 0;
+  const seen: string[] = [];
+  const body = new ReadableStream({
+    pull(controller) {
+      seen.push(typeof Buffer, typeof global, typeof setImmediate, typeof clearImmediate);
+      controller.close();
+    },
+  });
+  await new Response(body).text();
+  expect(seen).toEqual(["undefined", "undefined", "undefined", "undefined"]);
+  expect(Error.prepareStackTrace).toBe(prepareStackTrace);
+  expect(Error.stackTraceLimit).toBe(0);
 });
