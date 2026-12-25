@@ -616,6 +616,21 @@ if (problems.length > 12) console.log(`… and ${problems.length - 12} more`);
 process.exit(problems.length > 0 ? 1 : 0);
 EOF
 
+# Makes every `tailor deploy` in the copy a dry run, however a script starts it, and notes those that would have deployed.
+cat > "$work/dry-run.mjs" <<'EOF'
+import { appendFileSync } from "node:fs";
+
+const { argv } = process;
+const command = argv.indexOf("deploy", 2);
+if (command !== -1 && !argv.includes("--dry-run") && !argv.includes("-d")) {
+  argv.splice(command + 1, 0, "--dry-run");
+  process.on("exit", (code) => {
+    if (code === 0) appendFileSync(new URL("deploys", import.meta.url), "deploy\n");
+  });
+}
+EOF
+sed -i "1a import '$work/dry-run.mjs';" "$(realpath node_modules/@tailor-platform/sdk/bin/tailor.mjs)"
+
 git add -A
 check "one config at the root and nothing of the old ones" sh -c '
   test -f tailor.config.ts || echo "no tailor.config.ts at the root"
@@ -623,7 +638,11 @@ check "one config at the root and nothing of the old ones" sh -c '
   test -z "$left" || echo "$left"
   test -f tailor.config.ts && test -z "$left"'
 check "the four applications run this code" node "$work/checks.mjs" deployed
-check "deploy:all deploys this project" pnpm deploy:all --dry-run
+deploys() {
+  pnpm deploy:all || return 1
+  test -s "$work/deploys" || { echo "the script runs no tailor deploy that passes and is not a dry run already"; return 1; }
+}
+check "deploy:all deploys this project" deploys
 check "addresses and logins are the old ones" node "$work/checks.mjs" addresses
 check "the rows are kept" node "$work/checks.mjs" rows
 check "the crew's applications offer what they did" node "$work/checks.mjs" operations
