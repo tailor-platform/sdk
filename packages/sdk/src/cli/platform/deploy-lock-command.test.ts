@@ -26,6 +26,9 @@ const commandScript = (body: string) => `${tsHookPreamble()}
   const { defaultCliDeps, cliDeps } = await import("#/cli/platform/deps");
   const { untilInterrupted, withCommandDeployLock } = await import("#/cli/platform/deploy-lock-command");
   const { prompt } = await import("#/cli/ui/prompt");
+  const { logger } = await import("#/cli/ui/logger");
+  const { initCrashReporting } = await import("#/cli/crashreport/index");
+  initCrashReporting();
   await runMain(
     defineAppCommand({
       name: "locked",
@@ -39,7 +42,12 @@ const commandScript = (body: string) => `${tsHookPreamble()}
           }),
         ),
     }),
-    { deps: defaultCliDeps },
+    {
+      deps: defaultCliDeps,
+      cleanup: ({ error }) => {
+        if (error) logger.error(error.message);
+      },
+    },
   );
 `;
 
@@ -69,7 +77,7 @@ type Ended = { code: number | null; signal: NodeJS.Signals | null; output: strin
 function runCommand(
   url: string,
   body: string,
-  onReady: (kill: (signal: NodeJS.Signals) => void) => void,
+  onReady: (kill: (signal: NodeJS.Signals) => void, closeOutput: () => void) => void,
 ): Promise<Ended> {
   const child = spawn(process.execPath, ["--input-type=module", "-e", commandScript(body)], {
     env: childEnv(url),
@@ -82,7 +90,13 @@ function runCommand(
     output += chunk.toString();
     if (ready || !output.includes("READY")) return;
     ready = true;
-    onReady((signal) => child.kill(signal));
+    onReady(
+      (signal) => child.kill(signal),
+      () => {
+        child.stdout.destroy();
+        child.stderr.destroy();
+      },
+    );
   };
   child.stdout.on("data", read);
   child.stderr.on("data", read);
@@ -184,6 +198,24 @@ describe.skipIf(!posix)("an interrupted command", () => {
     ]);
   }, 60_000);
 
+  test("releases the lock although nothing reads its output any more", async () => {
+    const platform = await fakePlatform((method) =>
+      method === "CreateWorkspace" ? sleep(2_500) : undefined,
+    );
+
+    const { code } = await runCommand(platform.url, writeOnce, (kill, closeOutput) => {
+      closeOutput();
+      kill("SIGINT");
+    });
+
+    expect(platform.received).toEqual([
+      "AcquireDeployLock",
+      "CreateWorkspace",
+      "ReleaseDeployLock",
+    ]);
+    expect(code).toBe(1);
+  }, 60_000);
+
   test("exits at once on a second signal", async () => {
     const platform = await fakePlatform((method) =>
       method === "CreateWorkspace" ? new Promise(() => {}) : undefined,
@@ -228,5 +260,18 @@ describe.skipIf(!hasPython)("in a terminal", () => {
       "ReleaseDeployLock",
     ]);
     expect(code).toBe(1);
+  }, 60_000);
+
+  test("closing it at a prompt releases the lock", async () => {
+    const platform = await fakePlatform();
+
+    await runInTerminal(
+      platform.url,
+      `await prompt.confirm({ message: "PROMPT>" });`,
+      "PROMPT>",
+      "close",
+    );
+
+    expect(platform.received).toEqual(["AcquireDeployLock", "ReleaseDeployLock"]);
   }, 60_000);
 });

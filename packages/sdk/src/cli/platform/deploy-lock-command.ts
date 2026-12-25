@@ -16,7 +16,8 @@ export type InterruptibleArgs = {
 
 /**
  * Run a command that takes the deploy lock. When a signal, or Ctrl-C at a prompt, interrupts it,
- * its writes stop and the lock is released before the process ends; a second signal ends it at once.
+ * or its output can no longer be written, its writes stop and the lock is released before the
+ * process ends; a second Ctrl-C or SIGTERM ends it at once.
  * @param args - The args of the command, which sets `gracefulShutdown: true`
  * @param run - The command
  * @returns What the command returns
@@ -41,10 +42,7 @@ export async function untilInterrupted<T>(
     end();
   };
   const onSignal = () => void interrupt(() => ended.reject(reason));
-  const onTerminalClosed = () => {
-    for (const output of [process.stdout, process.stderr]) output.on("error", () => {});
-    onSignal();
-  };
+  const outputs = [process.stdout, process.stderr];
   const restorePromptExit = takeOverPromptExit(() => {
     void interrupt(() => process.exit(130));
     return reason;
@@ -58,14 +56,19 @@ export async function untilInterrupted<T>(
       throw error;
     }
   };
+  const stopListening = () => {
+    args.$signal?.removeEventListener("abort", onSignal);
+    process.off("SIGHUP", onSignal);
+    if (!interrupted) for (const output of outputs) output.off("error", onSignal);
+  };
   args.$signal?.addEventListener("abort", onSignal, { once: true });
-  process.once("SIGHUP", onTerminalClosed);
+  process.on("SIGHUP", onSignal);
+  for (const output of outputs) output.on("error", onSignal);
   try {
     if (args.$signal?.aborted) onSignal();
     return await Promise.race([settled(), ended.promise]);
   } finally {
-    args.$signal?.removeEventListener("abort", onSignal);
-    process.off("SIGHUP", onTerminalClosed);
+    stopListening();
     restorePromptExit();
   }
 }

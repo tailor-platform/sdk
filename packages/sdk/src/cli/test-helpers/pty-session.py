@@ -1,4 +1,4 @@
-import os, pty, select, signal, sys
+import os, pty, select, signal, sys, time
 
 # argv: <wait-for text> <input bytes as hex, or "close" to close the terminal> <timeout s> <command...>
 wait_for, send_hex, timeout, *cmd = sys.argv[1:]
@@ -23,6 +23,9 @@ while True:
     if not sent and wait_for.encode() in out:
         if send_hex == "close":
             os.close(fd)
+            # Many shells pass on the SIGHUP that the kernel also sends to the command.
+            time.sleep(0.2)
+            os.kill(pid, signal.SIGHUP)
             break
         os.write(fd, bytes.fromhex(send_hex))
         sent = True
