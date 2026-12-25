@@ -68,6 +68,7 @@ export type ApplyOptions = DeployOptions;
 export type { DeployRunWarning } from "./deploy/deploy";
 export type { BundledScripts } from "./deploy/function-registry";
 export type { DeployPlan } from "./deploy/plan-report";
+export type { KeptResource } from "./deploy/protection-label";
 export type { ConfirmDeployPlan } from "./deploy/review";
 export type {
   DeployApplyProgressEvent,

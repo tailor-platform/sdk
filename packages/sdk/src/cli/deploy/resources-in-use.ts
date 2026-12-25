@@ -35,7 +35,7 @@ import type { PipelineResolverSchema } from "@tailor-platform/tailor-proto/pipel
 import type { SecretValueSchema } from "@tailor-platform/tailor-proto/secret_manager_resource_pb";
 
 type ResourceDeletePlan = PlanResults &
-  Pick<PlannedDeployment, "owner" | "application" | "applications">;
+  Pick<PlannedDeployment, "owner" | "application" | "applications" | "kept">;
 
 type ResourceKey<T extends string> = {
   resourceType: T;
@@ -508,8 +508,17 @@ async function resolverUses(params: WorkspaceUsesParams): Promise<ResourceUse[]>
           ),
     ),
   );
+  const keptNamespaces = new Set(
+    deployments.flatMap(({ kept }) =>
+      kept.flatMap(({ resourceType, namespace }) =>
+        resourceType === "pipeline.resolver" ? [namespace] : [],
+      ),
+    ),
+  );
   const runNamespaces = new Set(
-    deployments.flatMap(({ pipeline }) => [...pipeline.existingResolvers.keys()]),
+    deployments.flatMap(({ pipeline }) =>
+      [...pipeline.existingResolvers.keys()].filter((namespace) => !keptNamespaces.has(namespace)),
+    ),
   );
   const otherServices = new Map(
     deployments

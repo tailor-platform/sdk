@@ -29,6 +29,9 @@ export function forcedBySdkVersionSuffix(item: UpdateAnnotation): string {
   return item.forcedBySdkVersion ? ` ${styles.dim(`[${FORCED_BY_SDK_VERSION}]`)}` : "";
 }
 
+/** An unchanged resource that lives in a service namespace. */
+export type UnchangedInNamespace = HasName & { request: { namespaceName: string } };
+
 export type ChangeSet<
   C extends HasName,
   U extends HasName,

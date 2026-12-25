@@ -14,6 +14,7 @@ import type { FunctionsKeptReason } from "#/cli/errors/warnings";
 import type { ExpectedMigrationCheckpoint } from "#/cli/tailordb/migrate/remote-state";
 import type { SchemaSnapshot } from "#/cli/tailordb/migrate/snapshot";
 import type { PendingMigration } from "#/cli/tailordb/migrate/types";
+import type { NamespacedNames } from "#/cli/tailordb/publish-events";
 import type { MigrationContext } from "./migration";
 import type { MaintenanceTimeline } from "./migration-timing";
 import type { ValidateAndDetectResult } from "./migration-validation";
@@ -96,6 +97,8 @@ export interface MigrationFlowInput {
   migrationCtx: MigrationContext | undefined;
   tracking: ApplyTracking;
   previousFunctions: PreviousFunctions | undefined;
+  /** Protected tables that no step may write or delete. */
+  keptTables: NamespacedNames;
 }
 
 export interface PendingMigrationIndex {

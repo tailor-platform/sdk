@@ -48,6 +48,7 @@ const client = mockOperatorClient({
   updateTailorDBGQLPermission: {},
   deleteTailorDBGQLPermission: {},
   getMetadata: {},
+  listMetadata: { results: [], nextPageToken: "" },
   setMetadata: {},
 });
 

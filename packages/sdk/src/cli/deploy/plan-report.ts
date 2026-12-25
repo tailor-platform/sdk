@@ -1,6 +1,6 @@
 import { formatMigrationNumber } from "#/cli/tailordb/migrate/migration-number";
 import { logger, styles } from "#/cli/ui/logger";
-import { deploymentPlanResults, type PlanResults } from "./apply-phases";
+import { deploymentPlanResults, type PlannedDeployment, type PlanResults } from "./apply-phases";
 import { formatAuthHookChangeEntries } from "./auth";
 import {
   formatPlanSummary,
@@ -27,6 +27,7 @@ import {
   countLabelRefreshes,
   MANAGED_RESOURCES,
 } from "./managed-resources";
+import { keptResourceLines } from "./protected-resources";
 import { formatResolverChangeEntries } from "./resolver";
 import { formatTailorDBResourceChangeEntries } from "./tailordb";
 import { formatWorkflowChangeEntries } from "./workflow";
@@ -40,6 +41,7 @@ import type {
 } from "./confirm";
 import type { DeployedHookRef } from "./deployed-hooks";
 import type { DeploymentConfirmations, PendingConfirmations } from "./pending-confirmations";
+import type { KeptResource } from "./protection-label";
 import type { CustomDomainNoteKind } from "./staticwebsite";
 export type DeploymentPlanOptions = {
   dryRun?: boolean | undefined;
@@ -79,6 +81,8 @@ type JsonPlanPayload = {
     name: string;
     message: string;
   }>;
+  /** Protected resources the deploy leaves in place; left out when there are none. */
+  kept?: KeptResource[] | undefined;
   /**
    * Multi-step TailorDB migrations an earlier deploy left in progress; left out when there are none.
    *
@@ -184,9 +188,11 @@ function plainChangeSetsOf(results: PlanResults): {
 }
 
 function buildPlanReport(
-  results: PlanResults,
+  deployment: PlannedDeployment,
   confirmationLines: readonly string[] = [],
 ): PlanReport {
+  const results = deploymentPlanResults(deployment);
+  const { kept } = deployment;
   const plainChangeSets = plainChangeSetsOf(results);
   const namespacedEntries = (
     resourceType: Exclude<ManagedResourceType, "workflow_job_function">,
@@ -344,7 +350,7 @@ function buildPlanReport(
     }
   }
 
-  allLines.push(...confirmationLines);
+  allLines.push(...keptResourceLines(kept), ...confirmationLines);
   allLines.push(formatPlanSummary(summary));
 
   const notes = customDomainNotes.map((note) => ({
@@ -364,6 +370,7 @@ function buildPlanReport(
       conflicts,
       ...(allTakeovers.length > 0 && { takeovers: allTakeovers.map(takeoverEntry) }),
       notes,
+      ...(kept.length > 0 && { kept: [...kept] }),
       ...(stepsInProgress && { inProgressMigrations: stepsInProgress }),
     },
     lines: allLines,
@@ -595,7 +602,7 @@ export function buildDeploymentPlans(
     const confirmationReports = deploymentConfirmationReports(deploymentConfirmations);
     return {
       report: buildPlanReport(
-        deploymentPlanResults(deploymentConfirmations.deployment),
+        deploymentConfirmations.deployment,
         dryRun ? confirmationSection(confirmationReports) : [],
       ),
       confirmations: confirmationReports,
@@ -622,6 +629,9 @@ export function buildDeploymentPlans(
         ...missingDependentApps,
       ].map((report) => report.json),
       notes: reports.flatMap((report) => report.json.notes),
+      ...(reports.some((report) => report.json.kept) && {
+        kept: reports.flatMap((report) => report.json.kept ?? []),
+      }),
       ...(reports.some((report) => report.json.inProgressMigrations) && {
         inProgressMigrations: reports.flatMap((report) => report.json.inProgressMigrations ?? []),
       }),

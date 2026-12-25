@@ -133,6 +133,7 @@ function deployment(name: string, options: DeploymentOptions = {}): PlannedDeplo
       application: { name },
     },
     application: { name, externalTailorDBNamespaces: external },
+    kept: [],
     functionRegistry: {
       changeSet: {
         creates: [],

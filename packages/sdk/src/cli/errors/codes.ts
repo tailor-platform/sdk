@@ -1322,6 +1322,14 @@ export const cliErrorCodes = {
     description:
       "`tailor login` with a profile authenticated a different user from the one the profile is configured for; the authenticated user is saved anyway. `error.context` names the `profile`, its `configuredUser`, and the `authenticatedUser`.",
   },
+  PROTECTED_RESOURCE_CONFLICT: {
+    description:
+      "the config declares a resource that the `sdk-keep` label protects, or a pending TailorDB migration or `tailor tailordb migration sync` / `resolve` would change one, so the command stopped before it changed anything. `error.context.resources` lists each one. `tailor deploy` checks this while planning, so `--dry-run` reports it too, and `--yes` does not approve it.",
+  },
+  PROTECTED_RESOURCE_PARENT_DELETED: {
+    description:
+      "the command would delete a resource that contains one the `sdk-keep` label protects, such as a vault with a protected secret, so it stopped before it changed anything. `error.context.resources` lists each resource it would delete, with the protected ones under `contains`.",
+  },
   PRUNE_CANCELLED: {
     description:
       "the `tailor workspace prune` confirmation was declined, so no workspace was deleted.",

@@ -42,12 +42,14 @@ export type MigrationRestrictionState = Map<string, Map<string, MigrationTableSe
  * @param client - Operator client instance
  * @param workspaceId - Target workspace ID
  * @param namespaceNames - Migrating namespaces to inspect
+ * @param keptTables - Protected tables to leave out, so no step restricts them
  * @returns Settings keyed by namespace and table name
  */
 export async function captureMigrationRestrictionState(
   client: OperatorClient,
   workspaceId: string,
   namespaceNames: ReadonlySet<string>,
+  keptTables: NamespacedNames,
 ): Promise<MigrationRestrictionState> {
   const state: MigrationRestrictionState = new Map();
   for (const namespaceName of namespaceNames) {
@@ -63,7 +65,7 @@ export async function captureMigrationRestrictionState(
     const settingsByTable = new Map<string, MigrationTableSettings>();
     for (const type of types) {
       const settings = type.schema?.settings;
-      if (!type.name) continue;
+      if (!type.name || keptTables.has(namespaceName, type.name)) continue;
       settingsByTable.set(type.name, {
         bulkUpsert: settings?.bulkUpsert ?? false,
         publishRecordEvents: settings?.publishRecordEvents ?? false,

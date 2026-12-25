@@ -81,7 +81,8 @@ vi.mock("#/cli/deploy/function-registry", () => ({
   planFunctionRegistry: async () => mocks.plans.functionRegistry,
   applyFunctionRegistry: mocks.applyFunctionRegistry,
 }));
-vi.mock("#/cli/deploy/idp", () => ({
+vi.mock(import("#/cli/deploy/idp"), async (original) => ({
+  ...(await original()),
   planIdP: async () => mocks.plans.idp,
   applyIdP: mocks.applyIdP,
 }));
@@ -141,6 +142,7 @@ vi.mock("#/cli/ui/logger", async (importOriginal) => ({
   logger,
   styles: {
     bold: (value: string) => value,
+    dim: (value: string) => value,
   },
   symbols: {
     create: "+",
@@ -194,6 +196,7 @@ function mockClient<K extends keyof OperatorClient = never>(methods?: OperatorCl
     mockOperatorClient({
       ...deployLockRpcs(),
       listWorkflowJobFunctionExecutionPolicies: { policies: [], nextPageToken: "" },
+      listMetadata: { results: [], nextPageToken: "" },
     }),
     methods,
   );
@@ -412,6 +415,7 @@ describe("remove command", () => {
     const client = mockClient({
       deleteWorkflowJobFunctionExecutionPolicy: {},
       listOTLPExporters: { otlpExporters: [], nextPageToken: "" },
+      listMetadata: { results: [], nextPageToken: "" },
     });
     vi.mocked(planWorkflowJobFunctionExecutionPolicy).mockImplementation(
       async () => mocks.plans.workflowExecutionPolicy,
@@ -673,6 +677,91 @@ describe("remove command", () => {
       complete: false,
       removed: [],
       warnings: [APP_ID_MISSING],
+    });
+  });
+
+  describe("protected resources", () => {
+    const externalPolicy = {
+      resourceType: "workflow_job_function_execution_policy",
+      name: "external",
+    };
+
+    function clientWithPolicies(...names: string[]) {
+      return mockClient({
+        listWorkflowJobFunctionExecutionPolicies: {
+          policies: names.map((name) => ({ name })),
+          nextPageToken: "",
+        },
+        getMetadata: async ({ trn }) => ({
+          metadata: {
+            labels: {
+              "sdk-name": "my-app",
+              ...(trn?.endsWith(":external") && { "sdk-keep": "true" }),
+            },
+          },
+        }),
+        listMetadata: {
+          results: [
+            {
+              trn: `trn:v1:workspace:${testWorkspaceId}:workflow_job_function_execution_policy:external`,
+            },
+          ],
+          nextPageToken: "",
+        },
+        deleteWorkflowJobFunctionExecutionPolicy: {},
+      });
+    }
+
+    test("stay in place and are listed while the others are removed", async () => {
+      const client = clientWithPolicies("external", "premium");
+
+      await runRemove(client);
+
+      expect(
+        client.deleteWorkflowJobFunctionExecutionPolicy.mock.calls.map(
+          ([{ executionPolicyName }]) => executionPolicyName,
+        ),
+      ).toEqual(["premium"]);
+      expect(
+        vi.mocked(logger.log).mock.calls.filter(([text]) => /"external"/.test(String(text))),
+      ).toEqual([[expect.stringMatching(/- premium[^]*Protected resources[^]*"external"/)]]);
+      expect(logger.success).toHaveBeenCalledWith(
+        'Successfully removed the resources managed by "my-app", except the protected ones listed above.',
+      );
+    });
+
+    test("are returned and listed when they are all that is left", async () => {
+      const client = clientWithPolicies("external");
+
+      await expect(removeWith(fakeCliDeps({ client }))).resolves.toMatchObject({
+        changed: false,
+        removed: [],
+        kept: [externalPolicy],
+      });
+      await runRemove(client);
+
+      expect(logger.log).toHaveBeenCalledWith(
+        expect.stringMatching(/^Protected resources[^]*\n.*"external"$/),
+      );
+      expect(client.deleteWorkflowJobFunctionExecutionPolicy).not.toHaveBeenCalled();
+    });
+
+    test("stop the removal of the resource that contains them", async () => {
+      const client = mockClient({
+        listMetadata: {
+          results: [{ trn: `trn:v1:workspace:${testWorkspaceId}:vault:api-keys:secret:external` }],
+          nextPageToken: "",
+        },
+      });
+      mocks.plans.secretManager.vaultChangeSet.deletes.push({
+        name: "api-keys",
+        workspaceId: testWorkspaceId,
+      });
+
+      await expect(removeWith(fakeCliDeps({ client }))).rejects.toMatchObject({
+        code: "PROTECTED_RESOURCE_PARENT_DELETED",
+      });
+      expect(mocks.applySecretManager).not.toHaveBeenCalled();
     });
   });
 

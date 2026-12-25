@@ -79,7 +79,7 @@ export interface KeyedDiff<Desired, Existing, Create, Update, Unchanged, Delete,
   replace?(desired: Desired, existing: Existing): Replace | undefined;
   create(desired: Desired): Create;
   update(desired: Desired, existing: Existing): Update;
-  unchanged(desired: Desired, existing: Existing): Unchanged;
+  unchanged(desired: Desired, existing: Existing): NoInfer<Unchanged>;
   /** Returns undefined to leave a leftover in place. */
   delete(key: string, existing: Existing): Delete | undefined;
 }

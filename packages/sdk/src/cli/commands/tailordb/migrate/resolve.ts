@@ -14,6 +14,7 @@ import { loadConfigFile, type LoadedConfigFile } from "#/cli/config/config-loade
 import { withWorkspaceDeployLock } from "#/cli/deploy/deploy-lock";
 import { printDeployLockWait } from "#/cli/deploy/deploy-lock-output";
 import { resourceTrn } from "#/cli/deploy/label";
+import { keptResourceLines } from "#/cli/deploy/protected-resources";
 import {
   clearMaintenanceModeRecord,
   removeRunResources,
@@ -70,6 +71,7 @@ import { printMutationResult } from "#/cli/ui/mutation-result";
 import { prompt } from "#/cli/ui/prompt";
 import { applySnapshotPlan, planSnapshotApply } from "./snapshot-apply";
 import { assertMigrationsReproduceLocalTypes } from "./sync";
+import type { KeptResource } from "#/cli/deploy/protection-label";
 
 type ResolveMode = MigrationResolution | "maintenance";
 
@@ -96,6 +98,8 @@ type ResolveResult = {
   runStatus?: MigrationRunStatus | undefined;
   tables: { created: string[]; updated: string[]; deleted: string[] };
   gqlPermissions: { set: string[]; deleted: string[] };
+  /** Protected tables and GraphQL permissions left in place; left out when there are none. */
+  kept?: KeptResource[];
 };
 
 type AssertStateUnchangedParams = {
@@ -324,6 +328,7 @@ async function releaseMaintenanceMode(
     `  Maintenance mode left at checkpoint: ${styles.bold(formatMigrationNumber(checkpoint))}`,
   );
   logger.log(`  Tables to update: ${styles.bold(String(plan.updates.length))}`);
+  for (const line of keptResourceLines(plan.kept)) logger.log(line);
   logger.newline();
   logger.warn(
     "Make sure no deploy by an SDK version without the deploy lock is running: it holds the tables in maintenance mode on purpose.",
@@ -357,6 +362,7 @@ async function releaseMaintenanceMode(
       set: desiredGqlPermissions.map(({ typeName }) => typeName),
       deleted: gqlPermissionDeletes.map(({ typeName }) => typeName),
     },
+    ...(plan.kept.length > 0 && { kept: plan.kept }),
   };
 }
 
@@ -522,6 +528,7 @@ async function resolveLocked(params: LockedResolve): Promise<ResolveResult> {
   logger.log(`  Tables to create: ${styles.bold(String(plan.creates.length))}`);
   logger.log(`  Tables to update: ${styles.bold(String(plan.updates.length))}`);
   logger.log(`  Tables to delete: ${styles.bold(String(plan.deletes.length))}`);
+  for (const line of keptResourceLines(plan.kept)) logger.log(line);
   logger.newline();
 
   if (plan.deletes.length > 0) {
@@ -619,6 +626,7 @@ async function resolveLocked(params: LockedResolve): Promise<ResolveResult> {
       set: desiredGqlPermissions.map(({ typeName }) => typeName),
       deleted: gqlPermissionDeletes.map(({ typeName }) => typeName),
     },
+    ...(plan.kept.length > 0 && { kept: plan.kept }),
   };
 }
 

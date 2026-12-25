@@ -15,6 +15,7 @@ import { withWorkspaceDeployLock } from "#/cli/deploy/deploy-lock";
 import { printDeployLockWait } from "#/cli/deploy/deploy-lock-output";
 import { localTailorDBTriggerNamespace } from "#/cli/deploy/executor";
 import { resourceTrn } from "#/cli/deploy/label";
+import { keptResourceLines } from "#/cli/deploy/protected-resources";
 import { clearMaintenanceModeRecord, updateMigrationLabel } from "#/cli/deploy/tailordb/migration";
 import { CLIError, formatCommandHint } from "#/cli/errors/errors";
 import { untilInterrupted } from "#/cli/platform/deploy-lock-command";
@@ -57,6 +58,7 @@ import { logger, styles } from "#/cli/ui/logger";
 import { printMutationResult } from "#/cli/ui/mutation-result";
 import { prompt } from "#/cli/ui/prompt";
 import { applySnapshotPlan, planSnapshotApply } from "./snapshot-apply";
+import type { KeptResource } from "#/cli/deploy/protection-label";
 import type { OperatorClient } from "#/cli/platform/client";
 import type { NormalizedSchemaSnapshot } from "#/cli/tailordb/migrate/snapshot";
 import type { GenerateAllManifestsOptions } from "#/cli/tailordb/migrate/snapshot-manifest";
@@ -177,6 +179,8 @@ type SyncResult = {
   historyId: string | null;
   tables: { created: string[]; updated: string[]; deleted: string[] };
   gqlPermissions: { set: string[]; deleted: string[] };
+  /** Protected tables and GraphQL permissions left in place; left out when there are none. */
+  kept?: KeptResource[];
 };
 
 /**
@@ -301,6 +305,7 @@ async function syncLocked(params: LockedSync): Promise<SyncResult> {
   logger.log(`  Tables to delete: ${styles.bold(String(deletes.length))}`);
   logger.log(`  GQL permissions to set: ${styles.bold(String(desiredGqlPermissions.length))}`);
   logger.log(`  GQL permissions to delete: ${styles.bold(String(gqlPermissionDeletes.length))}`);
+  for (const line of keptResourceLines(plan.kept)) logger.log(line);
   logger.newline();
 
   if (historyOverwrite) {
@@ -315,8 +320,8 @@ async function syncLocked(params: LockedSync): Promise<SyncResult> {
     desiredGqlPermissions.length +
     gqlPermissionDeletes.length;
   if (totalOps === 0) {
-    // Reachable only when both snapshot and remote hold no tables; the label
-    // may still be stale, so the sync proceeds to update it.
+    // Reachable only when the snapshot holds no tables and remote none but protected
+    // ones; the label may still be stale, so the sync proceeds to update it.
     logger.info("No tables to apply; only the migration label will be updated.");
   } else {
     logger.warn(
@@ -422,6 +427,7 @@ async function syncLocked(params: LockedSync): Promise<SyncResult> {
       set: desiredGqlPermissions.map(({ typeName }) => typeName),
       deleted: gqlPermissionDeletes.map(({ typeName }) => typeName),
     },
+    ...(plan.kept.length > 0 && { kept: plan.kept }),
   };
 }
 

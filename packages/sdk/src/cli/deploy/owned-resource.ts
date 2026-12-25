@@ -10,10 +10,13 @@ import {
   type WithLabel,
 } from "./label";
 import { MANAGED_RESOURCE_LABELS } from "./managed-resource-type";
+import { isProtected, type KeptResource } from "./protection-label";
 import type { OwnerConflict, UnmanagedResource, WorkspaceTakeover } from "./confirm";
 
 /** The kind and name of a resource whose ownership a planner checks. */
 type TrackedResource = Pick<UnmanagedResource, "resourceType" | "resourceName">;
+
+type RemainingResource = TrackedResource & Pick<KeptResource, "namespace">;
 
 type ResourcePageFetcher<T> = (pageToken: string, maxPageSize: number) => Promise<[T[], string]>;
 
@@ -60,6 +63,8 @@ export interface OwnershipResult {
   unmanaged: UnmanagedResource[];
   /** Resources an application deployed that the workspace takes over or deletes. */
   takeovers: WorkspaceTakeover[];
+  /** Protected resources that the deploy would otherwise delete. */
+  kept: KeptResource[];
   resourceOwners: Set<string>;
 }
 
@@ -77,12 +82,13 @@ export interface OwnershipTracker {
   /**
    * Determine whether deploy deletes a remote-only resource: one the owner manages, or, for the
    * workspace, one an application deployed with an id, which it records as a takeover deletion.
-   * Also records other SDK owners so renamed-empty applications can be handled.
+   * Also records other SDK owners so renamed-empty applications can be handled, and the protected
+   * resources it leaves in place.
    * @param labels - Existing resource labels
    * @param resource - Resource kind and name for confirmation messages
    * @returns True when deploy deletes the resource
    */
-  ownsRemaining(labels: Record<string, string> | undefined, resource: TrackedResource): boolean;
+  ownsRemaining(labels: Record<string, string> | undefined, resource: RemainingResource): boolean;
 }
 
 /**
@@ -99,6 +105,7 @@ export function createOwnershipTracker(owner: DeployOwner): OwnershipTracker {
     conflicts: [],
     unmanaged: [],
     takeovers: [],
+    kept: [],
     resourceOwners: new Set(),
   };
   const describe = (resource: TrackedResource) => ({
@@ -119,6 +126,12 @@ export function createOwnershipTracker(owner: DeployOwner): OwnershipTracker {
       ...(appIdLabel && { currentAppId: appIdOfLabelValue(appIdLabel) }),
     });
   };
+  const deletes = (labels: Record<string, string> | undefined, resource: RemainingResource) => {
+    if (!isProtected(labels)) return true;
+    const { resourceType, resourceName, namespace } = resource;
+    result.kept.push({ resourceType, name: resourceName, ...(namespace && { namespace }) });
+    return false;
+  };
   return {
     result,
     ownsDesired(labels, resource) {
@@ -137,10 +150,12 @@ export function createOwnershipTracker(owner: DeployOwner): OwnershipTracker {
       return false;
     },
     ownsRemaining(labels, resource) {
-      if (isOwnedBy(labels, owner)) return true;
+      if (isOwnedBy(labels, owner)) return deletes(labels, resource);
       if (owner.kind === "workspace") {
         if (!labels || !deployedByApplication(labels) || !labels[sdkAppIdLabelKey]) return false;
-        takeover(labels, resource, "delete");
+        if (!deletes(labels, resource)) return false;
+        const { resourceType, resourceName } = resource;
+        takeover(labels, { resourceType, resourceName }, "delete");
         return true;
       }
       const currentOwner = labels?.[sdkNameLabelKey];
