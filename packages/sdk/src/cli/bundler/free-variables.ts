@@ -12,7 +12,7 @@ import type {
 } from "@oxc-project/types";
 
 /** Fields that contain TypeScript type annotations (not runtime references). */
-export const TS_TYPE_FIELDS = new Set([
+const TS_TYPE_FIELDS = new Set([
   "typeAnnotation",
   "typeParameters",
   "returnType",

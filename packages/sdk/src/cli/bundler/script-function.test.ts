@@ -185,6 +185,42 @@ describe("resolveNeededBindings", () => {
     );
   });
 
+  test.each([
+    ["a parameter", "const isLarge = (limit: number) => limit > 5;"],
+    ["a local variable", "function isLarge() { const limit = 5; return limit > 5; }"],
+    ["a type", "const isLarge = (value: limit) => value > 5;"],
+    ["a property", "const isLarge = (value: Order) => value.limit > 5;"],
+  ])("leaves out a declaration that shares its name with only %s", (_, sourceText) => {
+    const sourceBindings = bindingsMap([
+      ["isLarge", sourceText, "declaration"],
+      ["limit", "const limit = isLarge(10);", "declaration"],
+    ]);
+
+    const result = resolveNeededBindings(new Set(["isLarge"]), sourceBindings);
+
+    expect(result.declarations).toEqual([sourceText]);
+  });
+
+  test.each([
+    [
+      "beside a parameter of that name",
+      "const isLarge = (value: number, max = limit) => ((limit) => value > max)(1);",
+    ],
+    [
+      "behind a typeof check",
+      'const isLarge = (value: number) => typeof limit === "number" && value > limit;',
+    ],
+  ])("resolves a declaration that another one reads %s", (_, sourceText) => {
+    const sourceBindings = bindingsMap([
+      ["limit", "const limit = 5;", "declaration"],
+      ["isLarge", sourceText, "declaration"],
+    ]);
+
+    const result = resolveNeededBindings(new Set(["isLarge"]), sourceBindings);
+
+    expect(result.declarations).toEqual(["const limit = 5;", sourceText]);
+  });
+
   test("returns empty when no free variables", () => {
     const freeVars = extractFreeVariables(`({ value }) => value > 5`);
     const result = resolveNeededBindings(freeVars, bindingsMap([]));

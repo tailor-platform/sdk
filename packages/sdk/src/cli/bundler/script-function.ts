@@ -8,7 +8,7 @@ import { syntaxKey } from "#/utils/script-expr";
 import { TS_TRANSFORM_OPTIONS } from "../ts-hook.mjs";
 import { collectTopLevelNames, walkBindingAware } from "./binding-aware-walk";
 import { createBundleLog } from "./bundle-log";
-import { findUndefinedReferences, TS_TYPE_FIELDS } from "./free-variables";
+import { findUndefinedReferences } from "./free-variables";
 import {
   createPlatformBundleDefinePlugin,
   type PlatformBundleDefaults,
@@ -23,39 +23,6 @@ export type SourceBinding = {
   sourceText: string;
   kind: "import" | "declaration";
 };
-
-/**
- * Collect all Identifier names from a TypeScript/JavaScript code string using oxc-parser.
- * @param code - Code string to analyze.
- * @returns Set of identifier names found in the code.
- */
-function collectIdentifierNames(code: string): Set<string> {
-  const { program } = parseSync("_.ts", code);
-  const names = new Set<string>();
-  const walk = (node: unknown): void => {
-    if (!node || typeof node !== "object") return;
-    const record = node as Record<string, unknown>;
-    if (record.type === "Identifier" && typeof record.name === "string") {
-      names.add(record.name);
-    }
-    for (const [key, value] of Object.entries(record)) {
-      // Skip non-computed MemberExpression property (e.g. `length` in `value.length`)
-      // but keep computed properties (e.g. `foo` in `obj[foo]`) as they are real references
-      if (key === "property" && record.type === "MemberExpression" && !record.computed) continue;
-      // Skip non-computed Property keys (e.g. `format` in `{ format: "x" }` is not a reference)
-      if (key === "key" && record.type === "Property" && !record.computed) continue;
-      // Skip TypeScript type annotation fields (not runtime references)
-      if (TS_TYPE_FIELDS.has(key)) continue;
-      if (Array.isArray(value)) {
-        for (const item of value) walk(item);
-      } else if (value && typeof value === "object" && "type" in value) {
-        walk(value);
-      }
-    }
-  };
-  walk(program);
-  return names;
-}
 
 /**
  * Collect top-level bindings (imports and declarations) from a TypeScript source file.
@@ -161,15 +128,14 @@ export function resolveNeededBindings(
       if (binding.kind === "import") {
         neededImports.add(binding.sourceText);
       } else {
-        // Parse the declaration with oxc-parser (handles TypeScript) and collect
-        // all Identifier names, then resolve those that match other source bindings.
-        const identifiers = collectIdentifierNames(binding.sourceText);
-        const referencedVars = new Set<string>();
-        for (const id of identifiers) {
-          if (id !== varName && sourceBindings.has(id)) {
-            referencedVars.add(id);
-          }
-        }
+        const { code } = transformSync("_.ts", binding.sourceText, TS_TRANSFORM_OPTIONS);
+        const outsideNames = findUndefinedReferences(code, {
+          includeGuardedReferences: true,
+          builtins: new Set(),
+        });
+        const referencedVars = new Set(
+          [...outsideNames].filter((name) => sourceBindings.has(name)),
+        );
         resolveVars(referencedVars);
         neededDeclarations.add(binding.sourceText);
       }

@@ -169,6 +169,13 @@ describe("buildExecutorCallbacks", () => {
       },
     ],
     [
+      "a function with a parameter named like a variable that calls it",
+      {
+        top: "const toLimit = (amount: number) => amount * 5;\nconst amount = toLimit(1);",
+        callback: "({ total }) => total > toLimit(1)",
+      },
+    ],
+    [
       "a function expression",
       {
         top: "const LIMIT = 5;",
