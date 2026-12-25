@@ -291,7 +291,7 @@ export const TailorDBServiceConfigSchema = z.strictObject({
   files: z
     .array(z.string())
     .describe(
-      "Glob patterns for TailorDB table definition files. A pattern starting with `!` excludes the files it matches; for each file, the last matching pattern decides.",
+      "Glob patterns for TailorDB table definition files. A pattern starting with `!` excludes the files it matches; for each file, the last matching pattern decides. Files ending in `.test.ts` or `.spec.ts` are excluded by default; v3 stops excluding them.",
     ),
   ignores: z.array(z.string()).optional().describe("Glob patterns to exclude from table discovery"),
   migration: TailorDBMigrationConfigSchema.optional().describe(

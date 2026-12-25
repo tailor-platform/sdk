@@ -19,6 +19,12 @@ function findingsOf(result: Awaited<ReturnType<typeof runOnProject>>) {
     .map(({ file, line, message, excerpt }) => ({ file, line, message, excerpt }));
 }
 
+const SETTLE =
+  "To settle it, undo the changes of this run, add a package.json script that deploys this config together with its owner (`tailor deploy -c <owner>,<this config>`), then run `tailor upgrade` again with the same `--from`.";
+
+const UNREADABLE_CD =
+  "but the codemod cannot tell which directory its `cd` commands lead to, so these configs were not converted. To settle it, undo the changes of this run, reach the directory with a `cd` to a path relative to where the command starts, with no branch, loop, function, `{ }` group, heredoc, `[ ... ] &&`, `test ... &&`, `||`, or line ending in `&&` or `\\` before it, or add a package.json script that deploys these configs together (`tailor deploy -c <config>,<config>`), then run `tailor upgrade` again with the same `--from`.";
+
 const SDK_IMPORT = 'import { defineConfig } from "@tailor-platform/sdk";';
 
 function deployedTogether(...configs: string[]): string {
@@ -32,8 +38,12 @@ function dbConfig(name: string, extra = ""): string {
   );
 }
 
-function handBackWarning(configPath: string): string {
-  return `${configPath}: still defineConfig(), which v3 removes. Deploying it to the workspace of a converted config hands that workspace's resources back to it after a confirmation; deploy each workspace from one config.`;
+function leftWarning(configPath: string, reportedConfig: string): string {
+  return `${configPath}: still defineConfig(), which v3 removes. The findings on ${reportedConfig} say why.`;
+}
+
+function handBackWarning(configPath: string, reportedConfig: string): string {
+  return `${leftWarning(configPath, reportedConfig)} Deploying it to the workspace of a converted config hands that workspace's resources back to it after a confirmation; deploy each workspace from one config.`;
 }
 
 function tsconfig(compilerOptions: object): string {
@@ -898,6 +908,468 @@ describe("v3/config-to-workspace", () => {
     ]);
   });
 
+  describe("a config whose external service several configs define", () => {
+    const owner = (name: string, body: string, head = "") =>
+      lines(SDK_IMPORT, head, `export default defineConfig({ name: "${name}", ${body} });`);
+    const TENANT = "z-tenant/tailor.config.ts";
+    const mainDb = 'db: { "main-db": { files: [] } }';
+    const externalDb = 'db: { "main-db": { external: true } }';
+    const scripts = (...commands: string[]) =>
+      `${JSON.stringify({ scripts: Object.fromEntries(commands.map((command, index) => [`deploy:${index}`, command])) })}\n`;
+
+    async function expectUntouched(files: Record<string, string>) {
+      const project = createProject(files);
+      const result = await runOnProject(CODEMODS, project);
+      expect(Object.fromEntries(project.files().map((file) => [file, project.read(file)]))).toEqual(
+        files,
+      );
+      return result;
+    }
+
+    test.each([
+      ['db namespace "main-db"', mainDb, externalDb],
+      [
+        'resolver namespace "main-api"',
+        'resolver: { "main-api": { files: [] } }',
+        'resolver: { "main-api": { external: true } }',
+      ],
+      [
+        'Auth service "main-auth"',
+        'auth: defineAuth("main-auth", {})',
+        'auth: { name: "main-auth", external: true }',
+      ],
+      [
+        'IdP "main-idp"',
+        'idp: defineIdp("main-idp", {})',
+        'idp: { name: "main-idp", external: true }',
+      ],
+    ])("leaves every config that may own the %s and says why", async (service, own, use) => {
+      const result = await expectUntouched({
+        "a-sandbox/tailor.config.ts": owner("sandbox", own),
+        "b-admin/tailor.config.ts": owner("admin", own),
+        [TENANT]: owner("tenant", use),
+      });
+
+      expect(
+        findingsOf(result).map(({ file, line, message }) => ({ file, line, message })),
+      ).toEqual([
+        {
+          file: TENANT,
+          line: 3,
+          message: `The ${service} is external, and the conversion cannot tell which config defines it (a-sandbox/tailor.config.ts, b-admin/tailor.config.ts), so these configs were not converted. ${SETTLE}`,
+        },
+      ]);
+      expect(result.warnings).toEqual(
+        ["a-sandbox/tailor.config.ts", "b-admin/tailor.config.ts", TENANT].map((config) =>
+          leftWarning(config, TENANT),
+        ),
+      );
+    });
+
+    test("merges it with the owner a script deploys it together with", async () => {
+      const project = createProject({
+        "package.json": scripts(`tailor deploy -c b-admin/tailor.config.ts,${TENANT}`),
+        "a-sandbox/tailor.config.ts": owner("sandbox", mainDb),
+        "b-admin/tailor.config.ts": owner("admin", mainDb),
+        "c-staging/tailor.config.ts": owner("staging", mainDb),
+        [TENANT]: owner("tenant", externalDb),
+      });
+
+      const result = await runOnProject(CODEMODS, project);
+
+      expect(result.filesDeleted).toEqual(["b-admin/tailor.config.ts", TENANT]);
+      expect(project.read("a-sandbox/tailor.config.ts")).toContain("defineApp(");
+    });
+
+    test("merges it with the owner of another service it uses", async () => {
+      const project = createProject({
+        "a-sandbox/tailor.config.ts": owner("sandbox", mainDb),
+        "b-admin/tailor.config.ts": owner(
+          "admin",
+          `${mainDb}, resolver: { "admin-api": { files: [] } }`,
+        ),
+        [TENANT]: owner("tenant", `${externalDb}, resolver: { "admin-api": { external: true } }`),
+      });
+
+      const result = await runOnProject(CODEMODS, project);
+
+      expect(result.filesDeleted).toEqual(["b-admin/tailor.config.ts", TENANT]);
+    });
+
+    test("counts neither another service of the same name nor another config that uses it as an owner", async () => {
+      const project = createProject({
+        "a-other/tailor.config.ts": owner("other", 'resolver: { "main-db": { files: [] } }'),
+        "b-admin/tailor.config.ts": owner("admin", mainDb),
+        "c-user/tailor.config.ts": owner("user", externalDb),
+        [TENANT]: owner("tenant", externalDb),
+      });
+
+      const result = await runOnProject(CODEMODS, project);
+
+      expect(result.filesDeleted).toEqual([
+        "b-admin/tailor.config.ts",
+        "c-user/tailor.config.ts",
+        TENANT,
+      ]);
+    });
+
+    test("merges it with the config that defines the Auth service asExternal() is called on", async () => {
+      const auth = (body: string) =>
+        lines(
+          'import { defineAuth } from "@tailor-platform/sdk";',
+          `export const auth = defineAuth("main-auth", { ${body} });`,
+        );
+      const importAuth = (from: string) => `import { auth } from "${from}";`;
+      const project = createProject({
+        "a-sandbox/auth.ts": auth("machineUsers: { sandbox: {} }"),
+        "a-sandbox/tailor.config.ts": owner("sandbox", "auth", importAuth("./auth")),
+        "b-admin/auth.ts": auth("machineUsers: { admin: {} }"),
+        "b-admin/tailor.config.ts": owner("admin", "auth", importAuth("./auth")),
+        [TENANT]: owner(
+          "tenant",
+          'auth: auth.asExternal(), db: { "tenant-db": { files: [] } }',
+          importAuth("../b-admin/auth"),
+        ),
+      });
+
+      const result = await runOnProject(CODEMODS, project);
+
+      expect(result.filesDeleted).toEqual(["b-admin/tailor.config.ts", TENANT]);
+    });
+
+    test.each([
+      ["a constant", "db: databases", 'const databases = { "main-db": { files: [] } };'],
+      ["a spread", "db: { ...databases }", 'const databases = { "main-db": { files: [] } };'],
+      ["a spread of a call", "db: { ...databases() }", "const databases = () => ({});"],
+      ["a call", "db: databases()", 'const databases = () => ({ "main-db": { files: [] } });'],
+      ["a computed key", "db: { [name()]: { files: [] } }", 'const name = () => "main-db";'],
+    ])("counts a config whose db is held in %s as a possible owner", async (_, body, head) => {
+      const result = await expectUntouched({
+        "a-sandbox/tailor.config.ts": owner("sandbox", mainDb),
+        "b-admin/tailor.config.ts": owner("admin", body, head),
+        [TENANT]: owner("tenant", externalDb),
+      });
+
+      expect(findingsOf(result).map(({ file }) => file)).toEqual([TENANT]);
+    });
+
+    const spreadOther = 'db: { ...common, "other-db": { files: [] } }';
+    test.each([
+      ["an empty constant", spreadOther, "const common = {};"],
+      [
+        "a constant through a type assertion",
+        spreadOther.replace("common", "(common as object)"),
+        "const common = {};",
+      ],
+      ["an imported constant with spreads", spreadOther, 'import { common } from "../common";'],
+      ["an object in place", 'db: { ...{ "other-db": { files: [] } } }', ""],
+    ])("does not count a config that spreads %s as an owner", async (_, body, head) => {
+      const project = createProject({
+        "common.ts": lines(
+          'const base = { "common-db": { files: [] } };',
+          'export const common = { ...base, ...{ "inline-db": { files: [] } } };',
+        ),
+        "a-other/tailor.config.ts": owner("other", body, head),
+        "b-admin/tailor.config.ts": owner("admin", mainDb),
+        [TENANT]: owner("tenant", externalDb),
+      });
+
+      const result = await runOnProject(CODEMODS, project);
+
+      expect(result.filesDeleted).toEqual(["b-admin/tailor.config.ts", TENANT]);
+    });
+
+    test("counts a config whose function takes a parameter named like a constant as a possible owner", async () => {
+      const admin = (body: string) =>
+        lines(
+          SDK_IMPORT,
+          "const databases = {};",
+          `const build = (databases) => defineConfig({ name: "admin", ${body} });`,
+          "export default build(load());",
+        );
+      for (const body of ["db: { ...databases }", "db: databases"]) {
+        const project = createProject({
+          "a-sandbox/tailor.config.ts": owner("sandbox", mainDb),
+          "b-admin/tailor.config.ts": admin(body),
+          [TENANT]: owner("tenant", externalDb),
+        });
+
+        const result = await runOnProject(CODEMODS, project);
+
+        expect(result.filesDeleted).toEqual([]);
+        expect(findingsOf(result).map(({ message }) => message)).toEqual([
+          expect.stringContaining("(a-sandbox/tailor.config.ts, b-admin/tailor.config.ts)"),
+        ]);
+      }
+    });
+
+    test.each([
+      [
+        "takes its only namespace from one",
+        "db: { ...databases }",
+        'const databases = { "main-db": { external: true } };',
+      ],
+      [
+        "has a namespace that one overrides",
+        'db: { "main-db": { files: [] }, ...databases }',
+        'const databases = { "main-db": { external: true } };',
+      ],
+      [
+        "overrides a namespace of one",
+        'db: { ...databases, "main-db": { external: true } }',
+        'const databases = { "main-db": { files: [] } };',
+      ],
+    ])("reports the spread of a config that %s", async (_, body, head) => {
+      const result = await expectUntouched({
+        "a-other/tailor.config.ts": owner("other", body, head),
+        "b-admin/tailor.config.ts": owner("admin", mainDb),
+        [TENANT]: owner("tenant", externalDb),
+      });
+
+      expect(
+        findingsOf(result).map(({ file, line, message }) => ({ file, line, message })),
+      ).toEqual([
+        {
+          file: "a-other/tailor.config.ts",
+          line: 3,
+          message: "`db` has a spread, which the conversion cannot place.",
+        },
+      ]);
+    });
+
+    const unread = owner("admin", "db: databases()", "const databases = () => ({});");
+
+    test("reports the only config that may own it when its db cannot be read", async () => {
+      const result = await expectUntouched({
+        "b-admin/tailor.config.ts": unread,
+        [TENANT]: owner("tenant", externalDb),
+      });
+
+      expect(findingsOf(result).map(({ message }) => message)).toEqual([
+        expect.stringContaining("cannot tell which config defines it (b-admin/tailor.config.ts)"),
+      ]);
+    });
+
+    const exportedByName = lines(
+      SDK_IMPORT,
+      `const config = defineConfig({ name: "admin", ${mainDb} });`,
+      "export default config;",
+    );
+    const app = lines(
+      'import { defineApp } from "@tailor-platform/sdk";',
+      `export default defineApp({ name: "admin", ${mainDb} });`,
+    );
+    const cannotMerge = (path: string) =>
+      `The db namespace "main-db" is external, and ${path}, which defines it, is not one the codemod can merge, so this config was not converted. Merge the two into one \`defineWorkspace()\` config by hand.`;
+
+    test.each([
+      ["is exported in another form", exportedByName],
+      ["already uses defineApp()", app],
+      [
+        "is built by a function",
+        lines(
+          SDK_IMPORT,
+          "const build = (options: object) => options;",
+          'export default defineConfig(build({ name: "admin" }));',
+        ),
+      ],
+    ])("counts a config that %s as a possible owner", async (_, admin) => {
+      const files = {
+        "b-admin/tailor.config.ts": admin,
+        [TENANT]: owner("tenant", externalDb),
+      };
+      const both = createProject({
+        "a-sandbox/tailor.config.ts": owner("sandbox", mainDb),
+        ...files,
+      });
+
+      const result = await runOnProject(CODEMODS, both);
+
+      expect(result.filesDeleted).toEqual([]);
+      expect(both.read(TENANT)).toBe(files[TENANT]);
+      expect(findingsOf(result).map(({ message }) => message)).toEqual([
+        `The db namespace "main-db" is external, and the conversion cannot tell which config defines it (a-sandbox/tailor.config.ts, b-admin/tailor.config.ts), so these configs were not converted. ${SETTLE} If the owner is b-admin/tailor.config.ts, which the codemod cannot merge, merge the two into one \`defineWorkspace()\` config by hand instead.`,
+      ]);
+    });
+
+    test("reports every possible owner when the codemod can merge none of them", async () => {
+      const project = createProject({
+        "a-sandbox/tailor.config.ts": app,
+        "b-admin/tailor.config.ts": app,
+        [TENANT]: owner("tenant", externalDb),
+      });
+
+      const result = await runOnProject(CODEMODS, project);
+
+      const findings = result.llmReviews.flatMap((review) => review.findings ?? []);
+      expect(findings.filter(({ file }) => file === TENANT).map(({ message }) => message)).toEqual([
+        'The db namespace "main-db" is external, and the conversion cannot tell which config defines it (a-sandbox/tailor.config.ts, b-admin/tailor.config.ts), so this config was not converted. The codemod can merge none of them: find the owner, then merge the two into one `defineWorkspace()` config by hand.',
+      ]);
+    });
+
+    test.each([
+      ["is exported in another form", exportedByName],
+      ["already uses defineApp()", app],
+      [
+        "already uses defineWorkspace()",
+        lines(
+          'import { defineWorkspace } from "@tailor-platform/sdk";',
+          `export default defineWorkspace({ apps: [], ${mainDb} });`,
+        ),
+      ],
+    ])("names the owner when it %s", async (_, admin) => {
+      const project = createProject({
+        "b-admin/tailor.config.ts": admin,
+        [TENANT]: owner("tenant", externalDb),
+      });
+
+      const result = await runOnProject(CODEMODS, project);
+
+      expect(project.read(TENANT)).toBe(owner("tenant", externalDb));
+      expect(result.llmReviews.flatMap((review) => review.findings ?? [])).toContainEqual(
+        expect.objectContaining({ file: TENANT, message: cannotMerge("b-admin/tailor.config.ts") }),
+      );
+    });
+
+    const stagingStep = ["cd apps/db", "tailor deploy -c staging.config.ts"];
+    const checkedStep = ["pnpm check || exit 1", "cd apps/db", "tailor deploy -c prod.config.ts"];
+    const staging = { "apps/db/staging.config.ts": owner("staging", mainDb) };
+    const prod = { "apps/db/prod.config.ts": owner("prod", mainDb) };
+    test.each<[string, string[][], Record<string, string>, string]>([
+      ["a check", [stagingStep, checkedStep], { ...staging, ...prod }, SETTLE],
+      [
+        "a `cd` to a variable",
+        [stagingStep, ['cd "$DIR"', "tailor deploy -c prod.config.ts"]],
+        { ...staging, ...prod },
+        SETTLE,
+      ],
+      ["a check, when no other config may own it", [checkedStep], prod, SETTLE],
+      [
+        "a check, when it already uses defineApp()",
+        [stagingStep, checkedStep],
+        { ...staging, "apps/db/prod.config.ts": app },
+        `${SETTLE} If the owner is apps/db/prod.config.ts, which the codemod cannot merge, merge the two into one \`defineWorkspace()\` config by hand instead.`,
+      ],
+    ])(
+      "counts a config a step names after %s as a possible owner",
+      async (_, steps, owners, remedy) => {
+        const project = createProject({
+          ".github/workflows/deploy.yml": lines(
+            "jobs:",
+            "  deploy:",
+            "    steps:",
+            ...steps.flatMap((step) => [
+              "      - run: |",
+              ...step.map((line) => `          ${line}`),
+            ]),
+          ),
+          ...owners,
+          [TENANT]: owner("tenant", externalDb),
+        });
+
+        const result = await runOnProject(CODEMODS, project);
+
+        expect([...result.filesModified, ...result.filesDeleted]).toEqual([]);
+        expect(
+          result.llmReviews
+            .flatMap((review) => review.findings ?? [])
+            .filter(({ file }) => file === TENANT)
+            .map(({ message }) => message),
+        ).toEqual([
+          `The db namespace "main-db" is external, and the conversion cannot tell which config defines it (${Object.keys(owners).join(", ")}), so these configs were not converted. ${remedy}`,
+        ]);
+      },
+    );
+
+    test("counts neither a config no command names nor a named file that is no config as an owner", async () => {
+      const project = createProject({
+        "package.json": scripts('cd "$DIR" && tailor deploy -c make-config.mjs'),
+        "make-config.mjs": "export default makeConfig();\n",
+        "tests/fixtures/config.ts": owner("fixture", mainDb),
+        "b-admin/tailor.config.ts": owner("admin", mainDb),
+        [TENANT]: owner("tenant", externalDb),
+      });
+
+      const result = await runOnProject(CODEMODS, project);
+
+      expect(result.filesDeleted).toEqual(["b-admin/tailor.config.ts", TENANT]);
+    });
+
+    test("does not count the config itself as an owner when it spreads other databases", async () => {
+      const result = await expectUntouched({
+        "b-admin/tailor.config.ts": owner("admin", mainDb),
+        [TENANT]: owner(
+          "tenant",
+          'db: { ...databases, "main-db": { external: true } }',
+          "const databases = {};",
+        ),
+      });
+
+      expect(findingsOf(result).map(({ file }) => file)).toEqual([TENANT]);
+    });
+
+    test.each([
+      [
+        "a namespace held in an imported constant",
+        "db: databases",
+        'import { databases } from "../databases";',
+        "cannot tell which config defines it",
+      ],
+      [
+        "a namespace whose name cannot be read",
+        "db: { [name()]: { external: true }, [name()]: { files: [] } }",
+        'const name = () => "main-db";',
+        "no config in this project defines it",
+      ],
+      [
+        "asExternal() of an Auth service no config defines",
+        "auth: auth.asExternal()",
+        'const auth = defineAuth("main-auth", {});',
+        "no config in this project defines it",
+      ],
+    ])("reports %s in the config that uses it", async (_, body, head, message) => {
+      const project = createProject({
+        "b-admin/tailor.config.ts": unread,
+        "databases.ts": lines(
+          "// The namespaces every app of the project shares.",
+          "",
+          "",
+          "export const databases = {",
+          '  ...{ "main-db": { external: true } },',
+          "};",
+        ),
+        [TENANT]: owner("tenant", body, head),
+      });
+
+      const result = await runOnProject(CODEMODS, project);
+
+      expect(project.read(TENANT)).toBe(owner("tenant", body, head));
+      expect(result.llmReviews.flatMap((review) => review.findings ?? [])).toEqual([
+        expect.objectContaining({
+          file: TENANT,
+          line: 3,
+          message: expect.stringContaining(message),
+        }),
+      ]);
+    });
+  });
+
+  test("names the config whose finding kept the configs merged with it from being converted", async () => {
+    const project = createProject({
+      "package.json": deployedTogether("a/tailor.config.ts", "b/tailor.config.ts"),
+      "a/tailor.config.ts": dbConfig("a", "secrets: vaults, "),
+      "b/tailor.config.ts": dbConfig("b"),
+    });
+
+    const result = await runOnProject(CODEMODS, project);
+
+    expect(findingsOf(result).map(({ file }) => file)).toEqual(["a/tailor.config.ts"]);
+    expect(result.warnings).toEqual([
+      leftWarning("a/tailor.config.ts", "a/tailor.config.ts"),
+      leftWarning("b/tailor.config.ts", "a/tailor.config.ts"),
+    ]);
+  });
+
   test("points the setup targets and the lock at the workspace config", async () => {
     const project = createProject({
       ...multiApplication,
@@ -1519,8 +1991,8 @@ describe("v3/config-to-workspace", () => {
 
     expect(project.read("c/tailor.config.ts")).toContain("export default defineApp(");
     expect(result.warnings.filter((warning) => warning.includes("still defineConfig()"))).toEqual([
-      handBackWarning("a/tailor.config.ts"),
-      handBackWarning("b/tailor.config.ts"),
+      handBackWarning("a/tailor.config.ts", "a/tailor.config.ts"),
+      handBackWarning("b/tailor.config.ts", "a/tailor.config.ts"),
     ]);
   });
 
@@ -1752,8 +2224,8 @@ describe("v3/config-to-workspace", () => {
     );
     expect(findingsOf(result).map((finding) => finding.message)).toEqual([message]);
     expect(result.warnings).toEqual(
-      Object.keys(configs).map(
-        (configPath) => `${configPath}: still defineConfig(), which v3 removes.`,
+      Object.keys(configs).map((configPath) =>
+        leftWarning(configPath, findingsOf(result)[0]!.file),
       ),
     );
   });
@@ -2196,7 +2668,7 @@ describe("v3/config-to-workspace", () => {
       message:
         "Another group of configs was merged into tailor.config.ts, so the configs deployed together with this one were not merged. Run the upgrade from a directory that holds only this group's configs, or merge them by hand.",
     });
-    expect(result.warnings).toContain(handBackWarning("c/tailor.config.ts"));
+    expect(result.warnings).toContain(handBackWarning("c/tailor.config.ts", "c/tailor.config.ts"));
   });
 
   test("leaves the workflows tailor setup ci generated to `tailor setup update`, and reports the others", async () => {
@@ -2208,6 +2680,13 @@ describe("v3/config-to-workspace", () => {
       ...multiApplication,
       ".github/workflows/tailor-shop.yml": workflow,
       ".github/workflows/deploy.yml": workflow,
+      ".github/workflows/manual.yml": lines(
+        "jobs:",
+        "  deploy:",
+        "    steps:",
+        '      - run: cd "$DIR" && tailor deploy -c tailor.config.ts',
+        '      - run: cd "$DIR" && tailor deploy -c tailor.config.ts,../user/tailor.config.ts',
+      ),
       ".github/tailor.lock": `${JSON.stringify({
         version: 2,
         targets: [
@@ -2230,6 +2709,20 @@ describe("v3/config-to-workspace", () => {
         excerpt: "TAILOR_CONFIG_PATH: apps/user/tailor.config.ts,apps/admin/tailor.config.ts",
         message:
           "This workflow names apps/user/tailor.config.ts, apps/admin/tailor.config.ts, which the conversion merged into tailor.config.ts. Point it at tailor.config.ts, or generate a workflow for the workspace config with `tailor setup ci`.",
+      },
+      {
+        file: ".github/workflows/manual.yml",
+        line: 4,
+        excerpt: '- run: cd "$DIR" && tailor deploy -c tailor.config.ts',
+        message:
+          "This workflow may name apps/admin/tailor.config.ts, apps/user/tailor.config.ts, which the conversion merged into tailor.config.ts. If it does, point it at tailor.config.ts, or generate a workflow for the workspace config with `tailor setup ci`.",
+      },
+      {
+        file: ".github/workflows/manual.yml",
+        line: 5,
+        excerpt: '- run: cd "$DIR" && tailor deploy -c tailor.config.ts,../user/tailor.config.ts',
+        message:
+          "This workflow may name apps/admin/tailor.config.ts, apps/user/tailor.config.ts, which the conversion merged into tailor.config.ts. If it does, point it at tailor.config.ts, or generate a workflow for the workspace config with `tailor setup ci`.",
       },
     ]);
     expect(result.warnings).toContain(
@@ -2280,6 +2773,28 @@ describe("v3/config-to-workspace", () => {
     expect(result.warnings).toContain(
       ".github/tailor.lock: the branch shop workflow deploys some of the merged configs together with others, so it still deploys the deleted configs. Run `tailor setup ci branch` again for the workspace config.",
     );
+  });
+
+  test("reports a config deployed together with another that lists no service", async () => {
+    const project = createProject({
+      "package.json": deployedTogether("a/tailor.config.ts", "b/tailor.config.ts"),
+      "a/tailor.config.ts": lines(
+        SDK_IMPORT,
+        'export default defineConfig({ name: "a", db: { a: { files: [] } } });',
+      ),
+      "b/tailor.config.ts": lines(SDK_IMPORT, 'export default defineConfig({ name: "b" });'),
+    });
+
+    const result = await runOnProject(CODEMODS, project);
+
+    expect(result.filesDeleted).toEqual([]);
+    expect(findingsOf(result).map(({ file, message }) => ({ file, message }))).toEqual([
+      {
+        file: "b/tailor.config.ts",
+        message:
+          "Application b lists no db, resolver, auth, or idp, which a workspace config requires.",
+      },
+    ]);
   });
 
   test("leaves a config deployed together with a config it cannot read", async () => {
@@ -2342,6 +2857,13 @@ describe("v3/config-to-workspace", () => {
     "          pnpm tailor deploy \\",
     "            --config a/tailor.config.ts,b/tailor.config.ts",
   ];
+  const ownLineStep = [
+    "      - run: |",
+    "          cd b # it's next to a",
+    "          echo 'deploying' step#1 # don't cd ../c",
+    "          # cd ../c",
+    "          tailor deploy -c ../a/tailor.config.ts,tailor.config.ts",
+  ];
   const foldedStep = [
     "      - run: >-",
     "          tailor deploy",
@@ -2350,6 +2872,65 @@ describe("v3/config-to-workspace", () => {
   test.each([
     ["continues a line", continuedStep, "\n"],
     ["continues a CRLF line", continuedStep, "\r\n"],
+    ["changes the directory on another line", ownLineStep, "\n"],
+    ["changes the directory on another CRLF line", ownLineStep, "\r\n"],
+    [
+      "follows a step that changes the directory",
+      [
+        "      - run: |",
+        "          cd c",
+        "      - run: tailor deploy -c a/tailor.config.ts,b/tailor.config.ts",
+      ],
+      "\n",
+    ],
+    [
+      "sets TAILOR_CONFIG_PATH in a command of its own",
+      [
+        "      - run: |",
+        "          export TAILOR_CONFIG_PATH=a/tailor.config.ts,b/tailor.config.ts; tailor deploy",
+      ],
+      "\n",
+    ],
+    [
+      "changes the directory on a more-indented line of a folded value",
+      [
+        "      - run: >-",
+        "          pnpm build",
+        "",
+        "          # deploy both",
+        "",
+        "            cd b",
+        "          tailor deploy -c ../a/tailor.config.ts,tailor.config.ts",
+      ],
+      "\n",
+    ],
+    [
+      "continues the command on a more-indented line of a folded value",
+      [
+        "      - run: >-",
+        "          tailor deploy \\",
+        "            -c a/tailor.config.ts,b/tailor.config.ts",
+      ],
+      "\n",
+    ],
+    [
+      "changes the directory before a blank line of a plain value",
+      [
+        "      - run: cd b",
+        "",
+        "          echo '#1' && tailor deploy -c ../a/tailor.config.ts,tailor.config.ts",
+      ],
+      "\n",
+    ],
+    [
+      "changes the directory on a line the command continues",
+      [
+        "      - run: |",
+        "          cd b && \\",
+        "            tailor deploy -c ../a/tailor.config.ts,tailor.config.ts",
+      ],
+      "\n",
+    ],
     ["is a folded value", foldedStep, "\n"],
     ["is a CRLF folded value", foldedStep, "\r\n"],
     [
@@ -2373,6 +2954,13 @@ describe("v3/config-to-workspace", () => {
         "      - run: tailor deploy",
         "        env:",
         "          TAILOR_CONFIG_PATH: a/tailor.config.ts,b/tailor.config.ts",
+      ],
+      "\n",
+    ],
+    [
+      "changes the directory before setting TAILOR_CONFIG_PATH",
+      [
+        "      - run: cd b && TAILOR_CONFIG_PATH=../a/tailor.config.ts,tailor.config.ts tailor deploy",
       ],
       "\n",
     ],
@@ -2425,6 +3013,13 @@ describe("v3/config-to-workspace", () => {
       "a comment follows a plain value",
       ["      - run: tailor deploy", `          # ${generateCommand}`],
     ],
+    [
+      "a comment after a plain value deploys them",
+      [
+        "      - run: tailor generate",
+        "          # tailor deploy --config a/tailor.config.ts,b/tailor.config.ts",
+      ],
+    ],
   ])(
     "leaves configs a workflow step names outside its `tailor deploy` command when %s",
     async (_, step) => {
@@ -2439,6 +3034,339 @@ describe("v3/config-to-workspace", () => {
       expect(result.filesDeleted).toEqual([]);
     },
   );
+
+  test("merges a config with another file name that a script names after changing the directory, and reports the script", async () => {
+    const project = createProject({
+      "package.json": lines(
+        "{",
+        '  "scripts": {',
+        '    "deploy": "cd apps/main && tailor deploy",',
+        '    "deploy:my": "cd apps/my && tailor deploy -c my.config.ts"',
+        "  }",
+        "}",
+      ),
+      "apps/main/tailor.config.ts": dbConfig("main"),
+      "apps/my/my.config.ts": lines(
+        SDK_IMPORT,
+        'export default defineConfig({ name: "my", db: { main: { external: true } } });',
+      ),
+    });
+
+    const result = await runOnProject(CODEMODS, project);
+
+    expect(result.filesDeleted).toEqual(["apps/main/tailor.config.ts", "apps/my/my.config.ts"]);
+    expect(findingsOf(result).map(({ file, line, message }) => ({ file, line, message }))).toEqual([
+      {
+        file: "package.json",
+        line: 4,
+        message:
+          "This script names apps/my/my.config.ts, which the conversion merged into tailor.config.ts.",
+      },
+    ]);
+  });
+
+  const deployBoth = "tailor deploy -c a/tailor.config.ts,b/tailor.config.ts";
+
+  /** Run on `a` and `b`, at the root and in `staging`, with the command in a script and in a step written three ways. */
+  async function runOnPairs(command: string) {
+    const step = (run: string) => lines("jobs:", "  deploy:", "    steps:", `      - run: ${run}`);
+    const sources: Array<Record<string, string>> = [
+      { "package.json": `${JSON.stringify({ scripts: { deploy: command } })}\n` },
+      { ".github/workflows/deploy.yml": step(command) },
+      { ".github/workflows/deploy.yml": step(JSON.stringify(command)) },
+      { ".github/workflows/deploy.yml": step(`'${command.replaceAll("'", "''")}'`) },
+    ];
+    const results = [];
+    for (const files of sources) {
+      const project = createProject({
+        ".git/": "",
+        ...files,
+        "a/tailor.config.ts": dbConfig("a"),
+        "b/tailor.config.ts": dbConfig("b"),
+        "staging/a/tailor.config.ts": dbConfig("sa"),
+        "staging/b/tailor.config.ts": dbConfig("sb"),
+      });
+      results.push(await runOnProject(CODEMODS, project));
+    }
+    return results;
+  }
+
+  test.each([
+    ["echoes a `cd`", `echo "cd staging && deploy" && ${deployBoth}`],
+    ["echoes a `cd` in single quotes", `echo 'cd staging; deploy' && ${deployBoth}`],
+    ["changes to the workspace in a variable", `cd "$GITHUB_WORKSPACE" && ${deployBoth}`],
+    [
+      "changes the directory in a subshell with a command's output",
+      `(cd staging && VERSION=$(git rev-parse HEAD) pnpm build) && ${deployBoth}`,
+    ],
+    ["comes back or stops", `cd staging && pnpm build; cd .. || exit 1; ${deployBoth}`],
+    [
+      "comes back without output",
+      `cd staging && pnpm build && cd .. > /dev/null 2>&1 && ${deployBoth}`,
+    ],
+    [
+      "comes back through a variable",
+      `cd staging && pnpm build && cd "$GITHUB_WORKSPACE" && ${deployBoth}`,
+    ],
+    [
+      "comes back through a workflow expression",
+      `cd staging && pnpm build && cd \${{ github.workspace }} && ${deployBoth}`,
+    ],
+    [
+      "comes back through a variable after a directory it does not show",
+      `cd "$DIR" && pnpm build && cd "\${GITHUB_WORKSPACE}/" && ${deployBoth}`,
+    ],
+    [
+      "comes back with `cd -` to a directory it leaves next",
+      `cd staging && cd ../a && cd - > /dev/null && cd .. && ${deployBoth}`,
+    ],
+    [
+      "comes back from a directory whose name is a digit",
+      `cd staging/2> /dev/null && cd ../.. && ${deployBoth}`,
+    ],
+    [
+      "changes the directory before a branch",
+      `echo "building in staging" && cd staging && cd ..; if [ "$PROD" ]; then ${deployBoth}; fi`,
+    ],
+    [
+      "changes the directory after a branch",
+      `if [ -f .env ]; then . .env; fi; cd staging && cd .. && ${deployBoth}`,
+    ],
+    [
+      "changes the directory after a command on a condition",
+      `[ -f .env ] && . .env; cd staging && cd ..; ${deployBoth}`,
+    ],
+    [
+      "changes the directory after a workflow expression",
+      `echo \${{ inputs.tag || github.sha }} && cd staging && cd .. || exit 1; ${deployBoth}`,
+    ],
+    [
+      "changes the directory only when it deploys",
+      `[ -d staging ] && cd staging && cd .. && ${deployBoth}`,
+    ],
+    [
+      "echoes shell keywords",
+      `echo "if it works" && echo wait for it && cd staging && cd .. && ${deployBoth}`,
+    ],
+    [
+      "runs a command whose name ends in cd or if",
+      `pnpm lcd staging && notif x <<< y && cd staging && cd .. && ${deployBoth}`,
+    ],
+  ])("merges the configs at the paths a command names when it %s", async (_, command) => {
+    const both = ["a/tailor.config.ts", "b/tailor.config.ts"];
+    expect((await runOnPairs(command)).map((result) => result.filesDeleted)).toEqual([
+      both,
+      both,
+      both,
+      both,
+    ]);
+  });
+
+  test.each([
+    ["changes to a directory in a variable", `cd "$GITHUB_WORKSPACE/staging" && ${deployBoth}`],
+    ["changes to a directory in one it does not show", `cd "$DIR" && cd staging && ${deployBoth}`],
+    [
+      "sets TAILOR_CONFIG_PATH after changing to a directory in a variable",
+      'cd "$DIR" && TAILOR_CONFIG_PATH=a/tailor.config.ts,b/tailor.config.ts tailor deploy',
+    ],
+    ["changes to a command's output in backticks", `cd "\`pwd\`" && ${deployBoth}`],
+    [
+      "comes back to a command's quoted output",
+      `cd staging && pnpm build && cd "$(git rev-parse --show-toplevel || pwd)" && ${deployBoth}`,
+    ],
+    ["comes back with a bare `cd`", `cd staging && pnpm build && cd 2>/dev/null; ${deployBoth}`],
+    [
+      "names them from a directory beside theirs",
+      'cd "$DIR" && tailor deploy -c ../a/tailor.config.ts,../b/tailor.config.ts',
+    ],
+    [
+      "changes the directory in a branch",
+      `if [ "$PROD" ]; then cd prod; else cd staging; fi; ${deployBoth}`,
+    ],
+    ["changes to one of two directories", `[ "$PROD" ] && cd prod || cd staging; ${deployBoth}`],
+    [
+      "changes to another directory when the first is missing",
+      `cd staging || cd prod; ${deployBoth}`,
+    ],
+    ["changes the directory on a condition", `test -n "$STAGING" && cd staging; ${deployBoth}`],
+    [
+      "changes the directory after another command on a condition",
+      `[ -d dist ] && pnpm build&&cd staging; ${deployBoth}`,
+    ],
+    [
+      "changes the directory in a group on a condition",
+      `[ -d dist ] && { cd staging; }; ${deployBoth}`,
+    ],
+    [
+      "changes the directory in a group when a check fails",
+      `[ -d dist ] || { cd staging; }; ${deployBoth}`,
+    ],
+    [
+      "deploys whether or not it changed the directory",
+      `[ -d dist ] || cd staging && ${deployBoth}`,
+    ],
+    [
+      "changes the directory in a function whose body is a branch",
+      `build() if [ "$PROD" ]; then cd staging; fi; ${deployBoth}`,
+    ],
+    ["changes the directory in a case", `case $ENV in dev) cd staging ;; esac; ${deployBoth}`],
+    ["changes the directory in a for loop", `for i in 1 2; do cd staging; done; ${deployBoth}`],
+    [
+      "changes the directory in a while loop",
+      `pnpm build && while ! cd staging; do sleep 1; done; ${deployBoth}`,
+    ],
+    [
+      "changes the directory in an until loop",
+      `pnpm build; until cd staging; do sleep 1; done; ${deployBoth}`,
+    ],
+    ["changes the directory in a function", `build() { cd staging; }; ${deployBoth}`],
+    [
+      "changes the directory in a function with a keyword",
+      `function build { cd staging; }; ${deployBoth}`,
+    ],
+    ["changes to an absolute directory", `cd /workspace && ${deployBoth}`],
+    ["changes to a quoted absolute directory", `cd "/workspace" && ${deployBoth}`],
+    ["changes to a directory in a Windows variable", `cd %INIT_CWD% && ${deployBoth}`],
+    ["changes to a Windows drive", `cd C:\\shop && ${deployBoth}`],
+    ["changes to a home directory", `cd ~/shop && ${deployBoth}`],
+  ])("leaves every pair of configs a command may name when it %s", async (_, command) => {
+    const results = await runOnPairs(command);
+
+    expect(results.map((result) => [...result.filesModified, ...result.filesDeleted])).toEqual([
+      [],
+      [],
+      [],
+      [],
+    ]);
+    expect(
+      results.map((result) => findingsOf(result).map(({ file, message }) => ({ file, message }))),
+    ).toEqual(
+      ["package.json:1", ...Array(3).fill(".github/workflows/deploy.yml:4")].map((source) => [
+        {
+          file: "a/tailor.config.ts",
+          message: `${source} may deploy this config together with b/tailor.config.ts, ${UNREADABLE_CD}`,
+        },
+        {
+          file: "staging/a/tailor.config.ts",
+          message: `${source} may deploy this config together with staging/b/tailor.config.ts, ${UNREADABLE_CD}`,
+        },
+      ]),
+    );
+  });
+
+  test.each([
+    ["after a line ending in `||`", ["[ -d dist ] ||", "  cd staging"]],
+    ["after a line ending in `|| \\`", ["[ -d dist ] || \\", "  cd staging"]],
+    ["after a line ending in `&&`", ["[ -d dist ] &&", "  cd staging"]],
+    ["after a line ending in `&&` and a comment", ["[ -d dist ] && # built", "  cd staging"]],
+    ["after a line ending in `&& \\`", ["pnpm build && \\", "  cd staging"]],
+    ["in a group over several lines", ["[ -d dist ] && {", "  cd staging", "}"]],
+  ])(
+    "leaves every pair of configs a step may name when it changes the directory %s",
+    async (_, script) => {
+      for (const newline of ["\n", "\r\n"]) {
+        const project = createProject({
+          ".github/workflows/deploy.yml": lines(
+            "jobs:",
+            "  deploy:",
+            "    steps:",
+            "      - run: |",
+            ...[...script, deployBoth].map((line) => `          ${line}`),
+          ).replaceAll("\n", newline),
+          "a/tailor.config.ts": dbConfig("a"),
+          "b/tailor.config.ts": dbConfig("b"),
+          "staging/a/tailor.config.ts": dbConfig("sa"),
+          "staging/b/tailor.config.ts": dbConfig("sb"),
+        });
+
+        const result = await runOnProject(CODEMODS, project);
+
+        expect([...result.filesModified, ...result.filesDeleted]).toEqual([]);
+        const source = `.github/workflows/deploy.yml:${5 + script.length}`;
+        expect(findingsOf(result).map(({ file, message }) => ({ file, message }))).toEqual([
+          {
+            file: "a/tailor.config.ts",
+            message: `${source} may deploy this config together with b/tailor.config.ts, ${UNREADABLE_CD}`,
+          },
+          {
+            file: "staging/a/tailor.config.ts",
+            message: `${source} may deploy this config together with staging/b/tailor.config.ts, ${UNREADABLE_CD}`,
+          },
+        ]);
+      }
+    },
+  );
+
+  test("leaves configs with the names a step deploys from a directory it does not show, and reports every such step", async () => {
+    const configs = {
+      "tailor.config.ts": dbConfig("root"),
+      "e2e.config.ts": dbConfig("rootE2e"),
+      "apps/a/tailor.config.ts": dbConfig("a"),
+      "apps/a/e2e.config.ts": dbConfig("aE2e"),
+    };
+    const project = createProject({
+      ".github/workflows/deploy.yml": lines(
+        "jobs:",
+        "  deploy:",
+        "    steps:",
+        '      - run: cd "$GITHUB_WORKSPACE/apps/a" && tailor deploy -c tailor.config.ts,e2e.config.ts',
+        "      - run: |",
+        "          tailor generate -c tailor.config.ts,e2e.config.ts",
+        '          cd "$STAGING"',
+        "          tailor deploy -c tailor.config.ts,e2e.config.ts",
+        "      - run: |",
+        "          cat <<EOF",
+        "          cd apps/a",
+        "          EOF",
+        "          tailor deploy -c tailor.config.ts,e2e.config.ts",
+      ),
+      ...configs,
+      "apps/b/tailor.config.ts": dbConfig("b"),
+    });
+
+    const result = await runOnProject(CODEMODS, project);
+
+    expect(result.filesModified).toEqual(["apps/b/tailor.config.ts"]);
+    expect(Object.keys(configs).map((file) => project.read(file))).toEqual(Object.values(configs));
+    const reported = result.llmReviews.flatMap((review) => review.findings ?? []);
+    const message = (line: number, other: string) =>
+      `.github/workflows/deploy.yml:${line} may deploy this config together with ${other}, ${UNREADABLE_CD}`;
+    expect(
+      reported
+        .filter(({ file }) => path.basename(file) === "tailor.config.ts")
+        .map((finding) => [finding.file, finding.message]),
+    ).toEqual([
+      ["apps/a/tailor.config.ts", message(13, "apps/a/e2e.config.ts")],
+      ["apps/a/tailor.config.ts", message(4, "apps/a/e2e.config.ts")],
+      ["apps/a/tailor.config.ts", message(8, "apps/a/e2e.config.ts")],
+      ["tailor.config.ts", message(13, "e2e.config.ts")],
+      ["tailor.config.ts", message(4, "e2e.config.ts")],
+      ["tailor.config.ts", message(8, "e2e.config.ts")],
+    ]);
+    expect(
+      reported.map(({ file }) => file).filter((file) => path.basename(file) === "e2e.config.ts"),
+    ).toEqual(["apps/a/e2e.config.ts"]);
+  });
+
+  test("leaves the configs a script of a nested package may name from the workspace", async () => {
+    const project = createProject({
+      ".git/": "",
+      "apps/x/package.json": `${JSON.stringify({ scripts: { deploy: `cd "$GITHUB_WORKSPACE" && ${deployBoth},c/tailor.config.ts` } })}\n`,
+      "a/tailor.config.ts": dbConfig("a"),
+      "b/tailor.config.ts": dbConfig("b"),
+      "c/tailor.config.ts": dbConfig("c"),
+    });
+
+    const result = await runOnProject(CODEMODS, project);
+
+    expect(result.filesModified).toEqual([]);
+    expect(findingsOf(result).map(({ file, message }) => ({ file, message }))).toEqual([
+      {
+        file: "a/tailor.config.ts",
+        message: `apps/x/package.json:1 may deploy this config together with b/tailor.config.ts, c/tailor.config.ts, ${UNREADABLE_CD}`,
+      },
+    ]);
+  });
 
   test("merges configs named other than tailor.config, redirects what imports them, and reports what names them", async () => {
     const importsSharedDb = (specifier: string) =>

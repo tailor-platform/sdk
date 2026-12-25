@@ -13,6 +13,20 @@ const DECLARATION_KINDS = [
   "import_alias",
 ];
 
+const SCOPE_KINDS: ReadonlySet<string> = new Set([
+  "arrow_function",
+  "function_declaration",
+  "function_expression",
+  "generator_function",
+  "generator_function_declaration",
+  "method_definition",
+  "statement_block",
+  "switch_body",
+  "for_statement",
+  "for_in_statement",
+  "catch_clause",
+]);
+
 export interface ImportSpecifierNames {
   importedName: string;
   localName: string;
@@ -171,6 +185,27 @@ export function followingComma(node: SgNode): SgNode | null {
     ?.children()
     .find((sibling) => sibling.range().start.index >= end && sibling.kind() !== "comment");
   return next?.kind() === "," ? next : null;
+}
+
+/** The value of a `const` declared at the top level of a file, exported or not. */
+export function topLevelConst(root: SgNode, name: string): SgNode | null {
+  for (const statement of root.children()) {
+    const declaration =
+      statement.kind() === "export_statement"
+        ? statement.children().find((child) => child.kind() === "lexical_declaration")
+        : statement.kind() === "lexical_declaration"
+          ? statement
+          : undefined;
+    if (!declaration || !declaration.children().some((child) => child.text() === "const")) continue;
+    for (const declarator of declaration.children()) {
+      if (declarator.kind() !== "variable_declarator") continue;
+      const children = declarator.children();
+      if (children[0]?.kind() !== "identifier" || children[0].text() !== name) continue;
+      const equals = children.findIndex((child) => child.kind() === "=");
+      return equals === -1 ? null : (children[equals + 1] ?? null);
+    }
+  }
+  return null;
 }
 
 export function lineStart(source: string, index: number): number {
@@ -394,4 +429,15 @@ export function localDeclarationNames(root: SgNode): Set<string> {
   collectForInBindings(root, names);
 
   return names;
+}
+
+/**
+ * Whether the outermost scope around an identifier declares its name anywhere in it, so that the
+ * identifier may not read the top-level declaration of the name.
+ */
+export function isShadowed(identifier: SgNode): boolean {
+  const scope = identifier
+    .ancestors()
+    .findLast((ancestor) => SCOPE_KINDS.has(String(ancestor.kind())));
+  return scope !== undefined && localDeclarationNames(scope).has(identifier.text());
 }

@@ -81,6 +81,28 @@ await applyDefaults({ dryRun: false });
     expect(findings).toEqual([]);
   });
 
+  test.each([
+    [
+      "a call",
+      'await import("@tailor-platform/sdk/cli")',
+      "{ query: run, 'deploy': start, show = true }",
+      [],
+    ],
+    ["require()", 'require("@tailor-platform/sdk/cli")', "{ query }", []],
+    ["a rest element", 'await import("@tailor-platform/sdk/cli")', "{ query, ...cli }", [1]],
+    ["a computed key", 'await import("@tailor-platform/sdk/cli")', "{ query, [name]: run }", [1]],
+    ["apply renamed", 'await import("@tailor-platform/sdk/cli")', "{ query, apply: run }", [1]],
+  ])(
+    "judges a load destructured with %s by the exports it takes, not by an apply elsewhere",
+    async (_name, load, pattern, lines) => {
+      const { findings } = await review(
+        `const ${pattern} = ${load};\nawait run({ apply: argv.includes("--apply") });\n`,
+      );
+
+      expect(findings.map((finding) => finding.line)).toEqual(lines);
+    },
+  );
+
   test("flags an export * of the module", async () => {
     const source = `export * from "@tailor-platform/sdk/cli";
 `;

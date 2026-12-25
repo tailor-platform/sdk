@@ -7,6 +7,7 @@ import {
   parseRoot,
   stringValue,
 } from "../../../../src/ast-grep-helpers";
+import { takesOnlyOtherExports } from "../../../../src/cli-export-reach";
 import {
   hasOtherBindingNamed,
   renameBindingAndUsages,
@@ -196,6 +197,7 @@ function reviewNodes(root: SgNode, relativePath: string): LlmReviewFinding[] {
   const namesLegacy = namesLegacyExport(root);
   for (const call of root.findAll({ rule: { kind: "call_expression" } })) {
     if (!namesLegacy || !firstArgumentIsCliModule(call)) continue;
+    if (takesOnlyOtherExports(call, new Set(RENAMES.keys()))) continue;
     report(
       call,
       call.children()[0]?.kind() === "import"

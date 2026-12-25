@@ -428,17 +428,24 @@ function matchesPattern(content: string, pattern: CodemodPattern): boolean {
   return pattern.test(content);
 }
 
-function patternLabel(pattern: CodemodPattern): string {
-  return typeof pattern === "string" ? pattern : pattern.toString();
+const MATCHED_TEXT_LIMIT = 80;
+
+/** The pattern when it is a string, or the text it matched, on one line. */
+function patternLabel(content: string, pattern: CodemodPattern): string {
+  if (typeof pattern === "string") return pattern;
+  const matched = (content.match(pattern)?.[0] ?? "").replaceAll(/[\s\p{Cc}]+/gu, " ").trim();
+  return matched.length > MATCHED_TEXT_LIMIT
+    ? `${matched.slice(0, MATCHED_TEXT_LIMIT - 1)}…`
+    : matched;
 }
 
 /** Resolve a residual pattern against content, returning its label when matched. */
 function matchResidualPattern(content: string, pattern: CodemodPatternGroup): string | null {
   if (!Array.isArray(pattern)) {
-    return matchesPattern(content, pattern) ? patternLabel(pattern) : null;
+    return matchesPattern(content, pattern) ? patternLabel(content, pattern) : null;
   }
   return pattern.every((p) => matchesPattern(content, p))
-    ? pattern.map((p) => patternLabel(p)).join(" + ")
+    ? pattern.map((p) => patternLabel(content, p)).join(" + ")
     : null;
 }
 

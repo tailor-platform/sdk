@@ -74,6 +74,12 @@ export default defineConfig([
         "codemods/v3/files-config-relative/scripts/transform.ts",
       "v3/files-ignores-to-negation/scripts/transform":
         "codemods/v3/files-ignores-to-negation/scripts/transform.ts",
+      "v3/file-upload-encoding/scripts/transform":
+        "codemods/v3/file-upload-encoding/scripts/transform.ts",
+      "v3/kysely-type-temporal-default/scripts/transform":
+        "codemods/v3/kysely-type-temporal-default/scripts/transform.ts",
+      "v3/seed-subpath-to-plugin/scripts/transform":
+        "codemods/v3/seed-subpath-to-plugin/scripts/transform.ts",
       "v3/tailordb-namespace-loaded-rename/scripts/transform":
         "codemods/v3/tailordb-namespace-loaded-rename/scripts/transform.ts",
       "v3/cli-apply-to-deploy/scripts/transform":

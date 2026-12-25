@@ -15,7 +15,7 @@ exports[`next-major codemods on create-sdk templates > content-mapper 1`] = `
    env: {
      greeting: "Hello",
      pageSize: 20,
-@@ -23,12 +23,12 @@
+@@ -23,14 +23,14 @@
          },
        },
      },
@@ -30,6 +30,9 @@ exports[`next-major codemods on create-sdk templates > content-mapper 1`] = `
      },
    },
  });
+ 
+-export const plugins = definePlugins(kyselyTypePlugin({ contentMapper: true }));
++export const plugins = definePlugins(kyselyTypePlugin({ temporal: false, contentMapper: true }));
 ",
   },
   "llmReviews": [],
@@ -82,7 +85,8 @@ exports[`next-major codemods on create-sdk templates > executor 1`] = `
 +  workflow: { files: ["./src/workflow/*.ts", "!**/*.test.ts", "!**/*.spec.ts"] },
  });
  
- export const plugins = definePlugins(kyselyTypePlugin({ distPath: "./src/generated/db.ts" }));
+-export const plugins = definePlugins(kyselyTypePlugin({ distPath: "./src/generated/db.ts" }));
++export const plugins = definePlugins(kyselyTypePlugin({ temporal: false, distPath: "./src/generated/db.ts" }));
 ",
   },
   "llmReviews": [],
@@ -113,7 +117,7 @@ exports[`next-major codemods on create-sdk templates > generators 1`] = `
    auth: defineAuth("main-auth", {
      machineUserAttributes: {
        role: t.string(),
-@@ -30,12 +30,12 @@
+@@ -30,21 +30,21 @@
        },
      },
    }),
@@ -128,6 +132,16 @@ exports[`next-major codemods on create-sdk templates > generators 1`] = `
        // A single resolver opts out with \`permission: "allowAnonymous"\`.
        defaultPermission: [{ conditions: [[{ user: "_loggedIn" }, "=", true]], permit: true }],
      },
+   },
+ });
+ 
+ export const plugins = definePlugins(
+-  kyselyTypePlugin({ distPath: "./src/generated/db.ts" }),
++  kyselyTypePlugin({ temporal: false, distPath: "./src/generated/db.ts" }),
+   enumConstantsPlugin({ distPath: "./src/generated/enums.ts" }),
+   fileUtilsPlugin({ distPath: "./src/generated/files.ts" }),
+   seedPlugin({ distPath: "./src/seed", machineUserName: "admin" }),
+ );
 ",
   },
   "llmReviews": [
@@ -135,6 +149,14 @@ exports[`next-major codemods on create-sdk templates > generators 1`] = `
       "codemodId": "v3/file-upload-encoding",
       "files": [
         "src/generated/files.ts",
+      ],
+      "findings": [
+        {
+          "excerpt": "export function uploadFile<T extends keyof TypeWithFiles>(",
+          "file": "src/generated/files.ts",
+          "line": 29,
+          "message": "This declares \`uploadFile\`. If \`fileUtilsPlugin\` generated this file, run \`tailor generate\` instead of editing it. Otherwise, if it uploads through the SDK, check that each upload in the file passes \`encoding\` for a string, which v3 requires.",
+        },
       ],
     },
   ],
@@ -147,7 +169,7 @@ exports[`next-major codemods on create-sdk templates > generators 1`] = `
 exports[`next-major codemods on create-sdk templates > hello-world 1`] = `
 {
   "diffs": {
-    "tailor.config.ts": "@@ -1,13 +1,13 @@
+    "tailor.config.ts": "@@ -1,18 +1,18 @@
 -import { defineConfig, definePlugins } from "@tailor-platform/sdk";
 +import { defineApp, definePlugins } from "@tailor-platform/sdk";
  import { kyselyTypePlugin } from "@tailor-platform/sdk/plugin/kysely-type";
@@ -165,6 +187,12 @@ exports[`next-major codemods on create-sdk templates > hello-world 1`] = `
        defaultPermission: "allowAnonymous",
      },
    },
+ });
+ 
+ export const plugins = definePlugins(
+-  kyselyTypePlugin({ distPath: \`./src/generated/kysely-tailordb.ts\` }),
++  kyselyTypePlugin({ temporal: false, distPath: \`./src/generated/kysely-tailordb.ts\` }),
+ );
 ",
   },
   "llmReviews": [],
@@ -196,7 +224,7 @@ exports[`next-major codemods on create-sdk templates > inventory-management 1`] 
        // A single resolver opts out with \`permission: "allowAnonymous"\`.
        defaultPermission: [{ conditions: [[{ user: "_loggedIn" }, "=", true]], permit: true }],
      },
-@@ -29,9 +29,9 @@
+@@ -29,10 +29,10 @@
          attributes: { role: "STAFF" },
        },
      },
@@ -206,7 +234,9 @@ exports[`next-major codemods on create-sdk templates > inventory-management 1`] 
  });
  
  export const plugins = definePlugins(
-   kyselyTypePlugin({ distPath: \`./src/generated/kysely-tailordb.ts\` }),
+-  kyselyTypePlugin({ distPath: \`./src/generated/kysely-tailordb.ts\` }),
++  kyselyTypePlugin({ temporal: false, distPath: \`./src/generated/kysely-tailordb.ts\` }),
+ );
 ",
   },
   "llmReviews": [],
@@ -300,7 +330,7 @@ exports[`next-major codemods on create-sdk templates > resolver 1`] = `
    env: {
      appName: "Resolver Template",
      version: 1,
-@@ -18,12 +18,12 @@
+@@ -18,16 +18,16 @@
          },
        },
      },
@@ -315,6 +345,11 @@ exports[`next-major codemods on create-sdk templates > resolver 1`] = `
        // A single resolver opts out with \`permission: "allowAnonymous"\`.
        defaultPermission: [{ conditions: [[{ user: "_loggedIn" }, "=", true]], permit: true }],
      },
+   },
+ });
+ 
+-export const plugins = definePlugins(kyselyTypePlugin({ distPath: "./src/generated/db.ts" }));
++export const plugins = definePlugins(kyselyTypePlugin({ temporal: false, distPath: "./src/generated/db.ts" }));
 ",
   },
   "llmReviews": [
@@ -388,7 +423,8 @@ exports[`next-major codemods on create-sdk templates > tailordb 1`] = `
 +  db: { "main-db": { files: ["./src/db/*.ts", "!**/*.test.ts", "!**/*.spec.ts"] } },
  });
  
- export const plugins = definePlugins(kyselyTypePlugin({ distPath: "./src/generated/db.ts" }));
+-export const plugins = definePlugins(kyselyTypePlugin({ distPath: "./src/generated/db.ts" }));
++export const plugins = definePlugins(kyselyTypePlugin({ temporal: false, distPath: "./src/generated/db.ts" }));
 ",
   },
   "llmReviews": [],
@@ -432,7 +468,8 @@ exports[`next-major codemods on create-sdk templates > workflow 1`] = `
 +  workflow: { files: ["./src/workflow/*.ts", "!**/*.test.ts", "!**/*.spec.ts"] },
  });
  
- export const plugins = definePlugins(kyselyTypePlugin({ distPath: "./src/generated/db.ts" }));
+-export const plugins = definePlugins(kyselyTypePlugin({ distPath: "./src/generated/db.ts" }));
++export const plugins = definePlugins(kyselyTypePlugin({ temporal: false, distPath: "./src/generated/db.ts" }));
 ",
   },
   "llmReviews": [],

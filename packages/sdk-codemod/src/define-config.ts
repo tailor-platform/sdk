@@ -3,10 +3,13 @@ import {
   entryKey,
   findImportStatements,
   importBindings,
+  isShadowed,
   localDeclarationNames,
   objectEntries,
   pairValue,
   parseRoot,
+  topLevelConst,
+  unwrapExpression,
 } from "./ast-grep-helpers";
 import type { Edit, SgNode } from "@ast-grep/napi";
 
@@ -115,8 +118,26 @@ export function findDefineConfigCalls(source: string, filePath: string): DefineC
   return { root, calls };
 }
 
+/** The value of a top-level `const` that nothing but `reference` can read, or null. */
+function unsharedConst(reference: SgNode): SgNode | null {
+  if (isShadowed(reference)) return null;
+  const root = reference.getRoot().root();
+  const name = reference.text();
+  const value = topLevelConst(root, name);
+  if (value?.parent()?.parent()?.parent()?.kind() !== "program") return null;
+  const mentions = root
+    .findAll({
+      rule: { any: [{ kind: "identifier" }, { kind: "shorthand_property_identifier" }] },
+    })
+    .filter((node) => node.text() === name);
+  return mentions.length === 2 ? value : null;
+}
+
+/** The object literal an entry holds, in place or in a `const` only that entry reads. */
 function objectValue(entry: SgNode): SgNode | null {
-  const value = entry.kind() === "pair" ? pairValue(entry) : null;
+  const written = entry.kind() === "pair" ? pairValue(entry) : entry;
+  if (!written || written.kind() === "object") return written;
+  const value = unwrapExpression(unsharedConst(written));
   return value?.kind() === "object" ? value : null;
 }
 

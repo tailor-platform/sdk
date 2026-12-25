@@ -40,7 +40,8 @@ type KyselyTypePluginOptions = (
    * When `true`, generated tables map date/datetime fields and top-level time fields to
    * `Temporal.PlainDate`/`Temporal.Instant`/`Temporal.PlainTime` columns instead of
    * their `Date`/`string` defaults, and the generated `getDB` reads them back as those
-   * Temporal values. Nested time fields remain strings. Defaults to `false`.
+   * Temporal values. Nested time fields remain strings. Defaults to `false`; v3 changes the
+   * default to `true`.
    */
   temporal?: boolean;
   /**
@@ -76,7 +77,8 @@ export const DEFAULT_KYSELY_TYPES_DIST_PATH = "./generated/tailordb.ts";
  * @param options.temporal - When `true`, generated tables map date/datetime fields and
  * top-level time fields to their `Temporal.PlainDate`/`Temporal.Instant`/
  * `Temporal.PlainTime` counterparts instead of `Date`/`string`. Nested time fields
- * remain strings. Defaults to `false`.
+ * remain strings. Defaults to `false`; v3 changes the default to `true`, so set `false` to
+ * keep `Date`/`string`.
  * @param options.decimal - When `true`, generated tables map decimal fields to `Decimal`
  * columns instead of strings. A decimal field inside an object remains a string. Defaults to `false`.
  * @returns Plugin instance with onTailorDBReady hook

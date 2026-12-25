@@ -104,6 +104,21 @@ describe("files patterns -> config-relative migration", () => {
     expect(transformed).toContain('files: ["./!jobs/*.ts", "!./!jobs/draft.ts"]');
   });
 
+  test("rebases the patterns of a constant that only the config reads", async () => {
+    writeFiles("apps/a/resolvers/user.ts");
+
+    const { transformed, findings } = await migrate(
+      [
+        'const resolvers = { main: { files: ["apps/a/resolvers/*.ts"] } };',
+        "export default defineConfig({ resolver: resolvers });",
+        "",
+      ].join("\n"),
+    );
+
+    expect(transformed).toContain('const resolvers = { main: { files: ["resolvers/*.ts"] } };');
+    expect(findings).toEqual([]);
+  });
+
   test("rebases template literals without substitutions and keeps their backticks", async () => {
     writeFiles("apps/a/tailordb/user.ts");
 

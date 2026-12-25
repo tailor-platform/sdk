@@ -1128,7 +1128,7 @@ export type TailorDBTypeRaw = {
 };
 
 export type TailorDBServiceConfigInput = {
-  /** Glob patterns for TailorDB table definition files. A pattern starting with `!` excludes the files it matches; for each file, the last matching pattern decides. */
+  /** Glob patterns for TailorDB table definition files. A pattern starting with `!` excludes the files it matches; for each file, the last matching pattern decides. Files ending in `.test.ts` or `.spec.ts` are excluded by default; v3 stops excluding them. */
   files: string[];
   /** Glob patterns to exclude from table discovery */
   ignores?: string[] | undefined;
@@ -1198,7 +1198,7 @@ export type TailorDBServiceConfigInput = {
 };
 
 export type TailorDBServiceConfig = {
-  /** Glob patterns for TailorDB table definition files. A pattern starting with `!` excludes the files it matches; for each file, the last matching pattern decides. */
+  /** Glob patterns for TailorDB table definition files. A pattern starting with `!` excludes the files it matches; for each file, the last matching pattern decides. Files ending in `.test.ts` or `.spec.ts` are excluded by default; v3 stops excluding them. */
   files: string[];
   /** Glob patterns to exclude from table discovery */
   ignores?: string[] | undefined;

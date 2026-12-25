@@ -49,12 +49,14 @@ const RENAME_BIN_QUOTED_LEGACY_COMMAND_PATTERN = new RegExp(
     "(?=\\s*(?:apply\\b|crash-report\\b|[^\"'`]*\\s--machineuser\\b))",
   ].join(""),
 );
+/** `function`, unless it is an argument of `tailorctl`, another CLI that keeps `test-run`. */
+const FUNCTION_COMMAND = String.raw`(?<!\btailorctl\b(?:[^\n;&|)\x60"']|["'](?!\s*[,:}\]])|[\\\x60^]\r?\n)*)\bfunction`;
 const FUNCTION_TEST_RUN_PATTERN = new RegExp(
-  `${tailorCommandPrefix("\\bfunction", [], { crossLines: true })}test-run(?![\\w.-])`,
+  `${tailorCommandPrefix(FUNCTION_COMMAND, [], { crossLines: true })}test-run(?![\\w.-])`,
 );
 // A source string may be an argv array whose option values were removed, so a value can be missing.
 const FUNCTION_TEST_RUN_SOURCE_STRING_PATTERN = new RegExp(
-  `${tailorCommandPrefix("\\bfunction", [], { crossLines: true, valuesMayBeOmitted: true })}test-run(?![\\w.-])`,
+  `${tailorCommandPrefix(FUNCTION_COMMAND, [], { crossLines: true, valuesMayBeOmitted: true })}test-run(?![\\w.-])`,
 );
 
 function shellArgumentUnit(quotedNewline: boolean): string {
@@ -1910,7 +1912,7 @@ export const allCodemods: CodemodPackage[] = [
     id: "v3/files-config-relative",
     name: "Service `files` patterns relative to the config's directory",
     description:
-      "In v3, relative `files` patterns of the `db` and `resolver` namespaces and of `executor`, `workflow`, and `httpAdapter` resolve only against the directory of the config file the CLI loads. v2 resolved them, and `ignores`, against the directory the command ran from when none of a service's `files` patterns matched under the config's directory, and warned. For a config outside the project directory `tailor upgrade` runs on (`--path`, the current directory by default), the codemod rewrites `files` and `ignores` patterns written as string literals, or as template literals without substitutions, that match files only from that project directory so that they name the same files relative to the config's directory, before `v3/files-ignores-to-negation` moves `ignores` into `files`. It reports for review configs it cannot rewrite, patterns it cannot glob, patterns that match no files from either directory, `defineConfig()` calls other than the module's default export whose patterns it would rewrite or report, and configs that a source file outside both the config's directory and the project directory default-exports, directly or through modules that pass the config on, including with `export *`, when their patterns would need a rewrite or a report from that file's directory. It does not follow tsconfig `paths` aliases, workspace package specifiers, or CommonJS `require`. It does not follow a namespace (`import * as`, `export * as`, `import()`) either, so it reports, instead of rewriting, a config that a module that exports a value takes as a namespace when the config's patterns would need a rewrite or a report from that module's directory, unless it is the project directory, or, when no source file default-exports the config, from the config's own. It leaves a config alone when only source files in the project directory default-export it, since its patterns already resolve against the project directory there. It neither rewrites nor reports a config in the project directory, even when a source file in another directory loads it, so rewrite such a config's patterns by hand.",
+      "In v3, relative `files` patterns of the `db` and `resolver` namespaces and of `executor`, `workflow`, and `httpAdapter` resolve only against the directory of the config file the CLI loads. v2 resolved them, and `ignores`, against the directory the command ran from when none of a service's `files` patterns matched under the config's directory, and warned. For a config outside the project directory `tailor upgrade` runs on (`--path`, the current directory by default), the codemod rewrites `files` and `ignores` patterns written as string literals, or as template literals without substitutions, that match files only from that project directory so that they name the same files relative to the config's directory, before `v3/files-ignores-to-negation` moves `ignores` into `files`. It follows a value held in a `const` of the config file that the config uses once and nothing else reads. It reports for review configs it cannot rewrite, patterns it cannot glob, patterns that match no files from either directory, `defineConfig()` calls other than the module's default export whose patterns it would rewrite or report, and configs that a source file outside both the config's directory and the project directory default-exports, directly or through modules that pass the config on, including with `export *`, when their patterns would need a rewrite or a report from that file's directory. It does not follow tsconfig `paths` aliases, workspace package specifiers, or CommonJS `require`. It does not follow a namespace (`import * as`, `export * as`, `import()`) either, so it reports, instead of rewriting, a config that a module that exports a value takes as a namespace when the config's patterns would need a rewrite or a report from that module's directory, unless it is the project directory, or, when no source file default-exports the config, from the config's own. It leaves a config alone when only source files in the project directory default-export it, since its patterns already resolve against the project directory there. It neither rewrites nor reports a config in the project directory, even when a source file in another directory loads it, so rewrite such a config's patterns by hand.",
     since: "0.8.0",
     until: "3.0.0",
     scriptPath: "v3/files-config-relative/scripts/transform.js",
@@ -1971,7 +1973,7 @@ export const allCodemods: CodemodPackage[] = [
     id: "v3/files-ignores-to-negation",
     name: "Service `ignores` → `!` patterns in `files`",
     description:
-      "The `ignores` option of the `db` and `resolver` namespaces and of `executor`, `workflow`, and `httpAdapter` is removed in v3, together with the implicit exclusion of `**/*.test.ts` and `**/*.spec.ts`. Write exclusions as `!` patterns in `files` instead: for each file, the last `files` pattern that matches it decides. The codemod appends each `ignores` pattern to `files` with a `!`. For a service that had no `ignores`, it inserts `!**/*.test.ts` and `!**/*.spec.ts` after the last `files` pattern that neither starts with `!` nor ends in `.test.ts` or `.spec.ts`, so test files stay excluded while later patterns ending in `.test.ts` or `.spec.ts` keep including them. In v2 such a pattern included test files wherever it sat, so the codemod flags one placed before that point for a manual migration. A second run cannot tell a service whose `ignores` it removed from one that never had `ignores`, so it also inserts those two patterns there and excludes test files the original config loaded: revert the changes of the first run before running `tailor upgrade` again, for example after a codemod failed.",
+      "The `ignores` option of the `db` and `resolver` namespaces and of `executor`, `workflow`, and `httpAdapter` is removed in v3, together with the implicit exclusion of `**/*.test.ts` and `**/*.spec.ts`. Write exclusions as `!` patterns in `files` instead: for each file, the last `files` pattern that matches it decides. The codemod appends each `ignores` pattern to `files` with a `!`, also in a `const` of the config file that the config uses once and nothing else reads. For a service that had no `ignores`, it inserts `!**/*.test.ts` and `!**/*.spec.ts` after the last `files` pattern that neither starts with `!` nor ends in `.test.ts` or `.spec.ts`, so test files stay excluded while later patterns ending in `.test.ts` or `.spec.ts` keep including them. In v2 such a pattern included test files wherever it sat, so the codemod flags one placed before that point for a manual migration. A second run cannot tell a service whose `ignores` it removed from one that never had `ignores`, so it also inserts those two patterns there and excludes test files the original config loaded: revert the changes of the first run before running `tailor upgrade` again, for example after a codemod failed.",
     since: "0.8.0",
     until: "3.0.0",
     scriptPath: "v3/files-ignores-to-negation/scripts/transform.js",
@@ -2039,7 +2041,8 @@ export const allCodemods: CodemodPackage[] = [
       'String inputs to the SDK `file.upload` and generated `uploadFile` require an explicit `encoding` in v3. Add `encoding: "utf8"` to preserve the previous behavior; use `"base64"` only when decoding the input is intended. Byte inputs are unchanged. This migration requires checking the input type and regenerating file helpers, so it provides review guidance instead of rewriting calls automatically.',
     since: "1.51.0",
     until: "3.0.0",
-    suspiciousPatterns: [/\bupload\b/, "uploadFile"],
+    scriptPath: "v3/file-upload-encoding/scripts/transform.js",
+    reviewOnly: true,
     examples: [
       {
         before: 'await file.upload(ns, table, field, id, text, { contentType: "text/plain" });',
@@ -2060,6 +2063,7 @@ export const allCodemods: CodemodPackage[] = [
       "The global tailordb.file.upload does not support this encoding option; switch to the",
       "file import from @tailor-platform/sdk/runtime before using it.",
       "Do not change unrelated upload APIs or already explicit encodings.",
+      "Each finding names only the first such use in its file: check the rest of the file too.",
     ].join("\n"),
   },
   {
@@ -2075,7 +2079,12 @@ export const allCodemods: CodemodPackage[] = [
     // binding back to defineSecretManager() to avoid rewriting an unrelated
     // same-named variable.
     filePatterns: ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"],
-    suspiciousPatterns: [/\bsecrets\.get(?:All)?\(/, /\bsecrets\s+as\s+\w+/, /=\s*secrets\b/],
+    suspiciousPatterns: [
+      /\b\w*secret\w*\s*\??\.\s*get(?:All)?\b/i,
+      /\{[^{}]*\bget(?:All)?\b[^{}]*\}\s*=\s*\w*secret\w*\b/i,
+      /\b\w*secrets\s+as\s+\w+/i,
+      /(?<!\}\s*)=\s*\w*secrets\b(?!\s*(?:\[|\(|\??\.))/i,
+    ],
     examples: [
       {
         before:
@@ -2102,9 +2111,42 @@ export const allCodemods: CodemodPackage[] = [
       'secrets.getAll(v, ["A", "B"])`) into keyed destructuring (`const { A: a, B: b } = await',
       'secretmanager.getSecrets(v, ["A", "B"])`).',
       "",
-      "Also review: a `secrets` object re-exported or re-assigned to another name before use, and a",
-      "file that already imports something else named `secretmanager` (rename one of the two on",
-      "conflict).",
+      "The object may have any name, such as `mailSecrets`, but only names that contain `secret` are",
+      "flagged: search for the other names given to a `defineSecretManager()` object. Leave `.get()`",
+      "on an object that does not come from it, such as a `Map`. In a test that mocks the object,",
+      "mock `secretmanager` instead. Also review: the object re-exported or re-assigned to another",
+      "name before use, and a file that already imports something else named `secretmanager`",
+      "(rename one of the two on conflict).",
+    ].join("\n"),
+  },
+  {
+    id: "v3/kysely-type-temporal-default",
+    name: "`temporal` of kyselyTypePlugin defaults to `true`",
+    description:
+      "In v3, `kyselyTypePlugin()` maps date/datetime fields and top-level time fields to `Temporal.PlainDate`, `Temporal.Instant`, and `Temporal.PlainTime` columns unless `temporal` is `false`; v2 did so only with `temporal: true`. To keep the `Date` and string columns, the codemod adds `temporal: false` to calls that leave the option out, in the call's object or in the `const` of the same file that holds it. It reports calls whose options it cannot read, options with a type annotation or `satisfies`, a `temporal` that may be `undefined`, which v3 reads as `true`, and uses of the function other than a call. It leaves other calls that set `temporal` as they are: it cannot tell whether an import, a parameter, a `let`, a function's result, a `const` that is destructured or not at the top level of the file, or a member its object does not set is `undefined`. It does not see a call through a re-export, an `import()`, or a `require()`.",
+    // The option came later, but v2/define-generators-to-plugins turns the 1.x generator into
+    // this plugin in the same run.
+    since: "1.0.0",
+    until: "3.0.0",
+    scriptPath: "v3/kysely-type-temporal-default/scripts/transform.js",
+    filePatterns: ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"],
+    examples: [
+      {
+        before: 'kyselyTypePlugin({ distPath: "./generated/tailordb.ts" });',
+        after: 'kyselyTypePlugin({ temporal: false, distPath: "./generated/tailordb.ts" });',
+      },
+    ],
+    prompt: [
+      "In Tailor SDK v3, the `temporal` option of `kyselyTypePlugin()` defaults to",
+      "`true`, so date/datetime fields and top-level time fields become",
+      "`Temporal.PlainDate`, `Temporal.Instant`, and `Temporal.PlainTime` columns, and",
+      "the generated `getDB` reads them back as those values. For each flagged use,",
+      "find the options the plugin receives. When they do not set `temporal`, add",
+      "`temporal: false` where the options are defined, which keeps the `Date` and",
+      "string columns that the project's code expects. When they set it to a value that",
+      "may be `undefined`, make it `false` in that case; otherwise leave them.",
+      "Do not switch a project to `temporal: true` in this upgrade: that changes the",
+      "values its queries return.",
     ].join("\n"),
   },
   {
@@ -2114,10 +2156,9 @@ export const allCodemods: CodemodPackage[] = [
       "The `@tailor-platform/sdk/seed` subpath is removed in v3. Generated seed schema files import `defineSchema` (and `fillIdpUserPassword` for the IdP user) from `@tailor-platform/sdk-plugin-seed/schema` instead: run `tailor generate` again to regenerate them, and change the import path anywhere else. `validateSeedData`, `fillSeedData` and `hookSeedRows` have no replacement import; the `tailor seed validate`, `tailor seed fill` and `tailor seed apply` commands run them.",
     since: "1.25.0",
     until: "3.0.0",
-    // No scriptPath: the schema files under the seed data directory are generated, so running
-    // `tailor generate` again rewrites them, and the hand-written imports elsewhere are few.
+    scriptPath: "v3/seed-subpath-to-plugin/scripts/transform.js",
+    reviewOnly: true,
     filePatterns: ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"],
-    sourceStringSuspiciousPatterns: ["@tailor-platform/sdk/seed"],
     examples: [
       {
         before: 'import { defineSchema } from "@tailor-platform/sdk/seed";',
@@ -2139,7 +2180,8 @@ export const allCodemods: CodemodPackage[] = [
       "",
       "`validateSeedData`, `fillSeedData` and `hookSeedRows` have no replacement import. Call",
       "`tailor seed validate`, `tailor seed fill` or `tailor seed apply` instead, and flag a use",
-      "that needs the function itself for a human.",
+      "that needs the function itself for a human. Each finding names only the first import in its",
+      "file: check the rest of the file too.",
     ].join("\n"),
   },
   {
@@ -2638,7 +2680,7 @@ export const allCodemods: CodemodPackage[] = [
       "A `tailor.config.ts` that deploys one application on its own uses `defineApp()`, which takes the same settings without `id` and without services declared `external`.",
       "The codemod converts each config that shares no service with another config of the project and is not deployed together with one: it renames the call, removes `id`, and in `.github/tailor.lock` moves the config from `appIds` to `workspaces`.",
       "A config whose `idp` lists several IdPs becomes a `defineWorkspace()` config with one application instead, which keeps every IdP and exposes the first in its GraphQL API, as before.",
-      "It reports for a manual change a config that declares as `external` a service no config of the project defines, since a workspace config uses only the services it defines; a config deployed together with a config outside the upgraded directory, or with one it cannot read; a config whose `idp` it cannot read or that has a spread; and a config not written as `export default defineConfig({ ... })`.",
+      "It reports for a manual change a config that declares as `external` a service no config of the project defines, since a workspace config uses only the services it defines; a config whose external service is defined by a config the codemod cannot merge; a config deployed together with a config outside the upgraded directory, or with one it cannot read; a config that a command may deploy together with others after a `cd` whose target it cannot read; a config whose `idp` it cannot read or that has a spread; a config not written as `export default defineConfig({ ... })`; and any other file that calls `defineConfig()`, when the codemod does not find it named as a config by `-c <path>` or `TAILOR_CONFIG_PATH` in a package.json script or workflow, after any `cd` to a relative path in the same script or step that is sure to run, by `TAILOR_CONFIG_PATH` in a `.env` file, or by a `tailor setup ci` target.",
       "Configs of one project that deploy to one workspace separately, sharing no service, each become a `defineApp()` config, which cannot share a workspace: merge them into one `defineWorkspace()` config by hand, or give each its own workspace.",
       "The first `tailor deploy` after the conversion asks to take over the resources the config deployed: check its plan with `tailor deploy --dry-run`, then run it where it can prompt, or pass `--yes`.",
     ].join(" "),
@@ -2679,15 +2721,32 @@ export const allCodemods: CodemodPackage[] = [
       "  the upgraded directory, run the upgrade from a directory that holds both. If",
       "  not, move the application to a workspace of its own, or define the services in",
       "  this config, before converting it to `defineApp()` by hand.",
+      "- A service declared `external` that a config the codemod cannot merge defines:",
+      "  find which config owns the service in the workspace this config deploys to,",
+      "  and merge the two into one `defineWorkspace()` config by hand.",
       "- A config deployed together with a config outside the upgraded directory, or",
       "  with one the codemod cannot read: run the upgrade from a directory that holds",
       "  all of them, or merge them into one `defineWorkspace()` config by hand.",
+      "- A config that a command may deploy together with others after a `cd` the",
+      "  codemod cannot read, or that may not run: find the directory the command runs",
+      "  in. When it deploys this config from there, undo the changes of the upgrade,",
+      "  reach the directory with a `cd` to a relative path, with none of the forms the",
+      "  message lists before it, and run the upgrade again, or merge the configs it",
+      "  deploys into one `defineWorkspace()` config by hand. When it deploys other",
+      "  configs with the same names, convert this one on its own.",
       "- A config not written as `export default defineConfig({ ... })`, with a spread,",
       "  or with an `idp` the codemod cannot read: rewrite it to pass an object literal",
       "  to `defineApp()`, remove `id`, and in `.github/tailor.lock` move its path from",
       "  `appIds` to `workspaces`. `defineApp()` takes one IdP; a config with several",
       "  becomes a `defineWorkspace()` config with one application that lists the first",
       "  in `apps.<name>.idp` and keeps every IdP under `idp`.",
+      "- A file the codemod did not find named as a config: when someone deploys it by",
+      "  hand, or a script or workflow does in a form the codemod does not follow (a",
+      "  `cd` to a variable or an absolute path, `working-directory`, a shell script),",
+      "  undo the changes of the upgrade, add a package.json script with that",
+      "  `tailor deploy -c <file>` command, and run the upgrade again. When it is a test",
+      "  fixture, or a helper or shared module the configs import, rewrite its",
+      "  `defineConfig()` call with the configs that use it.",
     ].join("\n"),
   },
   {
@@ -2696,7 +2755,8 @@ export const allCodemods: CodemodPackage[] = [
     description: [
       "In v3, `defineConfig()` is removed, and one `tailor.config.ts` with `defineWorkspace()` describes everything a workspace holds: the workspace owns each service, and each entry of `apps` lists the services that application exposes.",
       "The codemod merges the configs that deploy to one workspace into `tailor.config.ts` of the upgraded directory, and deletes them.",
-      "It finds them as a config declaring as `external` a service another defines, or as configs deployed together by `tailor deploy -c a,b` in a package.json script or workflow step, by `TAILOR_CONFIG_PATH` in a package.json script, workflow, or `.env` file, or by a `tailor setup ci` target.",
+      "It finds them as a config declaring as `external` a service another defines, or as configs deployed together by `tailor deploy -c a,b` in a package.json script or workflow step, by `TAILOR_CONFIG_PATH` in a package.json script, workflow, or `.env` file, or by a `tailor setup ci` target. When a command names them after a `cd` whose target it cannot read, such as a variable other than `$GITHUB_WORKSPACE`, or one that may not run, such as in a branch, loop, or function, or after `||`, it leaves the configs of every directory the command may run in as they are and reports them. It does not follow `working-directory`, `pushd`, or `pnpm -C`, nor a `cd` in a step that gets `TAILOR_CONFIG_PATH` from `env:`, and reads the paths from the directory the step or script starts in: check a merge of configs that such a command names.",
+      "A config that uses `auth.asExternal()` goes with the config that holds the same `defineAuth()` call. When several configs define an external service, or one may define it under a name or in a value the codemod cannot read, also in a config it cannot merge, it uses the config that is deployed together with the one that declares it, or that defines another service that one uses; when that does not leave exactly one, it leaves all of them as they are and reports them. A file that the codemod does not find named as a config counts as an owner only when a command may name it after a `cd` whose target it cannot read or that may not run. A spread at the top level of a config does not count.",
       "Each config becomes an entry of `apps`; its services, `env` keys, and plugins move to the workspace; `files` patterns, `migration.directory`, plugin `distPath` options, frontendPlugin's `workingDir` (added where it was left to default), and imports, including ones through a tsconfig `paths` alias the new config does not share, are rewritten to name the same files from the new config; and a top-level name two configs declare differently is renamed after its application.",
       "Where the merge makes a name ambiguous, it names what the config used: a string `invoker` of an executor operation, a `createResolver()` config, or a workflow's `.start()` options that names a machine user several Auth services define becomes `{ namespace, machineUserName }`, an `idpUser*Trigger()` or `authAccessToken*Trigger()` without `idp` or `auth` gets the config's IdP or Auth service, a GraphQL operation without `appName` gets the config's application, and a migration without `migration.machineUser` gets the machine user it ran as.",
       "A migration is reported when its `migration` is not an object literal or has a spread, a migration or such an `invoker` when the codemod cannot tell whether several Auth services define the machine user it runs as, and an `invoker` elsewhere that names such a machine user instead of being rewritten, since it may not set one. An object with an operation `kind` that is only the input of `.start()`, `.startWorkflow()`, or `.execJobFunction()`, also through variables of the same file, is left as it is and not reported.",
@@ -2762,6 +2822,20 @@ export const allCodemods: CodemodPackage[] = [
       "  namespace (`resolver: { name: { files, env } }`), `executor`, `workflow`, or an",
       "  Auth service (`defineAuth({ ..., env })`) overrides the value of a root key for",
       "  its functions. Do not copy secret values into logs or comments.",
+      "- Configs left unmerged because the codemod cannot tell which config defines an",
+      "  external service: find out which workspace the config that declares it deploys",
+      "  to, from its deploy commands or by asking. Then undo the changes of the",
+      "  upgrade, add a package.json script that deploys it together with the config",
+      "  that owns the service there, and run the upgrade again, or merge those two by",
+      "  hand, which is the only way when the message says the codemod cannot merge the",
+      "  owner. Do not pick one by its name or path.",
+      "- Configs left unmerged because a command names them after a `cd` the codemod",
+      "  cannot read, or that may not run: find the directory the command runs in, and",
+      "  merge only the configs it deploys from there. Undo the changes of the upgrade,",
+      "  reach the directory with a `cd` to a relative path, with none of the forms the",
+      "  message lists before it, and run the upgrade again, or merge them by hand.",
+      "  Convert the reported configs that it does not deploy on their own, to",
+      "  `defineApp()`, unless another command deploys them together.",
       "- Configs left unmerged for another reason: the message says what blocks the",
       "  merge; change that, then merge the configs by hand into one",
       "  `defineWorkspace()` config, delete them, and record the new config under",
