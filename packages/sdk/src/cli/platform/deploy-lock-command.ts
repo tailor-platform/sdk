@@ -16,7 +16,7 @@ export type InterruptibleArgs = {
 
 /**
  * Run a command that takes the deploy lock. When a signal, or Ctrl-C at a prompt, interrupts it,
- * or its output can no longer be written, its writes stop and the lock is released before the
+ * or its terminal or an output pipe goes away, its writes stop and the lock is released before the
  * process ends; a second Ctrl-C or SIGTERM ends it at once.
  * @param args - The args of the command, which sets `gracefulShutdown: true`
  * @param run - The command
@@ -43,6 +43,11 @@ export async function untilInterrupted<T>(
   };
   const onSignal = () => void interrupt(() => ended.reject(reason));
   const outputs = [process.stdout, process.stderr];
+  // At a prompt, readline throws the error that its input reports once the terminal has closed.
+  const onInputEnd = () => {
+    process.stdin.removeAllListeners("error");
+    process.stdin.on("error", onSignal);
+  };
   const restorePromptExit = takeOverPromptExit(() => {
     void interrupt(() => process.exit(130));
     return reason;
@@ -59,10 +64,12 @@ export async function untilInterrupted<T>(
   const stopListening = () => {
     args.$signal?.removeEventListener("abort", onSignal);
     process.off("SIGHUP", onSignal);
+    process.stdin.off("end", onInputEnd);
     if (!interrupted) for (const output of outputs) output.off("error", onSignal);
   };
   args.$signal?.addEventListener("abort", onSignal, { once: true });
   process.on("SIGHUP", onSignal);
+  process.stdin.prependListener("end", onInputEnd);
   for (const output of outputs) output.on("error", onSignal);
   try {
     if (args.$signal?.aborted) onSignal();
