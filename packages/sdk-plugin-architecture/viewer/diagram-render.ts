@@ -287,7 +287,7 @@ function moreEl(
   if (buttons.length === 0) return false;
   const group = h("div", { class: "flow-mores" }, ...buttons);
   group.style.left = `${x + size.width - 4}px`;
-  group.style.top = `${top(card.row, size) + 2}px`;
+  group.style.top = `${top(card.row, size) + 4}px`;
   return group;
 }
 
@@ -584,6 +584,7 @@ export function flowDiagram(
       pick();
     });
     const more = moreEl(card, SIZE, x, toggle, PAGE);
+    if (more) el.dataset.more = String(more.childElementCount);
     if (!card.selected) {
       canvas.append(el);
       if (more) canvas.append(more);

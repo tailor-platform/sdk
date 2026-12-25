@@ -1368,6 +1368,15 @@ a.flow-card:focus-visible {
   color: var(--tc);
 }
 
+/* The buttons sit over the top right corner, where this line reaches when notes push it up. */
+.flow-card[data-more="1"] .flow-meta {
+  margin-right: 56px;
+}
+
+.flow-card[data-more="2"] .flow-meta {
+  margin-right: 120px;
+}
+
 .flow-meta,
 .flow-name,
 .flow-note {
