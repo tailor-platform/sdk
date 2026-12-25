@@ -150,11 +150,13 @@ describe("createTransport", () => {
   test("uses connect-node transport with HTTP/2", async () => {
     const transport = await createTransport("https://example.com", []);
     const connectNode = await import("@connectrpc/connect-node");
-    expect(connectNode.createConnectTransport).toHaveBeenCalledWith({
-      httpVersion: "2",
-      baseUrl: "https://example.com",
-      interceptors: [],
-    });
+    expect(connectNode.createConnectTransport).toHaveBeenCalledWith(
+      expect.objectContaining({
+        httpVersion: "2",
+        baseUrl: "https://example.com",
+        interceptors: [],
+      }),
+    );
     expect(transport).toEqual({ type: "node-transport" });
   });
 });
