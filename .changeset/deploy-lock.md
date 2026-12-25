@@ -6,6 +6,6 @@
 
 `tailor workspace lock get` shows which run holds the lock, and `tailor workspace lock release` releases the lock of a run that must not go on. Ctrl-C and `SIGTERM` release the lock before these commands exit, and the lock of a killed run ends by itself within about a minute. A run that loses its lock stops with `DEPLOY_LOCK_LOST`. The lock directory under the project that deploys used while they updated secrets and auth connections is gone, and with it `DEPLOY_LOCK_TIMEOUT`.
 
-Commands that an `onDeployed` hook starts with `ctx.exec` are now stopped when a hook fails, and the deploy ends only after the ones the hook did not await have ended, whose failure no longer fails it. Under `tailor deploy`, these commands can no longer prompt through `/dev/tty`.
+Commands that an `onDeployed` hook starts with `ctx.exec` are now stopped when a hook fails (in a script that calls `deploy()`, only the shell that runs them), and the deploy ends only after the ones the hook did not await have ended, whose failure no longer fails it. Under `tailor deploy`, these commands can no longer prompt through `/dev/tty`.
 
 CLI plugins can take the lock with `deployLockArgs`, `withCommandDeployLock()`, and `untilInterrupted()` from `@tailor-platform/sdk/cli`.

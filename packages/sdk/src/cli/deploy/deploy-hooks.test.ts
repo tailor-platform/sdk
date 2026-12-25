@@ -1266,7 +1266,7 @@ describe("the deploy lock", () => {
     register(async ({ exec }) => {
       const options = { workingDir: process.cwd() };
       const seconds = scenario.hook === "fails" ? 60 : 0.3;
-      void exec(`node -e "setTimeout(() => {}, ${seconds * 1000})"`, options).then(
+      void exec(`exec sleep ${seconds}`, options).then(
         () => order.push("ended"),
         (error: { code: string }) => order.push(error.code),
       );
@@ -1324,7 +1324,7 @@ describe("the deploy lock", () => {
     using _logger = silenceLogger("info", "warn", "success", "out", "log");
     register(({ exec }) => {
       const options = { workingDir: process.cwd() };
-      void exec(`node -e "setTimeout(() => {}, 60000)"`, options);
+      void exec("exec sleep 60", options);
       queueMicrotask(() => setImmediate(() => void exec("exit 0", options)));
       throw new Error("publish failed");
     });
@@ -1476,7 +1476,7 @@ describe("the deploy lock", () => {
     client.renewDeployLock.mockRejectedValueOnce(new ConnectError("no match", Code.Aborted));
     let command: Promise<unknown> | undefined;
     register(async ({ exec }) => {
-      command = exec(`node -e "setInterval(() => {}, 1000)"`, { workingDir: process.cwd() });
+      command = exec("exec sleep 60", { workingDir: process.cwd() });
       await vi.advanceTimersByTimeAsync(20_000);
       await command;
     });
