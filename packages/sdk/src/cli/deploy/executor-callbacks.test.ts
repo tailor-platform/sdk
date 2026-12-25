@@ -182,6 +182,13 @@ describe("buildExecutorCallbacks", () => {
       },
     ],
     [
+      "a function that calls itself in a function with the same code",
+      {
+        top: "function isLarge(total) { return Array.isArray(total) ? total.some(({ total }) => isLarge(total)) : total > 5; }",
+        callback: "({ total }) => isLarge(total)",
+      },
+    ],
+    [
       "a constant beside a global that the file imports from a Node.js module",
       {
         top: 'import crypto from "node:crypto";\nconst LIMIT = 5;',

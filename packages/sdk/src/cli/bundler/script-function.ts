@@ -228,9 +228,55 @@ function functionKey(node: unknown): string {
   return syntaxKey([params, body]);
 }
 
+// The names that each function and the scopes around it bind below the top level, by functionKey().
+function indexEnclosingNames(
+  code: string,
+  names: ReadonlySet<string>,
+): Map<string, ReadonlySet<string>> {
+  const index = new Map<string, ReadonlySet<string>>();
+  walkBindingAware(parseScript(code), names, (node, shadowedNames) => {
+    if (
+      node.type === "ArrowFunctionExpression" ||
+      node.type === "FunctionExpression" ||
+      node.type === "FunctionDeclaration"
+    ) {
+      const key = functionKey(node);
+      index.set(key, shadowedNames.union(index.get(key) ?? new Set()));
+    }
+  });
+  return index;
+}
+
 function loadedFunctionKey(fnSource: string): string {
   const [statement] = parseScript(`(${fnSource});`).body;
   return functionKey((statement as ExpressionStatement).expression);
+}
+
+/** A loaded function, and the names it takes from outside itself. */
+export interface LoadedFunction {
+  /** Source of the function, as an expression */
+  source: string;
+  outsideNames: ReadonlySet<string>;
+}
+
+/**
+ * For each loaded function, find the names it takes from outside itself that a scope around it binds
+ * below the top level of the file, such as a parameter of the function that creates it. When the file
+ * has several functions of the same syntax, a name that one of them takes this way counts.
+ * @param functions - The loaded functions
+ * @param sourceFilePath - File that may define the functions
+ * @returns The names for each function, or undefined for one that the file does not define
+ */
+export function findEnclosingNames(
+  functions: readonly LoadedFunction[],
+  sourceFilePath: string,
+): (ReadonlySet<string> | undefined)[] {
+  const names = new Set(functions.flatMap(({ outsideNames }) => [...outsideNames]));
+  if (names.size === 0) return functions.map(() => names);
+  const index = indexEnclosingNames(transpileFile(sourceFilePath), names);
+  return functions.map(({ source, outsideNames }) =>
+    index.get(loadedFunctionKey(source))?.intersection(outsideNames),
+  );
 }
 
 /**
@@ -246,22 +292,10 @@ export function findOutsideNameOrigins(
   sourceFilePath: string,
   names: ReadonlySet<string>,
 ): OutsideNameOrigins | undefined {
-  const wanted = loadedFunctionKey(fnSource);
   const code = transpileFile(sourceFilePath);
-  const boundAround: ReadonlySet<string>[] = [];
-  walkBindingAware(parseScript(code), names, (node, shadowedNames) => {
-    if (
-      (node.type === "ArrowFunctionExpression" ||
-        node.type === "FunctionExpression" ||
-        node.type === "FunctionDeclaration") &&
-      functionKey(node) === wanted
-    ) {
-      boundAround.push(shadowedNames);
-    }
-  });
-  if (boundAround.length === 0) return undefined;
+  const enclosing = indexEnclosingNames(code, names).get(loadedFunctionKey(fnSource));
+  if (!enclosing) return undefined;
 
-  const enclosing = new Set(boundAround.flatMap((bound) => [...bound]));
   const unbound = findUndefinedReferences(code, {
     includeGuardedReferences: true,
     builtins: new Set(),
