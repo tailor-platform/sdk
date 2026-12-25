@@ -3,7 +3,7 @@ import type { NodeKind } from "@tailor-platform/sdk/cli";
 
 export type Child = Node | string | false | undefined;
 
-const SVG_NS = "http://www.w3.org/2000/svg";
+export const SVG_NS = "http://www.w3.org/2000/svg";
 
 export function h<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -47,6 +47,11 @@ export function closeOnOutside(doc: Document): void {
     el.open = false;
     el.querySelector("summary")?.focus();
   });
+}
+
+/** The words of a name, which may go on to the next line between them. */
+export function breakable(words: string[]): Child[] {
+  return words.flatMap((word, i) => (i === 0 ? [word] : [h("wbr"), word]));
 }
 
 export function onClick<T extends HTMLElement>(el: T, listener: () => void): T {

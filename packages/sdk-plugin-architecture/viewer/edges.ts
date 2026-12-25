@@ -1,3 +1,5 @@
+import { SVG_NS } from "./dom";
+import { push } from "./graph";
 import type { EdgeView } from "./model";
 
 /** How a line is drawn while a card or line is chosen. */
@@ -43,14 +45,13 @@ interface Route {
   lane: string;
 }
 
-const SVG_NS = "http://www.w3.org/2000/svg";
 const LANE_START = 14;
 const LANE_SPAN = 30;
 const LANE_STEP = 6;
 const PORT_SPAN = 24;
 const PORT_STEP = 8;
 
-function arrowMarker(id: string): SVGMarkerElement {
+export function arrowMarker(id: string): SVGMarkerElement {
   const marker = document.createElementNS(SVG_NS, "marker");
   for (const [name, value] of Object.entries({
     id,
@@ -80,12 +81,6 @@ export function edgeLayer(): SVGSVGElement {
   defs.append(arrowMarker("arrow"), arrowMarker("arrow-lit"), arrowMarker("arrow-selected"));
   svg.append(defs);
   return svg;
-}
-
-function push<T>(map: Map<string, T[]>, key: string, value: T): void {
-  const list = map.get(key);
-  if (list) list.push(value);
-  else map.set(key, [value]);
 }
 
 function spacing(count: number, span: number, step: number): number {
