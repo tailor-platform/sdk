@@ -1,4 +1,5 @@
 import * as fs from "node:fs";
+import { collectGarbage } from "@tailor-platform/shared/test-helpers/collect-garbage";
 import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { describe, expect, test, vi } from "vitest";
@@ -322,6 +323,28 @@ describe("createShellHandler", () => {
       expect(forwarded.search).toBe("?q=1");
     },
   );
+
+  test("aborts the request a plugin gets when the page's request aborts, even after a garbage collection", async () => {
+    let aborted = false;
+    const handler = shell([
+      mounted("erd", (forwarded) => {
+        forwarded.signal.addEventListener("abort", () => (aborted = true));
+        return new Response("ok");
+      }),
+    ]);
+    const page = new AbortController();
+    const request = new Request(`http://127.0.0.1:${PORT}/plugins/erd/`, {
+      headers: HOST,
+      signal: page.signal,
+    });
+    await handler(request);
+
+    await collectGarbage();
+    page.abort();
+
+    expect(request.signal.aborted).toBe(true);
+    expect(aborted).toBe(true);
+  });
 
   test("answers 404 for an unknown plugin", async () => {
     expect((await get(shell([]), "/plugins/nope/")).status).toBe(404);

@@ -45,9 +45,15 @@ function toRequest(req: http.IncomingMessage, signal: AbortSignal): Request {
 
 async function respond(handler: FetchHandler, req: http.IncomingMessage, res: http.ServerResponse) {
   const abort = new AbortController();
-  res.on("close", () => abort.abort());
+  // A collected Request stops following the signal it was built with, so hold it until the response closes.
+  let request: Request | undefined;
+  res.on("close", () => {
+    abort.abort();
+    request = undefined;
+  });
   try {
-    const response = await handler(toRequest(req, abort.signal));
+    request = toRequest(req, abort.signal);
+    const response = await handler(request);
     const cookies = response.headers.getSetCookie();
     res.writeHead(response.status, {
       ...Object.fromEntries(response.headers),

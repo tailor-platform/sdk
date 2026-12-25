@@ -56,7 +56,6 @@ function wait(
     workspaceId: "workspace-1",
     executionId: "execution-1",
     interval: 1,
-    timeout: 100,
     until: "success",
     ...overrides,
   });
@@ -432,21 +431,18 @@ describe("waitForWorkflowExecution", () => {
       when: "during the pause between polls",
       abortsOnPoll: false,
       status: WorkflowExecution_Status.RUNNING,
-      timeout: undefined,
       pollMs: 5,
     },
     {
       when: "on a poll, before the pause starts",
       abortsOnPoll: true,
       status: WorkflowExecution_Status.RUNNING,
-      timeout: undefined,
       pollMs: 5,
     },
     {
       when: "on the poll that reaches the target",
       abortsOnPoll: true,
       status: WorkflowExecution_Status.SUCCESS,
-      timeout: undefined,
       pollMs: 5,
     },
     {
@@ -454,16 +450,22 @@ describe("waitForWorkflowExecution", () => {
       abortsOnPoll: true,
       status: WorkflowExecution_Status.RUNNING,
       timeout: 100,
-      pollMs: 200,
+      pollMs: 0,
+      clockJumpMs: 200,
     },
   ])(
     "rejects with the signal's reason when it aborts $when",
     { timeout: 2000 },
-    async ({ abortsOnPoll, status, timeout, pollMs }) => {
+    async ({ abortsOnPoll, status, timeout, pollMs, clockJumpMs }) => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
       const controller = new AbortController();
       const client = mockOperatorClient({
         getWorkflowExecution: async () => {
           await delay(pollMs);
+          vi.setSystemTime(Date.now() + (clockJumpMs ?? 0));
           return { execution: workflowExecution(status) };
         },
       });

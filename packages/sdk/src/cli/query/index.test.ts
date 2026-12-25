@@ -1,5 +1,6 @@
 import { stripVTControlCharacters } from "node:util";
 import { Code, ConnectError } from "@connectrpc/connect";
+import { collectGarbage } from "@tailor-platform/shared/test-helpers/collect-garbage";
 import { createPrompt } from "@toiroakr/read-multiline";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { queryCommand } from "#/cli/commands/query";
@@ -182,7 +183,7 @@ describe("query", () => {
     expect(executeScript).toHaveBeenCalledWith(expect.objectContaining({ signal }));
   });
 
-  test("rejects with the reason of a signal that aborts while the gql query's token request runs", async () => {
+  test("rejects with the reason of a signal that aborts while the gql query's token request runs, even after a garbage collection", async () => {
     const tokenRequests = platformHttpForTest({
       "POST /oauth2/token": () => new Promise<Response>(() => {}),
     });
@@ -201,6 +202,7 @@ describe("query", () => {
     );
     await vi.waitFor(() => expect(tokenRequests).toHaveLength(1));
 
+    await collectGarbage();
     controller.abort("stopped");
 
     await vi.waitFor(() => expect(outcome).toBe("stopped"));

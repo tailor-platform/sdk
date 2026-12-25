@@ -1,6 +1,7 @@
 import * as net from "node:net";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { startServer, type RunningServer } from "./local-server";
+import { collectGarbage } from "./test-helpers/collect-garbage";
 
 const running: RunningServer[] = [];
 const occupied: net.Server[] = [];
@@ -170,7 +171,7 @@ describe("startServer", () => {
     await reader.cancel();
   });
 
-  test("aborts the request signal when the client disconnects", async () => {
+  test("aborts the request signal when the client disconnects, even after a garbage collection", async () => {
     let aborted!: () => void;
     const abortSeen = new Promise<void>((resolve) => (aborted = resolve));
     const server = await start(() => (request) => {
@@ -180,6 +181,7 @@ describe("startServer", () => {
     const controller = new AbortController();
     const res = await fetch(`http://127.0.0.1:${server.port}/`, { signal: controller.signal });
     expect(res.status).toBe(200);
+    await collectGarbage();
     controller.abort();
     await abortSeen;
   });

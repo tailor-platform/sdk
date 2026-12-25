@@ -175,12 +175,17 @@ async function respond(
   port: number,
 ): Promise<void> {
   const aborted = new AbortController();
-  res.on("close", () => aborted.abort());
+  // A collected Request stops following the signal it was built with, so hold it until the response closes.
+  let request: Request | undefined;
+  res.on("close", () => {
+    aborted.abort();
+    request = undefined;
+  });
   const headers = new Headers();
   for (const [name, value] of Object.entries(req.headers)) {
     if (value !== undefined) headers.set(name, Array.isArray(value) ? value.join(", ") : value);
   }
-  const request = new Request(new URL(req.url ?? "/", `http://${LOCAL_HOST}`), {
+  request = new Request(new URL(req.url ?? "/", `http://${LOCAL_HOST}`), {
     method: req.method ?? "GET",
     headers,
     signal: aborted.signal,
