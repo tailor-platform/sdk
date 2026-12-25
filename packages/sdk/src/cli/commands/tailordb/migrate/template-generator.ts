@@ -999,16 +999,20 @@ function generateFieldRenameCopyScript(
   // or the post-migration phase will fail.
   void TODO("resolve the null values of ${tableName}.${previousFieldName} that ${fieldName} cannot hold");`
       : "";
-  const roundingWarning = narrowsDecimalScale(before, after)
+  const warningText = before.array
     ? `
+  // WARNING: ${fieldName} has a smaller decimal scale than ${previousFieldName}, and copied
+  // array elements can keep digits beyond it until a GraphQL update rounds them.
+  // Review the resulting precision before deploying.`
+    : `
   // WARNING: ${fieldName} has a smaller decimal scale than ${previousFieldName}, so
   // copied values that exceed it may be rounded half-up. Review the resulting
-  // precision before deploying.`
-    : "";
+  // precision before deploying.`;
+  const precisionWarning = narrowsDecimalScale(before, after) ? warningText : "";
 
   return `  // Copy ${tableName}.${previousFieldName} into ${fieldName} for every row.
   // Overwrite unconditionally: stored values of previously removed fields are
-  // not pruned, so a stale value could otherwise resurface under ${fieldName}.${requiredTodo}${roundingWarning}
+  // not pruned, so a stale value could otherwise resurface under ${fieldName}.${requiredTodo}${precisionWarning}
   await trx
     .updateTable("${tableName}")
     .set((eb) => ({ ${fieldName}: eb.ref("${previousFieldName}") }))

@@ -1565,11 +1565,27 @@ describe("template-generator", () => {
         });
 
         expect(script).toContain('eb.ref("ratio")');
-        expect(script.includes("WARNING: rate has a smaller decimal scale than ratio")).toBe(
+        expect(script.includes("WARNING: rate has a smaller decimal scale than ratio, so")).toBe(
           expectWarning,
         );
       },
     );
+
+    test("decimal array rename copy that decreases scale warns that elements keep their digits", async () => {
+      const { script } = await generateRenameFiles({
+        tableName: "Item",
+        previousFieldName: "ratios",
+        fieldName: "rates",
+        before: { type: "decimal", array: true, required: false, scale: 3 },
+        after: { type: "decimal", array: true, required: false, scale: 2 },
+      });
+
+      expect(script).toContain(
+        "WARNING: rates has a smaller decimal scale than ratios, and copied",
+      );
+      expect(script).toContain("until a GraphQL update rounds them");
+      expect(script).not.toContain("rounded half-up");
+    });
 
     test("should add a null-handling TODO when a rename target becomes required", async () => {
       const { result, script } = await generateRenameFiles({
