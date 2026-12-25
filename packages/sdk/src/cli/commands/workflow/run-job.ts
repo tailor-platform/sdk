@@ -55,7 +55,7 @@ const waitOptionsSchema = z.strictObject({
 });
 
 /** **Beta:** This API may change in future releases. */
-export interface RunWorkflowJobOptions {
+export interface RunWorkflowJobAsTemporaryWorkflowOptions {
   /** Path of the file that exports the workflow job */
   file: string;
   /**
@@ -90,7 +90,7 @@ export interface RunWorkflowJobOptions {
 }
 
 /**
- * Progress of {@link runWorkflowJob}, discriminated by `type`:
+ * Progress of {@link runWorkflowJobAsTemporaryWorkflow}, discriminated by `type`:
  * - `bundling`: the job and the jobs it starts are being bundled.
  * - `started`: the run has started; its ids read it from the Platform.
  * - `running`: a poll found the run still going.
@@ -139,7 +139,7 @@ export interface WorkflowJobRunResult {
 }
 
 interface ExecuteWorkflowJobRunParams extends Omit<
-  RunWorkflowJobOptions,
+  RunWorkflowJobAsTemporaryWorkflowOptions,
   "arg" | "pollIntervalMs" | "timeoutMs" | "onProgress"
 > {
   /** Where the machine user name came from; an option when undefined */
@@ -178,21 +178,21 @@ interface ExecutedWorkflowJobRun {
  * @param options - File, job, argument, and the workspace to run in
  * @returns What the run did, with the logs of every job
  */
-export async function runWorkflowJob(
-  options: RunWorkflowJobOptions,
+export async function runWorkflowJobAsTemporaryWorkflow(
+  options: RunWorkflowJobAsTemporaryWorkflowOptions,
 ): Promise<WorkflowJobRunResult> {
-  return await runWorkflowJobWith(defaultCliDeps, options);
+  return await runWorkflowJobAsTemporaryWorkflowWith(defaultCliDeps, options);
 }
 
 /**
- * {@link runWorkflowJob} with the given Platform access.
+ * {@link runWorkflowJobAsTemporaryWorkflow} with the given Platform access.
  * @param deps - Platform access
  * @param options - File, job, argument, and the workspace to run in
  * @returns What the run did, with the logs of every job
  */
-export async function runWorkflowJobWith(
+export async function runWorkflowJobAsTemporaryWorkflowWith(
   deps: CliDeps,
-  options: RunWorkflowJobOptions,
+  options: RunWorkflowJobAsTemporaryWorkflowOptions,
 ): Promise<WorkflowJobRunResult> {
   const onProgress = guardProgressListener(options.onProgress);
   parseOptions(waitOptionsSchema, {

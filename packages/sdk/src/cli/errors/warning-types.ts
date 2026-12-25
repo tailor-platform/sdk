@@ -306,7 +306,7 @@ export const cliWarningTypes = {
   },
   unlabeledRunResourcesKept: {
     description:
-      "before starting a run, `tailor function run`, `tailor workflow run`, or `runWorkflowJob()` found temporary resources with no run label and left them in place. `context.resources` names them.",
+      "before starting a run, `tailor function run`, `tailor workflow run`, or `runWorkflowJobAsTemporaryWorkflow()` found temporary resources with no run label and left them in place. `context.resources` names them.",
     beta: true,
   },
   unmanaged: {
@@ -323,7 +323,7 @@ export const cliWarningTypes = {
   },
   workflowRunStartUnconfirmed: {
     description:
-      "`tailor function run`, `tailor workflow run`, or `runWorkflowJob()` could not tell whether its run started, so it kept the temporary resources. `context.runId` names the run.",
+      "`tailor function run`, `tailor workflow run`, or `runWorkflowJobAsTemporaryWorkflow()` could not tell whether its run started, so it kept the temporary resources. `context.runId` names the run.",
     beta: true,
   },
   workspaceFolderNameUnresolved: {

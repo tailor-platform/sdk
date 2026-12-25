@@ -153,7 +153,7 @@ const exportsWithOwnSignalTests = new Set<Export>([
   "query",
   "remove",
   "runFunctionWatch",
-  "runWorkflowJob",
+  "runWorkflowJobAsTemporaryWorkflow",
   "waitForExecution",
   "waitWorkflowExecution",
   "watchExecutorJob",

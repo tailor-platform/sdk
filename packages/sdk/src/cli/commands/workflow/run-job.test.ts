@@ -14,7 +14,7 @@ import {
   reclaimFinishedWorkflowRuns,
   startWorkflowRun,
 } from "#/cli/workflow/workflow-run";
-import { runWorkflowJobWith, type WorkflowJobRunProgressEvent } from "./run-job";
+import { runWorkflowJobAsTemporaryWorkflowWith, type WorkflowJobRunProgressEvent } from "./run-job";
 import { bundleWorkflowRunJobs } from "./run-jobs";
 
 vi.mock("#/cli/config/config-loader", async (importOriginal) => ({
@@ -44,7 +44,7 @@ const started = {
 };
 const finished = { state: "finished" as const, result: { success: true, logs: "hi", result: "1" } };
 
-describe("runWorkflowJob", () => {
+describe("runWorkflowJobAsTemporaryWorkflow", () => {
   let file: string;
   let deps: FakeCliDeps;
 
@@ -87,7 +87,7 @@ describe("runWorkflowJob", () => {
     using stdout = captureStdout();
     using stderr = captureStderr();
 
-    const run = await runWorkflowJobWith(deps, options());
+    const run = await runWorkflowJobAsTemporaryWorkflowWith(deps, options());
 
     expect(run).toEqual({
       runId: started.runId,
@@ -107,7 +107,7 @@ describe("runWorkflowJob", () => {
       result: { success: false, logs: "", result: "", error: "boom" },
     });
 
-    const run = await runWorkflowJobWith(deps, options());
+    const run = await runWorkflowJobAsTemporaryWorkflowWith(deps, options());
 
     expect(run).toMatchObject({ success: false, error: "boom" });
   });
@@ -131,7 +131,7 @@ describe("runWorkflowJob", () => {
       return finished;
     });
 
-    const run = await runWorkflowJobWith(deps, options());
+    const run = await runWorkflowJobAsTemporaryWorkflowWith(deps, options());
 
     expect(run.jobExecutions).toEqual([
       { ...jobExecution, jobName: "greet", logs: "hi", result: "1" },
@@ -145,7 +145,10 @@ describe("runWorkflowJob", () => {
     });
     const events: WorkflowJobRunProgressEvent[] = [];
 
-    await runWorkflowJobWith(deps, { ...options(), onProgress: (event) => events.push(event) });
+    await runWorkflowJobAsTemporaryWorkflowWith(deps, {
+      ...options(),
+      onProgress: (event) => events.push(event),
+    });
 
     expect(events).toEqual([
       { type: "bundling", jobName: "greet" },
@@ -180,7 +183,10 @@ describe("runWorkflowJob", () => {
     });
     const events: WorkflowJobRunProgressEvent[] = [];
 
-    await runWorkflowJobWith(deps, { ...options(), onProgress: (event) => events.push(event) });
+    await runWorkflowJobAsTemporaryWorkflowWith(deps, {
+      ...options(),
+      onProgress: (event) => events.push(event),
+    });
 
     expect(events.at(-1)).toMatchObject({ jobExecutions: [{ id: "job-1", jobName: "greet" }] });
   });
@@ -194,7 +200,7 @@ describe("runWorkflowJob", () => {
     });
     using _stderr = captureStderr();
 
-    const run = await runWorkflowJobWith(deps, options());
+    const run = await runWorkflowJobAsTemporaryWorkflowWith(deps, options());
 
     expect(run.warnings).toEqual([expect.objectContaining({ type: "unlabeledRunResourcesKept" })]);
   });
@@ -202,7 +208,9 @@ describe("runWorkflowJob", () => {
   test.each([[5], ["text"], [[1]]])(
     "refuses the argument %j, which is not an object, before connecting",
     async (arg) => {
-      await expect(runWorkflowJobWith(deps, { ...options(), arg })).rejects.toMatchObject({
+      await expect(
+        runWorkflowJobAsTemporaryWorkflowWith(deps, { ...options(), arg }),
+      ).rejects.toMatchObject({
         code: "WORKFLOW_RUN_ARG_NOT_OBJECT",
       });
       expect(deps.initOperatorClient).not.toHaveBeenCalled();
@@ -212,7 +220,9 @@ describe("runWorkflowJob", () => {
   test.each([{ timeoutMs: -1 }, { timeoutMs: 0 }, { timeoutMs: 5000.5 }, { pollIntervalMs: 0 }])(
     "refuses %o before connecting",
     async (invalid) => {
-      await expect(runWorkflowJobWith(deps, { ...options(), ...invalid })).rejects.toMatchObject({
+      await expect(
+        runWorkflowJobAsTemporaryWorkflowWith(deps, { ...options(), ...invalid }),
+      ).rejects.toMatchObject({
         code: "OPTIONS_INVALID",
       });
       expect(deps.initOperatorClient).not.toHaveBeenCalled();
@@ -223,7 +233,10 @@ describe("runWorkflowJob", () => {
     const reason = new Error("stop");
 
     await expect(
-      runWorkflowJobWith(deps, { ...options(), signal: AbortSignal.abort(reason) }),
+      runWorkflowJobAsTemporaryWorkflowWith(deps, {
+        ...options(),
+        signal: AbortSignal.abort(reason),
+      }),
     ).rejects.toBe(reason);
     expect(startWorkflowRun).not.toHaveBeenCalled();
   });
@@ -233,7 +246,7 @@ describe("runWorkflowJob", () => {
     const reason = new Error("stop");
 
     await expect(
-      runWorkflowJobWith(deps, {
+      runWorkflowJobAsTemporaryWorkflowWith(deps, {
         ...options(),
         signal: controller.signal,
         onProgress: () => controller.abort(reason),
@@ -255,7 +268,7 @@ describe("runWorkflowJob", () => {
     });
 
     await expect(
-      runWorkflowJobWith(deps, { ...options(), signal: controller.signal }),
+      runWorkflowJobAsTemporaryWorkflowWith(deps, { ...options(), signal: controller.signal }),
     ).rejects.toBe(reason);
     expect(startWorkflowRun).not.toHaveBeenCalled();
   });
@@ -276,7 +289,7 @@ describe("runWorkflowJob", () => {
     });
 
     await expect(
-      runWorkflowJobWith(deps, { ...options(), signal: controller.signal }),
+      runWorkflowJobAsTemporaryWorkflowWith(deps, { ...options(), signal: controller.signal }),
     ).rejects.toBe(reason);
     expect(startWorkflowRun).not.toHaveBeenCalled();
   });
@@ -286,7 +299,9 @@ describe("runWorkflowJob", () => {
       profiles: { ro: { workspaceId: WORKSPACE_ID, readonly: true } },
     });
 
-    await expect(runWorkflowJobWith(deps, { ...options(), profile: "ro" })).rejects.toMatchObject({
+    await expect(
+      runWorkflowJobAsTemporaryWorkflowWith(deps, { ...options(), profile: "ro" }),
+    ).rejects.toMatchObject({
       code: "PROFILE_READONLY",
     });
     expect(deps.initOperatorClient).not.toHaveBeenCalled();
@@ -296,7 +311,10 @@ describe("runWorkflowJob", () => {
 
   test("refuses an argument that cannot be serialized before anything is touched", async () => {
     await expect(
-      runWorkflowJobWith(deps, { ...options(), arg: { amount: 1n as unknown as number } }),
+      runWorkflowJobAsTemporaryWorkflowWith(deps, {
+        ...options(),
+        arg: { amount: 1n as unknown as number },
+      }),
     ).rejects.toMatchObject({ code: "WORKFLOW_RUN_ARG_NOT_OBJECT" });
     expect(deps.initOperatorClient).not.toHaveBeenCalled();
     expect(startWorkflowRun).not.toHaveBeenCalled();
@@ -304,14 +322,17 @@ describe("runWorkflowJob", () => {
 
   test("refuses an argument that is not serialized as an object", async () => {
     await expect(
-      runWorkflowJobWith(deps, { ...options(), arg: new Date(0) }),
+      runWorkflowJobAsTemporaryWorkflowWith(deps, { ...options(), arg: new Date(0) }),
     ).rejects.toMatchObject({ code: "WORKFLOW_RUN_ARG_NOT_OBJECT" });
     expect(startWorkflowRun).not.toHaveBeenCalled();
   });
 
   test("refuses an argument that serializes to nothing", async () => {
     await expect(
-      runWorkflowJobWith(deps, { ...options(), arg: { toJSON: () => undefined as never } }),
+      runWorkflowJobAsTemporaryWorkflowWith(deps, {
+        ...options(),
+        arg: { toJSON: () => undefined as never },
+      }),
     ).rejects.toMatchObject({ code: "WORKFLOW_RUN_ARG_NOT_OBJECT" });
     expect(startWorkflowRun).not.toHaveBeenCalled();
   });
@@ -319,7 +340,7 @@ describe("runWorkflowJob", () => {
   test("starts the run with the argument as it was when the call was made", async () => {
     const arg = { orderId: "a" };
 
-    const running = runWorkflowJobWith(deps, { ...options(), arg });
+    const running = runWorkflowJobAsTemporaryWorkflowWith(deps, { ...options(), arg });
     arg.orderId = "b";
     await running;
 
@@ -331,7 +352,7 @@ describe("runWorkflowJob", () => {
   test("stops waiting for the run when the signal aborts", async () => {
     const { signal } = new AbortController();
 
-    await runWorkflowJobWith(deps, { ...options(), signal });
+    await runWorkflowJobAsTemporaryWorkflowWith(deps, { ...options(), signal });
 
     expect(awaitWorkflowRun).toHaveBeenCalledWith(expect.objectContaining({ signal }));
   });

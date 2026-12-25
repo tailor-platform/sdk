@@ -286,8 +286,8 @@ export {
 export type { VaultWriteResult } from "./commands/idpclient/vault";
 export { listWorkflows, type ListWorkflowsOptions } from "./commands/workflow/list";
 export {
-  runWorkflowJob,
-  type RunWorkflowJobOptions,
+  runWorkflowJobAsTemporaryWorkflow,
+  type RunWorkflowJobAsTemporaryWorkflowOptions,
   type WorkflowJobRunExecution,
   type WorkflowJobRunProgressEvent,
   type WorkflowJobRunResult,
