@@ -11,7 +11,10 @@ import {
   migrationCommandContext,
   type MigrationCommandContext,
 } from "#/cli/tailordb/migrate/hints";
-import { isStaleMigrationInProgress } from "#/cli/tailordb/migrate/recovery-decision";
+import {
+  classifyInProgressRecord,
+  isStaleMigrationInProgress,
+} from "#/cli/tailordb/migrate/recovery-decision";
 import {
   COMPLETED_STEPS_ON_RESUME,
   describeMainRunSettlement,
@@ -248,12 +251,11 @@ export async function checkMigrationInProgress(
   check: MigrationInProgressCheck,
 ): Promise<MigrationInProgressOutcome> {
   const { client, workspaceId, namespace, state, next, commandContext } = check;
-  if (state.inProgressInvalid) throw inProgressRecordUnreadableError(namespace);
+  const record = classifyInProgressRecord(state);
+  if (record === "unreadable") throw inProgressRecordUnreadableError(namespace);
   const inProgress = state.inProgress;
   if (!inProgress) return { kind: "none" };
-  if (isStaleMigrationInProgress(state)) {
-    return { kind: "stale", migrationNumber: inProgress.number };
-  }
+  if (record === "covered") return { kind: "stale", migrationNumber: inProgress.number };
   const migrationLabel = `${namespace}/${formatMigrationNumber(inProgress.number)}`;
   await assertMainRunSettled(client, workspaceId, namespace, state, commandContext);
   if (next?.number !== inProgress.number) {
