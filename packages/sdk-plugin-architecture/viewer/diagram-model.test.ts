@@ -1821,6 +1821,10 @@ describe("buildDiagram an executor on something outside the application", () => 
       meta: "Executor · table change",
     },
     { attrs: { trigger: "resolver" }, meta: "Executor · resolver run" },
+    {
+      attrs: { trigger: "workflow", triggerDetail: "workflow.workflow_execution.completed" },
+      meta: "Executor · workflow run",
+    },
   ])("says $meta on its box", ({ attrs, meta }: Outside) => {
     const alone = graph([fn("executor", "watch", { attrs })], []);
     const diagram = buildDiagram(alone, "executor:watch", new Set(), UNLIMITED);

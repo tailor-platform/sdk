@@ -115,6 +115,7 @@ const TRIGGER_NAMES: Record<string, string> = {
   // Said when what it runs on is outside the application, and so not in the graph.
   record: "table change",
   resolver: "resolver run",
+  workflow: "workflow run",
 };
 
 /** The function a start or trigger reaches: a workflow stands for the job it starts with. */
