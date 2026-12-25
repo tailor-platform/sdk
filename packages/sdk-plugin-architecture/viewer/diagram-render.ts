@@ -606,6 +606,8 @@ export function flowDiagram(
     "wheel",
     (event) => {
       if (event.ctrlKey) return;
+      // Left to the browser, which knows how far a page is.
+      if (event.deltaMode === WheelEvent.DOM_DELTA_PAGE) return;
       const unit = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? LINE_HEIGHT : 1;
       const sideways = event.shiftKey && event.deltaX === 0;
       const { scrollTop, scrollLeft } = scroller;

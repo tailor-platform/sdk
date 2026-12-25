@@ -460,6 +460,26 @@ describe("buildDiagram a read-writer that the flow after the table also starts",
   );
 });
 
+describe("buildDiagram of an executor that writes the table it runs on", () => {
+  test.each<boolean>([false, true])(
+    "says its write leads back to it, also when it reads the table: %s",
+    (alsoReads) => {
+      const g = graph(
+        [table("Order"), recordExecutor("tally", "updated")],
+        [
+          onChange("executor:tally", "Order"),
+          writes("executor:tally", "Order"),
+          ...(alsoReads ? [reads("executor:tally", "Order")] : []),
+        ],
+      );
+      const diagram = buildDiagram(g, "executor:tally", new Set(), UNLIMITED);
+
+      expect(diagram.cards.flatMap((c) => c.notes)).toEqual(["↺ on update: tally"]);
+      expect(diagram.cards.filter((c) => c.name === "Order")).toHaveLength(alsoReads ? 2 : 1);
+    },
+  );
+});
+
 describe("buildDiagram of a function, a table it reads and writes and others write", () => {
   test("draws the table once on each side", () => {
     const g = graph(

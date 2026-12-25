@@ -489,7 +489,11 @@ function splitOwnTables(steps: Step[], fn: string) {
     steps.flatMap((s) => (s.to === fn && s.verb === "read" && written.has(s.from) ? [s.from] : [])),
   );
   return steps.flatMap((step): Step[] => {
-    if (step.to === fn && both.has(step.from)) return [{ ...step, from: step.from + BEFORE }];
+    if (step.to === fn && both.has(step.from)) {
+      const input = { ...step, from: step.from + BEFORE };
+      // The write on the other side still leads back here, so that side keeps the trigger.
+      return step.verb === "read" ? [input] : [input, step];
+    }
     if (step.from !== fn && both.has(step.to)) return [step, { ...step, to: step.to + BEFORE }];
     return [step];
   });
