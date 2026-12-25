@@ -1,20 +1,15 @@
-import { ArrowRight, ChevronRight, ExternalLink, TriangleAlert } from "lucide-static";
-import { h, icon, onClick, type Child } from "./dom";
+import { ExternalLink } from "lucide-static";
+import { wordsOf, type Diagram, type DiagramLimit } from "./diagram-model";
+import { flowDiagram } from "./diagram-render";
+import { breakable, closeOnOutside, h, onClick, type Child } from "./dom";
 import {
   flowHash,
   navigatedSince,
   usageSummary,
-  type FnRow,
-  type FnSection,
-  type FnStep,
   type FunctionsView,
-  type FlowEffect,
   type FlowHash,
-  type FlowItem,
-  type FlowUse,
   type FlowView,
   type ListPosition,
-  type UseRelation,
 } from "./flow-model";
 import { styleOf } from "./icons";
 import { pageOf, resetPage, type Handlers, type Page, type PageSpec } from "./page";
@@ -24,6 +19,12 @@ export const DATA_FLOW_PAGE: PageSpec = {
   title: "Data flow",
   band: "Tables shown",
 };
+
+type BuildDiagram = (
+  table: string,
+  leftOut: Set<string>,
+  expanded: DiagramLimit["expanded"],
+) => Diagram;
 
 export interface FlowHandlers extends Handlers {
   /** Make `hash` the screen's state; called with the whole new state. */
@@ -35,12 +36,6 @@ function glyph(svg: string, className: string): HTMLElement {
   el.innerHTML = svg.trim();
   return el;
 }
-
-const RELATION_TITLE: Record<UseRelation, string> = {
-  write: "Written by",
-  read: "Read by",
-  userProfile: "User profile of",
-};
 
 function currentState(view: FlowView, state: FlowHash): FlowHash {
   const table = view.selected?.key;
@@ -227,6 +222,11 @@ function hideUnmatched(list: HTMLElement, query: string): void {
   closeGroup();
 }
 
+/** A name in the list, all of it, going on to the next line between words. */
+function listName(name: string): HTMLElement {
+  return h("span", { class: "tname" }, ...breakable(wordsOf(name)));
+}
+
 let tableFilter = "";
 
 function tableList(view: FlowView, state: FlowHash, handlers: FlowHandlers): HTMLElement {
@@ -246,14 +246,14 @@ function tableList(view: FlowView, state: FlowHash, handlers: FlowHandlers): HTM
           "a",
           {
             class: "trow",
-            href: flowHash({ ...currentState(view, state), table: row.key }),
+            href: flowHash({ ...currentState(view, state), table: row.key, open: undefined }),
             "aria-current": row.selected ? "true" : undefined,
             "data-focus": `table:${row.key}`,
           },
           h(
             "span",
             { class: "tbody" },
-            h("span", { class: "tname" }, row.name),
+            listName(row.name),
             h("span", { class: "tsum" }, usageSummary(row)),
           ),
         ),
@@ -285,30 +285,6 @@ function tableList(view: FlowView, state: FlowHash, handlers: FlowHandlers): HTM
   );
 }
 
-/** Documents that already close the untraced panel on a click outside or Esc. */
-const closesUntraced = new WeakSet<Document>();
-
-/**
- * Listen once per document, and find the panel when an event comes, so a re-render that replaces
- * the panel leaves no listener behind on the old one.
- * @param doc - Document the panel is in
- */
-function closeUntracedOnOutside(doc: Document): void {
-  if (closesUntraced.has(doc)) return;
-  closesUntraced.add(doc);
-  const openPanel = () => doc.querySelector<HTMLDetailsElement>("details.untraced-lines[open]");
-  doc.addEventListener("pointerdown", (event) => {
-    const el = openPanel();
-    if (el && event.target instanceof Node && !el.contains(event.target)) el.open = false;
-  });
-  doc.addEventListener("keydown", (event) => {
-    const el = openPanel();
-    if (!el || event.key !== "Escape") return;
-    el.open = false;
-    el.querySelector("summary")?.focus();
-  });
-}
-
 /**
  * The lines the analysis could not follow, as a toggle that opens a panel over the page, so
  * opening it does not push the page down. A click outside or Esc closes it.
@@ -318,7 +294,7 @@ function untracedLines(view: Pick<FlowView, "untraced">): HTMLElement[] {
   if (lines.length === 0) return [];
   const el = h(
     "details",
-    { class: "untraced-lines" },
+    { class: "popover-details untraced-lines" },
     h(
       "summary",
       { "data-focus": "untraced" },
@@ -348,168 +324,8 @@ function untracedLines(view: Pick<FlowView, "untraced">): HTMLElement[] {
       ),
     ),
   );
-  closeUntracedOnOutside(el.ownerDocument);
+  closeOnOutside(el.ownerDocument);
   return [el];
-}
-
-const FUNCTION_KINDS = new Set<NodeKind>(["resolver", "executor", "workflowJob"]);
-
-function functionHref(id: string): string {
-  return flowHash({ byFunction: true, fn: id, showAll: false });
-}
-
-function who(item: FlowItem): HTMLElement {
-  return h(
-    "span",
-    { class: "who" },
-    icon(item.kind, true),
-    FUNCTION_KINDS.has(item.kind)
-      ? h(
-          "a",
-          { class: "who-name", href: functionHref(item.id), title: `What ${item.name} does` },
-          item.name,
-        )
-      : h("span", { class: "who-name" }, item.name),
-  );
-}
-
-function path(where: string): HTMLElement {
-  return h("span", { class: "src studio-path", title: where }, h("span", {}, where));
-}
-
-function source(item: FlowItem): HTMLElement {
-  return item.source === undefined ? h("span", {}) : path(item.source);
-}
-
-function helperName(source: string): string {
-  const file = source.split(":")[0] ?? source;
-  return (file.split("/").at(-1) ?? file).replace(/\.[cm]?[jt]sx?$/, "");
-}
-
-/** Shared helpers whose callers are shown, kept so a re-render does not fold them again. */
-const openShared = new Set<string>();
-
-function sharedUse(use: FlowUse): HTMLElement {
-  const where = use.source ?? "";
-  const key = `${use.relation}:${where}`;
-  const details = h(
-    "details",
-    { class: "shared", open: openShared.has(key) ? "" : undefined },
-    h(
-      "summary",
-      {},
-      h(
-        "span",
-        { class: "who" },
-        glyph(ChevronRight, "chev"),
-        h("span", { class: "who-name" }, helperName(where)),
-      ),
-      h("span", { class: "who-kind" }, `called from ${use.items.length} functions`),
-      path(where),
-    ),
-    h(
-      "ul",
-      { class: "callers" },
-      ...use.items.map((item) =>
-        h(
-          "li",
-          {},
-          FUNCTION_KINDS.has(item.kind)
-            ? h(
-                "a",
-                { href: functionHref(item.id), title: `What ${item.name} does` },
-                icon(item.kind, true),
-                item.name,
-              )
-            : h("span", { title: item.source ?? item.label }, icon(item.kind, true), item.name),
-        ),
-      ),
-    ),
-  );
-  details.addEventListener("toggle", () => {
-    if (details.open) openShared.add(key);
-    else openShared.delete(key);
-  });
-  return h("li", { class: "row use shared-use" }, details);
-}
-
-function useRow(use: FlowUse): HTMLElement {
-  const [only] = use.items;
-  if (use.items.length > 1 || !only) return sharedUse(use);
-  return h(
-    "li",
-    { class: "row use" },
-    who(only),
-    h("span", { class: "who-kind" }, only.label),
-    source(only),
-  );
-}
-
-function useSection(title: string, uses: FlowUse[]): HTMLElement | false {
-  if (uses.length === 0) return false;
-  return section(title, uses.length, h("ul", { class: "studio-table" }, ...uses.map(useRow)));
-}
-
-function effectRow(effect: FlowEffect, state: FlowHash): HTMLElement {
-  const steps = effect.item.next;
-  return h(
-    "li",
-    { class: "row effect" },
-    h(
-      "span",
-      { class: "events" },
-      `on ${effect.events.length > 0 ? effect.events.join(", ") : "any change"}`,
-    ),
-    h(
-      "span",
-      { class: "runs" },
-      who(effect.item),
-      h("span", { class: "who-kind" }, effect.item.label),
-    ),
-    source(effect.item),
-    glyph(ArrowRight, steps.length > 0 ? "arrow" : "arrow none"),
-    h(
-      "ul",
-      { class: "then" },
-      ...(steps.length === 0
-        ? [h("li", { class: "nothing" }, "No further writes found")]
-        : steps.map((step) =>
-            h(
-              "li",
-              {},
-              h("span", { class: "verb" }, step.verb),
-              icon(step.kind, true),
-              step.table === undefined
-                ? h("b", {}, step.name)
-                : h(
-                    "a",
-                    { href: flowHash({ showAll: state.showAll, table: step.table }) },
-                    step.name,
-                  ),
-            ),
-          )),
-    ),
-  );
-}
-
-function sentenceList(words: string[], last = "or"): string {
-  return words.length < 2
-    ? words.join("")
-    : `${words.slice(0, -1).join(", ")} ${last} ${words.at(-1)}`;
-}
-
-function section(title: string, count: number, ...children: Child[]): HTMLElement {
-  return h(
-    "section",
-    { class: "block" },
-    h(
-      "h3",
-      { class: "block-title" },
-      title,
-      count > 0 && h("span", { class: "studio-count" }, String(count)),
-    ),
-    ...children,
-  );
 }
 
 function kindTag(kind: NodeKind, label: string): HTMLElement {
@@ -519,12 +335,45 @@ function kindTag(kind: NodeKind, label: string): HTMLElement {
   return tag;
 }
 
-function detail(view: FlowView, state: FlowHash): HTMLElement {
-  const table = view.selected;
-  if (!table) return h("div", {});
+/** CRUD with the letters of the enabled GraphQL operations lit, as the diagram shows code only. */
+function graphqlTag(operations: { operation: string; allowed: boolean }[]): HTMLElement {
+  const allowed = operations.filter((o) => o.allowed).map((o) => o.operation);
+  const label = `GraphQL operations enabled: ${allowed.length > 0 ? allowed.join(", ") : "none"}`;
+  return h(
+    "span",
+    { class: "studio-pill gql", role: "img", "aria-label": label, title: label },
+    "GraphQL",
+    ...operations.map((o) =>
+      h("span", { class: o.allowed ? "gql-on" : "gql-off" }, o.operation.charAt(0).toUpperCase()),
+    ),
+  );
+}
+
+/** The pane of one table or function: its name, over the diagram that fills the rest. */
+function detailPane(
+  name: string,
+  key: string,
+  header: HTMLElement,
+  diagram: HTMLElement | false,
+  none: string,
+): HTMLElement {
   return h(
     "article",
-    { class: "detail", "aria-label": table.name, "data-scroll": `detail:${table.key}` },
+    { class: "detail", "aria-label": name, "data-scroll": `detail:${key}` },
+    header,
+    diagram || h("p", { class: "empty" }, none),
+  );
+}
+
+const UNUSED_TABLE = "The analysis found no function that reads or writes it.";
+const UNUSED_FUNCTION = "The analysis found no table it reads or writes, and nothing it starts.";
+
+function detail(view: FlowView, state: FlowHash, diagram: BuildDiagram): HTMLElement {
+  const table = view.selected;
+  if (!table) return h("div", {});
+  return detailPane(
+    table.name,
+    table.key,
     h(
       "header",
       { class: "dhead" },
@@ -533,6 +382,7 @@ function detail(view: FlowView, state: FlowHash): HTMLElement {
         { class: "dtitle" },
         h("h2", {}, table.name),
         kindTag("tailordbType", `TailorDB · ${table.namespace}`),
+        graphqlTag(table.graphql),
       ),
       table.erdHref !== undefined &&
         h(
@@ -542,35 +392,14 @@ function detail(view: FlowView, state: FlowHash): HTMLElement {
           glyph(ExternalLink, "ext"),
         ),
     ),
-    table.uses.length === 0 && h("p", { class: "empty" }, "No function reads or writes it."),
-    ...(["write", "read", "userProfile"] as const).map((relation) =>
-      useSection(
-        RELATION_TITLE[relation],
-        table.uses.filter((use) => use.relation === relation),
-      ),
+    flowDiagram(
+      view.app,
+      table.key,
+      (leftOut, expanded) => diagram(table.key, leftOut, expanded),
+      state,
+      UNUSED_TABLE,
     ),
-    section(
-      `When ${table.name} changes`,
-      table.effects.length,
-      table.effects.length === 0
-        ? h("p", { class: "empty" }, "No executor runs when it changes.")
-        : h(
-            "ul",
-            { class: "studio-table" },
-            ...table.effects.map((effect) => effectRow(effect, state)),
-          ),
-      table.clientWrites !== undefined &&
-        h(
-          "p",
-          { class: "gql" },
-          glyph(TriangleAlert, "warn"),
-          `GraphQL clients can ${sentenceList(table.clientWrites)} ${table.name} directly${
-            table.clientEffects
-              ? `, which runs ${sentenceList(table.clientEffects, "and")} too`
-              : ""
-          }.`,
-        ),
-    ),
+    UNUSED_TABLE,
   );
 }
 
@@ -607,12 +436,14 @@ function focusKey(root: HTMLElement): string | undefined {
  * @param view - View derived by `buildFlowView`
  * @param state - The state the view was built from, for links and the filter
  * @param handlers - Callbacks for user interaction
+ * @param diagram - Lays out the flow through a table without the tables left out
  */
 export function renderFlow(
   root: HTMLElement,
   view: FlowView,
   state: FlowHash,
   handlers: FlowHandlers,
+  diagram: BuildDiagram,
 ): void {
   const page = pageOf(root, DATA_FLOW_PAGE);
   const current = currentState(view, state);
@@ -642,7 +473,7 @@ export function renderFlow(
   page.body.className = "view flow";
   page.body.replaceChildren(
     listed
-      ? flowPage(page.shell, tableList(view, state, handlers), detail(view, current))
+      ? flowPage(page.shell, tableList(view, current, handlers), detail(view, current, diagram))
       : emptyList(view),
   );
   revealCurrent(root);
@@ -698,14 +529,14 @@ function functionList(view: FunctionsView, state: FlowHash, handlers: FlowHandle
             "a",
             {
               class: "trow",
-              href: flowHash({ ...state, fn: row.key }),
+              href: flowHash({ ...state, fn: row.key, open: undefined }),
               "aria-current": row.selected ? "true" : undefined,
               "data-focus": `fn:${row.key}`,
             },
             h(
               "span",
               { class: "tbody" },
-              h("span", { class: "tname" }, row.name),
+              listName(row.name),
               h("span", { class: "tsum" }, row.summary),
             ),
           ),
@@ -732,68 +563,12 @@ function functionList(view: FunctionsView, state: FlowHash, handlers: FlowHandle
   );
 }
 
-function targetHref(target: { table?: string; fn?: string }): string | undefined {
-  if (target.fn !== undefined) return functionHref(target.fn);
-  if (target.table !== undefined) return flowHash({ table: target.table, showAll: false });
-  return undefined;
-}
-
-function named(kind: NodeKind, name: string, href: string | undefined): HTMLElement {
-  return h(
-    "span",
-    { class: "named" },
-    icon(kind, true),
-    href === undefined ? h("b", {}, name) : h("a", { href }, name),
-  );
-}
-
-function stepChip(step: FnStep): HTMLElement {
-  return h(
-    "li",
-    { class: "step", style: `--tc: var(${styleOf(step.kind).colorVar})` },
-    step.verb !== undefined && h("span", { class: "verb" }, step.verb),
-    named(step.kind, step.name, targetHref(step)),
-  );
-}
-
-function fnRow(row: FnRow): HTMLElement {
-  return h(
-    "li",
-    { class: "row fn" },
-    h(
-      "span",
-      { class: "fn-target" },
-      named(row.kind, row.name, targetHref(row)),
-      row.note !== undefined && h("span", { class: "who-kind" }, row.note),
-    ),
-    row.source === undefined ? h("span", {}) : path(row.source),
-    row.next.length > 0
-      ? h(
-          "span",
-          { class: "fn-then" },
-          glyph(ArrowRight, "arrow"),
-          h("ul", { class: "steps" }, ...row.next.map(stepChip)),
-        )
-      : row.none !== undefined
-        ? h("span", { class: "fn-then none" }, glyph(ArrowRight, "arrow"), row.none)
-        : h("span", {}),
-  );
-}
-
-function fnSection(part: FnSection): HTMLElement {
-  return section(
-    part.title,
-    part.rows.length,
-    h("ul", { class: "studio-table" }, ...part.rows.map(fnRow)),
-  );
-}
-
-function functionDetail(view: FunctionsView): HTMLElement {
+function functionDetail(view: FunctionsView, state: FlowHash, diagram: BuildDiagram): HTMLElement {
   const fn = view.selected;
   if (!fn) return h("div", {});
-  return h(
-    "article",
-    { class: "detail", "aria-label": fn.name, "data-scroll": `detail:${fn.key}` },
+  return detailPane(
+    fn.name,
+    fn.key,
     h(
       "header",
       { class: "dhead" },
@@ -814,14 +589,15 @@ function functionDetail(view: FunctionsView): HTMLElement {
           `${fn.untraced.length} ${fn.untraced.length === 1 ? "line" : "lines"} not traced`,
         ),
     ),
-    ...fn.sections.map(fnSection),
-    fn.missing.length > 0 &&
-      h("p", { class: "empty" }, `Found in code: ${fn.name} ${sentenceAnd(fn.missing)}.`),
+    flowDiagram(
+      view.app,
+      fn.key,
+      (leftOut, expanded) => diagram(fn.key, leftOut, expanded),
+      state,
+      UNUSED_FUNCTION,
+    ),
+    UNUSED_FUNCTION,
   );
-}
-
-function sentenceAnd(words: string[]): string {
-  return words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
 }
 
 /**
@@ -830,12 +606,14 @@ function sentenceAnd(words: string[]): string {
  * @param view - View derived by `buildFunctionsView`
  * @param state - The state the view was built from, for links
  * @param handlers - Callbacks for user interaction
+ * @param diagram - Lays out the flow through a function
  */
 export function renderFunctions(
   root: HTMLElement,
   view: FunctionsView,
   state: FlowHash,
   handlers: FlowHandlers,
+  diagram: BuildDiagram,
 ): void {
   const page = pageOf(root, DATA_FLOW_PAGE);
   const current = { ...state, ...(view.selected && { fn: view.selected.key }) };
@@ -865,7 +643,11 @@ export function renderFunctions(
   page.body.className = "view flow";
   page.body.replaceChildren(
     listed
-      ? flowPage(page.shell, functionList(view, current, handlers), functionDetail(view))
+      ? flowPage(
+          page.shell,
+          functionList(view, current, handlers),
+          functionDetail(view, current, diagram),
+        )
       : h(
           "div",
           { class: "status" },

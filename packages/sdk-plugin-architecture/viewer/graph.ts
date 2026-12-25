@@ -33,7 +33,7 @@ export const KIND_LABELS: Record<NodeKind, string> = {
   authHook: "Hook",
 };
 
-function push<T>(map: Map<string, T[]>, key: string, value: T): void {
+export function push<K, T>(map: Map<K, T[]>, key: K, value: T): void {
   const list = map.get(key);
   if (list) list.push(value);
   else map.set(key, [value]);

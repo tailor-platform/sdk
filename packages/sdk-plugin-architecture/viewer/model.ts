@@ -170,7 +170,7 @@ function cardIdOf(g: GraphIndex, node: GraphNode): string | undefined {
   return parent && SERVICE_KINDS.has(parent.kind) ? parent.id : undefined;
 }
 
-const RECORD_EVENTS: Record<string, string> = {
+export const RECORD_EVENTS: Record<string, string> = {
   created: "create",
   updated: "update",
   deleted: "delete",

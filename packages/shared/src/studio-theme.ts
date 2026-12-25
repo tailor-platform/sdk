@@ -313,17 +313,6 @@ body {
   letter-spacing: 0.05em;
   text-transform: uppercase;
 }
-.studio-table {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  overflow: hidden;
-}
-.studio-table > li + li {
-  border-top: 1px solid var(--border);
-}
 .studio-path {
   color: var(--muted-foreground);
   font-family: var(--studio-font-mono);

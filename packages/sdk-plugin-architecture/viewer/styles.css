@@ -142,20 +142,6 @@ p {
   height: 14px;
 }
 
-.arrow {
-  display: inline-flex;
-  color: var(--muted-foreground);
-}
-
-.arrow.none {
-  visibility: hidden;
-}
-
-.arrow svg {
-  width: 16px;
-  height: 16px;
-}
-
 .ext {
   display: inline-flex;
 }
@@ -170,16 +156,6 @@ p {
 }
 
 .x svg {
-  width: 16px;
-  height: 16px;
-}
-
-.warn {
-  display: inline-flex;
-  color: var(--studio-warn);
-}
-
-.warn svg {
   width: 16px;
   height: 16px;
 }
@@ -199,6 +175,16 @@ kbd {
   font-size: 12px;
   color: var(--muted-foreground);
   overflow-wrap: anywhere;
+}
+
+.arrow {
+  display: inline-flex;
+  color: var(--muted-foreground);
+}
+
+.arrow svg {
+  width: 16px;
+  height: 16px;
 }
 
 .empty {
@@ -907,9 +893,7 @@ kbd {
 
 .tname {
   font-weight: 500;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .tsum {
@@ -949,6 +933,23 @@ kbd {
   min-width: 0;
 }
 
+.gql {
+  gap: 4px;
+  font-weight: 600;
+}
+
+.gql > span:first-of-type {
+  margin-left: 4px;
+}
+
+.gql-on {
+  color: var(--foreground);
+}
+
+.gql-off {
+  opacity: 0.35;
+}
+
 .dtitle h2 {
   font-size: 16px;
   font-weight: 600;
@@ -973,6 +974,58 @@ kbd {
   text-decoration: none;
 }
 
+.detail {
+  display: flex;
+  flex-direction: column;
+}
+
+.dhead,
+.flow-head {
+  flex: none;
+}
+
+/* The diagram takes what the header leaves, and scrolls inside it. */
+.detail .flow-diagram {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+a.flow-card {
+  user-select: none;
+}
+
+.flow-track {
+  position: absolute;
+  top: 0;
+  width: 0;
+}
+
+.flow-pin {
+  position: sticky;
+  height: 0;
+}
+
+/* Sticky stacks what it holds by itself, so the order among the pinned is set on the pins. */
+.flow-pin:has(> .flow-card) {
+  z-index: 1;
+}
+
+.flow-pin:has(> .flow-card:is(:hover, :focus-visible)) {
+  z-index: 3;
+}
+
+.flow-pin:has(> .flow-mores) {
+  z-index: 4;
+}
+
+.flow-card.picked {
+  border-color: var(--foreground);
+  outline: 2px solid var(--foreground);
+  outline-offset: -1px;
+}
+
 .detail > .empty {
   padding: 8px 20px 0;
 }
@@ -994,286 +1047,394 @@ kbd {
   margin: 0;
 }
 
-.row {
-  display: grid;
-  align-items: center;
-  gap: 12px;
-  min-height: 40px;
-  padding: 8px 14px;
-}
-
-.row.use {
-  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.8fr) minmax(0, 1.4fr);
-}
-
-.row.effect {
-  grid-template-columns:
-    minmax(0, 0.6fr) minmax(0, 1.1fr) minmax(0, 1fr) 16px
-    minmax(0, 1.2fr);
-}
-
-.row.fn {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.2fr);
-}
-
-.who {
+.flow-head {
   display: flex;
   align-items: center;
-  gap: 9px;
-  min-width: 0;
+  gap: 8px 12px;
+  min-height: 32px;
+  margin-bottom: 8px;
 }
 
-.who-name {
-  min-width: 0;
-  font-weight: 500;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.flow-head .block-title {
+  margin: 0;
 }
 
-a.who-name,
-.named a,
-.then a {
-  color: inherit;
-  text-decoration: underline;
-  text-decoration-color: var(--studio-edge);
-  text-underline-offset: 3px;
-}
-
-a.who-name:hover,
-.named a:hover,
-.then a:hover {
-  text-decoration-color: currentColor;
-}
-
-.who-kind {
-  min-width: 0;
+.flow-key {
+  font-size: 12px;
   color: var(--muted-foreground);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-.row .src {
-  direction: rtl;
+.flow-legend {
+  position: relative;
 }
 
-.row .src > span,
-.shared summary .src > span {
-  direction: ltr;
-  unicode-bidi: bidi-override;
-}
-
-.row.use .src,
-.shared summary .src {
-  text-align: right;
-}
-
-.row.fn .src,
-.row.effect .src {
-  text-align: left;
-}
-
-.row.use.shared-use {
-  display: block;
-  padding: 0;
-}
-
-.shared {
-  min-width: 0;
-  interpolate-size: allow-keywords;
-}
-
-.shared::details-content {
-  block-size: 0;
-  overflow: clip;
-  opacity: 0;
-  transition:
-    block-size 0.2s ease,
-    opacity 0.2s ease,
-    content-visibility 0.2s allow-discrete;
-}
-
-.shared[open]::details-content {
-  block-size: auto;
-  opacity: 1;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .shared::details-content {
-    transition: none;
-  }
-}
-
-.shared summary {
-  display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.8fr) minmax(0, 1.4fr);
-  align-items: center;
-  gap: 12px;
-  min-height: 40px;
-  padding: 8px 14px;
+.flow-legend > summary {
+  justify-content: center;
+  width: 32px;
   list-style: none;
-  cursor: pointer;
 }
 
-.shared summary:focus-visible {
-  outline-offset: -3px;
-}
-
-.shared summary::-webkit-details-marker {
+.flow-legend > summary::-webkit-details-marker {
   display: none;
 }
 
-.chev {
-  display: inline-flex;
-  justify-content: center;
-  width: 20px;
-  flex: none;
-  color: var(--muted-foreground);
-}
-
-.chev svg {
-  width: 16px;
-  height: 16px;
-  transition: transform 0.15s;
-}
-
-.shared[open] .chev svg {
-  transform: rotate(90deg);
-}
-
-.callers {
-  list-style: none;
+.flow-legend-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 10;
+  width: max-content;
   margin: 0;
-  padding: 0 14px 10px 43px;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.callers li > * {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 2px 10px 2px 3px;
+  padding: 10px 12px;
+  font-size: 12px;
+  line-height: 24px;
+  list-style: none;
+  color: var(--popover-foreground);
+  background: var(--popover);
   border: 1px solid var(--border);
-  border-radius: 999px;
-  color: inherit;
-  text-decoration: none;
+  border-radius: 8px;
 }
 
-.callers a:hover {
-  border-color: var(--studio-edge);
-  background: var(--studio-sunk);
+.flow-legend-title {
+  font-weight: 600;
 }
 
-.callers .ic.sm {
-  border-radius: 999px;
+.flow-picker {
+  position: relative;
+  margin-left: auto;
 }
 
-.events {
+.flow-picker > summary {
+  gap: 8px;
+  list-style: none;
+}
+
+.flow-picker > summary::-webkit-details-marker {
+  display: none;
+}
+
+.flow-out {
+  min-width: 68px;
+  font-size: 12px;
+  text-align: right;
   color: var(--muted-foreground);
 }
 
-.runs {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px 10px;
-  min-width: 0;
+.flow-picker-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 10;
+  width: 260px;
+  padding: 10px 12px;
+  background: var(--popover);
+  color: var(--popover-foreground);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--studio-shadow-raised);
 }
 
-.then {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+.flow-picker-panel p {
+  margin: 0 0 8px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.flow-picker-panel ul {
+  max-height: 280px;
   margin: 0;
   padding: 0;
+  overflow-y: auto;
   list-style: none;
 }
 
-.then li {
+.flow-picker-panel label {
   display: flex;
   align-items: center;
   gap: 8px;
-}
-
-.then a {
-  font-weight: 500;
-}
-
-.then .verb,
-.then .nothing {
-  color: var(--muted-foreground);
-}
-
-.gql {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 10px;
-  color: var(--muted-foreground);
-}
-
-.fn-target {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px 12px;
-  min-width: 0;
-}
-
-.named {
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
-  min-width: 0;
-}
-
-.named b,
-.named a {
-  font-weight: 500;
+  min-height: 32px;
   overflow-wrap: anywhere;
 }
 
-.fn-then {
+.flow-scroll {
+  flex: 1;
+  min-height: 0;
+  padding: 12px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  /* The dark theme draws cards the same color as the page, too close to the canvas behind them. */
+  --flow-canvas: light-dark(var(--studio-canvas), var(--background));
+  background: var(--flow-canvas);
+}
+
+.flow-canvas {
+  position: relative;
+  box-sizing: content-box;
+}
+
+.flow-lines {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+}
+
+.flow-line {
+  fill: none;
+  stroke: var(--studio-edge);
+  stroke-width: 1.5;
+}
+
+.flow-line.maybe {
+  stroke-dasharray: 6 4;
+}
+
+.flow-line.lit {
+  stroke: var(--foreground);
+  stroke-width: 2;
+}
+
+#flow-arrow path {
+  fill: var(--studio-edge);
+}
+
+.flow-label {
+  position: absolute;
   display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
-.fn-then.none {
-  color: var(--muted-foreground);
-}
-
-.steps {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.step {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 28px;
-  padding: 2px 10px 2px 4px;
-  border-radius: 7px;
-  background: color-mix(in srgb, var(--tc) 9%, transparent);
+  justify-content: flex-end;
+  text-align: right;
   font-size: 12px;
+  line-height: 16px;
+  color: var(--muted-foreground);
+  pointer-events: none;
 }
 
-.step .verb {
-  padding-left: 4px;
+.flow-label > span {
+  white-space: nowrap;
+  background: var(--flow-canvas);
+}
+
+.flow-label.lit {
+  color: var(--foreground);
+}
+
+.flow-label.faded {
+  opacity: 0.6;
+}
+
+.flow-lines.focused .flow-line:not(.lit) {
+  opacity: 0.55;
+}
+
+.flow-card {
+  height: var(--card-height);
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 4px 10px;
+  overflow: hidden;
+  color: var(--foreground);
+  text-decoration: none;
+  background: light-dark(var(--card), color-mix(in oklab, var(--foreground) 8%, var(--background)));
+  border: 1px solid
+    light-dark(var(--border), color-mix(in oklab, var(--foreground) 22%, var(--background)));
+  border-radius: var(--radius);
+}
+
+a.flow-card:hover {
+  border-color: var(--studio-edge);
+}
+
+a.flow-card:focus-visible {
+  outline-offset: -2px;
+}
+
+.flow-card[aria-current="true"] {
+  background: var(--accent);
+  border-color: var(--studio-edge);
+}
+
+/* A box with the pointer or the focus grows over what is below it, so that all it says can be read. */
+.flow-card:hover,
+.flow-card:focus-visible {
+  z-index: 3;
+  height: auto;
+  min-height: var(--card-height);
+}
+
+.flow-card:hover + .flow-mores,
+.flow-card:focus-visible + .flow-mores {
+  z-index: 4;
+}
+
+.flow-description {
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.flow-card:is(:hover, :focus-visible) :is(.flow-name, .flow-note, .flow-description) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* The times of a schedule can be longer than the box is wide. */
+.flow-card:is(:hover, :focus-visible) .flow-meta-text {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.flow-card:is(:hover, :focus-visible) .closed-only,
+.flow-card:not(:hover, :focus-visible) .open-only {
+  display: none;
+}
+
+.flow-mores {
+  position: absolute;
+  width: max-content;
+  display: flex;
+  gap: 4px;
+  transform: translateX(-100%);
+}
+
+.flow-more {
+  position: relative;
+  min-width: 60px;
+  height: 20px;
+  padding: 0 6px;
+  white-space: nowrap;
+  font: inherit;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  background: var(--popover);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+/* Narrow, to leave the kind of the box readable beside it. */
+.flow-more.less {
+  min-width: 32px;
+  padding: 0 4px;
+}
+
+/* Drawn here, as the browser's own title tooltip waits about a second. */
+.flow-more::after {
+  content: attr(data-tip);
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  display: none;
+  width: max-content;
+  max-width: 224px;
+  padding: 4px 8px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+  color: var(--popover-foreground);
+  background: var(--popover);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  pointer-events: none;
+}
+
+.flow-more:hover::after,
+.flow-more:focus-visible::after {
+  display: block;
+}
+
+.flow-mores:hover,
+.flow-mores:focus-within {
+  z-index: 1;
+}
+
+.flow-more:hover {
+  color: var(--foreground);
+  border-color: var(--studio-edge);
+}
+
+.flow-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--tc);
+}
+
+/* The buttons sit over the top right corner, where this line reaches when notes push it up. */
+.flow-card[data-more="1"] .flow-meta {
+  margin-right: 56px;
+}
+
+.flow-card[data-more="2"] .flow-meta {
+  margin-right: 120px;
+}
+
+/* With up to four buttons no room is left beside them, so all of the box starts under them. */
+.flow-card[data-both] {
+  justify-content: flex-start;
+  padding-top: 22px;
+}
+
+.flow-card[data-both] .flow-meta {
+  margin-right: 0;
+}
+
+.flow-meta,
+.flow-name,
+.flow-note {
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.flow-meta-text,
+.flow-name,
+.flow-note {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.flow-name {
+  font-weight: 600;
+  line-height: 20px;
+}
+
+/* A name too wide for one line takes two, so that names alike at the start stay apart. */
+.flow-name.long {
+  display: -webkit-box;
+  flex-shrink: 0;
+  line-height: 18px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.flow-name.long.smaller {
+  font-size: 12px;
+  line-height: 16px;
+}
+
+/* With no notes under it, there is room for one line more. */
+.flow-name.long.smaller.alone {
+  -webkit-line-clamp: 3;
+}
+
+.flow-card:is(:hover, :focus-visible) .flow-name.long {
+  display: block;
+}
+
+.flow-note {
+  font-size: 12px;
   color: var(--muted-foreground);
 }
 
-.step .named {
-  gap: 6px;
+.flow-legend-panel .loop,
+.flow-note.loop {
+  color: var(--studio-warn);
 }
 
 .untraced-lines {
@@ -1353,29 +1514,6 @@ a.who-name:hover,
   color: var(--foreground);
 }
 
-@media (max-width: 1100px) {
-  .row.use,
-  .row.fn,
-  .row.effect,
-  .shared summary {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 4px 12px;
-  }
-
-  .row.use .src,
-  .row.fn .src,
-  .row.effect .src,
-  .shared summary .src {
-    grid-column: 1 / -1;
-    direction: ltr;
-    text-align: left;
-  }
-
-  .row.effect .arrow {
-    display: none;
-  }
-}
-
 @media (max-width: 800px), (max-height: 560px) {
   .shell.flow-shell {
     display: flex;
@@ -1418,6 +1556,11 @@ a.who-name:hover,
   .flow-shell .resizer {
     display: none;
   }
+
+  .flow-shell .detail .flow-scroll {
+    min-height: 60vh;
+    max-height: 80vh;
+  }
 }
 
 @media (max-width: 600px) {
@@ -1428,4 +1571,13 @@ a.who-name:hover,
   .view {
     padding: 16px;
   }
+}
+
+.flow-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
