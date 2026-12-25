@@ -914,18 +914,24 @@ export function assertWaitTimeout(
   });
 }
 
-function assertSerializable(value: object): void {
+function serializeWorkflowArg(value: object): string | undefined {
   try {
-    JSON.stringify(value);
+    return JSON.stringify(value);
   } catch (error) {
-    throw CLIError({
-      code: "WORKFLOW_RUN_ARG_NOT_OBJECT",
-      message: "The argument of a workflow run must be a JSON object.",
-      details: error instanceof Error ? error.message : String(error),
-      suggestion: "Pass only values that JSON can represent (`arg`).",
-      command: "workflow run",
-    });
+    throw invalidWorkflowArg(error instanceof Error ? error.message : String(error));
   }
+}
+
+function invalidWorkflowArg(details?: string) {
+  return CLIError({
+    code: "WORKFLOW_RUN_ARG_NOT_OBJECT",
+    message: "The argument of a workflow run must be a JSON object.",
+    details,
+    suggestion:
+      "Wrap the value in an object, for example --arg '{\"value\":5}' (`arg`). " +
+      "`function run` accepts any JSON value; `workflow run` does not.",
+    command: "workflow run",
+  });
 }
 
 /**
@@ -935,18 +941,12 @@ function assertSerializable(value: object): void {
  */
 export function assertWorkflowArg(value: Jsonifiable | undefined): void {
   if (value === undefined || value === null) return;
-  if (typeof value === "object" && !Array.isArray(value)) {
-    assertSerializable(value);
-    return;
+  if (typeof value !== "object" || Array.isArray(value)) throw invalidWorkflowArg();
+  // `toJSON` can turn an object into another kind of value, as a `Date` does.
+  const serialized = serializeWorkflowArg(value);
+  if (serialized !== undefined && serialized !== "null" && !serialized.startsWith("{")) {
+    throw invalidWorkflowArg();
   }
-  throw CLIError({
-    code: "WORKFLOW_RUN_ARG_NOT_OBJECT",
-    message: "The argument of a workflow run must be a JSON object.",
-    suggestion:
-      "Wrap the value in an object, for example --arg '{\"value\":5}' (`arg`). " +
-      "`function run` accepts any JSON value; `workflow run` does not.",
-    command: "workflow run",
-  });
 }
 
 export interface WorkflowRunHintsParams {

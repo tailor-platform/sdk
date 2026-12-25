@@ -302,6 +302,13 @@ describe("runWorkflowJob", () => {
     expect(startWorkflowRun).not.toHaveBeenCalled();
   });
 
+  test("refuses an argument that is not serialized as an object", async () => {
+    await expect(
+      runWorkflowJobWith(deps, { ...options(), arg: new Date(0) }),
+    ).rejects.toMatchObject({ code: "WORKFLOW_RUN_ARG_NOT_OBJECT" });
+    expect(startWorkflowRun).not.toHaveBeenCalled();
+  });
+
   test("stops waiting for the run when the signal aborts", async () => {
     const { signal } = new AbortController();
 
