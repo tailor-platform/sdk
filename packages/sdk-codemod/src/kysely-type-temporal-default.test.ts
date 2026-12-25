@@ -65,6 +65,28 @@ describe("v3/kysely-type-temporal-default", () => {
         "kyselyTypePlugin({ temporal: false, ...shared, decimal: true });",
       ],
     },
+    {
+      form: "a spread of a member of a constant",
+      before: [
+        'const shared = { kysely: { distPath: "./db.ts" } };',
+        "kyselyTypePlugin({ ...shared.kysely });",
+      ],
+      after: [
+        'const shared = { kysely: { distPath: "./db.ts" } };',
+        "kyselyTypePlugin({ temporal: false, ...shared.kysely });",
+      ],
+    },
+    {
+      form: "the call that takes a constant other code reads",
+      before: [
+        'const options = { distPath: "./db.ts" };',
+        "export const plugins = [kyselyTypePlugin(options), kyselyTypePlugin({ temporal: true, ...options }), other({ ...options })];",
+      ],
+      after: [
+        'const options = { distPath: "./db.ts" };',
+        "export const plugins = [kyselyTypePlugin({ temporal: false, ...options }), kyselyTypePlugin({ temporal: true, ...options }), other({ ...options })];",
+      ],
+    },
   ])("adds `temporal: false` to $form", async ({ before, after }) => {
     expect(await reviewThroughRunner(ID, lines(IMPORT, ...before))).toEqual({
       transformed: lines(IMPORT, ...after),
@@ -131,6 +153,8 @@ describe("v3/kysely-type-temporal-default", () => {
     "const plain = { decimal: true };",
     "const base = { temporal };",
     'const own = { kysely: { ...base, "is-set": true, read() {} } };',
+    "const replaced = { temporal: true, ...(isV2 ? base : {}) };",
+    "const unread = { ...options(), ...(isV2 && set) };",
   ];
 
   test.each([
@@ -147,6 +171,10 @@ describe("v3/kysely-type-temporal-default", () => {
     "{ temporal: flags?.[key] }",
     "{ temporal: flags?.read().temporal }",
     "{ ...set, temporal: undefined }",
+    "{ temporal: replaced.temporal }",
+    "{ temporal: (isV2 ? set : plain).temporal }",
+    "{ temporal: held, ...(isV2 && set) }",
+    "{ ...(isV2 ? { temporal: undefined } : set) }",
   ])("reports a `temporal` that may be undefined: %s", async (options) => {
     const { transformed, findings } = await reviewThroughRunner(
       ID,
@@ -157,7 +185,7 @@ describe("v3/kysely-type-temporal-default", () => {
     expect(findings).toEqual([
       {
         file: "tailor.config.ts",
-        line: 8,
+        line: 10,
         message:
           "`temporal` may be `undefined` here, and v3 then uses its new default, `true`. Make it `false` in that case, for example with `?? false`, to keep the `Date` and string columns.",
         excerpt: `kyselyTypePlugin(${options})`,
@@ -172,9 +200,13 @@ describe("v3/kysely-type-temporal-default", () => {
     "kyselyTypePlugin({ temporal: undefined || true });",
     "kyselyTypePlugin({ temporal: isSet(undefined) });",
     'kyselyTypePlugin({ temporal: own.kysely["is-set"] });',
+    "kyselyTypePlugin({ temporal: unread.temporal });",
+    "kyselyTypePlugin({ temporal: own.temporal });",
     "kyselyTypePlugin({ temporal: undefined, ...set });",
     "kyselyTypePlugin({ temporal: true, ...(isV2 ? plain : {}) });",
     "kyselyTypePlugin({ temporal: true, ...(isV2 && { decimal: true }) });",
+    "kyselyTypePlugin({ temporal: true, ...(isV2 ? plain : isV3 ? { temporal: false } : {}) });",
+    "kyselyTypePlugin({ ...(isV2 ? set : { temporal: false }) });",
     "export const make = (held) => kyselyTypePlugin({ temporal: held });",
   ])("leaves a `temporal` that is set: %s", async (use) => {
     expect(await reviewThroughRunner(ID, lines(IMPORT, ...VALUES, use))).toEqual({
@@ -214,6 +246,12 @@ describe("v3/kysely-type-temporal-default", () => {
         "",
         "kyselyTypePlugin({ temporal: true, ...(isV2 ? { temporal: undefined } : {}) });",
       ],
+      message:
+        "A spread or computed key after `temporal` may set it to `undefined`, which v3 reads as `true`. If nothing should replace the value, put `temporal` last.",
+    },
+    {
+      form: "a spread it cannot read after the option",
+      source: ["const set = { temporal: true };", "kyselyTypePlugin({ ...set, ...options() });"],
       message:
         "A spread or computed key after `temporal` may set it to `undefined`, which v3 reads as `true`. If nothing should replace the value, put `temporal` last.",
     },

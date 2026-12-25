@@ -112,10 +112,14 @@ namespace (a `db` key). These are separate namespaces that only share the name: 
 `db: { main: ... }` and `resolver: { billing: ... }`, generated resolvers go to a `main` resolver
 namespace, not `billing`. If you configure a resolver namespace with that name, generated resolvers
 join its configured files and use its `defaultPermission`. Otherwise, a resolver namespace is created
-automatically, except in a [workspace config](#workspace-configs-beta). Configure
-`defaultPermission` to restrict access; without it, generated resolvers are
-accessible to anonymous callers, like regular resolvers with no permission declared. Generating into
-an external resolver namespace or duplicating a resolver name within a namespace fails the build.
+automatically, except in a [workspace config](#workspace-configs-beta). To set
+who can call them, set `defaultPermission` on that namespace, and declare it with `files: []` if your
+config does not have it. Without a default, anonymous callers can call generated resolvers in v2, but
+not in v3, like regular resolvers with no permission declared. `tailor upgrade` to v3 adds a default
+only to the namespaces your config declares, so declare the others with
+`defaultPermission: "allowAnonymous"` before you upgrade if anonymous callers must keep access.
+Generating into an external resolver namespace or duplicating a resolver name within a namespace
+fails the build.
 
 For example, a namespace hook can return a query using `t` field builders:
 

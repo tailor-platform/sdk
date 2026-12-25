@@ -320,7 +320,7 @@ export default createResolver({
         {
           type: "resolverPermissionMissing",
           message:
-            'Resolver namespace "ns": 1 of 1 resolvers declare no `permission`, so anonymous callers can reach them. Set `defaultPermission` on the namespace, or declare `permission` on each resolver ("allowAnonymous" if public access is intended).',
+            'Resolver namespace "ns": 1 of 1 resolvers declare no `permission`, so anonymous callers can reach them. Set `defaultPermission` on the namespace, or declare `permission` on each resolver ("allowAnonymous" if public access is intended). From v3, anonymous callers cannot reach them unless the resolver or the namespace allows it.',
           context: { namespace: "ns", resolvers: ["unguarded"] },
         },
       ]);

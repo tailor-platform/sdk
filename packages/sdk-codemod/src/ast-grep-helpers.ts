@@ -140,6 +140,11 @@ export function pairValue(pair: SgNode): SgNode | null {
   return children.slice(colonIndex + 1).find((child) => child.kind() !== "comment") ?? null;
 }
 
+/** The value of an object entry, or the entry itself when it is not a pair. */
+export function valueOrEntry(entry: SgNode): SgNode {
+  return pairValue(entry) ?? entry;
+}
+
 const OBJECT_PUNCTUATION: ReadonlySet<string> = new Set(["{", "}", ",", "comment"]);
 const ARRAY_PUNCTUATION: ReadonlySet<string> = new Set(["[", "]", ",", "comment"]);
 
@@ -206,6 +211,15 @@ export function topLevelConst(root: SgNode, name: string): SgNode | null {
     }
   }
   return null;
+}
+
+/** Every identifier and shorthand property of a file with this name, its declaration included. */
+export function mentionsOf(root: SgNode, name: string): SgNode[] {
+  return root
+    .findAll({
+      rule: { any: [{ kind: "identifier" }, { kind: "shorthand_property_identifier" }] },
+    })
+    .filter((node) => node.text() === name);
 }
 
 export function lineStart(source: string, index: number): number {
@@ -440,4 +454,15 @@ export function isShadowed(identifier: SgNode): boolean {
     .ancestors()
     .findLast((ancestor) => SCOPE_KINDS.has(String(ancestor.kind())));
   return scope !== undefined && localDeclarationNames(scope).has(identifier.text());
+}
+
+/** Whether a scope around an identifier declares its name, while no scope inside that one does. */
+export function isHidden(identifier: SgNode): boolean {
+  const isScope = (node: SgNode) => SCOPE_KINDS.has(String(node.kind()));
+  const declares = (scope: SgNode) => localDeclarationNames(scope).has(identifier.text());
+  return identifier.ancestors().some((scope) => {
+    if (!isScope(scope) || !declares(scope)) return false;
+    const nested = scope.findAll({ rule: { any: [...SCOPE_KINDS].map((kind) => ({ kind })) } });
+    return !nested.some((inner) => inner.id() !== scope.id() && declares(inner));
+  });
 }

@@ -467,7 +467,7 @@ createResolver({
 
 ### Access Requirement (`permission`)
 
-By default, a resolver with no in-body check is reachable by an anonymous (unauthenticated) caller. Set `permission` to reject callers that don't match a condition, evaluated before `body` runs:
+By default, a resolver with no in-body check is reachable by an anonymous (unauthenticated) caller. In v3, such a caller can reach a resolver only when the resolver or its [namespace](#namespace-wide-default-defaultpermission) allows it. Set `permission` to reject callers that don't match a condition, evaluated before `body` runs:
 
 ```typescript
 import { createResolver, t } from "@tailor-platform/sdk";
@@ -514,8 +514,8 @@ A policy array made up of only `permit: false` policies is rejected: since none 
 
 Besides a policy array, `permission` also accepts:
 
-- `"allowAnonymous"` — explicitly documents that anonymous callers are allowed. Behaves the same as omitting `permission`, but records the decision so it isn't mistaken for an oversight.
-- Omitted (default) — unchanged: anonymous callers can still reach the resolver.
+- `"allowAnonymous"` — explicitly documents that anonymous callers are allowed, so the decision isn't mistaken for an oversight. It also keeps the resolver reachable by them in v3.
+- Omitted (default) — the namespace's [`defaultPermission`](#namespace-wide-default-defaultpermission) applies. Without one, anonymous callers can still reach the resolver in v2, but not in v3.
 
 This check is based on `context.caller`, the original caller, so it still applies even when the `invoker` option swaps in a machine user for database access.
 
@@ -553,7 +553,7 @@ The [`no-unbound-caller-id-input`](https://github.com/tailor-platform/sdk/tree/m
 
 ### Namespace-wide default (`defaultPermission`)
 
-Declaring `permission` on every resolver is the only way to close a whole namespace, and one file that forgets it is enough to leave an opening. Declare `defaultPermission` on the resolver namespace in your config instead, and it applies to every resolver in that namespace:
+To close a whole namespace with `permission`, every resolver has to declare it, and in v2 one file that forgets it is enough to leave an opening. Declare `defaultPermission` on the resolver namespace in your config instead, and it applies to every resolver in that namespace:
 
 ```typescript
 export default defineConfig({
@@ -581,7 +581,9 @@ export default createResolver({
 });
 ```
 
-When a namespace declares no `defaultPermission` and some of its resolvers declare no `permission` either, `generate` and `deploy` warn that those resolvers are reachable by anonymous callers. Declaring either one silences the warning.
+When a namespace declares no `defaultPermission` and some of its resolvers declare no `permission` either, commands that load the resolvers, such as `tailor generate` and `tailor deploy`, warn that those resolvers are reachable by anonymous callers. Declaring either one silences the warning.
+
+In v3, anonymous callers cannot reach those resolvers. When you upgrade to v3, `tailor upgrade` keeps them reachable by adding `defaultPermission: "allowAnonymous"` to the namespace, and reports it so that you can replace it with the access you want. It leaves a namespace alone when it can tell that each of its resolvers declares a `permission`. When it cannot, for example because a pattern in `files` matches no file, it adds the default and reports what it could not check. It reports a namespace it cannot read or change. To decide the access yourself, set either one before you upgrade.
 
 ## Authentication
 

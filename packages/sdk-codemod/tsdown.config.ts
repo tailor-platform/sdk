@@ -78,6 +78,8 @@ export default defineConfig([
         "codemods/v3/file-upload-encoding/scripts/transform.ts",
       "v3/kysely-type-temporal-default/scripts/transform":
         "codemods/v3/kysely-type-temporal-default/scripts/transform.ts",
+      "v3/resolver-default-permission/scripts/transform":
+        "codemods/v3/resolver-default-permission/scripts/transform.ts",
       "v3/seed-subpath-to-plugin/scripts/transform":
         "codemods/v3/seed-subpath-to-plugin/scripts/transform.ts",
       "v3/tailordb-namespace-loaded-rename/scripts/transform":

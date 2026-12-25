@@ -5,11 +5,12 @@ import {
   importBindings,
   isShadowed,
   localDeclarationNames,
+  mentionsOf,
   objectEntries,
-  pairValue,
   parseRoot,
   topLevelConst,
   unwrapExpression,
+  valueOrEntry,
 } from "./ast-grep-helpers";
 import type { Edit, SgNode } from "@ast-grep/napi";
 
@@ -19,15 +20,15 @@ const DEFINE_CONFIG = "defineConfig";
 const NAMESPACED_SERVICES: ReadonlySet<string> = new Set(["db", "resolver"]);
 const SINGLE_SERVICES: ReadonlySet<string> = new Set(["executor", "workflow", "httpAdapter"]);
 
-/** Local names through which a file reaches the SDK's `defineConfig`. */
+/** Local names through which a file reaches the SDK's config functions. */
 type DefineConfigBindings = {
-  /** Names bound by `import { defineConfig } from "@tailor-platform/sdk"`, aliases included. */
+  /** Names bound by an import of such a function from "@tailor-platform/sdk", aliases included. */
   functions: Set<string>;
   /** Names bound by `import * as sdk from "@tailor-platform/sdk"`. */
   namespaces: Set<string>;
 };
 
-/** A `defineConfig()` call whose argument is an object literal. */
+/** A call to a config function whose argument is an object literal. */
 type DefineConfigObject = { config: SgNode };
 
 /** Code a transform leaves for a manual migration, with why. */
@@ -39,11 +40,11 @@ type ServiceConfig = { label: string; node: SgNode };
 /** The edits a transform makes to a file, and the code it leaves for a manual migration. */
 export type Analysis = { edits: Edit[]; findings: ManualMigration[] };
 
-/** The `defineConfig()` calls of a parsed file. */
+/** The calls to the config functions searched for in a parsed file. */
 export type DefineConfigCalls = {
   /** The parsed file, for committing edits. */
   root: SgNode;
-  /** One entry per call to the SDK's `defineConfig`, in source order. */
+  /** One entry per call to one of those functions, in source order. */
   calls: Array<DefineConfigObject | ManualMigration>;
 };
 
@@ -53,13 +54,13 @@ function namespaceImportName(statement: SgNode): string | null {
   return name?.text() ?? null;
 }
 
-function defineConfigBindings(root: SgNode): DefineConfigBindings {
+function defineConfigBindings(root: SgNode, names: ReadonlySet<string>): DefineConfigBindings {
   const bindings: DefineConfigBindings = { functions: new Set(), namespaces: new Set() };
   for (const statement of findImportStatements(root)) {
     const namespaceName = namespaceImportName(statement);
     for (const binding of importBindings(statement)) {
       if (binding.source !== SDK_MODULE || binding.typeOnly) continue;
-      if (binding.importedName === DEFINE_CONFIG) bindings.functions.add(binding.localName);
+      if (names.has(binding.importedName ?? "")) bindings.functions.add(binding.localName);
       if (binding.localName === namespaceName) bindings.namespaces.add(binding.localName);
     }
   }
@@ -67,10 +68,14 @@ function defineConfigBindings(root: SgNode): DefineConfigBindings {
 }
 
 /**
- * The imported name through which `call` reaches the SDK's `defineConfig`,
- * or null when `call` does not call it.
+ * The imported name through which `call` reaches one of the SDK's config functions,
+ * or null when `call` does not call one.
  */
-function defineConfigCalleeName(call: SgNode, bindings: DefineConfigBindings): string | null {
+function defineConfigCalleeName(
+  call: SgNode,
+  bindings: DefineConfigBindings,
+  names: ReadonlySet<string>,
+): string | null {
   const callee = call.children()[0];
   if (callee?.kind() === "identifier") {
     return bindings.functions.has(callee.text()) ? callee.text() : null;
@@ -78,31 +83,36 @@ function defineConfigCalleeName(call: SgNode, bindings: DefineConfigBindings): s
   if (callee?.kind() !== "member_expression") return null;
   const object = callee.children()[0];
   const property = callee.children().at(-1);
-  if (object?.kind() !== "identifier" || property?.text() !== DEFINE_CONFIG) return null;
+  if (object?.kind() !== "identifier" || !names.has(property?.text() ?? "")) return null;
   return bindings.namespaces.has(object.text()) ? object.text() : null;
 }
 
 /**
- * Find the calls to `defineConfig` imported from `@tailor-platform/sdk`.
+ * Find the calls to `defineConfig`, or to other config functions, imported from `@tailor-platform/sdk`.
  * @param source - File contents
  * @param filePath - Path to the file, which selects the parser
- * @returns The parsed file and its calls, or null when the file never calls the SDK's defineConfig
+ * @param names - Exported names of the functions to find
+ * @returns The parsed file and its calls, or null when the file never calls such a function of the SDK
  */
-export function findDefineConfigCalls(source: string, filePath: string): DefineConfigCalls | null {
-  if (!source.includes(DEFINE_CONFIG)) return null;
+export function findDefineConfigCalls(
+  source: string,
+  filePath: string,
+  names: ReadonlySet<string> = new Set([DEFINE_CONFIG]),
+): DefineConfigCalls | null {
+  if (![...names].some((name) => source.includes(name))) return null;
   const root = parseRoot(source, filePath);
   if (!root) return null;
-  const bindings = defineConfigBindings(root);
+  const bindings = defineConfigBindings(root, names);
   if (bindings.functions.size === 0 && bindings.namespaces.size === 0) return null;
   const declaredNames = localDeclarationNames(root);
 
   const calls: DefineConfigCalls["calls"] = [];
   for (const call of root.findAll({ rule: { kind: "call_expression" } })) {
-    const calleeName = defineConfigCalleeName(call, bindings);
+    const calleeName = defineConfigCalleeName(call, bindings, names);
     if (!calleeName) continue;
     if (declaredNames.has(calleeName)) {
       calls.push({
-        reason: `\`${calleeName}\` is declared again in this file, so this call may not be the SDK's defineConfig()`,
+        reason: `\`${calleeName}\` is declared again in this file, so this may not be a call to the SDK`,
         node: call,
       });
       continue;
@@ -110,7 +120,10 @@ export function findDefineConfigCalls(source: string, filePath: string): DefineC
     const config = callArgument(call);
     if (!config) continue;
     if (config.kind() !== "object") {
-      calls.push({ reason: "the defineConfig() argument is not an object literal", node: call });
+      calls.push({
+        reason: `the ${call.children()[0]!.text()}() argument is not an object literal`,
+        node: call,
+      });
       continue;
     }
     calls.push({ config });
@@ -125,18 +138,13 @@ function unsharedConst(reference: SgNode): SgNode | null {
   const name = reference.text();
   const value = topLevelConst(root, name);
   if (value?.parent()?.parent()?.parent()?.kind() !== "program") return null;
-  const mentions = root
-    .findAll({
-      rule: { any: [{ kind: "identifier" }, { kind: "shorthand_property_identifier" }] },
-    })
-    .filter((node) => node.text() === name);
-  return mentions.length === 2 ? value : null;
+  return mentionsOf(root, name).length === 2 ? value : null;
 }
 
 /** The object literal an entry holds, in place or in a `const` only that entry reads. */
 function objectValue(entry: SgNode): SgNode | null {
-  const written = entry.kind() === "pair" ? pairValue(entry) : entry;
-  if (!written || written.kind() === "object") return written;
+  const written = valueOrEntry(entry);
+  if (written.kind() === "object") return written;
   const value = unwrapExpression(unsharedConst(written));
   return value?.kind() === "object" ? value : null;
 }

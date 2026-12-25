@@ -249,7 +249,7 @@ export const cliWarningTypes = {
   },
   resolverPermissionMissing: {
     description:
-      "resolvers of a namespace without `defaultPermission` declare no `permission`, so anonymous callers can reach them. `context.namespace` names the namespace and `context.resolvers` the resolvers.",
+      "resolvers of a namespace without `defaultPermission` declare no `permission`, so anonymous callers can reach them. From v3, anonymous callers cannot reach them unless the resolver or the namespace allows it. `context.namespace` names the namespace and `context.resolvers` the resolvers.",
   },
   serviceFilesNotFound: {
     description:
