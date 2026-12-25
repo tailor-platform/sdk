@@ -662,6 +662,14 @@ db.table("AuditLog", {
 });
 ```
 
+**Turning all operations off**
+
+With all four operations `false`, a table has no query or mutation of its own, and `generate`/`deploy` accept it without `.gqlPermission()`. Its type stays in the GraphQL schema, and its files still depend on `.gqlPermission()`:
+
+- Introspection still shows the names and descriptions of the table and its fields. [`disableIntrospection`](../../configuration.md#application-settings) refuses introspection for the whole application, but the error of an invalid query can still confirm a name. With a [workspace config](../../workspace.md#services-and-applications) (Beta), a table in a namespace that no application lists is not in the schema at all.
+- Related tables keep their relation fields to it. Without `.gqlPermission()`, reading its records through them is denied. With it, its conditions do not apply to those reads, so use `.permission()` to limit who can read the records.
+- A table with [file fields](#file-fields) still needs `.gqlPermission()`: without it, functions cannot upload, download, or delete its files, even when `.permission()` allows it. Its policies limit downloads, which need a policy that permits `read`. They do not limit uploads or deletions; use `.permission()` for those.
+
 **Namespace-level default**
 
 Set a default for every table in a TailorDB namespace in `tailor.config.ts`. A table's own `.features({ gqlOperations })` always takes precedence over this default.
@@ -762,7 +770,7 @@ A `.permission()` rule allows or denies a whole record: a caller who may read a 
 
 **Important**: Following the secure-by-default principle, all operations are denied if permissions are not configured. You must explicitly grant permissions for each operation (create, read, update, delete).
 
-`generate`/`deploy` reject a table that has no `.permission()`, or no `.gqlPermission()` while GraphQL operations are enabled for it (see [GraphQL Operations](#graphql-operations) above). Disable GraphQL exposure entirely with `.features({ gqlOperations: { create: false, update: false, delete: false, read: false } })` if a table only needs record-level permission.
+`generate`/`deploy` reject a table that has no `.permission()`, or no `.gqlPermission()` while GraphQL operations are enabled for it (see [GraphQL Operations](#graphql-operations) above). If a table only needs record-level permission and has no [file fields](#file-fields), you can leave out `.gqlPermission()` by turning off all of its GraphQL operations with `.features({ gqlOperations: { create: false, update: false, delete: false, read: false } })`. Its type stays in the GraphQL schema.
 
 ```typescript
 db.table("User", {

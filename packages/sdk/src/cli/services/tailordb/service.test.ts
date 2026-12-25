@@ -820,9 +820,12 @@ export const noGqlPermission = db.table("NoGqlPermission", {
     });
 
     using _logger = silenceLogger("error", "log", "warn");
-    await expect(service.loadTypes()).rejects.toThrow(
-      /TailorDB table "NoGqlPermission".* has no \.gqlPermission\(\) configured/,
-    );
+    await expect(service.loadTypes()).rejects.toMatchObject({
+      code: "TAILORDB_PERMISSION_INVALID",
+      message: expect.stringMatching(
+        /TailorDB table "NoGqlPermission".* has no \.gqlPermission\(\) configured.*\.features\(\{ gqlOperations: \{ create: false, update: false, delete: false, read: false \} \}\)/,
+      ),
+    });
   });
 
   test("allows a type with only .permission() when GraphQL operations are fully disabled", async () => {

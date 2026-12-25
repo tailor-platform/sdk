@@ -234,7 +234,7 @@ export function createTailorDBService(params: CreateTailorDBServiceParams): Tail
         }
         if (missingGqlPermission) {
           errors.push(
-            `TailorDB table "${tableName}"${location} has no .gqlPermission() configured, but GraphQL operations are enabled for it. Call .gqlPermission(...) to grant GraphQL access explicitly, or disable GraphQL exposure with .features({ gqlOperations: { create: false, update: false, delete: false, read: false } }).`,
+            `TailorDB table "${tableName}"${location} has no .gqlPermission() configured, but GraphQL operations are enabled for it. Call .gqlPermission(...) to grant GraphQL access explicitly, or, if the table has no file fields, turn off all of its GraphQL operations with .features({ gqlOperations: { create: false, update: false, delete: false, read: false } }).`,
           );
         }
       }
