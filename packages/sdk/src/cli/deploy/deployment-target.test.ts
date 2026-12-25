@@ -37,16 +37,43 @@ describe("loadDeployConfigs", () => {
     fs.writeFileSync(path.join(dir.dir, ".github", "tailor.lock"), lock);
     const configPath = writeConfig(dir.dir, "ws", WORKSPACE_CONFIG);
 
-    const [loaded] = await loadDeployConfigs({
-      configPaths: [configPath],
-      dryRun: false,
-      buildOnly: false,
-    });
+    const params = { configPaths: [configPath], dryRun: false, buildOnly: false };
+    const loaded = await loadDeployConfigs(params);
 
-    expect(loaded).toMatchObject({ kind: "workspace", workspace: { path: configPath } });
+    const expected = [{ kind: "workspace", workspace: { path: configPath } }];
+    expect(loaded).toMatchObject(expected);
+    expect(await loadDeployConfigs({ ...params, appIdsFrom: loaded })).toMatchObject(expected);
     expect(fs.readFileSync(configPath, "utf-8")).toBe(WORKSPACE_CONFIG);
     expect(fs.readFileSync(path.join(dir.dir, ".github", "tailor.lock"), "utf-8")).toBe(lock);
     expect(logger.warn).not.toHaveBeenCalled();
+  });
+
+  test("keeps the app ids of an earlier load without resolving them again", async () => {
+    using dir = tempDir("deploy-reload-");
+    using _logger = silenceLogger("warn", "log");
+    fs.mkdirSync(path.join(dir.dir, ".git"));
+    fs.mkdirSync(path.join(dir.dir, ".github"));
+    const lockedId = "8d6f1e2a-4b3c-4d5e-9f60-7a8b9c0d1e2f";
+    const inlineId = "1b2c3d4e-5f60-4a7b-8c9d-0e1f2a3b4c5d";
+    fs.writeFileSync(
+      path.join(dir.dir, ".github", "tailor.lock"),
+      JSON.stringify({ version: 2, targets: [], appIds: { "locked/tailor.config.ts": lockedId } }),
+    );
+    const configPaths = [
+      writeConfig(dir.dir, "locked", `export default { name: "locked" };`),
+      writeConfig(dir.dir, "inline", `export default { id: "${inlineId}", name: "inline" };`),
+    ];
+    const params = { configPaths, dryRun: true, buildOnly: false };
+    const earlier = await loadDeployConfigs(params);
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+
+    const loaded = await loadDeployConfigs({ ...params, appIdsFrom: earlier });
+
+    expect(loaded).toMatchObject([
+      { config: { name: "locked", id: lockedId } },
+      { config: { name: "inline", id: inlineId } },
+    ]);
+    expect(logger.warn).toHaveBeenCalledTimes(1);
   });
 
   test("rejects a workspace config deployed together with other configs", async () => {

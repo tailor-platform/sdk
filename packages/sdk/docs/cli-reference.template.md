@@ -239,6 +239,9 @@ Workspace ID resolution follows this priority order:
 1. `--workspace-id` command option
 2. `TAILOR_PLATFORM_WORKSPACE_ID` environment variable
 3. Profile specified via `--profile` option or `TAILOR_PLATFORM_PROFILE`
+4. For `deploy` only, the workspace last selected for the config (see Workspace Selection under [`deploy`](./cli/application.md#deploy))
+
+While the command runs, `TAILOR_PLATFORM_WORKSPACE_ID` holds the resolved ID, so `tailor.config.ts` can [choose values by workspace](./multi-environment.md#choosing-values-by-workspace).
 
 ## CLI Plugins (Beta)
 

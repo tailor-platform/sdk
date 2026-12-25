@@ -182,7 +182,9 @@ application. Explicit configuration takes precedence in this order: `--workspace
 previously selected for that configuration from project-local state. Each config file keeps an
 independent selection, including when multiple configs share a directory. An explicit workspace also
 updates this selection. Saved selections are verified against the workspaces currently visible to
-the authenticated user before reuse, and `deploy` warns when it uses one.
+the authenticated user before reuse, and `deploy` warns when it uses one. When nothing names the
+workspace explicitly, `deploy` loads the configuration file again once it is resolved, so that the
+config can [choose values by workspace](../multi-environment.md#choosing-values-by-workspace).
 
 When the project has no saved selection, `deploy` discovers the account's workspaces:
 
