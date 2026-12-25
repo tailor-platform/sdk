@@ -11,22 +11,34 @@ export interface HasName {
   details?: readonly string[] | undefined;
 }
 
-/**
- * Marks an update whose config the current SDK found unchanged, so it is
- * planned only because the application's resources were last applied by a
- * different SDK version.
- */
-export type UpdateAnnotation = { forcedBySdkVersion?: true | undefined };
+/** Marks an update that differs from the config in nothing, or only in what maintenance mode overrides. */
+export type UpdateAnnotation = {
+  /**
+   * The current SDK found the config unchanged, and the application's resources were last applied
+   * by a different SDK version.
+   */
+  forcedBySdkVersion?: true | undefined;
+  /**
+   * The table differs from the config only in the settings that maintenance mode overrides, and an
+   * earlier deploy may have left its namespace in maintenance mode.
+   *
+   * **Beta:** This API may change in future releases.
+   */
+  leavesMaintenanceMode?: true | undefined;
+};
 
 const FORCED_BY_SDK_VERSION = "forced by SDK version";
+const LEAVES_MAINTENANCE_MODE = "leaves maintenance mode";
 
 /**
- * Render the plan-line suffix that marks an update forced by the SDK version.
+ * Render the plan-line suffix that says why an update is planned.
  * @param item - Plan item that may carry the annotation
  * @returns Suffix to append to the item's line, or an empty string
  */
-export function forcedBySdkVersionSuffix(item: UpdateAnnotation): string {
-  return item.forcedBySdkVersion ? ` ${styles.dim(`[${FORCED_BY_SDK_VERSION}]`)}` : "";
+export function updateAnnotationSuffix(item: UpdateAnnotation): string {
+  if (item.forcedBySdkVersion) return ` ${styles.dim(`[${FORCED_BY_SDK_VERSION}]`)}`;
+  if (item.leavesMaintenanceMode) return ` ${styles.dim(`[${LEAVES_MAINTENANCE_MODE}]`)}`;
+  return "";
 }
 
 export type ChangeSet<
@@ -92,7 +104,7 @@ export function createChangeSet<
     lines: () => {
       if (isEmpty()) return [];
       const itemLines = (symbol: string) => (item: HasName & UpdateAnnotation) => [
-        `  ${symbol} ${item.name}${forcedBySdkVersionSuffix(item)}`,
+        `  ${symbol} ${item.name}${updateAnnotationSuffix(item)}`,
         ...(item.details ?? []).map((d) => `    ${d}`),
       ];
       return [

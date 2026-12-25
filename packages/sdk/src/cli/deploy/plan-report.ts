@@ -8,6 +8,7 @@ import {
   type ChangeSet,
   type HasName,
   type PlanSummary,
+  type UpdateAnnotation,
 } from "./change-set";
 import { buildPlannedExecutorsByName, formatExecutorChangeEntries } from "./executor";
 import { splitFunctionRegistryChanges } from "./function-registry";
@@ -49,7 +50,7 @@ export type DeploymentPlanOptions = {
 type JsonPlanPayload = {
   summary: PlanSummary;
   changes: Array<
-    Pick<GroupedDisplayEntry, "action" | "name" | "labels" | "namespace" | "forcedBySdkVersion">
+    Pick<GroupedDisplayEntry, "action" | "name" | "labels" | "namespace" | keyof UpdateAnnotation>
   >;
   warnings: Array<{
     type: "unmanaged" | "skippedSecret";
@@ -297,13 +298,16 @@ function buildPlanReport(
       ({ changeSet, label }) => formatChangeSetEntries(changeSet, [label]),
     ),
   ];
-  const changes = allEntries.map(({ action, name, labels, namespace, forcedBySdkVersion }) => ({
-    action,
-    name,
-    labels,
-    namespace,
-    ...(forcedBySdkVersion && { forcedBySdkVersion }),
-  }));
+  const changes = allEntries.map(
+    ({ action, name, labels, namespace, forcedBySdkVersion, leavesMaintenanceMode }) => ({
+      action,
+      name,
+      labels,
+      namespace,
+      ...(forcedBySdkVersion && { forcedBySdkVersion }),
+      ...(leavesMaintenanceMode && { leavesMaintenanceMode }),
+    }),
+  );
   const warnings = [
     ...allUnmanaged.map(unmanagedWarning),
     ...results.secretManager.skippedSecrets.map((name) => ({

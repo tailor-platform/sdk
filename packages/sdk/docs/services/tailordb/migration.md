@@ -480,6 +480,8 @@ To see before you deploy whether the next one resumes the migration or runs ever
 
 The plan also lists the workflow, job functions, and function of the earlier run, whose names start with `tailordb-migration--<namespace>--`, as deletions. They do not mean that the migration starts over: the deploy that finishes the migration removes them.
 
+A table that already has its final definition, such as one that the migration does not change or only adds an optional field to, can be listed as an update too, marked `[leaves maintenance mode]` (`leavesMaintenanceMode: true` in the `--json` output): the deploy that finishes the migration takes it out of [maintenance mode](./migration-operations.md#maintenance-mode). A table whose definition the deploy still has to change, such as one that gets a new required field, is an update without the mark.
+
 Running every step again runs completed steps a second time, which breaks a step that is not safe to run twice. To keep specific steps from running again, pass them to `--migration-skip-steps` as comma-separated `<namespace>/<step>` entries:
 
 ```bash

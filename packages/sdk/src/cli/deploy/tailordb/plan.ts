@@ -12,6 +12,7 @@ import {
 import {
   TailorDBGQLPermission_ConditionSchema,
   TailorDBGQLPermission_PolicySchema,
+  type TailorDBTypeSchema,
 } from "@tailor-platform/tailor-proto/tailordb_resource_pb";
 import * as path from "pathe";
 import { CLIError } from "#/cli/errors/errors";
@@ -268,6 +269,13 @@ export async function planTailorDB(context: PlanContext) {
     resourceOwners,
   } = await planServices(client, workspaceId, context.owner, context.applications, tailordbs);
   const deletedServices = serviceChangeSet.deletes.map((del) => del.name);
+  const possiblyRestrictedNamespaces = new Set(
+    Object.keys({
+      ...detected?.inProgressMigrations,
+      ...detected?.maintenanceModeCheckpoints,
+      ...detected?.interruptedMigrations,
+    }),
+  );
   const [typeChangeSet, gqlPermissionChangeSet] = await Promise.all([
     planTypes(
       client,
@@ -283,6 +291,7 @@ export async function planTailorDB(context: PlanContext) {
         runAppIds: context.runAppIds,
       },
       recreatedTables,
+      possiblyRestrictedNamespaces,
     ),
     planGqlPermissions(
       client,
@@ -459,6 +468,8 @@ type DesiredType = {
   name: string;
   request: MessageInitShape<typeof CreateTailorDBTypeRequestSchema> &
     MessageInitShape<typeof UpdateTailorDBTypeRequestSchema>;
+  /** The table as maintenance mode holds it, when an earlier deploy may have left it there. */
+  restrictedType?: MessageInitShape<typeof TailorDBTypeSchema> | undefined;
   metaRequest: MetadataLabelWrite;
 };
 
@@ -471,7 +482,8 @@ async function planTypes(
   checkedScriptSources: ValidateAndDetectResult["checkedScriptSources"],
   forceApplyAll: boolean,
   records: TypeRecordInputs,
-  recreatedTables: ReadonlyMap<string, ReadonlySet<string>> = new Map(),
+  recreatedTables: ReadonlyMap<string, ReadonlySet<string>>,
+  possiblyRestrictedNamespaces: ReadonlySet<string>,
 ) {
   const changeSet = createChangeSet<CreateType, UpdateType, DeleteType, never, UnchangedType>(
     "TailorDB tables",
@@ -549,17 +561,27 @@ async function planTypes(
     const existingTypes = remoteTypes.filter((type) => !recreated?.has(type.name));
     const desired: DesiredType[] = [];
     for (const [tableName, tailordbTypeSnapshot] of Object.entries(types)) {
+      const manifestOptions = {
+        checkedScriptSource: checkedScriptSources?.get(namespaceName)?.[tableName],
+        namespaceGqlOperations: gqlOperations,
+      };
       desired.push({
         name: tableName,
         request: {
           workspaceId,
           namespaceName,
           tailordbType: generateTailorDBTypeManifestFromSnapshot(tailordbTypeSnapshot, {
-            checkedScriptSource: checkedScriptSources?.get(namespaceName)?.[tableName],
+            ...manifestOptions,
             subscribed: executorUsedTables.has(namespaceName, tableName),
-            namespaceGqlOperations: gqlOperations,
           }),
         },
+        restrictedType: possiblyRestrictedNamespaces.has(namespaceName)
+          ? generateTailorDBTypeManifestFromSnapshot(tailordbTypeSnapshot, {
+              ...manifestOptions,
+              suppressRecordEvents: true,
+              suppressGqlMutations: true,
+            })
+          : undefined,
         metaRequest: await typeMetaRequest(
           namespaceName,
           tableName,
@@ -567,16 +589,26 @@ async function planTypes(
         ),
       });
     }
+    const isDeployed = (
+      tailordbType: DesiredType["restrictedType"],
+      existing: (typeof remoteTypes)[number],
+    ) => isRequestUnchanged(tailordbTypeComparison, { tailordbType }, { tailordbType: existing });
     await diffKeyed({
       changeSet,
       desired,
       existing: existingTypes.map((type) => [type.name, type] as const),
       keyOf: (type) => type.name,
       versionMatches: () => !forceApplyAll,
-      isConfigUnchanged: (type, existing) =>
-        isRequestUnchanged(tailordbTypeComparison, type.request, { tailordbType: existing }),
+      isConfigUnchanged: ({ request }, existing) => isDeployed(request.tailordbType, existing),
       create: ({ name, request, metaRequest }) => ({ name, request, metaRequest }),
-      update: ({ name, request, metaRequest }) => ({ name, request, metaRequest }),
+      update: ({ name, request, restrictedType, metaRequest }, existing) => ({
+        name,
+        request,
+        metaRequest,
+        ...(restrictedType &&
+          isDeployed(restrictedType, existing) &&
+          !isDeployed(request.tailordbType, existing) && { leavesMaintenanceMode: true as const }),
+      }),
       // The schema matches, but the records may not, so the labels still go.
       unchanged: ({ name, metaRequest }) => ({ name, request: { namespaceName }, metaRequest }),
       delete: (tailordbTypeName) => ({

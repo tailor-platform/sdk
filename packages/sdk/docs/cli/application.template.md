@@ -233,6 +233,8 @@ Before applying changes, `deploy` shows a preview of the planned resource change
 
 An update marked `[forced by SDK version]` shows no configuration difference from what is deployed. It is applied again only because resources of this application were last deployed with a different SDK version.
 
+An update marked `[leaves maintenance mode]` (Beta) is a table that an earlier deploy may have left in [maintenance mode](../services/tailordb/migration-operations.md#maintenance-mode). It differs from the config only in the settings that maintenance mode overrides: GraphQL `create`, `update`, and `delete`, bulk upsert, and record events. The deploy sets them to the configured values. A table whose configuration you changed only in these settings gets the same mark.
+
 After the detailed list, a summary line is printed:
 
 ```text
@@ -339,7 +341,7 @@ Pass the global `--json` / `-j` flag to get machine-readable output.
 
 - `status` — `"dryRun"`; an apply prints `"applied"`.
 - `summary` — counts of each change type. `forcedBySdkVersion` counts the updates forced by the SDK version, which are also included in `update`. `labelRefreshes` counts the resources that are left as they are while only the labels the SDK sets on them are rewritten, such as a function script's SDK version label after an SDK upgrade; they are not included in `update`. TailorDB tables and resolvers are not counted, although deploy rewrites their labels too.
-- `changes` — planned resource changes, each with `action`, `name`, and optional `labels` / `namespace`. An update forced by the SDK version also has `forcedBySdkVersion: true`.
+- `changes` — planned resource changes, each with `action`, `name`, and optional `labels` / `namespace`. An update forced by the SDK version also has `forcedBySdkVersion: true`, and one marked `[leaves maintenance mode]` has `leavesMaintenanceMode: true` (Beta).
 - `warnings` — existing resources in the config that `tailor` does not manage yet, which applying takes over (`type: "unmanaged"`), secrets with missing values (`type: "skippedSecret"`), or applications recorded as depending on this deploy but missing from it (`type: "missingDependentApp"`). After them come the other warnings the deploy reported, in the order it reported them, each with a `message` and its facts in `context`, such as an `env` value that looks like a credential (`type: "envValueLooksLikeCredential"`) or a config whose type definitions the deploy could not generate (`type: "typeDefinitionsFailed"`, with the `configPath` and the `error` in the form `--json` prints an error); [Warning Types](error-codes.md#warning-types) lists each type. Unmanaged resources and missing dependent applications require confirmation in apply mode (apply is cancelled if declined); skipped secrets are non-blocking.
   - An `unmanaged` entry has `managedBy: "workspace"` when a [workspace config](../workspace.md) (Beta) manages the resource; deploying the `defineConfig()` config takes it over from the workspace config.
   - A `missingDependentApp` entry names the missing application's `appId`, the `reason` it depends on this deploy, and the resource whose event publishing turns off when applying without it (`resourceType` and `name`, plus `namespace` for a TailorDB table or resolver). An entry about a workflow's jobs rather than the workflow itself has `scope: "jobs"`.
