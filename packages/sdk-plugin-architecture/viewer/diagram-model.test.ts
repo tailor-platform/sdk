@@ -3,6 +3,7 @@ import {
   arrivals,
   buildDiagram,
   noteLines,
+  closedRoom,
   wordsOf,
   linesOf,
   waysOf,
@@ -1847,5 +1848,22 @@ describe("connections", () => {
       "Order, on create: watch (maybe)",
       "place writes Order",
     ]);
+  });
+});
+
+describe("closedRoom", () => {
+  const more = { key: "k", hidden: 1, opened: 0 };
+  const both = { before: more, after: more };
+  const resolver = { kind: "resolver", meta: "Resolver · mutation", ...both } as const;
+  const scheduled = { kind: "executor", meta: "Executor · 0 3 * * * UTC", ...both } as const;
+
+  test.each([
+    ["a short name and buttons on one side", { ...resolver, before: undefined }, 1, true, 2],
+    ["a long name and buttons on one side", { ...resolver, before: undefined }, 2, true, 1],
+    ["a short name between buttons", resolver, 1, true, 1],
+    ["a long name between buttons, a kind the heading says", resolver, 2, false, 1],
+    ["a long name between buttons, a trigger only the box says", scheduled, 2, true, 0],
+  ])("for %s", (_, card, nameLines, kind, notes) => {
+    expect(closedRoom(card, nameLines)).toEqual({ kind, notes });
   });
 });

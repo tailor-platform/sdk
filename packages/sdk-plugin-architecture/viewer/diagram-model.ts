@@ -943,16 +943,34 @@ export function standsAlone(diagram: Diagram): boolean {
   );
 }
 
+/** Whether the box for an executor says what starts it, which the heading over it does not. */
+function saysTrigger(card: Pick<DiagramCard, "kind" | "meta">): boolean {
+  return card.kind === "executor" && card.meta !== KIND_LABELS.executor;
+}
+
+/**
+ * What a closed box has room for besides its name.
+ * @param card - The box
+ * @param nameLines - Lines its name takes
+ * @returns Whether its kind line shows, and how many lines of notes
+ */
+export function closedRoom(
+  card: Pick<DiagramCard, "kind" | "meta" | "before" | "after">,
+  nameLines: number,
+): { kind: boolean; notes: 0 | 1 | 2 } {
+  // Buttons on both sides take a line of their own.
+  const between = card.before !== undefined && card.after !== undefined;
+  if (between && nameLines > 1) {
+    return saysTrigger(card) ? { kind: true, notes: 0 } : { kind: false, notes: 1 };
+  }
+  return { kind: true, notes: between || nameLines > 1 ? 1 : 2 };
+}
+
 /** Whether a diagram is one box with nothing to say about it, or nothing at all. */
 export function isBare(diagram: Diagram): boolean {
   return (
     standsAlone(diagram) &&
-    diagram.cards.every(
-      (card) =>
-        card.description === undefined &&
-        // A box for an executor is the only place that says what starts it.
-        !(card.kind === "executor" && card.meta !== KIND_LABELS.executor),
-    )
+    diagram.cards.every((card) => card.description === undefined && !saysTrigger(card))
   );
 }
 

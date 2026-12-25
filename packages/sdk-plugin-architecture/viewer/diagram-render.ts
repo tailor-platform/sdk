@@ -5,6 +5,7 @@ import {
   standsAlone,
   connections,
   noteLines,
+  closedRoom,
   LABEL_START,
   route,
   wordsOf,
@@ -180,12 +181,15 @@ function cardEl(card: DiagramCard, state: FlowHash, size: DiagramSize, x: number
   const words = wordsOf(card.name);
   const tall = linesOf(words, fitsIn(size, "600 14px"));
   const buttonsOnBothSides = card.before !== undefined && card.after !== undefined;
-  const noteRoom = tall > 1 || buttonsOnBothSides ? 1 : 2;
-  const closed = noteLines(
-    card.notes.map((full, i) => ({ full, brief: card.briefs[i]! })),
-    noteRoom,
-    fitsIn(size, "12px"),
-  );
+  const room = closedRoom(card, tall);
+  const closed =
+    room.notes === 0
+      ? []
+      : noteLines(
+          card.notes.map((full, i) => ({ full, brief: card.briefs[i]! })),
+          room.notes,
+          fitsIn(size, "12px"),
+        );
   // Where the closed box says less than every note in full, they stand in its place when open.
   const short = closed.join("\n") !== card.notes.join("\n");
   const note = (text: string, when = "") =>
@@ -193,8 +197,7 @@ function cardEl(card: DiagramCard, state: FlowHash, size: DiagramSize, x: number
   const children: Child[] = [
     h(
       "span",
-      // Under the buttons a long name leaves no line for the kind, which the heading says too.
-      { class: `flow-meta ${buttonsOnBothSides && tall > 1 ? "open-only" : ""}` },
+      { class: `flow-meta ${room.kind ? "" : "open-only"}` },
       icon(card.kind, true),
       h("span", { class: "flow-meta-text" }, card.meta),
     ),
