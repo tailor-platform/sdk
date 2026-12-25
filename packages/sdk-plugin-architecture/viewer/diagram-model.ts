@@ -603,6 +603,11 @@ export function buildDiagram(
           ? other.to === fn && other.from === step.from
           : other.from === fn && other.to === step.to),
     );
+  const runs = [...(dispatchers.get(root) ?? [])].map((to): Step => ({
+    from: root,
+    to,
+    verb: "runs",
+  }));
   const seen = new Set<string>();
   const usable = all
     .filter((step) => !aside(step) && !handedOn(step))
@@ -615,7 +620,7 @@ export function buildDiagram(
       seen.add(key);
       return drawn;
     });
-  for (const to of dispatchers.get(root) ?? []) usable.push({ from: root, to, verb: "runs" });
+  usable.push(...runs);
   const { split, both, twice } = splitReadWriters(usable, root);
   const steps = g.nodes.get(root)!.kind === "tailordbType" ? split : splitOwnTables(split, root);
   const out = new Map<string, Step[]>();
@@ -816,7 +821,7 @@ export function buildDiagram(
     if (card.kind === "tailordbType" && card.node !== root) offered.set(card.node, true);
   }
   // Only those a flow through the selection passes, however far, as the rest change nothing here.
-  const flow = all.filter((step) => !aside(step) && !handedOn(step));
+  const flow = [...all.filter((step) => !aside(step) && !handedOn(step)), ...runs];
   const joined = new Set([...reached(root, flow, "from"), ...reached(root, flow, "to")]);
   for (const id of joined) {
     if (isLeftOut(id)) offered.set(id, false);

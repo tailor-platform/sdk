@@ -1171,6 +1171,22 @@ describe("buildDiagram left-out tables", () => {
     ]);
   });
 
+  test("offers a left-out table that only what the selection picks between writes", () => {
+    const names = ["bill", "pay", "any"].map((name) => fn("executor", name));
+    const picker = graph(
+      [table("Invoice"), table("Payment"), ...names],
+      [
+        writes("executor:bill", "Invoice", "executors/bill.ts"),
+        writes("executor:pay", "Payment", "executors/pay.ts"),
+        writes("executor:any", "Invoice", "executors/bill.ts"),
+        writes("executor:any", "Payment", "executors/pay.ts"),
+      ],
+    );
+    const diagram = buildDiagram(picker, "executor:any", new Set(["main/Invoice"]), UNLIMITED);
+
+    expect(diagram.tables.filter((t) => !t.included).map((t) => t.name)).toEqual(["Invoice"]);
+  });
+
   test("does not count a left-out table that no flow joins to the selection", () => {
     const unused = graph([table("Audit"), table("RunLog")], []);
     const diagram = draw(unused, "Audit", ["RunLog"]);
