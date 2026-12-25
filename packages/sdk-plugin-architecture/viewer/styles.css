@@ -1377,6 +1377,16 @@ a.flow-card:focus-visible {
   margin-right: 120px;
 }
 
+/* With up to four buttons no room is left beside them, so all of the box starts under them. */
+.flow-card[data-both] {
+  justify-content: flex-start;
+  padding-top: 24px;
+}
+
+.flow-card[data-both] .flow-meta {
+  margin-right: 0;
+}
+
 .flow-meta,
 .flow-name,
 .flow-note {

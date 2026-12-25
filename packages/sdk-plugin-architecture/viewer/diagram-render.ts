@@ -179,7 +179,8 @@ function cardEl(card: DiagramCard, state: FlowHash, size: DiagramSize, x: number
   const href = card.selected ? undefined : cardHref(card, state);
   const words = wordsOf(card.name);
   const tall = linesOf(words, fitsIn(size, "600 14px"));
-  const noteRoom = tall > 1 ? 1 : 2;
+  const buttonsOnBothSides = card.before !== undefined && card.after !== undefined;
+  const noteRoom = tall > 1 || buttonsOnBothSides ? 1 : 2;
   const closed = noteLines(
     card.notes.map((full, i) => ({ full, brief: card.briefs[i]! })),
     noteRoom,
@@ -215,6 +216,7 @@ function cardEl(card: DiagramCard, state: FlowHash, size: DiagramSize, x: number
     "aria-current": card.selected ? "true" : undefined,
     "data-node": card.node,
     "data-card": card.id,
+    "data-both": buttonsOnBothSides ? "" : undefined,
   };
   const el =
     href === undefined

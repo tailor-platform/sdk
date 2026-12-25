@@ -200,7 +200,7 @@ describe("buildDiagram code it could not analyze", () => {
       "Order",
     );
     expect(card(diagram, "billOrder")!.notes).toEqual([
-      "tables unknown at bill-order.ts:12, query.ts:30",
+      "target unknown at bill-order.ts:12, query.ts:30",
     ]);
   });
 });
