@@ -28,6 +28,7 @@ import {
 } from "#/cli/tailordb/migrate/snapshot";
 import { generateTailorDBTypeManifestFromSnapshot } from "#/cli/tailordb/migrate/snapshot-manifest";
 import { createMockMigrationDiff } from "#/cli/tailordb/migrate/test-helpers/migration-diff";
+import { writeDiff, writeInitialSchema } from "#/cli/tailordb/migrate/test-helpers/schema-fixtures";
 import { namespacedNames } from "#/cli/tailordb/publish-events";
 import { captureStderr } from "#/cli/test-helpers/capture-output";
 import { createConcurrencyProbe } from "#/cli/test-helpers/concurrency-probe";
@@ -4143,6 +4144,87 @@ describe("applyTailorDB migration label reconciliation", () => {
       context: { namespaces: [{ namespace: "test-tailordb", snapshotMissing: true }] },
     });
     expect(client.createTailorDBType).not.toHaveBeenCalled();
+  });
+
+  test("leaves every table of a migrated namespace as the local definitions order it, sending no other field order of an index the migration changes", async () => {
+    const hooked = (value: string): SnapshotFieldConfig => ({
+      type: "string",
+      required: true,
+      hooks: { create: { expr: `"${value}"` } },
+    });
+    const status = (...values: string[]): SnapshotFieldConfig => ({
+      type: "enum",
+      required: true,
+      allowedValues: values.map((value) => ({ value })),
+    });
+    const table = (
+      name: string,
+      fields: Record<string, SnapshotFieldConfig>,
+      indexFields: string[],
+    ): TailorDBSnapshotType => ({
+      name,
+      pluralForm: `${name}s`,
+      fields: { id: { type: "uuid", required: true }, ...fields },
+      indexes: { byFields: { fields: indexFields, unique: true } },
+    });
+    const [a, b, c] = [hooked("a"), hooked("b"), hooked("c")];
+    const recorded = {
+      Post: table("Post", { b, c }, ["c", "b"]),
+      Comment: table(
+        "Comment",
+        { b, a, meta: { type: "nested", required: true, fields: { b, a } }, s: status("x", "y") },
+        ["a", "b"],
+      ),
+    };
+    const local = {
+      Post: table("Post", { a, b, c }, ["b", "a"]),
+      Comment: table(
+        "Comment",
+        { a, b, meta: { type: "nested", required: true, fields: { a, b } }, s: status("y", "x") },
+        ["b", "a"],
+      ),
+    };
+    writeInitialSchema(tmpDir, recorded);
+    writeDiff(tmpDir, 1, [
+      { kind: "field_added", tableName: "Post", fieldName: "a", after: a },
+      {
+        kind: "index_modified",
+        tableName: "Post",
+        indexName: "byFields",
+        before: recorded.Post.indexes?.byFields,
+        after: local.Post.indexes?.byFields,
+      },
+    ]);
+    const planResult = makePlanResult();
+    planResult.context.tailorDBInputs = [
+      { namespace: "test-tailordb", config: { files: [] }, types: local },
+    ];
+    planResult.context.pendingMigrations = [{ namespace: "test-tailordb", number: 1 }];
+    const client = schemaVerificationClient({});
+    client.listTailorDBTypes.mockResolvedValue({
+      tailordbTypes: Object.values(recorded).map((type) =>
+        create(TailorDBTypeSchema, generateTailorDBTypeManifestFromSnapshot(type)),
+      ),
+      nextPageToken: "",
+    });
+    let labels: Record<string, string> | undefined = { "sdk-migration": "m0000" };
+    client.getMetadata.mockImplementation(async () => ({ metadata: { labels } }));
+    client.setMetadata.mockImplementation(async (request) => {
+      labels = { ...labels, ...request.labels };
+      return {};
+    });
+
+    await applyTailorDB(client, planResult, "create-update");
+
+    const writes = client.updateTailorDBType.mock.calls.map(([{ tailordbType }]) => tailordbType);
+    const postIndexOrders = writes
+      .filter((type) => type?.name === "Post")
+      .map((type) => type?.schema?.indexes?.byFields?.fieldNames?.join());
+    expect([...new Set(postIndexOrders)]).toEqual(["c,b", "b,a"]);
+    expect(Object.fromEntries(writes.map((type) => [type?.name, type]))).toEqual({
+      Post: generateTailorDBTypeManifestFromSnapshot(local.Post),
+      Comment: generateTailorDBTypeManifestFromSnapshot(local.Comment),
+    });
   });
 
   test("accepts a table a deploy left in maintenance mode after its checkpoint committed", async () => {

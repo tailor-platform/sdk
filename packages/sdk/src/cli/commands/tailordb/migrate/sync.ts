@@ -84,8 +84,9 @@ interface SyncOptions {
  * unverified snapshot could destroy data. Fails before any RPC is issued.
  *
  * Returns the manifest generation options deploy would use for this
- * namespace (executor-driven publishRecordEvents and namespace
- * gqlOperations), so the synced manifests match what deploy produces.
+ * namespace (executor-driven publishRecordEvents, namespace gqlOperations,
+ * and the local tables whose order the manifests follow), so the synced
+ * manifests match what deploy produces.
  * @param loaded - Loaded config file
  * @param target - Namespace whose migration history is being synced
  * @returns Options for `generateAllTypeManifestsFromSnapshot`
@@ -126,16 +127,17 @@ export async function assertMigrationsReproduceLocalTypes(
       executorUsedTables.add(executor.trigger.tableName);
     }
   }
+  const currentSnapshot = createSnapshotFromLocalTypes(tailordbService.types, target.namespace);
   const manifestOptions: GenerateAllManifestsOptions = {
     executorUsedTables,
     namespaceGqlOperations: tailordbService.config.gqlOperations,
+    localTables: currentSnapshot.tables,
   };
 
   const latestSnapshot = reconstructSnapshotFromMigrations(target.migrationsDir);
   if (!latestSnapshot) {
     return manifestOptions; // No migrations at all — reported by the caller's snapshot check.
   }
-  const currentSnapshot = createSnapshotFromLocalTypes(tailordbService.types, target.namespace);
   const diff = compareLocalTypesWithSnapshot(
     latestSnapshot,
     currentSnapshot.tables,

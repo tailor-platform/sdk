@@ -15,6 +15,7 @@ import {
   generateTailorDBTypeManifestFromSnapshot,
   protoGqlPermission,
 } from "#/cli/tailordb/migrate/snapshot-manifest";
+import { withLocalOrder } from "#/cli/tailordb/migrate/snapshot-order";
 import type { TailorDBDeployInput } from "#/cli/tailordb/migrate/schema-checks";
 import type { PendingMigration } from "#/cli/tailordb/migrate/types";
 import type { NamespacedNames } from "#/cli/tailordb/publish-events";
@@ -218,19 +219,19 @@ export type MigrationPhaseSettings = {
 
 /**
  * Generate the manifest a migration phase writes for a snapshot table.
- * @param snapshotType - Snapshot table to write
+ * @param recordedType - Snapshot table to write
  * @param namespaceName - Namespace of the table
  * @param phaseSettings - How this deploy's migration phases write table settings
  * @returns Table manifest
  */
 export function generateMigrationPhaseManifest(
-  snapshotType: TailorDBSnapshotType,
+  recordedType: TailorDBSnapshotType,
   namespaceName: string,
   phaseSettings: MigrationPhaseSettings,
 ): MessageInitShape<typeof TailorDBTypeSchema> {
-  const namespaceGqlOperations = phaseSettings.tailorDBInputs.find(
-    (input) => input.namespace === namespaceName,
-  )?.config.gqlOperations;
+  const local = phaseSettings.tailorDBInputs.find((input) => input.namespace === namespaceName);
+  const namespaceGqlOperations = local?.config.gqlOperations;
+  const snapshotType = withLocalOrder(recordedType, local?.types[recordedType.name]);
   if (phaseSettings.restricted) {
     // Overrides a declared `publishEvents: true`, which `subscribed` cannot.
     return generateTailorDBTypeManifestFromSnapshot(snapshotType, {

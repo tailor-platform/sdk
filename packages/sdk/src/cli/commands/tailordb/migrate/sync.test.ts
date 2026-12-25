@@ -10,6 +10,7 @@ import {
   parsedType,
   remoteType,
   restrictedRemoteType,
+  snapshotField,
   snapshotType,
   writeDiff,
   writeInitialSchema,
@@ -256,6 +257,34 @@ describe("tailordb migration sync", () => {
 
     expect(result.success).toBe(true);
     expect(client.updateTailorDBType).toHaveBeenCalledTimes(1);
+  });
+
+  test("sends the table scripts in the field order of the local definitions", async () => {
+    const { id, name } = parsedType("User").fields;
+    const field = (fieldName: string) => ({
+      name: fieldName,
+      config: { type: "string" as const, required: true, default: fieldName },
+    });
+    const snapshotDefault = (value: string) =>
+      snapshotField("string", { required: true, default: value });
+    const user = snapshotType("User");
+    writeInitialSchema(state.migrationsDir, {
+      User: {
+        ...user,
+        fields: { ...user.fields, b: snapshotDefault("b"), a: snapshotDefault("a") },
+      },
+    });
+    state.localTypes = {
+      User: { ...parsedType("User"), fields: { id, name, a: field("a"), b: field("b") } },
+      Post: parsedType("Post"),
+    };
+
+    const result = await runCommand(syncCommand, ["1", "--yes"], { deps });
+
+    expect(result.success).toBe(true);
+    const written = client.updateTailorDBType.mock.calls.at(-1)?.[0].tailordbType;
+    const script = written?.schema?.typeHook?.create?.expr ?? "";
+    expect(script).toMatch(/"a"[^]*"b"/);
   });
 
   test("sends a required member of an object field once, as the snapshot has it", async () => {

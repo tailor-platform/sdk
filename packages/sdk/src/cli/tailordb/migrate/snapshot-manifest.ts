@@ -33,6 +33,7 @@ import { CLIError, internalError } from "#/cli/errors/errors";
 import { publishEventsConflict, resolvePublishEvents } from "#/cli/tailordb/publish-events";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { isSnapshotFieldRefOperand } from "./snapshot";
+import { withLocalOrder } from "./snapshot-order";
 import { buildSnapshotTableScripts, sameTableScripts } from "./snapshot-script-compatibility";
 import type {
   SchemaSnapshot,
@@ -209,7 +210,7 @@ export function generateTailorDBTypeManifestFromSnapshot(
   // recorded by the migration when the local script parses to the same tree.
   const localScripts = buildSnapshotTableScripts(snapshotType);
   const recordedScripts = options.checkedScriptSource
-    ? buildSnapshotTableScripts(options.checkedScriptSource)
+    ? buildSnapshotTableScripts(withLocalOrder(options.checkedScriptSource, snapshotType))
     : undefined;
   const { typeHook, typeValidate } =
     recordedScripts && sameTableScripts(localScripts, recordedScripts)
@@ -515,6 +516,8 @@ function convertOperandToProto(
 export interface GenerateAllManifestsOptions extends GenerateManifestOptions {
   /** Set of table names that should have publishRecordEvents enabled */
   executorUsedTables?: ReadonlySet<string> | undefined;
+  /** Local tables whose order the manifests follow */
+  localTables?: Record<string, TailorDBSnapshotType> | undefined;
 }
 
 /**
@@ -528,9 +531,10 @@ export function generateAllTypeManifestsFromSnapshot(
   options: GenerateAllManifestsOptions = {},
 ): Map<string, MessageInitShape<typeof TailorDBTypeSchema>> {
   const manifests = new Map<string, MessageInitShape<typeof TailorDBTypeSchema>>();
-  const { executorUsedTables, ...baseOptions } = options;
+  const { executorUsedTables, localTables, ...baseOptions } = options;
 
-  for (const [tableName, snapshotType] of Object.entries(snapshot.tables)) {
+  for (const [tableName, recordedType] of Object.entries(snapshot.tables)) {
+    const snapshotType = withLocalOrder(recordedType, localTables?.[tableName]);
     const typeOptions: GenerateManifestOptions = {
       ...baseOptions,
       subscribed: executorUsedTables?.has(tableName) ?? false,
