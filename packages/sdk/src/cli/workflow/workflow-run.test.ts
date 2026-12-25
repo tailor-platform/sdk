@@ -624,6 +624,37 @@ describe("startWorkflowRun with a signal that aborts around the start request", 
     );
   });
 
+  test("leaves a function whose upload was not sent out of the rollback", async () => {
+    const client = createClient();
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    client.createFunctionRegistry.mockImplementation(async (_request, options) => {
+      options?.contextValues?.get(sendGate)!();
+      controller.abort(reason);
+      return {};
+    });
+
+    await expect(
+      startWorkflowRun({
+        client: markGated(client),
+        workspaceId: "ws",
+        profile: undefined,
+        runId,
+        mainJobName: "main",
+        jobs: [
+          { jobName: "main", code: "" },
+          { jobName: "leaf", code: "" },
+        ],
+        description: "d",
+        invoker,
+        arg: undefined,
+        signal: controller.signal,
+      }),
+    ).rejects.toBe(reason);
+
+    expect(client.deleteFunctionRegistry).toHaveBeenCalledOnce();
+  });
+
   test("returns the started run when it aborts after the start request was sent", async () => {
     const client = createClient();
     const controller = new AbortController();

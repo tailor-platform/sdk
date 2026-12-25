@@ -207,8 +207,10 @@ export async function startWorkflowRun(
           }),
         );
       } catch (error) {
-        // A name that already exists belongs to something else, which a rollback must not remove.
-        if (!(error instanceof ConnectError && error.code === Code.AlreadyExists)) {
+        // A name that already exists belongs to something else, and an upload the abort kept from
+        // being sent created nothing: a rollback must remove neither.
+        const notSent = params.signal?.aborted === true && error === params.signal.reason;
+        if (!notSent && !(error instanceof ConnectError && error.code === Code.AlreadyExists)) {
           uploaded.push(item.name);
         }
         throw error;
