@@ -667,8 +667,8 @@ db.table("AuditLog", {
 With all four operations `false`, a table has no query or mutation of its own, and `generate`/`deploy` accept it without `.gqlPermission()`. Its type stays in the GraphQL schema, and its files still depend on `.gqlPermission()`:
 
 - Introspection still shows the names and descriptions of the table and its fields. [`disableIntrospection`](../../configuration.md#application-settings) refuses introspection for the whole application, but the error of an invalid query can still confirm a name. With a [workspace config](../../workspace.md#services-and-applications) (Beta), a table in a namespace that no application lists is not in the schema at all.
-- Related tables keep their relation fields to it. Without `.gqlPermission()`, reading its records through them is denied. Use `.permission()` to limit who can read the records.
-- A table with [file fields](#file-fields) still needs `.gqlPermission()`: without it, functions can neither upload nor download its files, even when `.permission()` allows it. To download them, the user a function runs as needs a policy that permits `read`.
+- Related tables keep their relation fields to it. Without `.gqlPermission()`, reading its records through them is denied. With it, its conditions do not apply to those reads, so use `.permission()` to limit who can read the records.
+- A table with [file fields](#file-fields) still needs `.gqlPermission()`: without it, functions cannot upload, download, or delete its files, even when `.permission()` allows it. Its policies limit downloads, which need a policy that permits `read`. They do not limit uploads or deletions; use `.permission()` for those.
 
 **Namespace-level default**
 
