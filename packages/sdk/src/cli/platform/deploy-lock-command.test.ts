@@ -262,6 +262,22 @@ describe.skipIf(!hasPython)("in a terminal", () => {
     expect(code).toBe(1);
   }, 60_000);
 
+  test("a failed read at a prompt releases the lock", async () => {
+    const platform = await fakePlatform();
+
+    await runInTerminal(
+      platform.url,
+      `
+        setTimeout(() => process.stdin.destroy(new Error("read EIO")), 500);
+        await prompt.confirm({ message: "PROMPT>" });
+      `,
+      "never printed",
+      "",
+    );
+
+    expect(platform.received).toEqual(["AcquireDeployLock", "ReleaseDeployLock"]);
+  }, 60_000);
+
   test("closing it at a prompt releases the lock", async () => {
     const platform = await fakePlatform();
 

@@ -1,3 +1,4 @@
+import { errorMonitor } from "node:events";
 import { deployLockTimeout, type DeployLockTimeoutArgs } from "#/cli/args/args";
 import { internalError } from "#/cli/errors/errors";
 import { logger } from "#/cli/ui/logger";
@@ -44,7 +45,8 @@ export async function untilInterrupted<T>(
   const onSignal = () => void interrupt(() => ended.reject(reason));
   const outputs = [process.stdout, process.stderr];
   // At a prompt, readline throws the error that its input reports once the terminal has closed.
-  const onInputEnd = () => {
+  const onInputError = () => {
+    if (!process.stdin.isTTY) return;
     process.stdin.removeAllListeners("error");
     process.stdin.on("error", onSignal);
   };
@@ -64,12 +66,12 @@ export async function untilInterrupted<T>(
   const stopListening = () => {
     args.$signal?.removeEventListener("abort", onSignal);
     process.off("SIGHUP", onSignal);
-    process.stdin.off("end", onInputEnd);
+    process.stdin.off(errorMonitor, onInputError);
     if (!interrupted) for (const output of outputs) output.off("error", onSignal);
   };
   args.$signal?.addEventListener("abort", onSignal, { once: true });
   process.on("SIGHUP", onSignal);
-  process.stdin.prependListener("end", onInputEnd);
+  process.stdin.on(errorMonitor, onInputError);
   for (const output of outputs) output.on("error", onSignal);
   try {
     if (args.$signal?.aborted) onSignal();
