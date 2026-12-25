@@ -142,20 +142,6 @@ p {
   height: 14px;
 }
 
-.arrow {
-  display: inline-flex;
-  color: var(--muted-foreground);
-}
-
-.arrow.none {
-  visibility: hidden;
-}
-
-.arrow svg {
-  width: 16px;
-  height: 16px;
-}
-
 .ext {
   display: inline-flex;
 }
@@ -947,7 +933,7 @@ kbd {
 }
 
 .gql-on {
-  color: var(--primary);
+  color: var(--foreground);
 }
 
 .gql-off {
@@ -1134,7 +1120,7 @@ a.flow-card {
   position: absolute;
   top: calc(100% + 6px);
   right: 0;
-  z-index: 3;
+  z-index: 10;
   width: 260px;
   padding: 10px 12px;
   background: var(--popover);
@@ -1173,7 +1159,8 @@ a.flow-card {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   /* The dark theme draws cards the same color as the page, too close to the canvas behind them. */
-  background: light-dark(var(--studio-canvas), var(--background));
+  --flow-canvas: light-dark(var(--studio-canvas), var(--background));
+  background: var(--flow-canvas);
 }
 
 .flow-canvas {
@@ -1218,15 +1205,12 @@ a.flow-card {
 }
 
 .flow-label > span {
-  background: var(--studio-canvas);
+  white-space: nowrap;
+  background: var(--flow-canvas);
 }
 
 .flow-label.lit {
   color: var(--foreground);
-}
-
-.flow-label > span {
-  white-space: nowrap;
 }
 
 .flow-label.faded {
