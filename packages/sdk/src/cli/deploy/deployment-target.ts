@@ -52,6 +52,8 @@ type LoadDeployConfigsParams = Omit<LoadDeployConfigParams, "configPath"> & {
   configPaths: ReadonlyArray<string | undefined>;
   /** Asks whether a config with no recorded app id is a moved one; without it, that stops. */
   confirmAppIdMove?: AppIdMoveConfirmation | undefined;
+  /** An earlier load of the same configs, whose app ids this load keeps. */
+  appIdsFrom?: ReadonlyArray<LoadedDeployConfig> | undefined;
 };
 
 type BuildDeploymentTargetParams = {
@@ -429,6 +431,14 @@ function loadedApplicationConfig(
   return entry;
 }
 
+function withAppIdOf(
+  entry: LoadedDeployConfig,
+  earlier: LoadedDeployConfig | undefined,
+): LoadedDeployConfig {
+  if (entry.kind !== "config" || earlier?.kind !== "config") return entry;
+  return { ...entry, config: { ...entry.config, id: earlier.config.id } };
+}
+
 export async function loadDeployConfigs(
   params: LoadDeployConfigsParams,
 ): Promise<LoadedDeployConfig[]> {
@@ -437,6 +447,8 @@ export async function loadDeployConfigs(
     params.configPaths.map((configPath) => loadPreparedDeployConfig({ ...params, configPath })),
   );
   assertWorkspaceConfigAlone(loaded);
+  const { appIdsFrom } = params;
+  if (appIdsFrom) return loaded.map((entry, index) => withAppIdOf(entry, appIdsFrom[index]));
   return resolveDeployAppIds({
     loaded,
     dryRun: params.dryRun,

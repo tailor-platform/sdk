@@ -1,9 +1,14 @@
+import * as fs from "node:fs";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { describe, expect, onTestFinished, test, vi } from "vitest";
 import { defaultCliDeps } from "#/cli/platform/deps";
 import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { tailorArgv } from "#/cli/test-helpers/process-argv";
+import { silenceLogger } from "#/cli/test-helpers/silence-logger";
+import { logger } from "#/cli/ui/logger";
+import { getScopedWaitPoints } from "#/utils/wait-point-registry";
 
 const mocks = vi.hoisted(() => ({
   resolveDeployWorkspace: vi.fn(),
@@ -15,6 +20,16 @@ vi.mock("./workspace", () => ({
 
 import { deployFromCLI } from "./cli-deploy";
 import { deploy } from "./deploy";
+
+const targetWorkspace = "44444444-4444-4444-8444-444444444444";
+
+// Has no id, which each resolution of the app id warns about.
+const configKeepingWorkspaceIds = `
+import { createWaitPoint, defineConfig } from "@tailor-platform/sdk";
+(globalThis.__tailorConfigWorkspaceIds ??= []).push(process.env.TAILOR_PLATFORM_WORKSPACE_ID);
+createWaitPoint("target-workspace");
+export default defineConfig({ name: "target-workspace" });
+`;
 
 describe("deploy workspace resolution", () => {
   test("validates the config before resolving or creating a workspace", async () => {
@@ -188,6 +203,37 @@ describe("deploy workspace resolution", () => {
     } finally {
       delete (globalThis as Record<string, unknown>).__tailorSingleEvaluationConfigCount;
     }
+  });
+
+  test.each([
+    { workspace: "it resolves", variable: undefined, evaluations: [undefined, targetWorkspace] },
+    { workspace: "the variable names", variable: targetWorkspace, evaluations: [targetWorkspace] },
+  ])("gives the config the ID of the workspace $workspace", async ({ variable, evaluations }) => {
+    using _logger = silenceLogger("warn", "log", "info");
+    vi.stubEnv("TAILOR_PLATFORM_WORKSPACE_ID", variable);
+    const state = globalThis as { __tailorConfigWorkspaceIds?: (string | undefined)[] };
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+      delete state.__tailorConfigWorkspaceIds;
+    });
+    mocks.resolveDeployWorkspace.mockResolvedValue({ client: {}, workspaceId: targetWorkspace });
+    const dir = tempDirForTest("target-workspace-", {
+      parent: path.join(import.meta.dirname, "__test_fixtures__"),
+    });
+    const configPath = path.join(dir, "tailor.config.ts");
+    fs.writeFileSync(configPath, configKeepingWorkspaceIds);
+
+    await expect(
+      deployFromCLI(fakeCliDeps(), { configPath, dryRun: true }, {}),
+    ).rejects.toBeInstanceOf(Error);
+
+    expect(state.__tailorConfigWorkspaceIds).toEqual(evaluations);
+    expect(process.env.TAILOR_PLATFORM_WORKSPACE_ID).toBe(variable);
+    expect(getScopedWaitPoints()).toHaveLength(1);
+    const idWarnings = vi
+      .mocked(logger.warn)
+      .mock.calls.filter(([message]) => message.includes("resolved without an 'id'"));
+    expect(idWarnings).toHaveLength(1);
   });
 
   test("does not require a workspace for build-only mode", async () => {

@@ -1,6 +1,6 @@
 import { basename } from "pathe";
 import { formatDuration, recoveryContextArgs } from "#/cli/args/args";
-import { readStringEnv } from "#/cli/args/env-vars";
+import { readStringEnv, withTargetWorkspaceEnv } from "#/cli/args/env-vars";
 import { formatCommandHint } from "#/cli/errors/errors";
 import { printTypeDefinitions } from "#/cli/generate/type-definitions-output";
 import {
@@ -367,8 +367,16 @@ export function deployFromCLI(
   options: DeployCLIOptions,
   cliContext: DeployCLIContext,
 ) {
-  return runDeploy(deps, options, terminalAdapter(options, cliContext), {
-    loadApplications: logger.jsonMode,
+  return withTargetWorkspaceEnv((setTarget) => {
+    const adapter: DeployAdapter = {
+      ...terminalAdapter(options, cliContext),
+      onWorkspaceResolved: (workspaceId) => {
+        if (readStringEnv("TAILOR_PLATFORM_WORKSPACE_ID") === workspaceId) return false;
+        setTarget(workspaceId);
+        return true;
+      },
+    };
+    return runDeploy(deps, options, adapter, { loadApplications: logger.jsonMode });
   });
 }
 

@@ -29,7 +29,7 @@ Done when `migration validate --strict` passes and the tests of each `migrate.ts
 
 When a pending migration has a `migrate.ts`, or adds a required or unique constraint to a table with records, run `tailor tailordb migration test -w <workspace> --data clone`. It copies the workspace's records into a temporary workspace, runs the pending migrations there, and deletes it; the source workspace is not modified (see [Clone mode](./services/tailordb/migration-testing.md#clone-mode)). Pass `--assert <file>` to check the migrated records. `--keep --keep-ttl 24h` keeps the copy, deployed with the change, to try yourself. Loading the copied records triggers no executors, but a kept copy runs them afterwards: schedules fire on time, and writes to it fire event executors.
 
-The rehearsal runs the migrations only. When the change adds or alters resolvers, executors, or workflows, run those on a kept copy too. Without a migration to rehearse, create a temporary workspace with [`tailor workspace create`](./cli/workspace.md#workspace-create) `--name <name> --ttl 24h`, passing the `region`, `organizationId`, and `folderId` that `tailor workspace get -w <workspace>` prints as `--region`, `--organization-id`, and `--folder-id`, and deploy the change to it. With `--json`, `migration test --keep` prints the copy's ID as `workspaceId`, and `workspace create` the new workspace's as `id`: pass that ID as `-w`, not production's. The functions call the external services that their `env` and secrets name, so use test accounts there. Create test records only on such a workspace, and delete it when you are done.
+The rehearsal runs the migrations only. When the change adds or alters resolvers, executors, or workflows, run those on a kept copy too. Without a migration to rehearse, create a temporary workspace with [`tailor workspace create`](./cli/workspace.md#workspace-create) `--name <name> --ttl 24h`, passing the `region`, `organizationId`, and `folderId` that `tailor workspace get -w <workspace>` prints as `--region`, `--organization-id`, and `--folder-id`, and deploy the change to it. With `--json`, `migration test --keep` prints the copy's ID as `workspaceId`, and `workspace create` the new workspace's as `id`: pass that ID as `-w`, not production's. The functions call the external services that their `env` and secrets name, so use test accounts there. A copy that `migration test --keep` leaves is deployed with the values that the config [chooses for the workspace](./multi-environment.md#choosing-values-by-workspace) `-w` names, not for the copy. If the config throws for a workspace it does not list, make it return values for the temporary one before you run commands on it. Create test records only on such a workspace, and delete it when you are done.
 
 Done when the rehearsal passes, the migrated records hold the values you expect, and the new or changed functions did what you expect.
 
@@ -51,8 +51,12 @@ import { deploy, type DeployPlan } from "@tailor-platform/sdk/cli";
 const reviewed: DeployPlan = JSON.parse(readFileSync("plan.json", "utf8"));
 const approved = new Set(reviewed.confirmations.map((entry) => JSON.stringify(entry)));
 
+// The config reads this variable: `tailor deploy -w` sets it, `deploy()` does not.
+const workspaceId = "<workspace-id>";
+process.env.TAILOR_PLATFORM_WORKSPACE_ID = workspaceId;
+
 await deploy({
-  workspaceId: "<workspace-id>",
+  workspaceId,
   confirm: (plan) => plan.confirmations.every((entry) => approved.has(JSON.stringify(entry))),
 });
 ```
