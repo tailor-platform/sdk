@@ -183,11 +183,11 @@ function cardEl(card: DiagramCard, state: FlowHash, size: DiagramSize, x: number
   const buttonsOnBothSides = card.before !== undefined && card.after !== undefined;
   const room = closedRoom(card, tall);
   const closed =
-    room.notes === 0
+    room === 0
       ? []
       : noteLines(
           card.notes.map((full, i) => ({ full, brief: card.briefs[i]! })),
-          room.notes,
+          room,
           fitsIn(size, "12px"),
         );
   // Where the closed box says less than every note in full, they stand in its place when open.
@@ -197,7 +197,7 @@ function cardEl(card: DiagramCard, state: FlowHash, size: DiagramSize, x: number
   const children: Child[] = [
     h(
       "span",
-      { class: `flow-meta ${room.kind ? "" : "open-only"}` },
+      { class: "flow-meta" },
       icon(card.kind, true),
       h("span", { class: "flow-meta-text" }, card.meta),
     ),
