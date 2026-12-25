@@ -2970,8 +2970,8 @@ describe("template-generator", () => {
       replacement: unknown;
       /** Whether the script locks the rows it reads. */
       locks?: boolean;
-      /** What the script writes back, when the stored values do not show it. */
-      update?: string;
+      /** Whether the script writes stored values back unchanged. */
+      resaves?: boolean;
       stored: unknown[];
       expected: unknown[];
     }
@@ -3032,13 +3032,13 @@ describe("template-generator", () => {
         after: { type: "decimal", array: true, required: true, scale: 4 },
         replacement: ["9.99"],
         locks: true,
-        update: ".set({ value: row.value })",
+        resaves: true,
         stored: [null, ["1.25", "3.00"], []],
         expected: [["9.9900"], ["1.2500", "3.0000"], []],
       },
     ])(
       "migrates $name without a condition on the field",
-      async ({ before, after, replacement, locks, update = "", stored, expected }) => {
+      async ({ before, after, replacement, locks, resaves = false, stored, expected }) => {
         const snapshot = createTestSnapshot({
           Task: { name: "Task", pluralForm: "Tasks", fields: { value: before } },
         });
@@ -3057,7 +3057,7 @@ describe("template-generator", () => {
         .orderBy("id", "asc")
         .limit(100)${locks ? "\n        .forUpdate()" : ""};`;
         expect(source.split(scan)).toHaveLength(source.split("let lastId").length);
-        expect(source).toContain(update);
+        expect(source.includes(".set({ value: row.value })")).toBe(resaves);
         expect(countUnresolvedTodos(source, "migrate.ts")).toBe(1);
         await fs.writeFile(
           result.migrateFilePath!,
