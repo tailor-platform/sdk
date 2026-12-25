@@ -4,9 +4,12 @@ import {
   buildMinimalEntryFromResolved,
   bundleScriptFunction,
   collectSourceBindings,
+  findOutsideNameOrigins,
   findUnavailableNames,
+  readTopLevelNames,
   resolveNeededBindings,
   type SourceBinding,
+  type TopLevelNames,
   type UnavailableNames,
 } from "#/cli/bundler/script-function";
 import { CLIError } from "#/cli/errors/errors";
@@ -18,7 +21,7 @@ import {
   setPrecompiledScriptExpr,
 } from "#/parser/service/tailordb/hooks-validate-precompiled-expr";
 import { assertDefined } from "#/utils/assert";
-import { PLATFORM_SCRIPT_GLOBALS } from "#/utils/es-builtins";
+import { ES_BUILTINS, PLATFORM_SCRIPT_GLOBALS } from "#/utils/es-builtins";
 import { assertParsableExpression } from "#/utils/script-expr";
 import type { ScriptExprKind } from "#/parser/service/tailordb/types";
 import type { EffectiveDateDefault } from "#/runtime/types";
@@ -112,6 +115,7 @@ type BundleScriptTargetArgs = {
   kind: ScriptExprKind;
   sourceFilePath: string;
   sourceBindings: Map<string, SourceBinding>;
+  topLevelNames: TopLevelNames;
   tableName: string;
   targetIndex: number;
   tsconfig: string | undefined;
@@ -129,6 +133,7 @@ async function bundleScriptTarget(args: BundleScriptTargetArgs): Promise<Bundled
     kind,
     sourceFilePath,
     sourceBindings,
+    topLevelNames: { declared, hiding },
     tableName,
     targetIndex,
     tsconfig,
@@ -150,7 +155,11 @@ async function bundleScriptTarget(args: BundleScriptTargetArgs): Promise<Bundled
 
   // Check if the function has free variables that need bundling
   const fnCode = `const __fn = ${fnSource};`;
-  const freeVars = findUndefinedReferences(fnCode, { includeGuardedReferences: true });
+  const isOfFile =
+    !ES_BUILTINS.isDisjointFrom(hiding) &&
+    findOutsideNameOrigins(fnSource, sourceFilePath, new Set()) !== undefined;
+  const builtins = isOfFile ? ES_BUILTINS.difference(hiding) : ES_BUILTINS;
+  const freeVars = findUndefinedReferences(fnCode, { includeGuardedReferences: true, builtins });
   const inline = (): BundledScript => ({
     expr: inlineExpr,
     unavailable: {
@@ -168,7 +177,7 @@ async function bundleScriptTarget(args: BundleScriptTargetArgs): Promise<Bundled
     declarations,
     unresolved: unresolvedVars,
   } = resolveNeededBindings(freeVars, sourceBindings);
-  const unguardedFreeVars = findUndefinedReferences(fnCode);
+  const unguardedFreeVars = findUndefinedReferences(fnCode, { builtins });
   const unresolved = unresolvedVars.filter((name) => unguardedFreeVars.has(name));
   if (imports.length === 0 && declarations.length === 0 && unresolved.length === 0) {
     return inline();
@@ -200,7 +209,7 @@ async function bundleScriptTarget(args: BundleScriptTargetArgs): Promise<Bundled
   const expr = buildPrecompiledExpr(chunk.code, buildHookCallArgs(kind));
   return {
     expr: assertParsableExpression(expr, context),
-    unavailable: findUnavailableNames(chunk, sourceFilePath),
+    unavailable: findUnavailableNames(chunk, unresolvedVars, declared),
   };
 }
 
@@ -245,6 +254,7 @@ export async function precompileTailorDBTypeScripts(
 
   // Collect source bindings once for all targets in this file
   const sourceBindings = collectSourceBindings(sourceFilePath);
+  const topLevelNames = readTopLevelNames(sourceFilePath);
 
   const results = await Promise.allSettled(
     targets.map((target, index) =>
@@ -253,6 +263,7 @@ export async function precompileTailorDBTypeScripts(
         kind: target.kind,
         sourceFilePath,
         sourceBindings,
+        topLevelNames,
         tableName: type.name,
         targetIndex: index,
         tsconfig,

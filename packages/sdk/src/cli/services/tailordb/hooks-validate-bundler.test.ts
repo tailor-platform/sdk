@@ -1,10 +1,12 @@
 import { existsSync, writeFileSync } from "node:fs";
+import * as vm from "node:vm";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { join } from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { collectWarnings } from "#/cli/errors/warnings";
 import { db } from "#/configure/services/tailordb/schema";
 import { getPrecompiledScriptExpr } from "#/parser/service/tailordb/hooks-validate-precompiled-expr";
+import { assertDefined } from "#/utils/assert";
 import { precompileTailorDBTypeScripts } from "./hooks-validate-bundler";
 import type { UpdateHookFn } from "#/configure/services/tailordb/types";
 import type { TailorDBTypeRaw } from "#/types/tailordb.generated";
@@ -274,6 +276,115 @@ describe("precompileTailorDBTypeScripts", () => {
     await precompileTailorDBTypeScripts(type, sourceFile, undefined);
 
     expect(getPrecompiledScriptExpr(createHook, "hooks.create")).toContain("configured");
+  });
+
+  const loadHook = async (file: string, hook: string, loaded = hook) => {
+    using tmp = tempDir("tailordb-script-global-name-");
+    const sourceFile = join(tmp.dir, "type.ts");
+    writeFileSync(sourceFile, `${file}\nexport const hooks = { create: ${hook} };\n`);
+    writeFileSync(
+      join(tmp.dir, "event.ts"),
+      'export const Event = { Paid: 7 };\nexport { Event as Temporal };\nexport const sizeOf = () => new Map([["limit", 5]]).size;\n',
+    );
+    const createHook = vm.runInThisContext(`(${loaded})`) as () => unknown;
+    const type = {
+      name: "Order",
+      fields: { value: { type: "string", metadata: { hooks: { create: createHook } } } },
+      metadata: {},
+    } as unknown as TailorDBTypeRaw;
+    await precompileTailorDBTypeScripts(type, sourceFile, undefined);
+    return assertDefined(getPrecompiledScriptExpr(createHook, "hooks.create"), "hook expr");
+  };
+
+  test.each([
+    ["a constant", "const Event = { Paid: 7 };", "() => String(Event.Paid)"],
+    ["an import", 'import { Event } from "./event";', "() => String(Event.Paid)"],
+    [
+      "an import of another file",
+      'import { Temporal } from "./event";',
+      "() => String(Temporal.Paid)",
+    ],
+    [
+      "a constant that another one reads",
+      "const Event = { Paid: 7 }; const PAID = Event.Paid;",
+      "() => String(PAID)",
+    ],
+  ])("bundles %s named like a global", async (_, file, hook) => {
+    const expr = await loadHook(file, hook);
+
+    expect(vm.runInNewContext(expr, { _value: null, _principal: null, _now: null })).toBe("7");
+  });
+
+  test.each([
+    ["only describes with a type", "declare const crypto: Crypto;", "() => crypto.randomUUID()"],
+    [
+      "imports from a Node.js module",
+      'import crypto from "node:crypto";',
+      "() => crypto.randomUUID()",
+    ],
+    [
+      "imports from the SDK",
+      'import { Temporal } from "@tailor-platform/sdk/runtime";',
+      "() => Temporal.Now.instant().toString()",
+    ],
+    [
+      "has a variable of, when the script comes from another file",
+      'import { create } from "./shared"; const Event = { Paid: 7 };',
+      "create",
+      '() => new Event("x").type',
+    ],
+  ])(
+    "inlines a script that uses a global that its file %s",
+    async (_, file, hook, loaded = hook) => {
+      const { value: expr, warnings } = await collectWarnings(() => loadHook(file, hook, loaded));
+
+      expect(expr).not.toContain("module.exports");
+      expect(warnings).toEqual([]);
+    },
+  );
+
+  test.each([
+    [
+      "a constant reads a global that the file only describes with a type",
+      "declare class Map { size: number }\nconst size = new Map().size;",
+      "() => size",
+    ],
+    [
+      "an import reads a global that the file has a class of",
+      'import { sizeOf } from "./event";\nexport class Map {}',
+      "() => sizeOf()",
+    ],
+    [
+      "a function declared beside a constant uses a class",
+      "class Limits {}\nconst size = 5, create = () => new Limits();",
+      "() => size",
+    ],
+  ])("does not warn when %s", async (_, file, hook) => {
+    const { warnings } = await collectWarnings(() => loadHook(file, hook));
+
+    expect(warnings).toEqual([]);
+  });
+
+  test.each(["class Event { static Paid = 7; }", "enum Event { Paid = 7 }"])(
+    "warns when a constant reads a global's name that the file gives to `%s`",
+    async (file) => {
+      const { warnings } = await collectWarnings(() =>
+        loadHook(`${file}\nconst PAID = Event.Paid;`, "() => PAID"),
+      );
+
+      expect(warnings).toMatchObject([
+        { type: "tailordbScriptNamesUnavailable", context: { names: ["Event"] } },
+      ]);
+    },
+  );
+
+  test("names a class that a hook uses in place of the global of that name", async () => {
+    await expect(
+      loadHook("class Event { static paid = 7; }", "() => String(Event.paid)"),
+    ).rejects.toMatchObject({
+      code: "TAILORDB_HOOK_UNRESOLVED_REFERENCE",
+      context: { names: ["Event"] },
+    });
   });
 
   test("bundles a source constant that the script reads behind a typeof ternary guard", async () => {

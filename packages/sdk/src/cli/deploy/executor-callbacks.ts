@@ -9,6 +9,7 @@ import {
   collectSourceBindings,
   findOutsideNameOrigins,
   findUnavailableNames,
+  readTopLevelNames,
   resolveNeededBindings,
   type UnavailableNames,
 } from "#/cli/bundler/script-function";
@@ -120,12 +121,17 @@ async function buildCallbackScript(
 
   const outside = findUndefinedReferences(code, {
     includeGuardedReferences: true,
-    builtins: PLATFORM_SCRIPT_GLOBALS,
+    builtins: new Set(),
   });
   if (outside.size === 0) return { expr };
   const origins = findOutsideNameOrigins(source, file, outside);
   const unguarded = findUndefinedReferences(code, { builtins: PLATFORM_SCRIPT_GLOBALS });
-  const names = [...outside].filter((name) => unguarded.has(name) || !origins?.globals.has(name));
+  const { declared, hiding } = readTopLevelNames(file);
+  const names = [...outside].filter((name) => {
+    if (origins?.globals.has(name)) return unguarded.has(name);
+    const isHidden = origins !== undefined && (hiding.has(name) || origins.enclosing.has(name));
+    return isHidden || !PLATFORM_SCRIPT_GLOBALS.has(name);
+  });
   if (names.length === 0) return { expr };
 
   const bindings = collectSourceBindings(file);
@@ -136,7 +142,7 @@ async function buildCallbackScript(
     return { expr, leftOut: unavailable(names, { names: blockedBy, replacements: [] }) };
   }
 
-  const { imports, declarations } = resolveNeededBindings(new Set(names), bindings);
+  const { imports, declarations, unresolved } = resolveNeededBindings(new Set(names), bindings);
   const { baseDir, dateDefault, decimalDefault } = bundleSettingsOf(config);
   let chunk: rolldown.OutputChunk;
   try {
@@ -160,7 +166,7 @@ async function buildCallbackScript(
       },
     };
   }
-  const missing = findUnavailableNames(chunk, file);
+  const missing = findUnavailableNames(chunk, unresolved, declared);
   if (missing.names.length > 0) return { expr, leftOut: unavailable(names, missing) };
   // The args are evaluated outside the bundle, so its top-level names cannot hide the platform's.
   const bundledExpr = assertParsableExpression(

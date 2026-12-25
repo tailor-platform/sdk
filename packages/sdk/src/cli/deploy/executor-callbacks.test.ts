@@ -12,11 +12,13 @@ const ARGS_EXPR = "({ ...args, env: {} })";
 const SHARED = `
 export const LIMIT = 5;
 export const main = 5;
+export const Event = { Large: 5 };
 export const args = { total: 5 };
 export const user = { total: 5 };
 export const isOneOf = <T>(value: T, ...accepted: T[]) => accepted.includes(value);
 export const isLarge = (total: number) => total > LIMIT;
 export const isLargeHere = ({ total }: { total: number }) => total > LIMIT;
+export const limitOf = () => new Map([["limit", LIMIT]]).get("limit");
 export const LARGE = ${JSON.stringify("5 ".repeat(6_000))};
 `;
 
@@ -76,7 +78,7 @@ export const order = db.table("Order", { total: db.int() });
 }
 
 function runOnPlatform(expr: string, total: number): unknown {
-  return vm.runInNewContext(expr, { args: { total }, user: { total: -1 } });
+  return vm.runInNewContext(expr, { args: { total }, user: { total: -1 }, crypto });
 }
 
 describe("buildExecutorCallbacks", () => {
@@ -94,6 +96,20 @@ describe("buildExecutorCallbacks", () => {
       {
         top: "const LIMIT: number = 5;\nfunction isLarge(total: number): boolean { return total > LIMIT; }",
         callback: "({ total }) => isLarge(total)",
+      },
+    ],
+    [
+      "a variable named like a global",
+      {
+        top: "const Event = { Large: 5 };",
+        callback: "({ total }) => total > Event.Large",
+      },
+    ],
+    [
+      "an import named like a global",
+      {
+        top: 'import { Event } from "./shared";',
+        callback: "({ total }) => total > Event.Large",
       },
     ],
     [
@@ -125,6 +141,34 @@ describe("buildExecutorCallbacks", () => {
       "a constant that checks with typeof for a global the platform does not have",
       {
         top: 'const LIMIT = typeof Deno === "undefined" ? 5 : Deno.pid;',
+        callback: "({ total }) => total > LIMIT",
+      },
+    ],
+    [
+      "an imported function that uses a global that the file has a class of",
+      {
+        top: 'import { limitOf } from "./shared";\nexport class Map {}',
+        callback: "({ total }) => total > limitOf()",
+      },
+    ],
+    [
+      "a constant that uses a global that the file only describes with a type",
+      {
+        top: 'declare class Map { constructor(entries: unknown); get(key: string): number }\nconst LIMIT = new Map([["limit", 5]]).get("limit");',
+        callback: "({ total }) => total > LIMIT",
+      },
+    ],
+    [
+      "a constant beside a global that the file imports from a Node.js module",
+      {
+        top: 'import crypto from "node:crypto";\nconst LIMIT = 5;',
+        callback: '({ total }) => total > LIMIT && crypto.randomUUID() !== ""',
+      },
+    ],
+    [
+      "a constant declared beside a function that uses a class",
+      {
+        top: "class Limits {}\nconst LIMIT = 5, create = () => new Limits();",
         callback: "({ total }) => total > LIMIT",
       },
     ],
@@ -212,6 +256,21 @@ describe("buildExecutorCallbacks", () => {
       "checks for a global with typeof",
       { callback: '() => typeof performance === "undefined" || performance.now() > 5' },
     ],
+    [
+      "comes from another file and uses a global that this file has a variable of",
+      { callback: "() => Event.name", file: "const Event = 1;\nexport default { condition };\n" },
+    ],
+    [
+      "uses a global that its file imports from a Node.js module",
+      { top: 'import crypto from "node:crypto";', callback: '() => crypto.randomUUID() !== ""' },
+    ],
+    [
+      "uses a global that its file imports from the SDK",
+      {
+        top: 'import { Temporal } from "@tailor-platform/sdk/runtime";',
+        callback: "() => Temporal.Now.instant().epochMilliseconds > 5",
+      },
+    ],
     ["is a bound function", { callback: "() => true", loaded: "(() => true).bind(null)" }],
   ])("sends a callback as it is when it %s", async (_, input) => {
     const { expr, warnings } = await buildCondition(input);
@@ -251,6 +310,15 @@ describe("buildExecutorCallbacks", () => {
       { names: ["performance"], blockedBy: ["performance"] },
     ],
     [
+      "a parameter of the function that creates it, named like a global the platform has",
+      {
+        top: "const create = (Event: { Large: number }) => ({ total }: { total: number }) => total > Event.Large;",
+        callback: "create({ Large: 5 })",
+        loaded: "((Event) => ({ total }) => total > Event.Large)({ Large: 5 })",
+      },
+      { names: ["Event"], blockedBy: ["Event"] },
+    ],
+    [
       "a destructured variable",
       { top: "const { LIMIT } = { LIMIT: 5 };", callback: READS_LIMIT },
       { names: ["LIMIT"], blockedBy: ["LIMIT"] },
@@ -262,6 +330,27 @@ describe("buildExecutorCallbacks", () => {
         callback: '({ total }) => typeof Limits === "function" && total > Limits.max',
       },
       { names: ["Limits"], blockedBy: ["Limits"] },
+    ],
+    [
+      "a class named like a global",
+      {
+        top: "class Event { static large = 5; }",
+        callback: "({ total }) => total > Event.large",
+      },
+      { names: ["Event"], blockedBy: ["Event"] },
+    ],
+    [
+      "a variable that reads a class named like a global",
+      {
+        top: "class Event { static large = 5; }\nconst LIMIT = Event.large;",
+        callback: READS_LIMIT,
+      },
+      { names: ["LIMIT"], blockedBy: ["Event"] },
+    ],
+    [
+      "a variable that reads an enum named like a global",
+      { top: "enum Event { Large = 5 }\nconst LIMIT = Event.Large;", callback: READS_LIMIT },
+      { names: ["LIMIT"], blockedBy: ["Event"] },
     ],
     [
       "a global the platform does not have",

@@ -3,7 +3,7 @@ import { parseSync } from "oxc-parser";
 import * as rolldown from "rolldown";
 import { transformSync } from "rolldown/utils";
 import { PLATFORM_SCRIPT_GLOBALS } from "#/utils/es-builtins";
-import { getNodeBuiltinMessage } from "#/utils/node-builtins";
+import { getNodeBuiltinMessage, isNodeBuiltinImport } from "#/utils/node-builtins";
 import { syntaxKey } from "#/utils/script-expr";
 import { TS_TRANSFORM_OPTIONS } from "../ts-hook.mjs";
 import { collectTopLevelNames, walkBindingAware } from "./binding-aware-walk";
@@ -15,6 +15,7 @@ import {
 } from "./platform-bundle-plugin";
 import { createTsconfigPathsPlugin } from "./tsconfig-paths-plugin";
 import { createVirtualEntry } from "./virtual-entry";
+import type { Program } from "@oxc-project/types";
 
 /** Binding found in the source file: either an import or a top-level declaration */
 export type SourceBinding = {
@@ -98,6 +99,50 @@ export function collectSourceBindings(sourceFilePath: string): Map<string, Sourc
   return bindings;
 }
 
+function parseScript(code: string): Program {
+  return parseSync("_.js", code, { preserveParens: false }).program;
+}
+
+// A loaded file has its types removed and its enum members inlined.
+function transpileFile(sourceFilePath: string): string {
+  const source = readFileSync(sourceFilePath, "utf-8");
+  return transformSync(sourceFilePath, source, TS_TRANSFORM_OPTIONS).code;
+}
+
+/** Names at the top level of a file, without those that are only types. */
+export interface TopLevelNames {
+  /** Names the file declares */
+  declared: ReadonlySet<string>;
+  /** Names that hide a global from the functions of the file: the declared and the imported ones */
+  hiding: ReadonlySet<string>;
+}
+
+/**
+ * Collect the names at the top level of a file. An import that gives the platform's own global, such
+ * as `crypto` of `node:crypto` or the SDK's `Temporal`, does not hide that global.
+ * @param sourceFilePath - Path to the file
+ * @returns The names
+ */
+export function readTopLevelNames(sourceFilePath: string): TopLevelNames {
+  const program = parseScript(transpileFile(sourceFilePath));
+  // The transpiled file has no enum of which every member is inlined.
+  const { body } = parseSync(sourceFilePath, readFileSync(sourceFilePath, "utf-8")).program;
+  const enums = body.flatMap((statement) =>
+    statement.type === "TSEnumDeclaration" && !statement.declare ? [statement.id.name] : [],
+  );
+  const declared = collectTopLevelNames(program).union(new Set(enums));
+  const imported = program.body.flatMap((statement) => {
+    if (statement.type !== "ImportDeclaration") return [];
+    const from = statement.source.value;
+    if (isNodeBuiltinImport(from)) return [];
+    const names = statement.specifiers.map(({ local }) => local.name);
+    return from === "@tailor-platform/sdk/runtime"
+      ? names.filter((name) => name !== "Temporal")
+      : names;
+  });
+  return { declared, hiding: declared.union(new Set(imported)) };
+}
+
 /**
  * Resolve all bindings needed by a function, recursively including
  * dependencies of top-level declarations.
@@ -129,14 +174,9 @@ export function resolveNeededBindings(
         neededImports.add(binding.sourceText);
       } else {
         const { code } = transformSync("_.ts", binding.sourceText, TS_TRANSFORM_OPTIONS);
-        const outsideNames = findUndefinedReferences(code, {
-          includeGuardedReferences: true,
-          builtins: new Set(),
-        });
-        const referencedVars = new Set(
-          [...outsideNames].filter((name) => sourceBindings.has(name)),
+        resolveVars(
+          findUndefinedReferences(code, { includeGuardedReferences: true, builtins: new Set() }),
         );
-        resolveVars(referencedVars);
         neededDeclarations.add(binding.sourceText);
       }
     }
@@ -203,16 +243,13 @@ export function findOutsideNameOrigins(
   sourceFilePath: string,
   names: ReadonlySet<string>,
 ): OutsideNameOrigins | undefined {
-  const parse = (code: string) => parseSync("_.js", code, { preserveParens: false }).program;
-  const [statement] = parse(`(${fnSource});`).body;
+  const [statement] = parseScript(`(${fnSource});`).body;
   if (statement?.type !== "ExpressionStatement") return undefined;
   const wanted = functionKey(statement.expression);
 
-  // The loaded function has its types removed and its enum members inlined.
-  const source = readFileSync(sourceFilePath, "utf-8");
-  const { code } = transformSync(sourceFilePath, source, TS_TRANSFORM_OPTIONS);
+  const code = transpileFile(sourceFilePath);
   const boundAround: ReadonlySet<string>[] = [];
-  walkBindingAware(parse(code), names, (node, shadowedNames) => {
+  walkBindingAware(parseScript(code), names, (node, shadowedNames) => {
     if (
       (node.type === "ArrowFunctionExpression" ||
         node.type === "FunctionExpression" ||
@@ -242,27 +279,32 @@ export interface UnavailableNames {
 }
 
 /**
- * List what a bundled function still takes from outside itself and the platform does not have. A
- * global that the code reads only behind a `typeof` check is left out, but not a variable of the
- * file, which the check would find missing.
+ * List what a bundled function takes from outside itself and does not get on the platform: variables
+ * of its file that could not be included, modules, and globals the platform does not have, unless the
+ * code reads them only behind a `typeof` check.
  * @param chunk - Chunk from {@link bundleScriptFunction}
- * @param sourceFilePath - File that defines the function
+ * @param unresolved - Names without a binding, from {@link resolveNeededBindings}
+ * @param declared - Names the file declares, from {@link readTopLevelNames}
  * @returns The names, and replacements for modules
  */
 export function findUnavailableNames(
   chunk: rolldown.OutputChunk,
-  sourceFilePath: string,
+  unresolved: readonly string[],
+  declared: ReadonlySet<string>,
 ): UnavailableNames {
   const modules = [...chunk.imports, ...chunk.dynamicImports];
   const provided = new Set(["module", "exports", ...(modules.length > 0 ? ["require"] : [])]);
-  const builtins = PLATFORM_SCRIPT_GLOBALS;
-  const unguarded = findUndefinedReferences(chunk.code, { builtins });
-  const { program } = parseSync(sourceFilePath, readFileSync(sourceFilePath, "utf-8"));
-  const declared = collectTopLevelNames(program);
-  const names = [
-    ...findUndefinedReferences(chunk.code, { includeGuardedReferences: true, builtins }),
-  ].filter((name) => (unguarded.has(name) || declared.has(name)) && !provided.has(name));
-  return { names: [...names, ...modules], replacements: modules.map(getNodeBuiltinMessage) };
+  const missing = findUndefinedReferences(chunk.code, { builtins: PLATFORM_SCRIPT_GLOBALS });
+  const read = findUndefinedReferences(chunk.code, {
+    includeGuardedReferences: true,
+    builtins: new Set(),
+  });
+  const names = new Set([
+    ...unresolved.filter((name) => declared.has(name) && read.has(name)),
+    ...missing.difference(provided),
+    ...modules,
+  ]);
+  return { names: [...names], replacements: modules.map(getNodeBuiltinMessage) };
 }
 
 interface ScriptFunctionBundle extends Pick<
