@@ -520,6 +520,20 @@ describe("workspace prune command", () => {
     expect(client.deleteWorkspace).not.toHaveBeenCalled();
   });
 
+  test("rejects --limit without a value instead of treating it as a cap of 1", async () => {
+    const client = stubClient([workspace("e2e-ws-1")]);
+
+    const result = await runCommand(
+      pruneCommand,
+      ["--name", "e2e-ws-.*", "--older-than", "24h", "--limit", "--yes"],
+      { deps },
+    );
+
+    expectFailure(result, "Option --limit requires a value.");
+    expect(result.exitCode).toBe(2);
+    expect(client.deleteWorkspace).not.toHaveBeenCalled();
+  });
+
   test("lists every candidate in dry-run mode even beyond --limit", async () => {
     const client = stubClient([
       workspace("e2e-ws-1"),

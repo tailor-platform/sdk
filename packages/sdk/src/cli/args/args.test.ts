@@ -17,6 +17,7 @@ import {
   loadEnvFiles,
   loadEnvFilesFromArgv,
   durationArg,
+  nonNegativeIntArg,
   parseDuration,
   positiveIntArg,
   readDeployConfigPathEnv,
@@ -369,6 +370,13 @@ describe("positiveIntArg", () => {
 
   test("rejects non-integers", () => {
     expect(() => positiveIntArg.parse("1.5")).toThrow(/Invalid input/);
+  });
+});
+
+describe("nonNegativeIntArg", () => {
+  test("parses zero and positive integers", () => {
+    expect(nonNegativeIntArg.parse("0")).toBe(0);
+    expect(nonNegativeIntArg.parse("50")).toBe(50);
   });
 });
 

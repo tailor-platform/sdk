@@ -61,7 +61,14 @@ export const authorizeAuthConnectionCommand = defineAppCommand({
       .optional()
       .default(defaultScopes)
       .describe("OAuth2 scopes to request (comma-separated)"),
-    port: z.coerce.number().optional().default(defaultPort).describe("Local callback server port"),
+    port: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(65535)
+      .optional()
+      .default(defaultPort)
+      .describe("Local callback server port"),
     "no-browser": z
       .boolean()
       .optional()
