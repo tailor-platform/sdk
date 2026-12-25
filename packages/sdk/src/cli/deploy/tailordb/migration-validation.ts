@@ -11,11 +11,11 @@ import {
   migrationCommandContext,
   type MigrationCommandContext,
 } from "#/cli/tailordb/migrate/hints";
+import { isStaleMigrationInProgress } from "#/cli/tailordb/migrate/recovery-decision";
 import {
   COMPLETED_STEPS_ON_RESUME,
   describeMainRunSettlement,
   formatMigrationResolveHint,
-  isStaleMigrationInProgress,
   migrationResolveArgs,
   type ExpectedMigrationCheckpoint,
   type RemoteMigrationState,
