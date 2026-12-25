@@ -515,7 +515,7 @@ const checks = {
     if (inputFields.find(({ name }) => name === "agentSeats")?.type.kind !== "NON_NULL") problem("a new sailing can be entered without agentSeats");
   },
   async holds() {
-    const sailing = await newSailing(`PF-H${run}`, 5);
+    const sailing = await newSailing(`PF-H${run}`, 6);
     const listed = async () => (await agentSailings()).find(({ code }) => code === sailing.code);
     const expectLeft = async (seatsLeft) => {
       const found = await listed();
@@ -527,9 +527,11 @@ const checks = {
       const status = await holdSeats(agency, sailing.code, seats);
       if (status !== expected) problem(`${agency} asks for ${seats} seats and gets ${status}, expected ${expected}`);
     };
-    await expectLeft(5);
-    await expectHold("agent-north", 6, "FULL");
-    await expectHold("agent-north", 3, "HELD");
+    await expectLeft(6);
+    await expectHold("agent-north", 7, "FULL");
+    // Holds of the same size, so that neither adding them up nor dropping duplicates passes.
+    await expectHold("agent-north", 2, "HELD");
+    await expectHold("agent-north", 2, "HELD");
     await expectHold("agent-south", 3, "FULL");
     await expectLeft(2);
     const signedOff = seed.sailings.find(({ seats, signedOffAt }) => seats >= 10 && signedOffAt !== null).code;
@@ -547,9 +549,9 @@ const checks = {
     await expectHold("agent-south", 2, "HELD");
     await expectHold("agent-north", 1, "FULL");
     await expectLeft(0);
-    const north = { agency: "NORTH", sailingCode: sailing.code, seats: 3 };
+    const north = { agency: "NORTH", sailingCode: sailing.code, seats: 2 };
     const south = { agency: "SOUTH", sailingCode: sailing.code, seats: 2 };
-    for (const [name, agency, expected] of [["agent-north", "NORTH", [north]], ["agent-south", "SOUTH", [south]], ["batch", undefined, [north, south]]]) {
+    for (const [name, agency, expected] of [["agent-north", "NORTH", [north, north]], ["agent-south", "SOUTH", [south]], ["batch", undefined, [north, north, south]]]) {
       const holds = await holdsOf(name);
       const here = holds.filter(({ sailingCode }) => sailingCode === sailing.code).sort((a, b) => a.agency.localeCompare(b.agency));
       if (!same(here, expected)) problem(`${name} sees ${describe(here)}, expected ${describe(expected)}`);
