@@ -34,8 +34,10 @@ export {
 export { mockAigateway, type MockAigatewayOptions } from "./mocks/aigateway";
 export { mockAuthconnection, type MockAuthconnectionOptions } from "./mocks/authconnection";
 export { mockFile, type MockFileOptions } from "./mocks/file";
+export type { MockStoredFile } from "./mocks/file-memory";
 export { mockIconv, type MockIconvOptions } from "./mocks/iconv";
 export { mockIdp, type MockIdpOptions } from "./mocks/idp";
+export type { MockStoredUser } from "./mocks/idp-memory";
 export { mockLogger, type MockLoggerOptions } from "./mocks/logger";
 export { mockSecretmanager, type MockSecretmanagerOptions } from "./mocks/secretmanager";
 export {

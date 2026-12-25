@@ -80,6 +80,8 @@ export {
   type MockIdpOptions,
   type MockLoggerOptions,
   type MockSecretmanagerOptions,
+  type MockStoredFile,
+  type MockStoredUser,
   type MockTailordbOptions,
   type QueryBehavior,
   type QueryMatch,
