@@ -22,6 +22,10 @@ import type { SgNode } from "@ast-grep/napi";
 
 export const SDK_MODULE = "@tailor-platform/sdk";
 
+/** What the codemods take as something that may keep a `cd` after it from running. */
+export const CONDITIONAL_FORMS =
+  "branch, loop, function, `{ }` group, heredoc, `[ ... ] &&`, `test ... &&`, `||`, or line ending in `&&` or `\\`";
+
 type ServiceKind = "db" | "resolver" | "auth" | "idp";
 
 /** A service a config defines or declares as external. */
@@ -101,6 +105,8 @@ export type ConfigScan = {
   v3Configs: string[];
   /** The `v3Configs`, and the configs that call `defineConfig()` in a form that cannot be converted. */
   unmergeable: PossibleOwner[];
+  /** The convertible files that a command may name as configs after a `cd` the codemod cannot read. */
+  possiblyNamed: PossibleOwner[];
 };
 
 /**
@@ -517,9 +523,12 @@ function callOutsideConfigs(cache: ModuleCache, file: string): Report | null {
   return {
     file,
     node: callNode(call),
-    message:
-      "This calls defineConfig(), which v3 removes, but the codemod did not find the file named as a config in the forms it follows, so it was not converted: `-c <path>` or `TAILOR_CONFIG_PATH` in a package.json script or workflow, after any `cd` to a relative path outside a branch, loop, or function in the same script or step, `TAILOR_CONFIG_PATH` in a `.env` file, or a `tailor setup ci` target. If you deploy it, undo the changes of this run, add a package.json script that deploys it (`tailor deploy -c <this file>`), and run `tailor upgrade` again with the same `--from`. Otherwise rewrite the call by hand.",
+    message: `This calls defineConfig(), which v3 removes, but the codemod did not find the file named as a config in the forms it follows, so it was not converted: \`-c <path>\` or \`TAILOR_CONFIG_PATH\` in a package.json script or workflow, after any \`cd\` to a relative path in the same script or step, with no ${CONDITIONAL_FORMS} before it, \`TAILOR_CONFIG_PATH\` in a \`.env\` file, or a \`tailor setup ci\` target. If you deploy it, undo the changes of this run, add a package.json script that deploys it (\`tailor deploy -c <this file>\`), and run \`tailor upgrade\` again with the same \`--from\`. Otherwise rewrite the call by hand.`,
   };
+}
+
+function usesV3Functions(source: string): boolean {
+  return source.includes(SDK_MODULE) && /\bdefine(?:App|Workspace)\b/u.test(source);
 }
 
 /**
@@ -527,11 +536,22 @@ function callOutsideConfigs(cache: ModuleCache, file: string): Report | null {
  * workflows, and the lock name as configs. Every other file that calls the SDK's `defineConfig()`
  * is reported.
  * @param cache - Module cache of the project
- * @param named - Project-relative paths that scripts, workflows, and the lock name as configs
+ * @param paths - Project-relative paths that scripts, workflows, and the lock name
+ * @param paths.named - Those they name as configs
+ * @param paths.possiblyNamed - Those they may name after a `cd` the codemod cannot read
  * @returns The convertible `defineConfig()` configs, the reports for the others, and the configs that already use what replaces `defineConfig()`
  */
-export function scanConfigs(cache: ModuleCache, named: readonly string[] = []): ConfigScan {
-  const scan: ConfigScan = { configs: [], unconvertible: [], v3Configs: [], unmergeable: [] };
+export function scanConfigs(
+  cache: ModuleCache,
+  { named, possiblyNamed }: { named: readonly string[]; possiblyNamed: readonly string[] },
+): ConfigScan {
+  const scan: ConfigScan = {
+    configs: [],
+    unconvertible: [],
+    v3Configs: [],
+    unmergeable: [],
+    possiblyNamed: [],
+  };
   const paths = new Set(cache.project.paths);
   const candidates = new Set([
     ...cache.project.paths.filter((file) => isTailorConfigPath(file)),
@@ -542,7 +562,7 @@ export function scanConfigs(cache: ModuleCache, named: readonly string[] = []): 
     if (source === undefined) continue;
     const config = parseConfigModule(cache, file, source);
     if (config === null) {
-      if (source.includes(SDK_MODULE) && /\bdefine(?:App|Workspace)\b/u.test(source)) {
+      if (usesV3Functions(source)) {
         scan.v3Configs.push(file);
         scan.unmergeable.push(unmergeableConfig(cache, file));
       }
@@ -554,8 +574,16 @@ export function scanConfigs(cache: ModuleCache, named: readonly string[] = []): 
     } else scan.configs.push(config);
   }
   for (const file of cache.project.paths) {
-    const report = candidates.has(file) ? null : callOutsideConfigs(cache, file);
+    if (candidates.has(file)) continue;
+    const report = callOutsideConfigs(cache, file);
     if (report) scan.unconvertible.push(report);
+    if (!possiblyNamed.includes(file)) continue;
+    const source = cache.project.read(file) ?? "";
+    const config = parseConfigModule(cache, file, source);
+    if (config && !("message" in config)) scan.possiblyNamed.push(config);
+    else if (config || usesV3Functions(source)) {
+      scan.unmergeable.push(unmergeableConfig(cache, file));
+    }
   }
   return scan;
 }

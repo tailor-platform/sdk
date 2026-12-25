@@ -23,7 +23,7 @@ const SETTLE =
   "To settle it, undo the changes of this run, add a package.json script that deploys this config together with its owner (`tailor deploy -c <owner>,<this config>`), then run `tailor upgrade` again with the same `--from`.";
 
 const UNREADABLE_CD =
-  "but the codemod cannot tell which directory its `cd` commands lead to, so these configs were not converted. To settle it, undo the changes of this run, reach the directory with a `cd` to a path relative to where the command starts, outside any branch, loop, function, or heredoc, or add a package.json script that deploys these configs together (`tailor deploy -c <config>,<config>`), then run `tailor upgrade` again with the same `--from`.";
+  "but the codemod cannot tell which directory its `cd` commands lead to, so these configs were not converted. To settle it, undo the changes of this run, reach the directory with a `cd` to a path relative to where the command starts, with no branch, loop, function, `{ }` group, heredoc, `[ ... ] &&`, `test ... &&`, `||`, or line ending in `&&` or `\\` before it, or add a package.json script that deploys these configs together (`tailor deploy -c <config>,<config>`), then run `tailor upgrade` again with the same `--from`.";
 
 const SDK_IMPORT = 'import { defineConfig } from "@tailor-platform/sdk";';
 
@@ -1229,6 +1229,70 @@ describe("v3/config-to-workspace", () => {
       expect(result.llmReviews.flatMap((review) => review.findings ?? [])).toContainEqual(
         expect.objectContaining({ file: TENANT, message: cannotMerge("b-admin/tailor.config.ts") }),
       );
+    });
+
+    const stagingStep = ["cd apps/db", "tailor deploy -c staging.config.ts"];
+    const checkedStep = ["pnpm check || exit 1", "cd apps/db", "tailor deploy -c prod.config.ts"];
+    const staging = { "apps/db/staging.config.ts": owner("staging", mainDb) };
+    const prod = { "apps/db/prod.config.ts": owner("prod", mainDb) };
+    test.each<[string, string[][], Record<string, string>, string]>([
+      ["a check", [stagingStep, checkedStep], { ...staging, ...prod }, SETTLE],
+      [
+        "a `cd` to a variable",
+        [stagingStep, ['cd "$DIR"', "tailor deploy -c prod.config.ts"]],
+        { ...staging, ...prod },
+        SETTLE,
+      ],
+      ["a check, when no other config may own it", [checkedStep], prod, SETTLE],
+      [
+        "a check, when it already uses defineApp()",
+        [stagingStep, checkedStep],
+        { ...staging, "apps/db/prod.config.ts": app },
+        `${SETTLE} If the owner is apps/db/prod.config.ts, which the codemod cannot merge, merge the two into one \`defineWorkspace()\` config by hand instead.`,
+      ],
+    ])(
+      "counts a config a step names after %s as a possible owner",
+      async (_, steps, owners, remedy) => {
+        const project = createProject({
+          ".github/workflows/deploy.yml": lines(
+            "jobs:",
+            "  deploy:",
+            "    steps:",
+            ...steps.flatMap((step) => [
+              "      - run: |",
+              ...step.map((line) => `          ${line}`),
+            ]),
+          ),
+          ...owners,
+          [TENANT]: owner("tenant", externalDb),
+        });
+
+        const result = await runOnProject(CODEMODS, project);
+
+        expect([...result.filesModified, ...result.filesDeleted]).toEqual([]);
+        expect(
+          result.llmReviews
+            .flatMap((review) => review.findings ?? [])
+            .filter(({ file }) => file === TENANT)
+            .map(({ message }) => message),
+        ).toEqual([
+          `The db namespace "main-db" is external, and the conversion cannot tell which config defines it (${Object.keys(owners).join(", ")}), so these configs were not converted. ${remedy}`,
+        ]);
+      },
+    );
+
+    test("counts neither a config no command names nor a named file that is no config as an owner", async () => {
+      const project = createProject({
+        "package.json": scripts('cd "$DIR" && tailor deploy -c make-config.mjs'),
+        "make-config.mjs": "export default makeConfig();\n",
+        "tests/fixtures/config.ts": owner("fixture", mainDb),
+        "b-admin/tailor.config.ts": owner("admin", mainDb),
+        [TENANT]: owner("tenant", externalDb),
+      });
+
+      const result = await runOnProject(CODEMODS, project);
+
+      expect(result.filesDeleted).toEqual(["b-admin/tailor.config.ts", TENANT]);
     });
 
     test("does not count the config itself as an owner when it spreads other databases", async () => {
@@ -2858,6 +2922,15 @@ describe("v3/config-to-workspace", () => {
       ],
       "\n",
     ],
+    [
+      "changes the directory on a line the command continues",
+      [
+        "      - run: |",
+        "          cd b && \\",
+        "            tailor deploy -c ../a/tailor.config.ts,tailor.config.ts",
+      ],
+      "\n",
+    ],
     ["is a folded value", foldedStep, "\n"],
     ["is a CRLF folded value", foldedStep, "\r\n"],
     [
@@ -3060,6 +3133,14 @@ describe("v3/config-to-workspace", () => {
       `if [ -f .env ]; then . .env; fi; cd staging && cd .. && ${deployBoth}`,
     ],
     [
+      "changes the directory after a command on a condition",
+      `[ -f .env ] && . .env; cd staging && cd ..; ${deployBoth}`,
+    ],
+    [
+      "changes the directory after a workflow expression",
+      `echo \${{ inputs.tag || github.sha }} && cd staging && cd .. || exit 1; ${deployBoth}`,
+    ],
+    [
       "changes the directory only when it deploys",
       `[ -d staging ] && cd staging && cd .. && ${deployBoth}`,
     ],
@@ -3108,6 +3189,26 @@ describe("v3/config-to-workspace", () => {
       `cd staging || cd prod; ${deployBoth}`,
     ],
     ["changes the directory on a condition", `test -n "$STAGING" && cd staging; ${deployBoth}`],
+    [
+      "changes the directory after another command on a condition",
+      `[ -d dist ] && pnpm build&&cd staging; ${deployBoth}`,
+    ],
+    [
+      "changes the directory in a group on a condition",
+      `[ -d dist ] && { cd staging; }; ${deployBoth}`,
+    ],
+    [
+      "changes the directory in a group when a check fails",
+      `[ -d dist ] || { cd staging; }; ${deployBoth}`,
+    ],
+    [
+      "deploys whether or not it changed the directory",
+      `[ -d dist ] || cd staging && ${deployBoth}`,
+    ],
+    [
+      "changes the directory in a function whose body is a branch",
+      `build() if [ "$PROD" ]; then cd staging; fi; ${deployBoth}`,
+    ],
     ["changes the directory in a case", `case $ENV in dev) cd staging ;; esac; ${deployBoth}`],
     ["changes the directory in a for loop", `for i in 1 2; do cd staging; done; ${deployBoth}`],
     [
@@ -3152,6 +3253,49 @@ describe("v3/config-to-workspace", () => {
       ]),
     );
   });
+
+  test.each([
+    ["after a line ending in `||`", ["[ -d dist ] ||", "  cd staging"]],
+    ["after a line ending in `|| \\`", ["[ -d dist ] || \\", "  cd staging"]],
+    ["after a line ending in `&&`", ["[ -d dist ] &&", "  cd staging"]],
+    ["after a line ending in `&&` and a comment", ["[ -d dist ] && # built", "  cd staging"]],
+    ["after a line ending in `&& \\`", ["pnpm build && \\", "  cd staging"]],
+    ["in a group over several lines", ["[ -d dist ] && {", "  cd staging", "}"]],
+  ])(
+    "leaves every pair of configs a step may name when it changes the directory %s",
+    async (_, script) => {
+      for (const newline of ["\n", "\r\n"]) {
+        const project = createProject({
+          ".github/workflows/deploy.yml": lines(
+            "jobs:",
+            "  deploy:",
+            "    steps:",
+            "      - run: |",
+            ...[...script, deployBoth].map((line) => `          ${line}`),
+          ).replaceAll("\n", newline),
+          "a/tailor.config.ts": dbConfig("a"),
+          "b/tailor.config.ts": dbConfig("b"),
+          "staging/a/tailor.config.ts": dbConfig("sa"),
+          "staging/b/tailor.config.ts": dbConfig("sb"),
+        });
+
+        const result = await runOnProject(CODEMODS, project);
+
+        expect([...result.filesModified, ...result.filesDeleted]).toEqual([]);
+        const source = `.github/workflows/deploy.yml:${5 + script.length}`;
+        expect(findingsOf(result).map(({ file, message }) => ({ file, message }))).toEqual([
+          {
+            file: "a/tailor.config.ts",
+            message: `${source} may deploy this config together with b/tailor.config.ts, ${UNREADABLE_CD}`,
+          },
+          {
+            file: "staging/a/tailor.config.ts",
+            message: `${source} may deploy this config together with staging/b/tailor.config.ts, ${UNREADABLE_CD}`,
+          },
+        ]);
+      }
+    },
+  );
 
   test("leaves configs with the names a step deploys from a directory it does not show, and reports every such step", async () => {
     const configs = {

@@ -1,6 +1,12 @@
 import * as path from "pathe";
+import {
+  CONDITIONAL_FORMS,
+  type ConfigModule,
+  type ConfigScan,
+  type PossibleOwner,
+  type ServiceRef,
+} from "./config-module";
 import type { ProjectFiles } from "../types";
-import type { ConfigModule, PossibleOwner, ServiceRef } from "./config-module";
 import type { Lock } from "./lock";
 import type { ModuleCache, Report } from "./project";
 
@@ -22,13 +28,14 @@ const STATIC_DIRECTORY =
 const WORKSPACE_DIRECTORY =
   /^(\\?["']|)(?:\$GITHUB_WORKSPACE|\$\{GITHUB_WORKSPACE\}|\$\{\{\s*github\.workspace\s*\}\})\/?\1$/u;
 const REDIRECTION = /(?:(?:^|\s+)\d)?\s*>.*$/su;
-/** The start of a branch, loop, function, or heredoc, whose `cd` may not run before what follows. */
+/** The start of one of `CONDITIONAL_FORMS`. */
 const CONDITIONAL_START =
-  /(?:^|[;&|({"']|\b(?:then|do|else|run:))\s*(?:if|case|for|while|until|function)\s|(?<!<)<<(?!<)|(?:\|\||(?:\]|\btest\s[^;&|]*)\s*&&)\s*cd\s(?=[^;]*;)/u;
+  /(?:^|[;&|({"']|\b(?:then|do|else|run:))\s*(?:if|case|for|while|until|function)\s|(?<!<)<<(?!<)|\|\||\{[\s;]|\\\r?\n|&&\s*;|(?:\]|\btest\s[^;&|]*)\s*&&(?:[^;]*[\s&])?cd\s(?=[^;]*;)/u;
 /** A branch or loop with no `cd` in it. */
 const CLOSED_BLOCK =
   /\b(?:if|case|for|while|until)\s(?:(?!\b(?:cd|if|case|for|while|until)\s)[^])*?[\s;](?:fi|esac|done)\b/gu;
 const FUNCTION_NAME = /[\w-]+\s*\(\s*\)/gu;
+const WORKFLOW_EXPRESSION = /\$\{\{[^]*?\}\}/gu;
 const SUBSHELL = /\([^()]*\)/gu;
 const QUOTED = /(\\?["'])[^]*?(?<!\\)\1/gu;
 /** A line, joined with the lines a trailing `\` continues it onto. */
@@ -165,6 +172,7 @@ function directoryAt(command: string, index: number, start: CommandStart): strin
     return target && current !== null ? path.join(current, target[2] ?? target[3]!) : null;
   };
   const conditional = before
+    .replaceAll(WORKFLOW_EXPRESSION, (expression) => " ".repeat(expression.length))
     .replaceAll(QUOTED, (quoted) => " ".repeat(quoted.length))
     .replaceAll(CLOSED_BLOCK, (block) => " ".repeat(block.length))
     .search(CONDITIONAL_START);
@@ -376,15 +384,13 @@ function configAt(configs: ConfigModule[], configOrDir: string): ConfigModule | 
  * target deploys together. When several configs may define the external service, a config grouped
  * with exactly one of them otherwise uses that one's; else all of them are grouped and blocked.
  * So are configs a command may deploy together after a `cd` the codemod cannot read.
- * @param configs - The project's `defineConfig()` configs
- * @param unmergeable - The configs that may own a service of theirs but cannot be merged with them
+ * @param scan - The project's configs
  * @param uses - Where scripts and workflows name config paths
  * @param lock - The lock file, if any
  * @returns The groups, in the order of their first member
  */
 export function groupConfigs(
-  configs: ConfigModule[],
-  unmergeable: PossibleOwner[],
+  { configs, unmergeable, possiblyNamed }: ConfigScan,
   uses: ConfigPathUses,
   lock: Lock | null,
   exists: (relativePath: string) => boolean,
@@ -400,15 +406,20 @@ export function groupConfigs(
     groups.find(config.path);
     for (const ref of config.services) {
       if (!ref.external) continue;
-      const { owners, settled } = possibleOwners([...configs, ...unmergeable], config, ref);
+      const { owners, settled } = possibleOwners(
+        [...configs, ...possiblyNamed, ...unmergeable],
+        config,
+        ref,
+      );
       if (settled && unmergeable.includes(owners[0]!)) {
         block(config, {
           file: config.path,
           node: ref.node,
           message: `The ${describeService(ref)} is external, and ${owners[0]!.path}, which defines it, is not one the codemod can merge, so this config was not converted. Merge the two into one \`defineWorkspace()\` config by hand.`,
         });
-      } else if (settled) groups.union(config.path, owners[0]!.path);
-      else if (owners.length > 0) unsettled.push({ config, ref, owners });
+      } else if (settled && !possiblyNamed.includes(owners[0]!)) {
+        groups.union(config.path, owners[0]!.path);
+      } else if (owners.length > 0) unsettled.push({ config, ref, owners });
       else {
         block(config, {
           file: config.path,
@@ -478,7 +489,7 @@ export function groupConfigs(
     block(first, {
       file: first.path,
       node: first.call,
-      message: `${source} may deploy this config together with ${others.join(", ")}, but the codemod cannot tell which directory its \`cd\` commands lead to, so these configs were not converted. To settle it, undo the changes of this run, reach the directory with a \`cd\` to a path relative to where the command starts, outside any branch, loop, function, or heredoc, or add a package.json script that deploys these configs together (\`tailor deploy -c <config>,<config>\`), then run \`tailor upgrade\` again with the same \`--from\`.`,
+      message: `${source} may deploy this config together with ${others.join(", ")}, but the codemod cannot tell which directory its \`cd\` commands lead to, so these configs were not converted. To settle it, undo the changes of this run, reach the directory with a \`cd\` to a path relative to where the command starts, with no ${CONDITIONAL_FORMS} before it, or add a package.json script that deploys these configs together (\`tailor deploy -c <config>,<config>\`), then run \`tailor upgrade\` again with the same \`--from\`.`,
     });
   }
 

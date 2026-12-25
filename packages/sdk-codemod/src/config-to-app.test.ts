@@ -322,7 +322,7 @@ describe("v3/config-to-app", () => {
     expect(result.filesDeleted).toEqual([]);
     expect(project.read("tailor.config.ts")).toContain("defineApp(");
     const message =
-      "This calls defineConfig(), which v3 removes, but the codemod did not find the file named as a config in the forms it follows, so it was not converted: `-c <path>` or `TAILOR_CONFIG_PATH` in a package.json script or workflow, after any `cd` to a relative path outside a branch, loop, or function in the same script or step, `TAILOR_CONFIG_PATH` in a `.env` file, or a `tailor setup ci` target. If you deploy it, undo the changes of this run, add a package.json script that deploys it (`tailor deploy -c <this file>`), and run `tailor upgrade` again with the same `--from`. Otherwise rewrite the call by hand.";
+      "This calls defineConfig(), which v3 removes, but the codemod did not find the file named as a config in the forms it follows, so it was not converted: `-c <path>` or `TAILOR_CONFIG_PATH` in a package.json script or workflow, after any `cd` to a relative path in the same script or step, with no branch, loop, function, `{ }` group, heredoc, `[ ... ] &&`, `test ... &&`, `||`, or line ending in `&&` or `\\` before it, `TAILOR_CONFIG_PATH` in a `.env` file, or a `tailor setup ci` target. If you deploy it, undo the changes of this run, add a package.json script that deploys it (`tailor deploy -c <this file>`), and run `tailor upgrade` again with the same `--from`. Otherwise rewrite the call by hand.";
     expect(findingsOf(result)).toEqual([
       { file: "scripts/make-config.mjs", line: 3, message },
       { file: "tests/fixtures/external.ts", line: 2, message },

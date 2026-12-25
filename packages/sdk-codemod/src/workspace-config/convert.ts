@@ -329,13 +329,11 @@ export function convertConfigs(project: ProjectFiles, kind: ConversionKind): Pro
   const found = Lock.find(project);
   const lock = found instanceof Lock ? found : null;
   const uses = findConfigPathUses(cache);
-  const scan = scanConfigs(cache, [
-    ...uses.resolved.flatMap((use) => use.paths),
-    ...(lock?.appIdConfigPaths() ?? []),
-  ]);
-  const groups = groupConfigs(scan.configs, scan.unmergeable, uses, lock, (relativePath) =>
-    project.exists(relativePath),
-  );
+  const scan = scanConfigs(cache, {
+    named: [...uses.resolved.flatMap((use) => use.paths), ...(lock?.appIdConfigPaths() ?? [])],
+    possiblyNamed: uses.unresolved.flatMap((use) => use.candidates.flat()),
+  });
+  const groups = groupConfigs(scan, uses, lock, (relativePath) => project.exists(relativePath));
   const conversion = new Conversion(project, cache, lock, typeof found === "string" ? found : null);
   if (kind === "app") conversion.changes.findings.push(...scan.unconvertible);
   const reportedOn = new Map<string, string>();
