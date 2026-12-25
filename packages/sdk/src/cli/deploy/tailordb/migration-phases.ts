@@ -1,5 +1,6 @@
 import { errorToJson } from "#/cli/errors/error-json";
 import { reportWarning } from "#/cli/errors/warnings";
+import { endedDeployLock } from "#/cli/platform/deploy-lock";
 import {
   applyPreMigrationFieldAdjustments,
   applyPreMigrationIndexAdjustments,
@@ -106,6 +107,7 @@ export async function runPreMigrationPhase(
     // migration's tables already hold the Pre-phase schema of an earlier deploy.
     if (!prePhaseApplied && !inProgress && isDeployAbortReason(error)) throw error;
     const shouldKeepPreMigrationSchema =
+      endedDeployLock() !== undefined ||
       isMigrationOutcomeUnknown(error) ||
       (rollsBackOnFailure
         ? !isRollbackSafe(error, inProgress)
@@ -162,6 +164,10 @@ export async function runPostMigrationPhase(
       ),
     );
   } catch (error) {
+    if (endedDeployLock()) {
+      runLog.partial.set(migration.namespace, migration);
+      throw error;
+    }
     if (!rollsBackOnFailure && (inProgress || runsSteps)) {
       runLog.partial.set(migration.namespace, migration);
       await reapplyPrePhaseAfterPostPhaseFailure(

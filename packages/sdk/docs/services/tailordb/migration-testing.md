@@ -85,6 +85,8 @@ tailor tailordb migration test \
   --yes
 ```
 
+The command holds the target's [deploy lock](../../cli/workspace.md#deploy-lock) from its first change there until the test ends. To make it wait while another run holds the lock, pass `--lock-timeout` or set `TAILOR_DEPLOY_LOCK_TIMEOUT`.
+
 Do not target a shared development or production workspace: baseline deployment reconciles its managed resources and schemas before the migration test runs.
 
 ## Testing Migrations Locally

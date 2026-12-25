@@ -40,14 +40,15 @@ tailor secret create [options]
 
 **Options**
 
-| Option                          | Alias | Description                                          | Required | Default | Env                            |
-| ------------------------------- | ----- | ---------------------------------------------------- | -------- | ------- | ------------------------------ |
-| `--workspace-id <WORKSPACE_ID>` | `-w`  | Workspace ID                                         | No       | -       | `TAILOR_PLATFORM_WORKSPACE_ID` |
-| `--profile <PROFILE>`           | `-p`  | Workspace profile                                    | No       | -       | `TAILOR_PLATFORM_PROFILE`      |
-| `--vault-name <VAULT_NAME>`     | `-V`  | Vault name                                           | Yes      | -       | -                              |
-| `--name <NAME>`                 | `-n`  | Secret name                                          | Yes      | -       | -                              |
-| `--value <VALUE>`               | `-v`  | Secret value (read from standard input when omitted) | No       | -       | -                              |
-| `--yes`                         | `-y`  | Skip confirmation prompts                            | No       | `false` | -                              |
+| Option                          | Alias | Description                                                                         | Required | Default | Env                            |
+| ------------------------------- | ----- | ----------------------------------------------------------------------------------- | -------- | ------- | ------------------------------ |
+| `--workspace-id <WORKSPACE_ID>` | `-w`  | Workspace ID                                                                        | No       | -       | `TAILOR_PLATFORM_WORKSPACE_ID` |
+| `--profile <PROFILE>`           | `-p`  | Workspace profile                                                                   | No       | -       | `TAILOR_PLATFORM_PROFILE`      |
+| `--vault-name <VAULT_NAME>`     | `-V`  | Vault name                                                                          | Yes      | -       | -                              |
+| `--name <NAME>`                 | `-n`  | Secret name                                                                         | Yes      | -       | -                              |
+| `--value <VALUE>`               | `-v`  | Secret value (read from standard input when omitted)                                | No       | -       | -                              |
+| `--yes`                         | `-y`  | Skip confirmation prompts                                                           | No       | `false` | -                              |
+| `--lock-timeout <LOCK_TIMEOUT>` | -     | How long to wait while another run holds the workspace's deploy lock (e.g. 30s, 5m) | No       | `"0s"`  | `TAILOR_DEPLOY_LOCK_TIMEOUT`   |
 
 See [Global Options](../cli-reference.md#global-options) for options available to all commands.
 
@@ -67,13 +68,14 @@ tailor secret delete [options]
 
 **Options**
 
-| Option                          | Alias | Description               | Required | Default | Env                            |
-| ------------------------------- | ----- | ------------------------- | -------- | ------- | ------------------------------ |
-| `--workspace-id <WORKSPACE_ID>` | `-w`  | Workspace ID              | No       | -       | `TAILOR_PLATFORM_WORKSPACE_ID` |
-| `--profile <PROFILE>`           | `-p`  | Workspace profile         | No       | -       | `TAILOR_PLATFORM_PROFILE`      |
-| `--vault-name <VAULT_NAME>`     | `-V`  | Vault name                | Yes      | -       | -                              |
-| `--name <NAME>`                 | `-n`  | Secret name               | Yes      | -       | -                              |
-| `--yes`                         | `-y`  | Skip confirmation prompts | No       | `false` | -                              |
+| Option                          | Alias | Description                                                                         | Required | Default | Env                            |
+| ------------------------------- | ----- | ----------------------------------------------------------------------------------- | -------- | ------- | ------------------------------ |
+| `--workspace-id <WORKSPACE_ID>` | `-w`  | Workspace ID                                                                        | No       | -       | `TAILOR_PLATFORM_WORKSPACE_ID` |
+| `--profile <PROFILE>`           | `-p`  | Workspace profile                                                                   | No       | -       | `TAILOR_PLATFORM_PROFILE`      |
+| `--vault-name <VAULT_NAME>`     | `-V`  | Vault name                                                                          | Yes      | -       | -                              |
+| `--name <NAME>`                 | `-n`  | Secret name                                                                         | Yes      | -       | -                              |
+| `--yes`                         | `-y`  | Skip confirmation prompts                                                           | No       | `false` | -                              |
+| `--lock-timeout <LOCK_TIMEOUT>` | -     | How long to wait while another run holds the workspace's deploy lock (e.g. 30s, 5m) | No       | `"0s"`  | `TAILOR_DEPLOY_LOCK_TIMEOUT`   |
 
 See [Global Options](../cli-reference.md#global-options) for options available to all commands.
 
@@ -111,14 +113,15 @@ tailor secret update [options]
 
 **Options**
 
-| Option                          | Alias | Description                                          | Required | Default | Env                            |
-| ------------------------------- | ----- | ---------------------------------------------------- | -------- | ------- | ------------------------------ |
-| `--workspace-id <WORKSPACE_ID>` | `-w`  | Workspace ID                                         | No       | -       | `TAILOR_PLATFORM_WORKSPACE_ID` |
-| `--profile <PROFILE>`           | `-p`  | Workspace profile                                    | No       | -       | `TAILOR_PLATFORM_PROFILE`      |
-| `--vault-name <VAULT_NAME>`     | `-V`  | Vault name                                           | Yes      | -       | -                              |
-| `--name <NAME>`                 | `-n`  | Secret name                                          | Yes      | -       | -                              |
-| `--value <VALUE>`               | `-v`  | Secret value (read from standard input when omitted) | No       | -       | -                              |
-| `--yes`                         | `-y`  | Skip confirmation prompts                            | No       | `false` | -                              |
+| Option                          | Alias | Description                                                                         | Required | Default | Env                            |
+| ------------------------------- | ----- | ----------------------------------------------------------------------------------- | -------- | ------- | ------------------------------ |
+| `--workspace-id <WORKSPACE_ID>` | `-w`  | Workspace ID                                                                        | No       | -       | `TAILOR_PLATFORM_WORKSPACE_ID` |
+| `--profile <PROFILE>`           | `-p`  | Workspace profile                                                                   | No       | -       | `TAILOR_PLATFORM_PROFILE`      |
+| `--vault-name <VAULT_NAME>`     | `-V`  | Vault name                                                                          | Yes      | -       | -                              |
+| `--name <NAME>`                 | `-n`  | Secret name                                                                         | Yes      | -       | -                              |
+| `--value <VALUE>`               | `-v`  | Secret value (read from standard input when omitted)                                | No       | -       | -                              |
+| `--yes`                         | `-y`  | Skip confirmation prompts                                                           | No       | `false` | -                              |
+| `--lock-timeout <LOCK_TIMEOUT>` | -     | How long to wait while another run holds the workspace's deploy lock (e.g. 30s, 5m) | No       | `"0s"`  | `TAILOR_DEPLOY_LOCK_TIMEOUT`   |
 
 See [Global Options](../cli-reference.md#global-options) for options available to all commands.
 
@@ -189,11 +192,12 @@ tailor secret vault delete [options] <name>
 
 **Options**
 
-| Option                          | Alias | Description               | Required | Default | Env                            |
-| ------------------------------- | ----- | ------------------------- | -------- | ------- | ------------------------------ |
-| `--workspace-id <WORKSPACE_ID>` | `-w`  | Workspace ID              | No       | -       | `TAILOR_PLATFORM_WORKSPACE_ID` |
-| `--profile <PROFILE>`           | `-p`  | Workspace profile         | No       | -       | `TAILOR_PLATFORM_PROFILE`      |
-| `--yes`                         | `-y`  | Skip confirmation prompts | No       | `false` | -                              |
+| Option                          | Alias | Description                                                                         | Required | Default | Env                            |
+| ------------------------------- | ----- | ----------------------------------------------------------------------------------- | -------- | ------- | ------------------------------ |
+| `--workspace-id <WORKSPACE_ID>` | `-w`  | Workspace ID                                                                        | No       | -       | `TAILOR_PLATFORM_WORKSPACE_ID` |
+| `--profile <PROFILE>`           | `-p`  | Workspace profile                                                                   | No       | -       | `TAILOR_PLATFORM_PROFILE`      |
+| `--yes`                         | `-y`  | Skip confirmation prompts                                                           | No       | `false` | -                              |
+| `--lock-timeout <LOCK_TIMEOUT>` | -     | How long to wait while another run holds the workspace's deploy lock (e.g. 30s, 5m) | No       | `"0s"`  | `TAILOR_DEPLOY_LOCK_TIMEOUT`   |
 
 See [Global Options](../cli-reference.md#global-options) for options available to all commands.
 

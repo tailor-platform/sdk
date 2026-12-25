@@ -17,6 +17,7 @@ import {
 } from "#/cli/tailordb/migrate/test-helpers/schema-fixtures";
 import { captureStdout } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
+import { deployLockRpcs } from "#/cli/test-helpers/deploy-lock";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { platformLoginForTest, testAccessToken } from "#/cli/test-helpers/platform-login";
@@ -78,6 +79,7 @@ vi.mock("#/cli/services/application", () => ({
 
 function createClient() {
   return mockOperatorClient({
+    ...deployLockRpcs(),
     listTailorDBTypes: {
       tailordbTypes: ["User", "Post", "Comment"].map((name) => remoteType(name, ["id", "name"])),
       nextPageToken: "",
@@ -949,7 +951,10 @@ describe("tailordb migration resolve", () => {
       const result = await runCommand(resolveCommand, ["--complete"], { deps });
 
       expect(result.success).toBe(false);
-      expect(result.error).toMatchObject({ code: "MIGRATION_EXECUTION_ACTIVE" });
+      expect(result.error).toMatchObject({
+        code: "MIGRATION_EXECUTION_ACTIVE",
+        context: { namespace: "tailordb", migrationNumber: 2, executionId: expect.any(String) },
+      });
       expect(prompt.confirm).not.toHaveBeenCalled();
       expectNothingWritten();
     });
@@ -1046,7 +1051,7 @@ describe("tailordb migration resolve", () => {
 
       const output = state.stderr.join("");
       expect(output).toMatch(/Interrupted: 0002 \(not recorded as in progress\)/);
-      expect(output).toMatch(/make sure no deploy to this workspace is running/);
+      expect(output).toMatch(/running deploy by an SDK version without the deploy lock/);
       expect(output).toMatch(/runs again from the start/);
     });
 

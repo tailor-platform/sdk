@@ -25,6 +25,7 @@ import { CLIError, internalError } from "#/cli/errors/errors";
 import { type CLIWarning, reportWarning } from "#/cli/errors/warnings";
 import { withCallSignal } from "#/cli/platform/call-signal";
 import { fetchPaged, getOrNull, getOrThrow, isNotFoundError } from "#/cli/platform/client";
+import { isDeployLockLost } from "#/cli/platform/deploy-lock-lease";
 import { pollWithTimeout } from "#/cli/platform/poll-with-timeout";
 import { readWithinDeadline } from "#/cli/platform/read-within-deadline";
 import { statusNotInFilter } from "#/cli/platform/status-filter";
@@ -582,5 +583,6 @@ const START_REFUSED_CODES: ReadonlySet<Code> = new Set([
  */
 export function isStartRefused(error: unknown, signal?: AbortSignal): boolean {
   if (signal?.aborted && error === signal.reason) return true;
+  if (isDeployLockLost(error)) return true;
   return error instanceof ConnectError && START_REFUSED_CODES.has(error.code);
 }

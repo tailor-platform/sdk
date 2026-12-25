@@ -15,6 +15,7 @@ import {
 } from "#/cli/tailordb/migrate/test-helpers/schema-fixtures";
 import { captureStdout } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
+import { deployLockRpcs } from "#/cli/test-helpers/deploy-lock";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { platformLoginForTest } from "#/cli/test-helpers/platform-login";
@@ -33,6 +34,7 @@ const state = vi.hoisted(() => ({
 }));
 
 const client = mockOperatorClient({
+  ...deployLockRpcs(),
   getMetadata: {},
   setMetadata: {},
   listTailorDBTypes: {},

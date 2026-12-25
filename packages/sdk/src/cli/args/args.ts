@@ -51,6 +51,14 @@ export const durationArg = z
   );
 
 /**
+ * Schema for how long to wait, where 0 means not at all. An empty value, as an unset variable of a
+ * CI step gives, counts as 0.
+ */
+export const waitDurationArg = z.string().refine((val) => !val || durationPattern.test(val), {
+  error: "Invalid duration format. Expected format: '0s', '500ms', '30s', '5m'",
+});
+
+/**
  * Parse a validated duration string into milliseconds
  * @param duration - Duration string (e.g., "3s", "500ms", "1m")
  * @returns Duration in milliseconds
@@ -63,6 +71,16 @@ export function parseDuration(duration: string): number {
   const value = parseInt(assertDefined(match[1], "duration digits group missing"), 10);
   const unit = assertDefined(match[2], "duration unit group missing") as DurationUnit;
   return value * unitToMs[unit];
+}
+
+/**
+ * Write milliseconds as a duration string that {@link parseDuration} reads.
+ * @param ms - Whole milliseconds
+ * @returns The duration in the largest unit that divides it
+ */
+export function formatDuration(ms: number): string {
+  const unit = durationUnits.findLast((candidate) => ms % unitToMs[candidate] === 0) ?? "ms";
+  return `${ms / unitToMs[unit]}${unit}`;
 }
 
 /**
@@ -621,6 +639,27 @@ export const confirmationArgs = {
     description: "Skip confirmation prompts",
   }),
 } satisfies ArgsShape;
+
+/** Arguments of the commands that take the workspace's deploy lock. */
+export const deployLockArgs = {
+  "lock-timeout": arg(waitDurationArg.default("0s"), {
+    description:
+      "How long to wait while another run holds the workspace's deploy lock (e.g. 30s, 5m)",
+    env: "TAILOR_DEPLOY_LOCK_TIMEOUT",
+  }),
+} satisfies ArgsShape;
+
+/** The parsed {@link deployLockArgs}. */
+export type DeployLockTimeoutArgs = { readonly "lock-timeout": string };
+
+/**
+ * Read how long a command waits for the deploy lock.
+ * @param args - The command's {@link deployLockArgs}
+ * @returns Milliseconds
+ */
+export function deployLockTimeout(args: DeployLockTimeoutArgs): number {
+  return parseDuration(args["lock-timeout"] || "0s");
+}
 
 /** Suggestion for a confirmation prompt that {@link confirmationArgs} skips but cannot be shown. */
 export const SKIP_CONFIRMATION_SUGGESTION = "Pass --yes to skip the confirmation.";

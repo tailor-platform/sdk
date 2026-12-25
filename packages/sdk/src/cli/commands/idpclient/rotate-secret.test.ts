@@ -4,8 +4,10 @@ import { describe, expect, test, vi } from "vitest";
 import { SKIP_CONFIRMATION_SUGGESTION } from "#/cli/args/args";
 import { loadConfigFile } from "#/cli/config/config-loader";
 import { reportWarning } from "#/cli/errors/warnings";
+import { deployLockLostError } from "#/cli/platform/deploy-lock-lease";
 import { captureStderr, captureStdout } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
+import { deployLockRpcs } from "#/cli/test-helpers/deploy-lock";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
@@ -43,6 +45,7 @@ let deps: FakeCliDeps;
 
 function mockContextClient() {
   const client = mockOperatorClient({
+    ...deployLockRpcs(),
     listAuthServices: { authServices: [{ namespace: { name: "app-auth" } }], nextPageToken: "" },
     listAuthIDPConfigs: {
       idpConfigs: [
@@ -413,6 +416,17 @@ describe("idpclient rotate-secret command", () => {
 
     expect(result.success).toBe(false);
     expect(result.error).toBeInstanceOf(ConnectError);
+  });
+
+  test("reports a rotation not sent because the deploy lock was lost as such", async () => {
+    const client = mockContextClient();
+    client.rotateIdPClientSecret.mockRejectedValue(
+      ConnectError.from(deployLockLostError(testWorkspaceId)),
+    );
+
+    const result = await runCommand(rotateSecretCommand, ["idp/web", "--yes"], { deps });
+
+    expect(result.error).toMatchObject({ code: "DEPLOY_LOCK_LOST" });
   });
 
   test("reports a client the platform does not find", async () => {

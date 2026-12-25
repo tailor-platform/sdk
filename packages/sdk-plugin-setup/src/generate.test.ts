@@ -1430,6 +1430,15 @@ describe("architecture preview", () => {
   });
 });
 
+test("makes a deploy wait for another run's deploy lock", () => {
+  const { content } = renderBranchWorkflow(branchBase);
+  const { jobs } = parseYAML(content) as GeneratedWorkflow;
+  const envOf = (job: string, id: string) => jobs[job]?.steps.find((step) => step.id === id)?.env;
+
+  expect(envOf("tailor-deploy", "tailor-apply")).toEqual({ TAILOR_DEPLOY_LOCK_TIMEOUT: "5m" });
+  expect(envOf("tailor-plan", "tailor-plan")).toBeUndefined();
+});
+
 describe("multi-directory branch workflow", () => {
   const apps = [{ dir: "apps/erp/backend" }, { dir: "apps/users/backend" }];
 
@@ -1453,6 +1462,7 @@ describe("multi-directory branch workflow", () => {
 
     expect(apply?.env).toEqual({
       TAILOR_CONFIG_PATH: "apps/erp/backend/tailor.config.ts,apps/users/backend/tailor.config.ts",
+      TAILOR_DEPLOY_LOCK_TIMEOUT: "5m",
     });
     expect(apply?.with).not.toHaveProperty("working-directory");
   });
@@ -1902,9 +1912,10 @@ describe("multi-directory tag workflow", () => {
     expect(configEnv("tailor-plan", "tailor-plan")).toEqual({
       TAILOR_CONFIG_PATH: "apps/erp/backend/tailor.config.ts,apps/users/backend/tailor.config.ts",
     });
-    expect(configEnv("tailor-deploy", "tailor-apply")).toEqual(
-      configEnv("tailor-plan", "tailor-plan"),
-    );
+    expect(configEnv("tailor-deploy", "tailor-apply")).toEqual({
+      TAILOR_CONFIG_PATH: "apps/erp/backend/tailor.config.ts,apps/users/backend/tailor.config.ts",
+      TAILOR_DEPLOY_LOCK_TIMEOUT: "5m",
+    });
     expect(generatedIds).toEqual(
       expect.arrayContaining([
         "tailor-plan/tailor-generate-check-apps-erp-backend",
@@ -1932,6 +1943,7 @@ describe("multi-directory preview workflow", () => {
 
     expect(deploy?.env).toEqual({
       TAILOR_CONFIG_PATH: "apps/erp/backend/tailor.config.ts,apps/users/backend/tailor.config.ts",
+      TAILOR_DEPLOY_LOCK_TIMEOUT: "5m",
     });
     expect(deploy?.with).not.toHaveProperty("working-directory");
     expect(generatedIds).toEqual(

@@ -96,6 +96,16 @@ describe("deployCommand", () => {
     );
   });
 
+  test("forwards how long to wait for the deploy lock", async () => {
+    await runCommand(deployCommand, ["--lock-timeout", "5m"], { deps });
+
+    expect(mocks.deployFromCLI).toHaveBeenCalledWith(
+      deps,
+      expect.objectContaining({ lockTimeout: 300_000 }),
+      expect.any(Object),
+    );
+  });
+
   test.each([
     {
       name: "reads comma-separated config paths from TAILOR_CONFIG_PATH",

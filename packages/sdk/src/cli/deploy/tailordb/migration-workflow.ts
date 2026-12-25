@@ -262,6 +262,9 @@ async function pollUntilTerminal(
   });
 }
 
+/** What the names of all migration workflows start with. */
+export const MIGRATION_WORKFLOW_PREFIX = "tailordb-migration--";
+
 /**
  * Build the shared resource name for a migration's temporary workflow resources.
  * The name is stable per migration so a retry reclaims an interrupted run's
@@ -271,7 +274,7 @@ async function pollUntilTerminal(
  * @returns Resource name
  */
 export function migrationWorkflowResourceName(namespace: string, migrationNumber: number): string {
-  return `tailordb-migration--${namespace}--${formatMigrationNumber(migrationNumber)}`;
+  return `${MIGRATION_WORKFLOW_PREFIX}${namespace}--${formatMigrationNumber(migrationNumber)}`;
 }
 
 /**
@@ -291,16 +294,21 @@ export async function executeMigrationAsWorkflow(
   const migrationLabel = `${namespace}/${formatMigrationNumber(migrationNumber)}`;
   const pollInterval = options.pollIntervalMs ?? POLL_INTERVAL_MS;
 
-  await assertNoActiveExecution(client, workspaceId, name, migrationLabel, {
-    active: (message, executionId) =>
-      outcomeUnknownError(options, message, { executionId, recorded: false }),
-    lookupFailed: (error) =>
-      outcomeUnknownError(
-        options,
-        `Could not check for an earlier run of migration ${migrationLabel}: ${formatWaitError(error)}`,
-        { cause: error, recorded: false },
-      ),
-  });
+  await assertNoActiveExecution(
+    client,
+    workspaceId,
+    { namespace, migrationNumber },
+    {
+      active: (message, { executionId }) =>
+        outcomeUnknownError(options, message, { executionId, recorded: false }),
+      lookupFailed: (error) =>
+        outcomeUnknownError(
+          options,
+          `Could not check for an earlier run of migration ${migrationLabel}: ${formatWaitError(error)}`,
+          { cause: error, recorded: false },
+        ),
+    },
+  );
   await reclaimLeftovers(client, workspaceId, name);
   await options.onBeforeStart();
 
@@ -735,14 +743,19 @@ export function migrationPlanFingerprint(order: readonly string[]): string {
   return `p${hash.slice(0, 40)}`;
 }
 
+/** What an earlier deploy recorded for a multi-step migration in progress. */
+export interface EarlierStepsRecord {
+  /** The execution it started, when it got that far. */
+  executionId?: string | undefined;
+  /** Whether this deploy waited for that execution, so that its failure is the deploy's own. */
+  awaited?: boolean | undefined;
+}
+
 export interface MigrationStepsWorkflowOptions extends LongRunningMigrationOptions {
   /** Step names in execution order. */
   order: readonly string[];
-  /**
-   * Set when an earlier deploy left this migration partially applied; holds
-   * the execution it recorded, when it got that far.
-   */
-  inProgress?: { executionId?: string | undefined } | undefined;
+  /** Set when an earlier deploy left this migration partially applied. */
+  inProgress?: EarlierStepsRecord | undefined;
   /**
    * Steps of the earlier run that are reported as done instead of run again.
    * Each must have succeeded in that run; see {@link assertSkippableSteps}.
@@ -868,7 +881,7 @@ export interface SkippableStepsOptions {
   /** Step names of the migration, in execution order. */
   order: readonly string[];
   /** What an earlier deploy recorded for this migration. */
-  inProgress: { executionId?: string | undefined };
+  inProgress: EarlierStepsRecord;
   /** Steps the caller asked to skip. */
   requested: readonly string[];
   /** Config and workspace selection of the run, kept in the commands its errors suggest. */
@@ -1034,31 +1047,39 @@ function describeRerun(params: RerunDescriptionParams): RerunDescription {
   };
 }
 
+/** A run of a migration, as an error's context names it. */
+export type MigrationRun = {
+  namespace: string;
+  migrationNumber: number;
+  executionId?: string | undefined;
+};
+
 interface ActiveExecutionErrors {
   /** Builds the error refusing an execution that is still running. */
-  active: (message: string, executionId: string) => Error;
+  active: (message: string, run: MigrationRun) => Error;
   /** Builds the error for a failed listing; the listing's own error is thrown when omitted. */
   lookupFailed?: ((error: unknown) => Error) | undefined;
 }
 
 const EXECUTION_ACTIVE_ERRORS: ActiveExecutionErrors = {
-  active: (message, executionId) =>
+  active: (message, run) =>
     CLIError({
       code: "MIGRATION_EXECUTION_ACTIVE",
       message,
       suggestion:
         "Wait for it to finish, or check that no other deploy is running against this workspace, then deploy again.",
-      context: { executionId },
+      context: run,
     }),
 };
 
 async function assertNoActiveExecution(
   client: OperatorClient,
   workspaceId: string,
-  name: string,
-  migrationLabel: string,
+  migration: Pick<MigrationRun, "namespace" | "migrationNumber">,
   errors: ActiveExecutionErrors = EXECUTION_ACTIVE_ERRORS,
 ): Promise<void> {
+  const { namespace, migrationNumber } = migration;
+  const name = migrationWorkflowResourceName(namespace, migrationNumber);
   let active: WorkflowExecution | undefined;
   try {
     active = await findActiveTemporaryWorkflowExecution(client, workspaceId, name);
@@ -1067,8 +1088,8 @@ async function assertNoActiveExecution(
   }
   if (active) {
     throw errors.active(
-      `Migration ${migrationLabel} has an execution that is still running (${active.id}).`,
-      active.id,
+      `Migration ${namespace}/${formatMigrationNumber(migrationNumber)} has an execution that is still running (${active.id}).`,
+      { namespace, migrationNumber, executionId: active.id },
     );
   }
 }
@@ -1076,15 +1097,15 @@ async function assertNoActiveExecution(
 /**
  * Refuse a command while a run of the migration it would settle or rewrite is still executing.
  * @param message - Which run is still executing
- * @param executionId - The execution, when it is known
+ * @param run - The run
  * @returns Error asking to run the command again once the run finished
  */
-export function retryCommandActiveError(message: string, executionId?: string): Error {
+export function retryCommandActiveError(message: string, run: MigrationRun): Error {
   return CLIError({
     code: "MIGRATION_EXECUTION_ACTIVE",
     message,
     suggestion: "Wait for it to finish, then run the command again.",
-    ...(executionId ? { context: { executionId } } : {}),
+    context: run,
   });
 }
 
@@ -1107,8 +1128,7 @@ export async function assertNoActiveMigrationExecution(
   await assertNoActiveExecution(
     client,
     workspaceId,
-    migrationWorkflowResourceName(namespace, migrationNumber),
-    `${namespace}/${formatMigrationNumber(migrationNumber)}`,
+    { namespace, migrationNumber },
     RETRY_COMMAND_ACTIVE_ERRORS,
   );
 }
@@ -1294,7 +1314,7 @@ type EarlierStepsRun = {
   /** Why the run cannot be resumed, for a deploy that runs every step again. */
   rerunReason: string;
 } & (
-  | { next: "wait" | "reuse" | "resume"; execution: WorkflowExecution }
+  | { next: "wait" | "reuse" | "resume" | "fail"; execution: WorkflowExecution }
   | { next: "rerun"; execution: WorkflowExecution | undefined }
 );
 
@@ -1302,9 +1322,10 @@ async function readEarlierStepsRun(
   client: OperatorClient,
   workspaceId: string,
   name: string,
-  executionId: string | undefined,
+  earlier: EarlierStepsRecord,
   order: readonly string[],
 ): Promise<EarlierStepsRun> {
+  const { executionId, awaited = false } = earlier;
   const execution = await findRecordedExecution(client, workspaceId, name, executionId);
   const workflowId = await findTemporaryWorkflowId(client, workspaceId, name);
   const planUnchanged =
@@ -1324,11 +1345,33 @@ async function readEarlierStepsRun(
     if (execution.status === WorkflowExecution_Status.SUCCESS) {
       return { ...run, next: "reuse", execution };
     }
+    if (awaited) return { ...run, next: "fail", execution };
     if (execution.status === WorkflowExecution_Status.FAILED) {
       return { ...run, next: "resume", execution };
     }
   }
   return { ...run, next: "rerun", execution };
+}
+
+/**
+ * Read how the run of a multi-step migration that this deploy waited for ended without completing it.
+ * @param options - The migration and where its earlier run is recorded
+ * @returns What the run left, or undefined when it succeeded, is active, or ran other steps
+ */
+export async function readUnsuccessfulStepsRun(
+  options: Omit<SkippableStepsOptions, "requested" | "commandContext">,
+): Promise<MigrationStepsWorkflowResult | undefined> {
+  const { client, workspaceId, namespace, migrationNumber, order, inProgress } = options;
+  const name = migrationWorkflowResourceName(namespace, migrationNumber);
+  const { next, execution } = await readEarlierStepsRun(
+    client,
+    workspaceId,
+    name,
+    inProgress,
+    order,
+  );
+  if (next !== "fail") return undefined;
+  return await summarizeSteps(client, workspaceId, execution, migrationStepRunnerName(name), order);
 }
 
 /**
@@ -1345,15 +1388,21 @@ export async function readStepsOnNextDeploy(
   const runnerName = migrationStepRunnerName(name);
   const migrationLabel = `${namespace}/${formatMigrationNumber(migrationNumber)}`;
   const migration = { namespace, migrationNumber };
-  const { executionId } = options.inProgress;
   const statusHint = formatNamespaceMigrationHint({
     subcommand: ["status"],
     namespace,
     ...options.commandContext,
   });
   try {
-    const earlier = await readEarlierStepsRun(client, workspaceId, name, executionId, order);
+    const earlier = await readEarlierStepsRun(client, workspaceId, name, options.inProgress, order);
     const { next, execution } = earlier;
+    if (next === "fail") {
+      return {
+        ...migration,
+        nextDeploy: "wait",
+        message: `The run of migration ${migrationLabel} that an earlier deploy started did not succeed, so the deploy rolls the migration back and stops.`,
+      };
+    }
     if (next === "resume" || next === "reuse") {
       const { completed } = classifySteps(execution, runnerName, order);
       const resumesAt = order.find((step) => !completed.includes(step));
@@ -1380,7 +1429,7 @@ export async function readStepsOnNextDeploy(
       return {
         ...migration,
         nextDeploy: "wait",
-        message: `${running} The deploy finishes the migration if that run succeeds, and stops if it fails or is canceled.`,
+        message: `${running} The deploy finishes the migration if that run succeeds, and stops if it fails or is canceled, after rolling the migration back when migrate.ts exports \`onFailure = "rollback"\`.`,
       };
     }
     const succeeded = await readSucceededStepNames(client, workspaceId, execution, runnerName);
@@ -1458,9 +1507,12 @@ export async function executeMigrationStepsAsWorkflow(
       client,
       workspaceId,
       name,
-      options.inProgress.executionId,
+      options.inProgress,
       order,
     );
+    if (next === "fail") {
+      return await summarizeSteps(client, workspaceId, execution, runnerName, order);
+    }
     if (next === "reuse") {
       return {
         ...(await summarizeSteps(client, workspaceId, execution, runnerName, order)),
@@ -1498,7 +1550,7 @@ export async function executeMigrationStepsAsWorkflow(
     });
   }
 
-  await assertNoActiveExecution(client, workspaceId, name, migrationLabel);
+  await assertNoActiveExecution(client, workspaceId, options);
   options.signal?.throwIfAborted();
   if (rerunNotice) notify("warn", rerunNotice.message, rerunNotice.suggestion);
   await options.onBeforeStart();

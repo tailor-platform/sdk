@@ -156,6 +156,7 @@ const exportsWithOwnSignalTests = new Set<Export>([
   "waitForExecution",
   "waitWorkflowExecution",
   "watchExecutorJob",
+  "withCommandDeployLock",
   "withScriptWorkflow",
 ]);
 
@@ -223,6 +224,7 @@ const exportsSendingNoPlatformRequest = new Set<Export>([
   "runMain",
   "serializeError",
   "settleCredentialRefreshes",
+  "untilInterrupted",
   "withSourceLocation",
 ]);
 

@@ -9,6 +9,7 @@ import * as path from "pathe";
 import { describe, expect, test, vi } from "vitest";
 import { errorToJson } from "#/cli/errors/error-json";
 import { CLIError } from "#/cli/errors/errors";
+import { deployLockLostError } from "#/cli/platform/deploy-lock-lease";
 import { createConcurrencyProbe } from "#/cli/test-helpers/concurrency-probe";
 import { mockOperatorClient, withSendGate } from "#/cli/test-helpers/operator-client";
 import { listSourceFiles } from "#/cli/test-helpers/source-files";
@@ -934,6 +935,21 @@ describe("withMetadataWriteBatch", () => {
       cause: flushError,
       errors: [applyError, flushError],
     });
+  });
+
+  test("reports only the apply error when the lost deploy lock refuses the recovery flush", async () => {
+    const client = createClient();
+    const applyError = new Error("apply failed");
+    client.bulkSetMetadata.mockRejectedValueOnce(
+      ConnectError.from(deployLockLostError("workspace-id")),
+    );
+
+    await expect(
+      withMetadataWriteBatch(client, async (batchClient) => {
+        await writeMetadataLabels(batchClient, { trn: "trn:x", labels: { mine: "value" } });
+        throw applyError;
+      }),
+    ).rejects.toBe(applyError);
   });
 
   test("preserves actionable causes when both apply and recovery fail", async () => {

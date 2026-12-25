@@ -215,6 +215,7 @@ The CLI reads the environment variables below. A variable whose default is `on` 
 | `TAILOR_BUNDLE_CONCURRENCY`                  | Max concurrent bundle workers for `deploy` (resolvers/executors/workflows). Defaults to CPU count                                                                                                         |
 | `TAILOR_APPLY_CONCURRENCY`                   | Max concurrent platform RPCs during `apply`/`deploy`. Defaults to `16`                                                                                                                                    |
 | `TAILOR_DEPLOY_BUILD_ONLY`                   | Make `deploy` bundle the functions and exit, without login or a workspace (see [`deploy`](./cli/application.md#deploy)). Defaults to `off`                                                                |
+| `TAILOR_DEPLOY_LOCK_TIMEOUT`                 | How long commands that take the workspace's deploy lock wait for it when `--lock-timeout` is not passed, such as `5m`; they do not wait by default (see [Deploy lock](./cli/workspace.md#deploy-lock))    |
 | `TAILOR_CI_ALLOW_ID_INJECTION`               | Let `deploy` in CI assign an app ID that `.github/tailor.lock` does not record, for pipelines that deploy a fresh application on every run (see [GitHub Actions](./github-actions.md)). Defaults to `off` |
 | `TAILOR_INLINE_SOURCEMAP`                    | Embed an inline sourcemap in bundled functions when the config does not set `buildOptions.inlineSourcemap`. Defaults to `on`                                                                              |
 | `TAILOR_QUERY_NEWLINE_ON_ENTER`              | In the `query` REPL, make Enter insert a newline and Shift+Enter submit, when `--newline-on-enter` is not passed. Defaults to `on`                                                                        |
@@ -438,31 +439,34 @@ Commands for managing organizations and folders.
 
 Commands for managing workspaces and profiles.
 
-| Command                                                           | Description                                                                                    |
-| ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| [workspace](./cli/workspace.md#workspace)                         | Manage Tailor Platform workspaces.                                                             |
-| [workspace app](./cli/workspace.md#workspace-app)                 | Manage workspace applications                                                                  |
-| [workspace app health](./cli/workspace.md#workspace-app-health)   | Check application schema health                                                                |
-| [workspace app list](./cli/workspace.md#workspace-app-list)       | List applications in a workspace                                                               |
-| [workspace create](./cli/workspace.md#workspace-create)           | Create a new Tailor Platform workspace.                                                        |
-| [workspace delete](./cli/workspace.md#workspace-delete)           | Delete a Tailor Platform workspace.                                                            |
-| [workspace get](./cli/workspace.md#workspace-get)                 | Show detailed information about a workspace                                                    |
-| [workspace list](./cli/workspace.md#workspace-list)               | List all Tailor Platform workspaces.                                                           |
-| [workspace prune](./cli/workspace.md#workspace-prune)             | Delete stale temporary workspaces, by name and age or by the expiry each recorded at creation. |
-| [workspace restore](./cli/workspace.md#workspace-restore)         | Restore a deleted workspace                                                                    |
-| [workspace ttl](./cli/workspace.md#workspace-ttl)                 | Manage when a workspace becomes prunable.                                                      |
-| [workspace ttl clear](./cli/workspace.md#workspace-ttl-clear)     | Drop a workspace's recorded prune expiry.                                                      |
-| [workspace ttl set](./cli/workspace.md#workspace-ttl-set)         | Record when a workspace becomes prunable, replacing any expiry it already records.             |
-| [workspace user](./cli/workspace.md#workspace-user)               | Manage workspace users                                                                         |
-| [workspace user invite](./cli/workspace.md#workspace-user-invite) | Invite a user to a workspace                                                                   |
-| [workspace user list](./cli/workspace.md#workspace-user-list)     | List users in a workspace                                                                      |
-| [workspace user remove](./cli/workspace.md#workspace-user-remove) | Remove a user from a workspace                                                                 |
-| [workspace user update](./cli/workspace.md#workspace-user-update) | Update a user's role in a workspace                                                            |
-| [profile](./cli/workspace.md#profile)                             | Manage workspace profiles (user + workspace combinations).                                     |
-| [profile create](./cli/workspace.md#profile-create)               | Create a new profile.                                                                          |
-| [profile delete](./cli/workspace.md#profile-delete)               | Delete a profile.                                                                              |
-| [profile list](./cli/workspace.md#profile-list)                   | List all profiles.                                                                             |
-| [profile update](./cli/workspace.md#profile-update)               | Update profile properties.                                                                     |
+| Command                                                             | Description                                                                                    |
+| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| [workspace](./cli/workspace.md#workspace)                           | Manage Tailor Platform workspaces.                                                             |
+| [workspace app](./cli/workspace.md#workspace-app)                   | Manage workspace applications                                                                  |
+| [workspace app health](./cli/workspace.md#workspace-app-health)     | Check application schema health                                                                |
+| [workspace app list](./cli/workspace.md#workspace-app-list)         | List applications in a workspace                                                               |
+| [workspace create](./cli/workspace.md#workspace-create)             | Create a new Tailor Platform workspace.                                                        |
+| [workspace delete](./cli/workspace.md#workspace-delete)             | Delete a Tailor Platform workspace.                                                            |
+| [workspace get](./cli/workspace.md#workspace-get)                   | Show detailed information about a workspace                                                    |
+| [workspace list](./cli/workspace.md#workspace-list)                 | List all Tailor Platform workspaces.                                                           |
+| [workspace lock](./cli/workspace.md#workspace-lock)                 | Show or force-release a workspace's deploy lock.                                               |
+| [workspace lock get](./cli/workspace.md#workspace-lock-get)         | Show which run holds a workspace's deploy lock.                                                |
+| [workspace lock release](./cli/workspace.md#workspace-lock-release) | Force-release a workspace's deploy lock that another run holds.                                |
+| [workspace prune](./cli/workspace.md#workspace-prune)               | Delete stale temporary workspaces, by name and age or by the expiry each recorded at creation. |
+| [workspace restore](./cli/workspace.md#workspace-restore)           | Restore a deleted workspace                                                                    |
+| [workspace ttl](./cli/workspace.md#workspace-ttl)                   | Manage when a workspace becomes prunable.                                                      |
+| [workspace ttl clear](./cli/workspace.md#workspace-ttl-clear)       | Drop a workspace's recorded prune expiry.                                                      |
+| [workspace ttl set](./cli/workspace.md#workspace-ttl-set)           | Record when a workspace becomes prunable, replacing any expiry it already records.             |
+| [workspace user](./cli/workspace.md#workspace-user)                 | Manage workspace users                                                                         |
+| [workspace user invite](./cli/workspace.md#workspace-user-invite)   | Invite a user to a workspace                                                                   |
+| [workspace user list](./cli/workspace.md#workspace-user-list)       | List users in a workspace                                                                      |
+| [workspace user remove](./cli/workspace.md#workspace-user-remove)   | Remove a user from a workspace                                                                 |
+| [workspace user update](./cli/workspace.md#workspace-user-update)   | Update a user's role in a workspace                                                            |
+| [profile](./cli/workspace.md#profile)                               | Manage workspace profiles (user + workspace combinations).                                     |
+| [profile create](./cli/workspace.md#profile-create)                 | Create a new profile.                                                                          |
+| [profile delete](./cli/workspace.md#profile-delete)                 | Delete a profile.                                                                              |
+| [profile list](./cli/workspace.md#profile-list)                     | List all profiles.                                                                             |
+| [profile update](./cli/workspace.md#profile-update)                 | Update profile properties.                                                                     |
 
 ### [Auth Resource Commands](./cli/auth.md)
 

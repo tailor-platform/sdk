@@ -26,9 +26,7 @@ import {
   saveSecretsState,
   secretsStateScope,
   serializeUpdateTime,
-  withSecretsStateLock,
 } from "./secrets-state";
-import { deploySignal } from "./signal";
 import type { ApplyPhase, PlanContext } from "#/cli/deploy/types";
 import type { ConfigServices } from "#/cli/services/application";
 import type { MessageInitShape } from "@bufbuild/protobuf";
@@ -401,101 +399,89 @@ export async function applySecretManager(
 
     const secretHashUpdates = [...secretChangeSet.creates, ...secretChangeSet.updates];
     if (secretHashUpdates.length > 0) {
-      await withSecretsStateLock(
-        stateScope,
-        async () => {
-          // Evidence must come from this deploy's own mutation responses; pairing
-          // the hash with a re-listed timestamp could adopt another writer's.
-          const appliedUpdateTimes = new Map<string, string | undefined>();
-          const keptSecrets = new Set<string>();
+      // Evidence must come from this deploy's own mutation responses; pairing
+      // the hash with a re-listed timestamp could adopt another writer's.
+      const appliedUpdateTimes = new Map<string, string | undefined>();
+      const keptSecrets = new Set<string>();
 
-          // Create new secrets
-          await Promise.all(
-            secretChangeSet.creates.map(async (create) => {
-              const response = await createSecret(client, create);
-              if (response === undefined) {
-                keptSecrets.add(create.name);
-                return;
-              }
-              appliedUpdateTimes.set(create.name, serializeUpdateTime(response.secret?.updateTime));
-            }),
-          );
-
-          // Update existing secrets
-          await Promise.all(
-            secretChangeSet.updates.map(async (update) => {
-              const response = await client.updateSecretManagerSecret(secretUpdateRequest(update));
-              appliedUpdateTimes.set(update.name, serializeUpdateTime(response.secret?.updateTime));
-            }),
-          );
-
-          if (application) {
-            const state = loadSecretsState(stateScope);
-            for (const secret of secretHashUpdates) {
-              if (keptSecrets.has(secret.name)) continue;
-              if (!Object.hasOwn(state.vaults, secret.vaultName)) {
-                state.vaults[secret.vaultName] = {};
-              }
-              const updateTime = appliedUpdateTimes.get(secret.name);
-              assertDefined(state.vaults[secret.vaultName], "vault state entry missing")[
-                secret.secretName
-              ] = {
-                hash: hashValue(secret.value),
-                ...(updateTime === undefined ? {} : { updateTime }),
-              };
-            }
-            saveSecretsState(stateScope, state);
+      // Create new secrets
+      await Promise.all(
+        secretChangeSet.creates.map(async (create) => {
+          const response = await createSecret(client, create);
+          if (response === undefined) {
+            keptSecrets.add(create.name);
+            return;
           }
-        },
-        deploySignal(),
+          appliedUpdateTimes.set(create.name, serializeUpdateTime(response.secret?.updateTime));
+        }),
       );
-    }
-  } else if (secretChangeSet.deletes.length > 0 || vaultChangeSet.deletes.length > 0) {
-    await withSecretsStateLock(
-      stateScope,
-      async () => {
-        // Delete orphan secrets
-        await Promise.all(
-          secretChangeSet.deletes.map((del) =>
-            client.deleteSecretManagerSecret({
-              workspaceId: del.workspaceId,
-              secretmanagerVaultName: del.vaultName,
-              secretmanagerSecretName: del.secretName,
-            }),
-          ),
-        );
 
-        // Delete orphan vaults
-        await Promise.all(
-          vaultChangeSet.deletes.map((del) =>
-            client.deleteSecretManagerVault({
-              workspaceId: del.workspaceId,
-              secretmanagerVaultName: del.name,
-            }),
-          ),
-        );
+      // Update existing secrets
+      await Promise.all(
+        secretChangeSet.updates.map(async (update) => {
+          const response = await client.updateSecretManagerSecret(secretUpdateRequest(update));
+          appliedUpdateTimes.set(update.name, serializeUpdateTime(response.secret?.updateTime));
+        }),
+      );
 
-        // Remove deleted secrets and vaults from hash state
+      if (application) {
         const state = loadSecretsState(stateScope);
-        for (const del of secretChangeSet.deletes) {
-          if (Object.hasOwn(state.vaults, del.vaultName)) {
-            delete assertDefined(state.vaults[del.vaultName], "vault state entry missing")[
-              del.secretName
-            ];
-            if (
-              Object.keys(assertDefined(state.vaults[del.vaultName], "vault state entry missing"))
-                .length === 0
-            ) {
-              delete state.vaults[del.vaultName];
-            }
+        for (const secret of secretHashUpdates) {
+          if (keptSecrets.has(secret.name)) continue;
+          if (!Object.hasOwn(state.vaults, secret.vaultName)) {
+            state.vaults[secret.vaultName] = {};
           }
-        }
-        for (const del of vaultChangeSet.deletes) {
-          delete state.vaults[del.name];
+          const updateTime = appliedUpdateTimes.get(secret.name);
+          assertDefined(state.vaults[secret.vaultName], "vault state entry missing")[
+            secret.secretName
+          ] = {
+            hash: hashValue(secret.value),
+            ...(updateTime === undefined ? {} : { updateTime }),
+          };
         }
         saveSecretsState(stateScope, state);
-      },
-      deploySignal(),
+      }
+    }
+  } else if (secretChangeSet.deletes.length > 0 || vaultChangeSet.deletes.length > 0) {
+    // Delete orphan secrets
+    await Promise.all(
+      secretChangeSet.deletes.map((del) =>
+        client.deleteSecretManagerSecret({
+          workspaceId: del.workspaceId,
+          secretmanagerVaultName: del.vaultName,
+          secretmanagerSecretName: del.secretName,
+        }),
+      ),
     );
+
+    // Delete orphan vaults
+    await Promise.all(
+      vaultChangeSet.deletes.map((del) =>
+        client.deleteSecretManagerVault({
+          workspaceId: del.workspaceId,
+          secretmanagerVaultName: del.name,
+        }),
+      ),
+    );
+
+    // Remove deleted secrets and vaults from hash state
+    const state = loadSecretsState(stateScope);
+    for (const del of secretChangeSet.deletes) {
+      if (Object.hasOwn(state.vaults, del.vaultName)) {
+        delete assertDefined(state.vaults[del.vaultName], "vault state entry missing")[
+          del.secretName
+        ];
+        if (
+          Object.keys(assertDefined(state.vaults[del.vaultName], "vault state entry missing"))
+            .length === 0
+        ) {
+          delete state.vaults[del.vaultName];
+        }
+      }
+    }
+    for (const del of vaultChangeSet.deletes) {
+      delete state.vaults[del.name];
+    }
+    saveSecretsState(stateScope, state);
   }
 }

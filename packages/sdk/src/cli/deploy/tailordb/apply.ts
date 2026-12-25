@@ -3,6 +3,7 @@ import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/errors/error-di
 import { CLIError } from "#/cli/errors/errors";
 import { reportWarning } from "#/cli/errors/warnings";
 import { type OperatorClient } from "#/cli/platform/client";
+import { endedDeployLock } from "#/cli/platform/deploy-lock";
 import { resolveStaticWebsiteUrlsInEnv } from "#/cli/services/static-website-urls";
 import {
   getNamespacesWithMigrations,
@@ -213,6 +214,7 @@ async function buildMigrationContextForScripts(
     owner: migrationContext.owner,
     maintenanceMode,
     skipSteps: migrationContext.migrationSkipSteps,
+    awaitedRuns: migrationContext.awaitedMigrationRuns,
     migrationHistoryIds,
   };
 }
@@ -663,7 +665,8 @@ async function applyWithMigrations(
 
   flow.timeline?.enter("restore");
   const verified = await verifyRestorationCheckpoints(flow, restoration, runLog, runFailure);
-  if (runFailure) await restoreUnreachedCheckpointPermissions(flow, restoration, runLog);
+  if (runFailure && !endedDeployLock())
+    await restoreUnreachedCheckpointPermissions(flow, restoration, runLog);
   const { restorationFailures } = verified;
   const failure = verified.failure ?? (await applyLocalDefinitions(flow, restoration));
   keepPartialMigrationsRestricted(flow, restoration, runLog);

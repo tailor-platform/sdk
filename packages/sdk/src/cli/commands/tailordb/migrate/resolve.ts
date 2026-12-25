@@ -1,11 +1,18 @@
 import { arg } from "@politty/zod";
 import * as path from "pathe";
 import { z } from "zod";
-import { confirmationArgs, deploymentArgs } from "#/cli/args/args";
+import {
+  confirmationArgs,
+  deployLockArgs,
+  deployLockTimeout,
+  deploymentArgs,
+} from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { assertWritable } from "#/cli/args/readonly-guard";
 import { configOf } from "#/cli/config/config-file";
 import { loadConfigFile, type LoadedConfigFile } from "#/cli/config/config-loader";
+import { withWorkspaceDeployLock } from "#/cli/deploy/deploy-lock";
+import { printDeployLockWait } from "#/cli/deploy/deploy-lock-output";
 import { resourceTrn } from "#/cli/deploy/label";
 import {
   clearMaintenanceModeRecord,
@@ -22,6 +29,7 @@ import {
 } from "#/cli/deploy/tailordb/migration-workflow";
 import { CLIError, formatCommandHint } from "#/cli/errors/errors";
 import { type OperatorClient } from "#/cli/platform/client";
+import { untilInterrupted } from "#/cli/platform/deploy-lock-command";
 import { cliDeps, type CliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import {
@@ -72,6 +80,7 @@ interface ResolveOptions {
   yes?: boolean | undefined;
   workspaceId?: string | undefined;
   profile?: string | undefined;
+  lockTimeoutMs: number;
 }
 
 type ResolveResult = {
@@ -317,7 +326,7 @@ async function releaseMaintenanceMode(
   logger.log(`  Tables to update: ${styles.bold(String(plan.updates.length))}`);
   logger.newline();
   logger.warn(
-    "Make sure no deploy to this workspace is running: a running deploy holds the tables in maintenance mode on purpose.",
+    "Make sure no deploy by an SDK version without the deploy lock is running: it holds the tables in maintenance mode on purpose.",
   );
   logger.newline();
 
@@ -382,6 +391,32 @@ async function resolve(deps: CliDeps, options: ResolveOptions): Promise<ResolveR
     workspaceId: options.workspaceId,
     clientOptions: { createsPlannedResources: true },
   });
+  return await withWorkspaceDeployLock(
+    {
+      deps,
+      profile: options.profile,
+      client,
+      workspaceId,
+      operation: "tailordb migration resolve",
+      lockTimeoutMs: options.lockTimeoutMs,
+      onWaiting: printDeployLockWait,
+    },
+    () => resolveLocked({ options, loaded, target, client, workspaceId }),
+  );
+}
+
+type LockedResolve = {
+  options: ResolveOptions;
+  loaded: LoadedConfigFile;
+  target: NamespaceWithMigrations;
+  client: OperatorClient;
+  workspaceId: string;
+};
+
+async function resolveLocked(params: LockedResolve): Promise<ResolveResult> {
+  const { options, loaded, target, client, workspaceId } = params;
+  const config = configOf(loaded);
+  const { namespace } = target;
   const commandContext = migrationCommandContext({
     configPath: options.configPath,
     workspaceId,
@@ -463,7 +498,7 @@ async function resolve(deps: CliDeps, options: ResolveOptions): Promise<ResolveR
   if (runStatus === "running") {
     throw retryCommandActiveError(
       `The run of migration ${namespace}/${migrationLabel} is still running.`,
-      record?.executionId,
+      { namespace, migrationNumber, executionId: record?.executionId },
     );
   }
   const resolution: MigrationResolution = options.resolution;
@@ -503,7 +538,7 @@ async function resolve(deps: CliDeps, options: ResolveOptions): Promise<ResolveR
   } else if (interrupted) {
     logger.warn(
       `No deploy recorded migration ${migrationLabel} as in progress, but its pre-migration schema or maintenance mode is still in place. ` +
-        "A deploy that is still running looks the same until it records the migration, so make sure no deploy to this workspace is running.",
+        "A running deploy by an SDK version without the deploy lock looks the same until it records the migration, so make sure there is none.",
     );
     logger.warn(
       `Rolling back does not undo data changes a script of migration ${migrationLabel} may already have made. ` +
@@ -596,7 +631,7 @@ export const resolveCommand = defineAppCommand({
 - \`--rollback\` sends the schema of the migration before the failed one. The next deploy runs the failed migration again, from its first step for a script that exports \`steps\`. Data changes the script already made are not undone.
 - \`--complete\` sends the schema of the failed migration itself and records it as completed, without running its \`migrate.ts\` again. Fix the data first (for example with \`tailor query --engine sql\`), and make sure no record lacks a value for a field that becomes required or holds an enum value that the migration removes.
 
-For a run that a deploy could not confirm, the command reads how the run ended and shows it before asking for confirmation: use \`--complete\` when it succeeded, and \`--rollback\` when it failed, was canceled, or did not start. It refuses while the run is still running, and warns when the option you chose does not fit how the run ended.
+For a run that a deploy could not confirm, the command reads how the run ended and shows it before asking for confirmation: use \`--complete\` when it succeeded, and \`--rollback\` when it failed, was canceled, or did not start. It refuses while the run is still running, unless \`--lock-timeout\` lets it wait, and warns when the option you chose does not fit how the run ended.
 
 \`--rollback\` also settles a migration that no deploy recorded as in progress, but whose pre-migration schema or maintenance mode a deploy left in place, for example because the deploy stopped before recording it. See "Settling a migration that stays in progress" in the TailorDB Migrations guide for when it runs.
 
@@ -606,6 +641,7 @@ Both \`--rollback\` and \`--complete\` take the tables out of maintenance mode a
   args: z.strictObject({
     ...deploymentArgs,
     ...confirmationArgs,
+    ...deployLockArgs,
     rollback: arg(z.boolean().default(false), {
       description: "Return the namespace to the schema before the in-progress migration",
     }),
@@ -621,22 +657,25 @@ Both \`--rollback\` and \`--complete\` take the tables out of maintenance mode a
       description: "Target TailorDB namespace (required if multiple namespaces exist)",
     }),
   }),
-  run: async (args) => {
-    if ([args.rollback, args.complete, args.maintenance].filter(Boolean).length !== 1) {
-      throw CLIError({
-        code: "MIGRATION_RESOLVE_DIRECTION_REQUIRED",
-        message: "Specify exactly one of --rollback, --complete or --maintenance.",
+  gracefulShutdown: true,
+  run: (args) =>
+    untilInterrupted(args, async () => {
+      if ([args.rollback, args.complete, args.maintenance].filter(Boolean).length !== 1) {
+        throw CLIError({
+          code: "MIGRATION_RESOLVE_DIRECTION_REQUIRED",
+          message: "Specify exactly one of --rollback, --complete or --maintenance.",
+        });
+      }
+      await assertWritable({ profile: args.profile });
+      const resolved = await resolve(cliDeps(args), {
+        configPath: args.config,
+        resolution: args.maintenance ? "maintenance" : args.rollback ? "rollback" : "complete",
+        namespace: args.namespace,
+        yes: args.yes,
+        workspaceId: args["workspace-id"],
+        profile: args.profile,
+        lockTimeoutMs: deployLockTimeout(args),
       });
-    }
-    await assertWritable({ profile: args.profile });
-    const resolved = await resolve(cliDeps(args), {
-      configPath: args.config,
-      resolution: args.maintenance ? "maintenance" : args.rollback ? "rollback" : "complete",
-      namespace: args.namespace,
-      yes: args.yes,
-      workspaceId: args["workspace-id"],
-      profile: args.profile,
-    });
-    printMutationResult(resolved);
-  },
+      printMutationResult(resolved);
+    }),
 });

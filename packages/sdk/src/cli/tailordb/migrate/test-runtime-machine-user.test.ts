@@ -2,13 +2,17 @@ import * as fs from "node:fs";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { FunctionExecution_Status } from "@tailor-platform/tailor-proto/function_resource_pb";
+import { WorkflowExecution_Status } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 import * as path from "pathe";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { runMigrationTest } from "#/cli/commands/tailordb/migrate/test";
 import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
+import { deployLockRpcs, heldDeployLock } from "#/cli/test-helpers/deploy-lock";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
+import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { brandedDefault } from "#/cli/test-helpers/workspace-config";
+import { logger } from "#/cli/ui/logger";
 import {
   remoteType,
   snapshotType,
@@ -94,6 +98,11 @@ function fixture(directory: string, options: FixtureOptions = {}) {
     },
     listTailorDBGQLPermissions: { permissions: [], nextPageToken: "" },
     createWorkspace: () => Promise.reject(new Error("Unexpected workspace creation")),
+    getUserProfileConfig: () => Promise.reject(new ConnectError("not found", Code.NotFound)),
+    ...deployLockRpcs(),
+    acquireDeployLock: () => Promise.reject(heldDeployLock()),
+    listWorkflows: {},
+    listWorkflowExecutions: {},
     execScript: { executionId: "execution" },
     getFunctionExecution: {
       execution: {
@@ -390,4 +399,65 @@ describe("migration test source application", () => {
     });
     expect(app.client.createWorkspace).not.toHaveBeenCalled();
   });
+});
+
+test("changes nothing in a target whose deploy lock another run keeps longer than lockTimeout", async () => {
+  using _logger = silenceLogger("info", "warn", "log");
+  using tmp = tempDir("migration-test-deploy-lock-");
+  vi.useFakeTimers({ toFake: ["Date", "hrtime"] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const { client, dependencies, options } = fixture(tmp.dir);
+  client.acquireDeployLock
+    .mockRejectedValueOnce(heldDeployLock())
+    .mockImplementationOnce(async () => {
+      vi.setSystemTime(Date.now() + 50);
+      throw heldDeployLock();
+    });
+  client.getUserProfileConfig.mockResolvedValue({});
+  const targetWorkspaceId = "66666666-6666-4666-8666-666666666666";
+  platformLoginForTest({ profiles: { staging: { workspaceId: testWorkspaceId } } });
+
+  await expect(
+    runMigrationTest(
+      { ...options, profile: "staging", targetWorkspaceId, yes: true, lockTimeout: 50 },
+      dependencies,
+    ),
+  ).rejects.toMatchObject({
+    next: { args: expect.arrayContaining(["--profile=staging"]) },
+    code: "DEPLOY_LOCK_HELD",
+    context: { workspaceId: targetWorkspaceId },
+  });
+
+  expect(client.acquireDeployLock.mock.calls.map(([request]) => request)).toMatchObject([
+    { operation: "tailordb migration test", waiting: false },
+    { operation: "tailordb migration test", waiting: true },
+  ]);
+  expect(logger.info).toHaveBeenCalledWith(
+    expect.stringMatching(/is locked by .* Waiting for it\.$/),
+  );
+  expect(client.getUserProfileConfig).not.toHaveBeenCalled();
+});
+
+test("changes nothing in a target where the script of a migration still runs", async () => {
+  using _logger = silenceLogger("info", "warn", "log");
+  using tmp = tempDir("migration-test-active-run-");
+  const { client, dependencies, options } = fixture(tmp.dir);
+  client.acquireDeployLock.mockImplementation(deployLockRpcs().acquireDeployLock);
+  client.getUserProfileConfig.mockResolvedValue({});
+  client.listWorkflows.mockResolvedValue({
+    workflows: [{ name: "tailordb-migration--another-db--0001" }],
+  });
+  client.listWorkflowExecutions.mockResolvedValue({
+    executions: [{ id: "run-id", status: WorkflowExecution_Status.RUNNING }],
+  });
+  const targetWorkspaceId = "66666666-6666-4666-8666-666666666666";
+
+  await expect(
+    runMigrationTest({ ...options, targetWorkspaceId, yes: true }, dependencies),
+  ).rejects.toMatchObject({ code: "MIGRATION_EXECUTION_ACTIVE" });
+
+  expect(client.getUserProfileConfig).not.toHaveBeenCalled();
+  expect(client.releaseDeployLock).toHaveBeenCalledOnce();
 });

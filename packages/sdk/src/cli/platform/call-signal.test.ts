@@ -1,5 +1,4 @@
 import { getEventListeners } from "node:events";
-import * as http2 from "node:http2";
 import {
   createContextKey,
   createContextValues,
@@ -8,11 +7,11 @@ import {
 } from "@connectrpc/connect";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { neverAnswers } from "#/cli/test-helpers/deadline-read";
+import { type FakePlatform, startFakePlatform } from "#/cli/test-helpers/fake-platform";
 import { mockOperatorClient, withSendGate } from "#/cli/test-helpers/operator-client";
 import { logger } from "#/cli/ui/logger";
 import { markGated, withCallSignal, withReadSignal } from "./call-signal";
 import { initOperatorClient, registerAccessTokenSource } from "./client";
-import type { AddressInfo } from "node:net";
 
 describe("withCallSignal", () => {
   test("without a signal, binds the client itself and returns what the call returns", async () => {
@@ -798,50 +797,13 @@ describe("changes through a client that checks them as they are sent", () => {
 describe("changes through a client initOperatorClient builds", () => {
   const workspaceId = "11111111-2222-4333-8444-555555555555";
 
-  type Platform = { url: string; received: string[]; close: () => Promise<void> };
-
-  type PlatformOptions = {
-    /** Port to listen on; a free one when undefined */
-    port?: number | undefined;
-    /** Runs as each request arrives; its answer waits for the promise this returns */
-    answer?: ((method: string) => Promise<void> | undefined) | undefined;
-  };
-
-  async function startPlatform(options: PlatformOptions = {}): Promise<Platform> {
-    const received: string[] = [];
-    const sessions = new Set<http2.ServerHttp2Session>();
-    const server = http2.createServer((req, res) => {
-      const method = req.url.split("/").at(-1) ?? "";
-      received.push(method);
-      const answered = options.answer?.(method);
-      req.on("data", () => {});
-      req.on("end", () => {
-        void Promise.resolve(answered).then(() => {
-          res.writeHead(200, { "content-type": "application/proto" });
-          res.end();
-        });
-      });
-    });
-    server.on("session", (session) => sessions.add(session));
-    await new Promise<void>((resolve) => server.listen(options.port ?? 0, "127.0.0.1", resolve));
-    return {
-      url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
-      received,
-      close: async () => {
-        // Node 22's server.close() waits for the clients' idle sessions to close.
-        for (const session of sessions) session.destroy();
-        await new Promise<void>((resolve) => server.close(() => resolve()));
-      },
-    };
-  }
-
   async function unusedPort(): Promise<number> {
-    const { url, close } = await startPlatform();
+    const { url, close } = await startFakePlatform();
     await close();
     return Number(new URL(url).port);
   }
 
-  let platform: Platform;
+  let platform: FakePlatform;
   const arrivals = new Map<string, () => void>();
   const arrival = (method: string) =>
     new Promise<void>((resolve) => {
@@ -849,7 +811,7 @@ describe("changes through a client initOperatorClient builds", () => {
     });
 
   beforeAll(async () => {
-    platform = await startPlatform({
+    platform = await startFakePlatform({
       answer: (method) => {
         arrivals.get(method)?.();
         if (method !== "GetWorkspace") return undefined;
@@ -962,10 +924,10 @@ describe("changes through a client initOperatorClient builds", () => {
     async ({ abort, settled, reached }) => {
       const port = await unusedPort();
       const controller = new AbortController();
-      const late = Promise.withResolvers<Platform>();
+      const late = Promise.withResolvers<FakePlatform>();
       using _debug = vi.spyOn(logger, "debug").mockImplementation((message) => {
         if (!message.startsWith("retry: DeleteWorkspace attempt 1 ")) return;
-        late.resolve(startPlatform({ port }));
+        late.resolve(startFakePlatform({ port }));
         setTimeout(() => {
           if (abort) controller.abort("stopped");
         }, 100);
@@ -1002,7 +964,7 @@ describe("changes through a client initOperatorClient builds", () => {
     vi.unstubAllEnvs();
     const controller = new AbortController();
     const readAnswered = Promise.withResolvers<void>();
-    const late = Promise.withResolvers<Platform>();
+    const late = Promise.withResolvers<FakePlatform>();
     const read = Promise.withResolvers<unknown>();
     let bound: typeof client | undefined;
     using _debug = vi.spyOn(logger, "debug").mockImplementation((message) => {
@@ -1010,7 +972,7 @@ describe("changes through a client initOperatorClient builds", () => {
       const answer = (method: string) =>
         method === "GetWorkspace" ? readAnswered.promise : undefined;
       late.resolve(
-        startPlatform({ port, answer }).then((started) => {
+        startFakePlatform({ port, answer }).then((started) => {
           read.resolve(bound?.getWorkspace({ workspaceId }));
           return started;
         }),

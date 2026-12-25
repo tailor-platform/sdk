@@ -57,6 +57,22 @@ export const cliWarningTypes = {
     description:
       "`deploy()` stopped when its signal aborted, and the step it stopped at ended with another error, such as the one for a TailorDB migration run it stopped waiting for, which may still be running. `context.error` holds that error in the form `--json` prints an error, whose `suggestion` says what to do next.",
   },
+  deployLockHeld: {
+    description:
+      "a dry run of `tailor deploy` planned while another run held the workspace's deploy lock, so the plan may be out of date. `context.holder` tells who holds it, for what, and until when.",
+  },
+  deployLockNotReleased: {
+    description:
+      "a command could not release the deploy lock of the workspace `context.workspaceId` names. The lock ends by itself within about a minute.",
+  },
+  deployLockRequestFailed: {
+    description:
+      "a command that waits for the deploy lock of the workspace `context.workspaceId` names could not ask the Platform for it. It keeps trying as long as `--lock-timeout`, or `lockTimeout` in the programmatic API, says, and reports this again only after the Platform answered in between. `context.error` tells why the request failed.",
+  },
+  deployLockUnknown: {
+    description:
+      "a dry run of `tailor deploy` could not read whether another run holds the workspace's deploy lock. `context.error` tells why.",
+  },
   downstreamExecutionNotTracked: {
     description:
       "`watchExecutorJob()`, or `tailor executor jobs --wait` or `tailor executor trigger --wait`, could not follow the workflow or function execution an executor job started, so the result leaves its status out. `context.executor` and `context.jobId` name the job, `context.target` (`workflow` or `function`) and `context.executionId` the execution, and `context.error` holds the failure in the form `--json` prints an error.",
@@ -91,7 +107,7 @@ export const cliWarningTypes = {
   },
   functionsKeepNewCode: {
     description:
-      "a `tailor deploy` with TailorDB migrations failed, and functions it had already updated keep their new code although not every migration or table change is applied, so they can fail. `context.functions` names them, and `context.application` and `context.configPath` their config. `context.reason` says why the code from before the deploy did not come back: `tablesChanged` (the deploy also made table changes that stay, such as an earlier migration or one left in progress), `earlierDeploy` (an earlier deploy left the migration in progress, so it may have replaced it already), `checkpointChanged` (another deploy may be migrating the tables), `checkpointUnreadable` (the deploy could not check that, and `context.error` holds the failure), `deployStopped` (the deploy's signal stopped it), or `uploadFailed`, where `context.errors` holds each function's failure in the form `--json` prints an error.",
+      "a `tailor deploy` with TailorDB migrations failed, and functions it had already updated keep their new code although not every migration or table change is applied, so they can fail. `context.functions` names them, and `context.application` and `context.configPath` their config. `context.reason` says why the code from before the deploy did not come back: `tablesChanged` (the deploy also made table changes that stay, such as an earlier migration or one left in progress), `earlierDeploy` (an earlier deploy left the migration in progress, so it may have replaced it already), `checkpointChanged` (another deploy may be migrating the tables), `checkpointUnreadable` (the deploy could not check that, and `context.error` holds the failure), `deployStopped` (the deploy's signal stopped it, or it lost the workspace's deploy lock), or `uploadFailed`, where `context.errors` holds each function's failure in the form `--json` prints an error.",
     beta: true,
   },
   httpAdapterBundleLarge: {
@@ -161,7 +177,7 @@ export const cliWarningTypes = {
   },
   migrationPartiallyApplied: {
     description:
-      "a TailorDB migration stopped partway, and its tables stay restricted until a deploy finishes it. `context.namespace` and `context.migrationNumber` name the migration and `context.restrictedTables` the tables.",
+      "a TailorDB migration stopped partway. With maintenance mode on, its tables stay restricted until a deploy finishes it or `tailor tailordb migration resolve` settles it; the warning's `suggestion` says which. `context.namespace` and `context.migrationNumber` name the migration and `context.restrictedTables` the tables.",
     beta: true,
   },
   migrationRecordEventsNotPublished: {

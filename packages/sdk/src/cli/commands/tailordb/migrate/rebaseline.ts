@@ -3,14 +3,22 @@ import * as fsPromises from "node:fs/promises";
 import { arg } from "@politty/zod";
 import * as path from "pathe";
 import { z } from "zod";
-import { confirmationArgs, deploymentArgs } from "#/cli/args/args";
+import {
+  confirmationArgs,
+  deployLockArgs,
+  deployLockTimeout,
+  deploymentArgs,
+} from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { assertWritable } from "#/cli/args/readonly-guard";
 import { configOf, defineConfigFileServices } from "#/cli/config/config-file";
 import { loadConfigFile } from "#/cli/config/config-loader";
+import { withWorkspaceDeployLock } from "#/cli/deploy/deploy-lock";
+import { printDeployLockWait } from "#/cli/deploy/deploy-lock-output";
 import { resourceTrn } from "#/cli/deploy/label";
 import { updateMigrationLabel } from "#/cli/deploy/tailordb/migration";
 import { CLIError, formatCommandHint } from "#/cli/errors/errors";
+import { untilInterrupted } from "#/cli/platform/deploy-lock-command";
 import { cliDeps, type CliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { loadFilesWithIgnores } from "#/cli/services/file-loader";
@@ -64,6 +72,7 @@ interface RebaselineOptions {
   yes?: boolean | undefined;
   workspaceId?: string | undefined;
   profile?: string | undefined;
+  lockTimeoutMs: number;
 }
 
 const MIGRATION_ARTIFACT_NAMES = new Set(Object.values(MIGRATION_FILE_NAMES));
@@ -299,86 +308,105 @@ async function rebaseline(deps: CliDeps, options: RebaselineOptions): Promise<Re
     }
   };
 
-  await assertConnectedWorkspaceReady(currentHistoryId, "initial");
+  const replaceHistory = async (): Promise<RebaselineResult> => {
+    await assertConnectedWorkspaceReady(currentHistoryId, "initial");
 
-  logger.newline();
-  logger.warn(`This will replace the migration history for ${styles.bold(target.namespace)}.`);
-  logger.log(`  Latest migration: ${formatMigrationNumber(latestMigration)}`);
-  logger.log("  New history: 0000/schema.json only");
-  logger.log("  migrate.ts and db.ts files will disappear from the working tree.");
-  logger.log(
-    "  Committed migration files will remain in Git history. Preserve any uncommitted files before continuing.",
-  );
-  logger.log("  Every other environment must already be at the latest migration.");
-  logger.log("  The connected workspace checkpoint will be reset to 0000.");
-  logger.newline();
+    logger.newline();
+    logger.warn(`This will replace the migration history for ${styles.bold(target.namespace)}.`);
+    logger.log(`  Latest migration: ${formatMigrationNumber(latestMigration)}`);
+    logger.log("  New history: 0000/schema.json only");
+    logger.log("  migrate.ts and db.ts files will disappear from the working tree.");
+    logger.log(
+      "  Committed migration files will remain in Git history. Preserve any uncommitted files before continuing.",
+    );
+    logger.log("  Every other environment must already be at the latest migration.");
+    logger.log("  The connected workspace checkpoint will be reset to 0000.");
+    logger.newline();
 
-  if (!options.yes) {
-    const confirmed = await prompt.confirm({
-      message: "Re-baseline this migration history and reset the connected workspace checkpoint?",
-      default: false,
-    });
-    if (!confirmed) {
+    if (!options.yes) {
+      const confirmed = await prompt.confirm({
+        message: "Re-baseline this migration history and reset the connected workspace checkpoint?",
+        default: false,
+      });
+      if (!confirmed) {
+        throw CLIError({
+          code: "REBASELINE_CANCELLED",
+          message: "Migration re-baseline cancelled.",
+        });
+      }
+    }
+
+    assertValidMigrationFiles(target.migrationsDir, target.namespace, config.path);
+    const currentFileState = captureMigrationFileState([target])[target.namespace];
+    if (currentFileState !== initialFileState) {
       throw CLIError({
-        code: "REBASELINE_CANCELLED",
-        message: "Migration re-baseline cancelled.",
+        code: "REBASELINE_STATE_CHANGED",
+        message: "Migration files changed while waiting for confirmation.",
+        suggestion: rerunSuggestion,
       });
     }
-  }
+    if (captureFileState(localSourceFiles()) !== initialLocalFileState) {
+      throw CLIError({
+        code: "REBASELINE_STATE_CHANGED",
+        message: "Local TailorDB table or config files changed.",
+        suggestion: rerunSuggestion,
+      });
+    }
+    assertLocalTypesReady();
+    await assertConnectedWorkspaceReady(currentHistoryId, "confirmation");
 
-  assertValidMigrationFiles(target.migrationsDir, target.namespace, config.path);
-  const currentFileState = captureMigrationFileState([target])[target.namespace];
-  if (currentFileState !== initialFileState) {
-    throw CLIError({
-      code: "REBASELINE_STATE_CHANGED",
-      message: "Migration files changed while waiting for confirmation.",
-      suggestion: rerunSuggestion,
-    });
-  }
-  if (captureFileState(localSourceFiles()) !== initialLocalFileState) {
-    throw CLIError({
-      code: "REBASELINE_STATE_CHANGED",
-      message: "Local TailorDB table or config files changed.",
-      suggestion: rerunSuggestion,
-    });
-  }
-  assertLocalTypesReady();
-  await assertConnectedWorkspaceReady(currentHistoryId, "confirmation");
+    const rebaselineMarker: RebaselineMarker = {
+      historyId: createMigrationHistoryId(),
+      replacedHistoryId: currentHistoryId,
+      replacedLatestMigration: latestMigration,
+    };
+    await activateBaseline(
+      target.migrationsDir,
+      latestSnapshot,
+      target.namespace,
+      rebaselineMarker,
+    );
+    try {
+      await updateMigrationLabel(
+        client,
+        workspaceId,
+        target.namespace,
+        0,
+        rebaselineMarker.historyId,
+      );
+    } catch (error) {
+      throw CLIError({
+        code: "REBASELINE_CHECKPOINT_UPDATE_FAILED",
+        message:
+          "The local migration history was re-baselined, but the connected workspace checkpoint could not be updated.",
+        suggestion: `${syncBaselineSuggestion}, or ${deploySuggestion}`,
+        cause: error,
+      });
+    }
 
-  const rebaselineMarker: RebaselineMarker = {
-    historyId: createMigrationHistoryId(),
-    replacedHistoryId: currentHistoryId,
-    replacedLatestMigration: latestMigration,
+    logger.success(
+      `Re-baselined ${styles.bold(target.namespace)} and reset the connected workspace checkpoint to 0000.`,
+    );
+    return {
+      changed: true,
+      workspaceId,
+      namespace: target.namespace,
+      ...rebaselineMarker,
+      schemaPath: getMigrationFilePath(target.migrationsDir, 0, "schema"),
+    };
   };
-  await activateBaseline(target.migrationsDir, latestSnapshot, target.namespace, rebaselineMarker);
-  try {
-    await updateMigrationLabel(
+  return await withWorkspaceDeployLock(
+    {
+      deps,
+      profile: options.profile,
       client,
       workspaceId,
-      target.namespace,
-      0,
-      rebaselineMarker.historyId,
-    );
-  } catch (error) {
-    throw CLIError({
-      code: "REBASELINE_CHECKPOINT_UPDATE_FAILED",
-      message:
-        "The local migration history was re-baselined, but the connected workspace checkpoint could not be updated.",
-      suggestion: `${syncBaselineSuggestion}, or ${deploySuggestion}`,
-      cause: error,
-    });
-  }
-
-  logger.success(
-    `Re-baselined ${styles.bold(target.namespace)} and reset the connected workspace checkpoint to 0000.`,
+      operation: "tailordb migration rebaseline",
+      lockTimeoutMs: options.lockTimeoutMs,
+      onWaiting: printDeployLockWait,
+    },
+    replaceHistory,
   );
-  return {
-    changed: true,
-    workspaceId,
-    namespace: target.namespace,
-    ...rebaselineMarker,
-    schemaPath: getMigrationFilePath(target.migrationsDir, 0, "schema"),
-  };
 }
 
 export const rebaselineCommand = defineAppCommand({
@@ -388,20 +416,24 @@ export const rebaselineCommand = defineAppCommand({
   args: z.strictObject({
     ...deploymentArgs,
     ...confirmationArgs,
+    ...deployLockArgs,
     namespace: arg(z.string().optional(), {
       alias: "n",
       description: "Target TailorDB namespace (required if multiple namespaces exist)",
     }),
   }),
-  run: async (args) => {
-    await assertWritable({ profile: args.profile });
-    const rebaselined = await rebaseline(cliDeps(args), {
-      configPath: args.config,
-      namespace: args.namespace,
-      yes: args.yes,
-      workspaceId: args["workspace-id"],
-      profile: args.profile,
-    });
-    printMutationResult(rebaselined);
-  },
+  gracefulShutdown: true,
+  run: (args) =>
+    untilInterrupted(args, async () => {
+      await assertWritable({ profile: args.profile });
+      const rebaselined = await rebaseline(cliDeps(args), {
+        configPath: args.config,
+        namespace: args.namespace,
+        yes: args.yes,
+        workspaceId: args["workspace-id"],
+        profile: args.profile,
+        lockTimeoutMs: deployLockTimeout(args),
+      });
+      printMutationResult(rebaselined);
+    }),
 });

@@ -1,9 +1,11 @@
 import * as nodeFs from "node:fs/promises";
 import { stat } from "node:fs/promises";
 import * as path from "pathe";
-import { CLIError } from "#/cli/errors/errors";
+import { withStringEnv } from "#/cli/args/env-vars";
+import { CLIError, errorSummary } from "#/cli/errors/errors";
 import { defineUnambiguousContextField } from "#/cli/generate/unambiguous-context-field";
 import { fetchPaged, getOrNull, type OperatorClient } from "#/cli/platform/client";
+import { currentDeployLock, type HeldDeployLock } from "#/cli/platform/deploy-lock";
 import { withSpan } from "#/cli/telemetry/index";
 import { logger } from "#/cli/ui/logger";
 import { withTimeout } from "#/cli/ui/progress";
@@ -34,6 +36,8 @@ interface RunDeployedHooksParams {
   hooks: readonly DeployedHook[];
   deployed: readonly DeployedTarget[];
   profile?: string | undefined;
+  /** Whether each command a hook runs gets a process group of its own */
+  ownCommandGroups?: boolean | undefined;
 }
 
 /** Deployed information of one target: its static websites and the applications it deploys. */
@@ -323,6 +327,60 @@ function copyJsonOutputs(outputs: unknown): Record<string, JsonValue> {
 export async function runDeployedHooks(
   params: RunDeployedHooksParams,
 ): Promise<DeployedHookOutput[]> {
+  const lock = currentDeployLock();
+  const run = () =>
+    withHookCommands(lock, params.ownCommandGroups, (exec) => runHooks(params, exec));
+  if (!lock) return await run();
+  // Also for the commands that a hook starts without `ctx.exec`.
+  const { TAILOR_DEPLOY_LOCK } = lock.environment();
+  return await withStringEnv("TAILOR_DEPLOY_LOCK", TAILOR_DEPLOY_LOCK, run);
+}
+
+/**
+ * Run hooks with a `ctx.exec` whose commands do not outlive them: those still running are waited
+ * for, or ended when a hook failed.
+ * @param lock - The deploy lock the commands share, if any
+ * @param ownGroup - Whether each command runs in a process group of its own
+ * @param run - Runs the hooks
+ * @returns What `run` returns
+ */
+async function withHookCommands<T>(
+  lock: HeldDeployLock | undefined,
+  ownGroup: boolean | undefined,
+  run: (exec: DeployedContext["exec"]) => Promise<T>,
+): Promise<T> {
+  const failed = new AbortController();
+  const signal = lock ? AbortSignal.any([lock.signal, failed.signal]) : failed.signal;
+  const running = new Set<Promise<unknown>>();
+  try {
+    return await run((command, options) => {
+      const env = { ...lock?.environment(), ...options.env };
+      const result = execPluginCommand(command, { ...options, env }, { signal, ownGroup });
+      running.add(result);
+      result
+        // A command that its hook does not await must not end the process when it fails.
+        .catch((error: unknown) => {
+          logger.debug(`A command of a hook failed: ${errorSummary(error)}`);
+        })
+        .finally(() => running.delete(result));
+      return result;
+    });
+  } catch (error) {
+    failed.abort(error);
+    throw error;
+  } finally {
+    while (running.size > 0) {
+      await Promise.allSettled(running);
+      // Lets a function that awaited one of them start its next command.
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  }
+}
+
+async function runHooks(
+  params: RunDeployedHooksParams,
+  exec: DeployedContext["exec"],
+): Promise<DeployedHookOutput[]> {
   const { client, workspaceId, hooks, deployed } = params;
   const publishableSites = (
     sites: Readonly<Partial<Record<string, DeployedStaticWebsite>>>,
@@ -364,7 +422,7 @@ export async function runDeployedHooks(
             configPath: target.config.path,
             pluginConfig: plugin.pluginConfig,
             logger: { info: logger.info, warn: logger.warn, success: logger.success },
-            exec: execPluginCommand,
+            exec,
             node: { fs: nodeFs, path },
           },
           {

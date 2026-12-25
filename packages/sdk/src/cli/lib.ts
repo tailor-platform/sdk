@@ -23,6 +23,13 @@ export { logger, styles, type LogMode, type LogOptions, type OutOptions } from "
 export { definePublicAppCommand as defineAppCommand } from "./args/command";
 export { logBetaWarning } from "./ui/beta";
 export { canPrompt, prompt } from "./ui/prompt";
+export {
+  untilInterrupted,
+  withPublicCommandDeployLock as withCommandDeployLock,
+  type CommandDeployLock,
+  type DeployLockArgs,
+  type InterruptibleArgs,
+} from "./platform/deploy-lock-command";
 export { printTypeDefinitions } from "./generate/type-definitions-output";
 export { printTruncateProgress } from "./commands/tailordb/truncate";
 export { WORKSPACE_NAME_MAX_LENGTH, workspaceNameSchema } from "./workspace/workspace-name";
@@ -31,6 +38,7 @@ export {
   workspaceArgs,
   configArg,
   confirmationArgs,
+  deployLockArgs,
   deploymentArgs,
   loadEnvFiles,
   loadEnvFilesFromArgv,
@@ -64,6 +72,7 @@ export type { ConfirmDeployPlan } from "./deploy/review";
 export type {
   DeployApplyProgressEvent,
   DeployBuildProgressEvent,
+  DeployLockProgressEvent,
   DeployProgressEvent,
   DeployWorkspaceProgressEvent,
   DeployWorkspaceSelection,

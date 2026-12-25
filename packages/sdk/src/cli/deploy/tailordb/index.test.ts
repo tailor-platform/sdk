@@ -1706,13 +1706,23 @@ describe("planTailorDB (service level)", () => {
 
       type PlanWithScriptMigration = { machineUser?: string };
 
+      type InProgressPlanOptions = {
+        deployedSteps?: string[];
+        onFailure?: "resume" | "rollback";
+        awaitedMigrationRuns?: ReadonlySet<string>;
+        maintenanceMode?: false | undefined;
+      };
+
       function planWithScript(
         authService: unknown,
         migration: PlanWithScriptMigration = {},
         migrationMachineUserOverride?: string,
         client: OperatorClient = createMockClient([]),
+        options: Pick<InProgressPlanOptions, "awaitedMigrationRuns" | "maintenanceMode"> = {},
       ): ReturnType<typeof planTailorDB> {
+        const { awaitedMigrationRuns, maintenanceMode } = options;
         return planTailorDB({
+          awaitedMigrationRuns,
           ...(migrationMachineUserOverride !== undefined && { migrationMachineUserOverride }),
           client,
           workspaceId,
@@ -1727,6 +1737,7 @@ describe("planTailorDB (service level)", () => {
             path: path.join(migrationsDir, "tailor.config.ts"),
             name: appName,
             db: { "test-tailordb": { migration: { directory: ".", ...migration } } },
+            maintenanceMode,
           } as unknown as LoadedConfig,
           noSchemaCheck: true,
         });
@@ -1806,15 +1817,23 @@ describe("planTailorDB (service level)", () => {
             "sdk-migration-in-progress": "m0001",
             "sdk-migration-execution": "e0190f3a27c1e7d4b9a6f1b2c3d4e5f60",
           },
+          options: InProgressPlanOptions = {},
         ) => {
+          const {
+            deployedSteps = ["backfill", "recompute"],
+            onFailure = "resume",
+            awaitedMigrationRuns,
+            maintenanceMode,
+          } = options;
           fs.writeFileSync(
             path.join(migrationsDir, "0001", "migrate.ts"),
-            "export const steps = { backfill: { run: async () => {} }, recompute: { run: async () => {} } };\n",
+            `export const onFailure = "${onFailure}";\n` +
+              "export const steps = { backfill: { run: async () => {} }, recompute: { run: async () => {} } };\n",
           );
           const client = createMockClient([], {
             getMetadata: async (request) => {
               const labels: Record<string, string> = request.trn?.includes(":workflow:")
-                ? { "sdk-migration-plan": migrationPlanFingerprint(["backfill", "recompute"]) }
+                ? { "sdk-migration-plan": migrationPlanFingerprint(deployedSteps) }
                 : serviceLabels;
               return { metadata: { labels } };
             },
@@ -1822,7 +1841,10 @@ describe("planTailorDB (service level)", () => {
             getWorkflowExecution,
             getFunctionExecution: {},
           });
-          return planWithScript(machineUsers, {}, undefined, client);
+          return planWithScript(machineUsers, {}, undefined, client, {
+            awaitedMigrationRuns,
+            maintenanceMode,
+          });
         };
 
         test("reports where it resumes and keeps it for the plan's JSON", async () => {
@@ -1862,6 +1884,91 @@ describe("planTailorDB (service level)", () => {
               message,
             },
           ]);
+        });
+
+        describe("and this deploy waited for their run", () => {
+          const executionId = "0190f3a2-7c1e-7d4b-9a6f-1b2c3d4e5f60";
+          const planAfterWait = (
+            status: WorkflowExecution_Status,
+            options: InProgressPlanOptions = {},
+          ) =>
+            planInProgress(
+              async () => ({ execution: { id: executionId, status, jobExecutions: [] } }),
+              undefined,
+              { awaitedMigrationRuns: new Set([executionId]), ...options },
+            );
+
+          test.each([
+            {
+              end: "failed",
+              status: WorkflowExecution_Status.FAILED,
+              advice: /^Fix the failing step.* stay in maintenance mode/,
+            },
+            {
+              end: "failed without maintenance mode",
+              status: WorkflowExecution_Status.FAILED,
+              maintenanceMode: false as const,
+              advice: /^Fix the failing step(?!.*maintenance mode)/,
+            },
+            {
+              end: "was canceled",
+              status: WorkflowExecution_Status.CANCELED,
+              advice: /^The run was canceled.* stay in maintenance mode/,
+            },
+          ])("stops when the run $end", async ({ status, maintenanceMode, advice }) => {
+            const error: unknown = await planAfterWait(status, { maintenanceMode }).catch(
+              (reason: unknown) => reason,
+            );
+
+            expect(error).toMatchObject({
+              code: "MIGRATION_PARTIALLY_APPLIED",
+              suggestion: expect.stringMatching(advice),
+              context: { namespace: "test-tailordb", migrationNumber: 1, executionId },
+            });
+            expect(error).not.toMatchObject({ suggestion: expect.stringContaining("resolve") });
+          });
+
+          test("goes on to roll the migration back when the script asks for it", async () => {
+            const { context } = await planAfterWait(WorkflowExecution_Status.FAILED, {
+              onFailure: "rollback",
+            });
+
+            expect(context.awaitedMigrationRuns).toEqual(new Set([executionId]));
+            expect(context.stepsInProgress).toMatchObject([
+              { nextDeploy: "wait", message: expect.stringContaining("rolls the migration back") },
+            ]);
+          });
+
+          test.each([
+            {
+              which: "the run succeeded",
+              status: WorkflowExecution_Status.SUCCESS,
+              options: {},
+              nextDeploy: "resume",
+            },
+            {
+              which: "the run is active again",
+              status: WorkflowExecution_Status.RUNNING,
+              options: {},
+              nextDeploy: "wait",
+            },
+            {
+              which: "the steps changed since",
+              status: WorkflowExecution_Status.FAILED,
+              options: { deployedSteps: ["backfill"] },
+              nextDeploy: "rerun",
+            },
+            {
+              which: "it waited for another run",
+              status: WorkflowExecution_Status.FAILED,
+              options: { awaitedMigrationRuns: new Set(["another"]) },
+              nextDeploy: "resume",
+            },
+          ])("goes on when $which", async ({ status, options, nextDeploy }) => {
+            const result = await planAfterWait(status, options);
+
+            expect(result.context.stepsInProgress).toMatchObject([{ nextDeploy }]);
+          });
         });
 
         test("reads no run and keeps nothing when no earlier deploy left steps in progress", async () => {

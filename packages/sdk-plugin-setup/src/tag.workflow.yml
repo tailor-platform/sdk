@@ -129,7 +129,7 @@ jobs:
       # __ENV_CHECK__
       - id: tailor-apply
         uses: tailor-platform/actions/deploy@d44cfade165fb7d165d182e47451106671075b0f # v2.13.0
-        # __CONFIG_ENV__
+        # __DEPLOY_ENV__
         with:
           workspace-id: ${{ vars.TAILOR_PLATFORM_WORKSPACE_ID }}
           package-manager: __PACKAGE_MANAGER__

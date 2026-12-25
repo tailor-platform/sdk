@@ -26,9 +26,11 @@ import {
 import { mainCommand } from "./main";
 import { captureStdoutStream } from "./test-helpers/capture-output";
 import { fakeCliDeps } from "./test-helpers/cli-deps";
+import { deployLockRpcs } from "./test-helpers/deploy-lock";
 import { extractFrontmatter } from "./test-helpers/frontmatter";
 import { jsonMode } from "./test-helpers/json-mode";
 import { mockOperatorClient } from "./test-helpers/operator-client";
+import { platformLoginForTest } from "./test-helpers/platform-login";
 import { runCliCommand } from "./test-helpers/run-cli-command";
 import { silenceLogger } from "./test-helpers/silence-logger";
 import type { PlanResults } from "./deploy/apply-phases";
@@ -94,7 +96,7 @@ const platform = mockOperatorClient({
   getStaticWebsite: { staticwebsite: { url: "https://legacy-site.example.com" } },
   getMetadata: { metadata: { labels: {} } },
   setMetadata: {},
-  listWorkflows: { workflows: [], nextPageToken: "" },
+  ...deployLockRpcs(),
   listWorkflowJobFunctions: { jobFunctions: [], nextPageToken: "" },
   listFunctionRegistries: { functions: [], nextPageToken: "" },
 });
@@ -330,12 +332,15 @@ describe("deploy JSON output examples", () => {
   }
 
   async function deployStdout(argv: string[]): Promise<string> {
+    platformLoginForTest({ workspaceId: EXAMPLE_WORKSPACE_ID });
     deployRun.target = configWithLegacySite();
     deployRun.plan = plannedChanges();
     using _json = jsonMode(false);
     using _logger = silenceLogger("info", "warn", "success", "log");
     using stdout = captureStdoutStream();
-    const result = await runCliCommand(deployCommand, argv, { deps: fakeCliDeps() });
+    const result = await runCliCommand(deployCommand, argv, {
+      deps: fakeCliDeps({ client: platform }),
+    });
     expect(result).toMatchObject({ success: true });
     return `\`\`\`json\n${stdout.output.trimEnd()}\n\`\`\``;
   }

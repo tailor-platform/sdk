@@ -3,6 +3,7 @@ import * as path from "pathe";
 import { recoveryContextArgs } from "#/cli/args/args";
 import { readBooleanEnv } from "#/cli/args/env-vars";
 import { getDistDir } from "#/cli/bundler/dist-dir";
+import { ownedNamespaces } from "#/cli/config/config-file";
 import { type LoadedConfigFile, tailorDBTypeNameGroupsOf } from "#/cli/config/config-loader";
 import { beginUserModuleRun } from "#/cli/config/user-modules";
 import { errorToJson } from "#/cli/errors/error-json";
@@ -45,6 +46,7 @@ import { type PlanSummary } from "./change-set";
 import { assertNoSingleRunTransferHandoff } from "./custom-domain-transfer-guard";
 import { assertResourcesFromOwnConfig } from "./define-app-guard";
 import { fetchMissingDependentApps } from "./dependency-records";
+import { warnHeldDeployLock, withWorkspaceDeployLock } from "./deploy-lock";
 import {
   collectDeployedHooks,
   deployedHookLabel,
@@ -131,13 +133,18 @@ import {
 } from "./visible-resources";
 import { planWorkflow } from "./workflow";
 import { planWorkflowJobFunctionExecutionPolicy } from "./workflow-execution-policy";
-import { type DeployWorkspacePrompts, resolveDeployWorkspace } from "./workspace";
+import {
+  type DeployWorkspacePrompts,
+  resolveDeployWorkspace,
+  type ResolvedDeployWorkspace,
+} from "./workspace";
 import type { BundledScripts } from "#/cli/services/function-registry-types";
 import type { HttpAdapterBundleResult } from "#/cli/services/http-adapter/bundler";
 import type { DeployedApplication } from "#/plugin/types";
 import type { AppIdMoveConfirmation } from "./app-id-lock";
 import type { DeployProgressEvent } from "./progress-events";
 import type { MigrationTestPlanInputs, PlanContext, TailorDBPlanInputs } from "./types";
+import type { Span } from "@opentelemetry/api";
 
 export interface DeployOptions {
   workspaceId?: string | undefined;
@@ -198,6 +205,12 @@ export interface DeployOptions {
   noCache?: boolean | undefined;
   /** Remove the bundle cache before building. */
   cleanCache?: boolean | undefined;
+  /**
+   * How long to wait, in milliseconds, while another run holds the workspace's deploy lock, or while
+   * a TailorDB migration run that this deploy does not go on with is active (default 0). The deploy
+   * then fails with `DEPLOY_LOCK_HELD` or `MIGRATION_EXECUTION_ACTIVE` before it builds.
+   */
+  lockTimeout?: number | undefined;
   createWorkspace?: boolean | undefined;
   workspaceName?: string | undefined;
   workspaceRegion?: string | undefined;
@@ -217,10 +230,10 @@ export interface DeployOptions {
    * applied first, such as static websites, stays), before it updates the first function when a
    * TailorDB migration is pending, each pending migration, the start or resume of a migration's
    * run, and each `onDeployed` hook. A read in flight before the deploy sends its first change
-   * stops at once, and so does a wait: for another deploy's secrets state file lock,
+   * stops at once, and so does a wait: for the workspace's deploy lock,
    * for the CLI's config file, and for a TailorDB migration run. That run goes on, and the next
    * deploy stops until it is settled, or, for a `migrate.ts` that exports two or more `steps`, waits
-   * for it and goes on from its outcome. Any other request in flight and a running hook finish
+   * for it and finishes the migration if it succeeds. Any other request in flight and a running hook finish
    * first, apart from the static website uploads of a hook's `publish()`, which stop at once and
    * make `publish()` reject with the reason; the deploy then stops when the hook lets that
    * rejection through. An abort after the last step, such as during the last `onDeployed` hook,
@@ -252,6 +265,8 @@ export interface DeployAdapter {
   workspaceCommandArgs?: readonly string[] | undefined;
   /** Whether a suggested `tailor workspace` command adds `--json`. */
   workspaceCommandJson?: boolean | undefined;
+  /** Whether each command an `onDeployed` hook runs gets a process group of its own. */
+  ownCommandGroups?: boolean | undefined;
   onProgress?: ((event: DeployProgressEvent) => void) | undefined;
 }
 
@@ -1062,279 +1077,342 @@ async function deployInternal(
           workspaceCommandJson: adapter.workspaceCommandJson,
           prompts: adapter.workspacePrompts,
         });
-    const expectedLocalStaticWebsiteNames =
-      collectExpectedLocalStaticWebsiteNamesFromConfigs(preflightConfigs);
-
-    // Cleaned once, before the first build, so a later conditional rebuild
-    // (see the `needsUrlResolution` branch below) finds the cache the first
-    // build just populated instead of wiping it and re-bundling everything
-    // from scratch a second time.
-    const noCache = options.cache === false;
-    const cacheDir = path.resolve(getDistDir(), "cache");
-    if (options.cleanCache) {
-      fs.rmSync(cacheDir, { recursive: true, force: true });
-      reportDeployProgress({ type: "cacheCleaned" });
-    }
-
-    const build = (previousTargets?: ReadonlyArray<BuiltDeploymentTarget>) =>
-      withSpan("build", () =>
-        buildDeploymentTargets({
-          configPaths,
-          loadedConfigs: buildOnly ? undefined : preflightConfigs,
-          dryRun,
-          buildOnly,
-          noCache,
-          cacheDir,
-          client: workspace?.client,
-          workspaceId: workspace?.workspaceId,
-          expectedLocalStaticWebsiteNames,
-          previousTargets,
-        }),
-      );
-
-    const targets = await build();
-    if (buildOnly) {
-      return {
-        status: "buildOnly",
-        bundledScripts: mergeBundledScripts(targets),
-        httpAdapterScripts: collectHttpAdapterScripts(targets),
-      };
-    }
-
-    assertUniqueGlobalResourceNames(targets);
-
-    // Note: the normal apply path intentionally skips writing bundle files to
-    // .tailor/. Bundles are kept in memory and uploaded directly to the
-    // function registry. To test a function locally, use `function run`
-    // with a .ts source file instead of a pre-bundled .js file.
-
-    if (!workspace) throw internalError("Workspace was not resolved");
-    const { client, workspaceId } = workspace;
-
-    rootSpan.setAttribute(
-      "app.name",
-      targets.flatMap((target) => target.applications.map(({ name }) => name)).join(","),
-    );
-    rootSpan.setAttribute("workspace.id", workspaceId);
-
-    // Reused on a rebuild's replan (see below) instead of re-scanning
-    // metadata: applyPrerequisiteResources only touches
-    // secretManager/staticWebsite/aiGateway/idp/auth labels, and none of the
-    // 5 resource kinds a rebuild actually re-diffs (functionRegistry,
-    // pipeline, application, executor, workflow) read metadata for those
-    // kinds, so the first pass's batch cannot be stale for them.
-    let firstMetadataClient: OperatorClient | undefined;
-    type PlanReuse = {
-      skip: ReadonlySet<ReusablePlanKind>;
-      previousDeployments: ReadonlyArray<PlannedDeployment>;
-    };
-    const plan = async (targets: ReadonlyArray<BuiltDeploymentTarget>, reuse?: PlanReuse) => {
-      const planTargets = targets.map((target) => ({
-        ...target,
-        application: adjustApplicationForMigrationTest(
-          target.application,
-          internalContext?.migrationTest,
-        ),
-      }));
-      const metadataClient =
-        reuse && firstMetadataClient
-          ? firstMetadataClient
-          : await withSpan("plan.metadataLookup", () =>
-              createMetadataLookupClient({
-                client,
-                workspaceId,
-                owners: planTargets.map(({ owner }) => owner),
-              }),
-            );
-      firstMetadataClient = metadataClient;
-      const runInputs = collectDeployRunPlanInputs(
-        planTargets,
-        !options.dryRun,
-        expectedLocalStaticWebsiteNames,
-      );
-      const deployments = await planDeploymentTargets({
-        targets: planTargets,
-        runInputs,
-        client: metadataClient,
-        workspaceId,
-        tailorDBPlanInputs: {
-          noSchemaCheck: options.schemaCheck === false,
-          migrationSkipSteps: options.migrationSkipSteps,
-          migrationRecoveryProfile: options.profile,
-          ...internalContext?.migrationTest,
-        },
-        skip: reuse?.skip,
-        previousDeployments: reuse?.previousDeployments,
-      });
-      dropCrossDeploymentManagedDeletes(deployments);
-      scheduleRenamedAppDeletes(deployments);
-      for (const deployment of deployments) {
-        assertResourcesFromOwnConfig(deployment.source, {
-          applications: deployment.applications,
-          takeovers: collectTakeovers(deploymentPlanResults(deployment)),
-          applicationDeletes: deployment.app.deletes,
-        });
-      }
-      await assertResourcesNotInUse({ deployments, command: "deploy", client, workspaceId });
-      assertNoSingleRunTransferHandoff(deployments);
-      return { planTargets, metadataClient, runInputs, deployments };
-    };
-
-    const { planTargets, metadataClient, runInputs, deployments } = await plan(targets);
-    assertSkipNamespacesKnown(
-      options.migrationSkipSteps ?? new Map(),
-      new Set(
-        deployments.flatMap((deployment) =>
-          deployment.tailorDB.context.tailorDBInputs.map((input) => input.namespace),
-        ),
-      ),
-    );
-
-    const missingDependentApps = (
-      await Promise.all(
-        planTargets.map((target) =>
-          target.source.kind === "config"
-            ? fetchMissingDependentApps({
-                client: metadataClient,
-                workspaceId,
-                application: { ...target.source.application, ...target.application },
-                runAppIds: runInputs.runAppIds ?? new Set<string>(),
-                subscribedKeys: subscribedResourceKeys(runInputs.eventSubscriptions, target),
-                jobsByWorkflow: target.workflowBuildResult?.mainJobDeps ?? {},
-              })
-            : Promise.resolve([]),
-        ),
-      )
-    ).flat();
-
-    // `env`'s static website placeholders are resolved once, at build time,
-    // before this deploy has applied anything. When one references a site the
-    // prerequisite apply below just creates, the placeholder is still
-    // literally present in `application.env` -- rebuilding now re-resolves it
-    // and rebundles only the functions that embed `env` (see
-    // `loadApplication`'s `previous` handling). TailorDB migration scripts
-    // don't need this: they re-resolve `env` themselves right before executing.
-    const needsUrlResolution = needsEnvRebuild(deployments, expectedLocalStaticWebsiteNames);
-
-    const hooks = internalContext?.skipDeployedHooks ? [] : collectDeployedHooks(targets);
-    const pendingDeployedHooks = hooks.map(({ ref }) => ref);
-    const reviewOptions = { review: adapter.review, validate: options.validate ?? true };
-    let reviewedPlan = await reviewDeploymentPlans({
-      ...reviewOptions,
-      deployments,
+    const run: ResolvedDeployRun = {
+      options,
+      adapter,
+      internalContext,
+      reports,
+      rootSpan,
+      configPaths,
       dryRun,
-      missingDependentApps,
-      pendingDeployedHooks,
-    });
-    deploySignal()?.throwIfAborted();
-
+      buildOnly,
+      preflightConfigs,
+      workspace,
+    };
+    if (!workspace) return await deployToWorkspace(run);
+    const { client, workspaceId } = workspace;
     if (dryRun) {
-      return { status: "dryRun", ...reviewedPlan };
+      await warnHeldDeployLock(client, workspaceId);
+      return await deployToWorkspace(run);
     }
-    // Only the first review asks about missing dependent apps; the URL rebuild's plan omits them.
-    const missingDependentAppWarnings = reviewedPlan.warnings.filter(
-      ({ type }) => type === "missingDependentApp",
+    return await withWorkspaceDeployLock(
+      {
+        deps,
+        profile: options.profile,
+        client,
+        workspaceId,
+        operation: "deploy",
+        lockTimeoutMs: options.lockTimeout,
+        resumedNamespaces: preflightConfigs.flatMap(ownedNamespaces),
+        onWaiting: reportDeployProgress,
+      },
+      (awaitedMigrationRuns) => deployToWorkspace({ ...run, awaitedMigrationRuns }),
+    );
+  });
+}
+
+type ResolvedDeployRun = {
+  options: DeployRunOptions;
+  adapter: DeployAdapter;
+  internalContext: DeployInternalContext | undefined;
+  reports: RunReports;
+  rootSpan: Span;
+  configPaths: ReturnType<typeof parseDeployConfigPaths>;
+  dryRun: boolean;
+  buildOnly: boolean;
+  preflightConfigs: LoadedConfigFile[];
+  /** Left out by a build-only run */
+  workspace: ResolvedDeployWorkspace | undefined;
+  awaitedMigrationRuns?: ReadonlySet<string> | undefined;
+};
+
+async function deployToWorkspace(run: ResolvedDeployRun): Promise<DeployResult> {
+  const {
+    options,
+    adapter,
+    internalContext,
+    reports,
+    rootSpan,
+    configPaths,
+    dryRun,
+    buildOnly,
+    preflightConfigs,
+    workspace,
+  } = run;
+  const expectedLocalStaticWebsiteNames =
+    collectExpectedLocalStaticWebsiteNamesFromConfigs(preflightConfigs);
+
+  // Cleaned once, before the first build, so a later conditional rebuild
+  // (see the `needsUrlResolution` branch below) finds the cache the first
+  // build just populated instead of wiping it and re-bundling everything
+  // from scratch a second time.
+  const noCache = options.cache === false;
+  const cacheDir = path.resolve(getDistDir(), "cache");
+  if (options.cleanCache) {
+    fs.rmSync(cacheDir, { recursive: true, force: true });
+    reportDeployProgress({ type: "cacheCleaned" });
+  }
+
+  const build = (previousTargets?: ReadonlyArray<BuiltDeploymentTarget>) =>
+    withSpan("build", () =>
+      buildDeploymentTargets({
+        configPaths,
+        loadedConfigs: buildOnly ? undefined : preflightConfigs,
+        dryRun,
+        buildOnly,
+        noCache,
+        cacheDir,
+        client: workspace?.client,
+        workspaceId: workspace?.workspaceId,
+        expectedLocalStaticWebsiteNames,
+        previousTargets,
+      }),
     );
 
-    // Validate TailorDB's migration state before anything is applied, so a
-    // stale migration checkpoint or schema fails the deploy with nothing yet
-    // mutated -- not after the prerequisite resources below are already
-    // created or updated.
-    await preflightAllTailorDB(client, deployments);
+  const targets = await build();
+  if (buildOnly) {
+    return {
+      status: "buildOnly",
+      bundledScripts: mergeBundledScripts(targets),
+      httpAdapterScripts: collectHttpAdapterScripts(targets),
+    };
+  }
 
-    const applied = await deployStep(async (): Promise<RemainingApplyResult> => {
-      // secretManager/staticWebsite/aiGateway/idp/auth's prerequisite resources
-      // can never reference a static website's URL, so applying them first is
-      // safe -- and it means a site this same deploy creates already exists by
-      // the time env is read again below.
-      await applyPrerequisiteResources(client, deployments);
-      if (!needsUrlResolution) return await applyRemainingResources(client, deployments);
+  assertUniqueGlobalResourceNames(targets);
 
-      reportDeployProgress({ type: "rebuildingForStaticWebsiteUrls" });
-      // Reuses everything from the first build except `env` resolution and
-      // the bundles it feeds -- see `loadApplication`'s `previous` handling
-      // for what that skips.
-      const rebuiltTargets = await build(targets);
-      assertUniqueGlobalResourceNames(rebuiltTargets);
-      // None of REUSABLE_PLAN_KINDS's plans can change from this
-      // rebuild, and each was already confirmed once
-      // above -- reuse them instead of re-querying the platform and
-      // re-diffing them for a second time in the same deploy.
-      const rebuilt = await plan(rebuiltTargets, {
-        skip: new Set(REUSABLE_PLAN_KINDS),
-        previousDeployments: deployments,
-      });
-      assertEnvResolvedAfterRebuild(rebuilt.deployments, expectedLocalStaticWebsiteNames);
-      reviewedPlan = await reviewDeploymentPlans({
-        ...reviewOptions,
-        deployments: rebuilt.deployments,
-        confirmedDeployments: deployments,
-      });
-      return await deployStep(() => applyRemainingResources(client, rebuilt.deployments));
+  // Note: the normal apply path intentionally skips writing bundle files to
+  // .tailor/. Bundles are kept in memory and uploaded directly to the
+  // function registry. To test a function locally, use `function run`
+  // with a .ts source file instead of a pre-bundled .js file.
+
+  if (!workspace) throw internalError("Workspace was not resolved");
+  const { client, workspaceId } = workspace;
+
+  rootSpan.setAttribute(
+    "app.name",
+    targets.flatMap((target) => target.applications.map(({ name }) => name)).join(","),
+  );
+  rootSpan.setAttribute("workspace.id", workspaceId);
+
+  // Reused on a rebuild's replan (see below) instead of re-scanning
+  // metadata: applyPrerequisiteResources only touches
+  // secretManager/staticWebsite/aiGateway/idp/auth labels, and none of the
+  // 5 resource kinds a rebuild actually re-diffs (functionRegistry,
+  // pipeline, application, executor, workflow) read metadata for those
+  // kinds, so the first pass's batch cannot be stale for them.
+  let firstMetadataClient: OperatorClient | undefined;
+  type PlanReuse = {
+    skip: ReadonlySet<ReusablePlanKind>;
+    previousDeployments: ReadonlyArray<PlannedDeployment>;
+  };
+  const plan = async (targets: ReadonlyArray<BuiltDeploymentTarget>, reuse?: PlanReuse) => {
+    const planTargets = targets.map((target) => ({
+      ...target,
+      application: adjustApplicationForMigrationTest(
+        target.application,
+        internalContext?.migrationTest,
+      ),
+    }));
+    const metadataClient =
+      reuse && firstMetadataClient
+        ? firstMetadataClient
+        : await withSpan("plan.metadataLookup", () =>
+            createMetadataLookupClient({
+              client,
+              workspaceId,
+              owners: planTargets.map(({ owner }) => owner),
+            }),
+          );
+    firstMetadataClient = metadataClient;
+    const runInputs = collectDeployRunPlanInputs(
+      planTargets,
+      !options.dryRun,
+      expectedLocalStaticWebsiteNames,
+    );
+    const deployments = await planDeploymentTargets({
+      targets: planTargets,
+      runInputs,
+      client: metadataClient,
+      workspaceId,
+      tailorDBPlanInputs: {
+        noSchemaCheck: options.schemaCheck === false,
+        migrationSkipSteps: options.migrationSkipSteps,
+        awaitedMigrationRuns: run.awaitedMigrationRuns,
+        migrationRecoveryProfile: options.profile,
+        ...internalContext?.migrationTest,
+      },
+      skip: reuse?.skip,
+      previousDeployments: reuse?.previousDeployments,
     });
-    await recordWorkspaceSdkVersion(client, workspaceId);
-    const { maintenance: tailordbMaintenance, labelRejections } = applied;
-    const warnings = [
-      ...reviewedPlan.warnings.filter(({ type }) => type !== "missingDependentApp"),
-      ...missingDependentAppWarnings,
-    ];
-    const { notes } = reviewedPlan;
+    dropCrossDeploymentManagedDeletes(deployments);
+    scheduleRenamedAppDeletes(deployments);
+    for (const deployment of deployments) {
+      assertResourcesFromOwnConfig(deployment.source, {
+        applications: deployment.applications,
+        takeovers: collectTakeovers(deploymentPlanResults(deployment)),
+        applicationDeletes: deployment.app.deletes,
+      });
+    }
+    await assertResourcesNotInUse({ deployments, command: "deploy", client, workspaceId });
+    assertNoSingleRunTransferHandoff(deployments);
+    return { planTargets, metadataClient, runInputs, deployments };
+  };
 
-    const loadApplications = internalContext?.loadApplications && labelRejections.length === 0;
-    const deployed =
-      pendingDeployedHooks.length > 0 || loadApplications
-        ? await loadDeployedTargets({ client, workspaceId, targets }).catch((error: unknown) => {
-            if (pendingDeployedHooks.length)
-              throw deployedHookLoadFailure(error, pendingDeployedHooks.map(deployedHookLabel));
-            throw CLIError({
-              code: "DEPLOY_RESULT_LOAD_FAILED",
-              message:
-                "Platform resources were applied successfully, but loading the deployed application information failed.",
-              details: error instanceof Error ? error.message : String(error),
-              suggestion: "Fix the error and deploy again. Unchanged resources are not re-applied.",
-              context: { workspaceId },
-              cause: error,
-            });
-          })
-        : undefined;
-    const deployedHooks = deployed
-      ? await runDeployedHooks({
+  const { planTargets, metadataClient, runInputs, deployments } = await plan(targets);
+  assertSkipNamespacesKnown(
+    options.migrationSkipSteps ?? new Map(),
+    new Set(
+      deployments.flatMap((deployment) =>
+        deployment.tailorDB.context.tailorDBInputs.map((input) => input.namespace),
+      ),
+    ),
+  );
+
+  const missingDependentApps = (
+    await Promise.all(
+      planTargets.map((target) =>
+        target.source.kind === "config"
+          ? fetchMissingDependentApps({
+              client: metadataClient,
+              workspaceId,
+              application: { ...target.source.application, ...target.application },
+              runAppIds: runInputs.runAppIds ?? new Set<string>(),
+              subscribedKeys: subscribedResourceKeys(runInputs.eventSubscriptions, target),
+              jobsByWorkflow: target.workflowBuildResult?.mainJobDeps ?? {},
+            })
+          : Promise.resolve([]),
+      ),
+    )
+  ).flat();
+
+  // `env`'s static website placeholders are resolved once, at build time,
+  // before this deploy has applied anything. When one references a site the
+  // prerequisite apply below just creates, the placeholder is still
+  // literally present in `application.env` -- rebuilding now re-resolves it
+  // and rebundles only the functions that embed `env` (see
+  // `loadApplication`'s `previous` handling). TailorDB migration scripts
+  // don't need this: they re-resolve `env` themselves right before executing.
+  const needsUrlResolution = needsEnvRebuild(deployments, expectedLocalStaticWebsiteNames);
+
+  const hooks = internalContext?.skipDeployedHooks ? [] : collectDeployedHooks(targets);
+  const pendingDeployedHooks = hooks.map(({ ref }) => ref);
+  const reviewOptions = { review: adapter.review, validate: options.validate ?? true };
+  let reviewedPlan = await reviewDeploymentPlans({
+    ...reviewOptions,
+    deployments,
+    dryRun,
+    missingDependentApps,
+    pendingDeployedHooks,
+  });
+  deploySignal()?.throwIfAborted();
+
+  if (dryRun) {
+    return { status: "dryRun", ...reviewedPlan };
+  }
+  // Only the first review asks about missing dependent apps; the URL rebuild's plan omits them.
+  const missingDependentAppWarnings = reviewedPlan.warnings.filter(
+    ({ type }) => type === "missingDependentApp",
+  );
+
+  // Validate TailorDB's migration state before anything is applied, so a
+  // stale migration checkpoint or schema fails the deploy with nothing yet
+  // mutated -- not after the prerequisite resources below are already
+  // created or updated.
+  await preflightAllTailorDB(client, deployments);
+
+  const applied = await deployStep(async (): Promise<RemainingApplyResult> => {
+    // secretManager/staticWebsite/aiGateway/idp/auth's prerequisite resources
+    // can never reference a static website's URL, so applying them first is
+    // safe -- and it means a site this same deploy creates already exists by
+    // the time env is read again below.
+    await applyPrerequisiteResources(client, deployments);
+    if (!needsUrlResolution) return await applyRemainingResources(client, deployments);
+
+    reportDeployProgress({ type: "rebuildingForStaticWebsiteUrls" });
+    // Reuses everything from the first build except `env` resolution and
+    // the bundles it feeds -- see `loadApplication`'s `previous` handling
+    // for what that skips.
+    const rebuiltTargets = await build(targets);
+    assertUniqueGlobalResourceNames(rebuiltTargets);
+    // None of REUSABLE_PLAN_KINDS's plans can change from this
+    // rebuild, and each was already confirmed once
+    // above -- reuse them instead of re-querying the platform and
+    // re-diffing them for a second time in the same deploy.
+    const rebuilt = await plan(rebuiltTargets, {
+      skip: new Set(REUSABLE_PLAN_KINDS),
+      previousDeployments: deployments,
+    });
+    assertEnvResolvedAfterRebuild(rebuilt.deployments, expectedLocalStaticWebsiteNames);
+    reviewedPlan = await reviewDeploymentPlans({
+      ...reviewOptions,
+      deployments: rebuilt.deployments,
+      confirmedDeployments: deployments,
+    });
+    return await deployStep(() => applyRemainingResources(client, rebuilt.deployments));
+  });
+  await recordWorkspaceSdkVersion(client, workspaceId);
+  const { maintenance: tailordbMaintenance, labelRejections } = applied;
+  const warnings = [
+    ...reviewedPlan.warnings.filter(({ type }) => type !== "missingDependentApp"),
+    ...missingDependentAppWarnings,
+  ];
+  const { notes } = reviewedPlan;
+
+  const loadApplications = internalContext?.loadApplications && labelRejections.length === 0;
+  const deployed =
+    pendingDeployedHooks.length > 0 || loadApplications
+      ? await loadDeployedTargets({ client, workspaceId, targets }).catch((error: unknown) => {
+          if (pendingDeployedHooks.length)
+            throw deployedHookLoadFailure(error, pendingDeployedHooks.map(deployedHookLabel));
+          throw CLIError({
+            code: "DEPLOY_RESULT_LOAD_FAILED",
+            message:
+              "Platform resources were applied successfully, but loading the deployed application information failed.",
+            details: error instanceof Error ? error.message : String(error),
+            suggestion: "Fix the error and deploy again. Unchanged resources are not re-applied.",
+            context: { workspaceId },
+            cause: error,
+          });
+        })
+      : undefined;
+  const deployedHooks = deployed
+    ? await runDeployedHooks({
+        client,
+        workspaceId,
+        hooks,
+        deployed,
+        profile: options.profile,
+        ownCommandGroups: adapter.ownCommandGroups,
+      })
+    : [];
+  if (labelRejections.length > 0) throw applicationLabelLimitError(labelRejections);
+
+  const reclaimedRuns = deploySignal()?.aborted
+    ? undefined
+    : (
+        await reclaimFinishedWorkflowRuns({
           client,
           workspaceId,
-          hooks,
-          deployed,
           profile: options.profile,
+          now: new Date(),
         })
-      : [];
-    if (labelRejections.length > 0) throw applicationLabelLimitError(labelRejections);
+      )?.removed.length;
 
-    const reclaimedRuns = deploySignal()?.aborted
-      ? undefined
-      : (
-          await reclaimFinishedWorkflowRuns({
-            client,
-            workspaceId,
-            profile: options.profile,
-            now: new Date(),
-          })
-        )?.removed.length;
-
-    const result: AppliedDeployResult = {
-      summary: reviewedPlan.summary,
-      status: "applied",
-      workspaceId,
-      changes: reviewedPlan.changes,
-      applications: loadApplications ? deployed?.flatMap((entry) => entry.applications) : undefined,
-      ...(tailordbMaintenance.length ? { tailordbMaintenance } : {}),
-      ...(deployedHooks.length ? { deployedHooks } : {}),
-      ...(warnings.length ? { warnings } : {}),
-      ...(notes.length ? { notes } : {}),
-      ...(reports.appIdChanges.length ? { appIdChanges: reports.appIdChanges } : {}),
-      ...(workspace.created ? { workspaceCreated: true } : {}),
-      ...(reclaimedRuns ? { reclaimedWorkflowRuns: reclaimedRuns } : {}),
-    };
-    return result;
-  });
+  const result: AppliedDeployResult = {
+    summary: reviewedPlan.summary,
+    status: "applied",
+    workspaceId,
+    changes: reviewedPlan.changes,
+    applications: loadApplications ? deployed?.flatMap((entry) => entry.applications) : undefined,
+    ...(tailordbMaintenance.length ? { tailordbMaintenance } : {}),
+    ...(deployedHooks.length ? { deployedHooks } : {}),
+    ...(warnings.length ? { warnings } : {}),
+    ...(notes.length ? { notes } : {}),
+    ...(reports.appIdChanges.length ? { appIdChanges: reports.appIdChanges } : {}),
+    ...(workspace.created ? { workspaceCreated: true } : {}),
+    ...(reclaimedRuns ? { reclaimedWorkflowRuns: reclaimedRuns } : {}),
+  };
+  return result;
 }
 
 /** Options of a build-only `deploy()`, which bundles the functions without planning or applying. */

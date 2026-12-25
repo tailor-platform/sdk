@@ -1,4 +1,3 @@
-import * as fs from "node:fs";
 import * as path from "node:path";
 import { MethodOptions_IdempotencyLevel } from "@bufbuild/protobuf/wkt";
 import {
@@ -14,7 +13,11 @@ import { aroundEach, describe, test, expect, vi } from "vitest";
 import { reportHandledCrash } from "#/cli/crashreport/index";
 import { errorToJson } from "#/cli/errors/error-json";
 import { CLIError } from "#/cli/errors/errors";
-import { listSourceFiles } from "#/cli/test-helpers/source-files";
+import {
+  type OperatorMethod,
+  operatorMethodsCalledIn,
+  operatorMethodsCalledUnder,
+} from "#/cli/test-helpers/operator-methods";
 import { logger } from "#/cli/ui/logger";
 import { resendGate, sendGate } from "./call-signal";
 import {
@@ -1347,6 +1350,10 @@ describe("retryInterceptor", () => {
       (typeof OperatorService.method)[keyof typeof OperatorService.method],
       "idempotency" | "name"
     >;
+    const NOT_READ_ONLY = new Set([
+      "AcquireDeployLock", // not retried on Aborted, which says that another run holds the lock
+      "ReleaseDeployLock", // releasing a released lock succeeds
+    ]);
     const findNonReadOnlyMethods = (methods: readonly RetryMethodDescriptor[]) =>
       methods
         .filter(
@@ -1354,7 +1361,7 @@ describe("retryInterceptor", () => {
             idempotency === MethodOptions_IdempotencyLevel.NO_SIDE_EFFECTS ||
             idempotency === MethodOptions_IdempotencyLevel.IDEMPOTENT,
         )
-        .filter(({ name }) => !/^(Count|Download|Get|List)/.test(name))
+        .filter(({ name }) => !/^(Count|Download|Get|List)/.test(name) && !NOT_READ_ONLY.has(name))
         .map(({ name }) => name);
 
     const methods = Object.values(OperatorService.method);
@@ -1717,37 +1724,8 @@ describe("retryInterceptor", () => {
     expect(next).toHaveBeenCalledTimes(1);
   });
 
-  type OperatorMethod = (typeof OperatorService.method)[keyof typeof OperatorService.method];
-
-  /**
-   * Collect the OperatorService methods that a source calls.
-   * @param source - TypeScript source to scan
-   * @returns Methods called as `.<method>(` on any receiver in the source
-   */
-  function clientMethodsCalledInSource(source: string): OperatorMethod[] {
-    const methods = new Set<OperatorMethod>();
-    for (const m of source.matchAll(/\.([a-z][A-Za-z0-9]*)\s*\(/g)) {
-      const method = Object.hasOwn(OperatorService.method, m[1]!)
-        ? OperatorService.method[m[1] as keyof typeof OperatorService.method]
-        : undefined;
-      if (method) methods.add(method);
-    }
-    return [...methods];
-  }
-
-  /**
-   * Collect the OperatorService methods that the sources under a directory call.
-   * @param relativeDir - Directory to scan, relative to this file
-   * @returns Methods that `clientMethodsCalledInSource` finds in non-test sources under the directory
-   */
-  function clientMethodsCalledIn(relativeDir: string): OperatorMethod[] {
-    const tsFiles = listSourceFiles(path.resolve(import.meta.dirname, relativeDir));
-    return [
-      ...new Set(
-        tsFiles.flatMap((file) => clientMethodsCalledInSource(fs.readFileSync(file, "utf8"))),
-      ),
-    ];
-  }
+  const clientMethodsCalledIn = (relativeDir: string) =>
+    operatorMethodsCalledUnder(path.resolve(import.meta.dirname, relativeDir));
 
   test("the call scan finds a method on a wrapped line, after optional chaining, or on any receiver", () => {
     const source = [
@@ -1757,7 +1735,7 @@ describe("retryInterceptor", () => {
       "items.map(String);",
     ].join("\n");
 
-    expect(clientMethodsCalledInSource(source).map(({ name }) => name)).toEqual([
+    expect(operatorMethodsCalledIn(source).map(({ name }) => name)).toEqual([
       "UpdateWorkspace",
       "DeleteWorkspace",
       "RestoreWorkspace",
@@ -1816,6 +1794,7 @@ describe("retryInterceptor", () => {
       "CreateWorkspace", // creates another workspace
       "ExchangeAuthConnectionAuthorizationCode", // the authorization code is single-use
       "ExecScript", // starts another execution
+      "ForceReleaseDeployLock", // refuses a lock it already released
       "InviteWorkspacePlatformUser", // may send another invitation
       "ResumeWorkflowExecution", // resumes the execution again
       "RotateAuthMachineUserClientSecret", // issues another secret and revokes tokens again
@@ -1919,6 +1898,9 @@ describe("parseMethodName", () => {
     ["ListWorkflows", "list", "Workflows"],
     ["ListWorkflowJobFunctions", "list", "WorkflowJobFunctions"],
     ["GetStaticWebsite", "get", "StaticWebsite"],
+    ["AcquireDeployLock", "acquire", "DeployLock"],
+    ["RenewDeployLock", "renew", "DeployLock"],
+    ["ReleaseDeployLock", "release", "DeployLock"],
     ["UnknownMethod", "perform", "resource"],
     ["", "perform", "resource"],
   ])("parses %s as { operation: %s, resourceType: %s }", (methodName, operation, resourceType) => {

@@ -353,16 +353,17 @@ export function createRemoteCheckpoint(initialNumber: number | null) {
 export function tailordbTypeWrites(client: OperatorClient) {
   const writes: Array<{
     order: number;
+    namespaceName: string | undefined;
     name: string;
     tailordbType: MessageInitShape<typeof TailorDBTypeSchema>;
   }> = [];
   for (const fn of [client.createTailorDBType, client.updateTailorDBType]) {
     const mock = vi.mocked(fn);
     mock.mock.calls.forEach((call, index) => {
-      const tailordbType = call[0].tailordbType;
+      const { namespaceName, tailordbType } = call[0];
       const order = mock.mock.invocationCallOrder[index];
       if (tailordbType?.name === undefined || order === undefined) return;
-      writes.push({ order, name: tailordbType.name, tailordbType });
+      writes.push({ order, namespaceName, name: tailordbType.name, tailordbType });
     });
   }
   return writes.toSorted((a, b) => a.order - b.order);

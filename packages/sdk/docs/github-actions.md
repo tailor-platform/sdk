@@ -745,6 +745,15 @@ that build and post the plan comment on the pull request; neither writes it to
 If installing your dependencies fetches git repositories
 that require authentication, configure the credentials in your own step.
 
+The deploy step sets `TAILOR_DEPLOY_LOCK_TIMEOUT: 5m`: when another run, such as a
+deploy of another application or one from a developer's machine, holds the
+workspace's [deploy lock](./cli/workspace.md#deploy-lock), the step waits up to
+5 minutes for it before it fails with `DEPLOY_LOCK_HELD`. Within the same 5 minutes it
+also waits for the script of a TailorDB migration that an earlier deploy left running,
+and then fails with `MIGRATION_EXECUTION_ACTIVE`. A deploy that continues a multi-step
+migration waits for the migration's run beyond those 5 minutes, until the job reaches its
+`timeout-minutes` (30 as generated).
+
 See [Customizing the generated workflow](#customizing-the-generated-workflow)
 for what you can edit.
 

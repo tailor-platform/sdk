@@ -2,6 +2,8 @@ import { arg } from "@politty/zod";
 import { z } from "zod";
 import {
   confirmationArgs,
+  deployLockArgs,
+  deployLockTimeout,
   locationIds,
   multiConfigArg,
   readDeployConfigPathEnv,
@@ -11,6 +13,7 @@ import { defineAppCommand } from "#/cli/args/command";
 import { assertWritable } from "#/cli/args/readonly-guard";
 import { deployFromCLI, printDeployResult } from "#/cli/deploy/cli-deploy";
 import { parseMigrationSkipSteps } from "#/cli/deploy/tailordb/migration-skip-steps";
+import { untilInterrupted } from "#/cli/platform/deploy-lock-command";
 import { cliDeps } from "#/cli/platform/deps";
 
 export const deployCommand = defineAppCommand({
@@ -22,6 +25,7 @@ export const deployCommand = defineAppCommand({
     ...workspaceArgs,
     ...multiConfigArg,
     ...confirmationArgs,
+    ...deployLockArgs,
     "create-workspace": arg(z.boolean().optional(), {
       description: "Create a workspace when the account has none",
     }),
@@ -60,33 +64,36 @@ export const deployCommand = defineAppCommand({
       description: "Clean the bundle cache before building",
     }),
   }),
-  run: async (args) => {
-    await assertWritable({ profile: args.profile });
-    const { initTelemetry } = await import("#/cli/telemetry/index");
-    await initTelemetry();
-    const result = await deployFromCLI(
-      cliDeps(args),
-      {
-        workspaceId: args["workspace-id"],
-        profile: args.profile,
-        configPath: (args.$source?.("config") === "cli"
-          ? args.config
-          : readDeployConfigPathEnv()
-        )?.split(","),
-        dryRun: args["dry-run"],
-        yes: args.yes,
-        createWorkspace: args["create-workspace"],
-        workspaceName: args["workspace-name"],
-        workspaceRegion: args["workspace-region"],
-        ...locationIds(args),
-        schemaCheck: !args["no-schema-check"],
-        migrationSkipSteps: parseMigrationSkipSteps(args["migration-skip-steps"]),
-        validate: !args["no-validate"],
-        cache: !args["no-cache"],
-        cleanCache: args["clean-cache"],
-      },
-      { verbose: args.verbose },
-    );
-    printDeployResult(result);
-  },
+  gracefulShutdown: true,
+  run: (args) =>
+    untilInterrupted(args, async () => {
+      await assertWritable({ profile: args.profile });
+      const { initTelemetry } = await import("#/cli/telemetry/index");
+      await initTelemetry();
+      const result = await deployFromCLI(
+        cliDeps(args),
+        {
+          workspaceId: args["workspace-id"],
+          profile: args.profile,
+          configPath: (args.$source?.("config") === "cli"
+            ? args.config
+            : readDeployConfigPathEnv()
+          )?.split(","),
+          dryRun: args["dry-run"],
+          yes: args.yes,
+          createWorkspace: args["create-workspace"],
+          workspaceName: args["workspace-name"],
+          workspaceRegion: args["workspace-region"],
+          ...locationIds(args),
+          schemaCheck: !args["no-schema-check"],
+          migrationSkipSteps: parseMigrationSkipSteps(args["migration-skip-steps"]),
+          validate: !args["no-validate"],
+          cache: !args["no-cache"],
+          cleanCache: args["clean-cache"],
+          lockTimeout: deployLockTimeout(args),
+        },
+        { verbose: args.verbose },
+      );
+      printDeployResult(result);
+    }),
 });

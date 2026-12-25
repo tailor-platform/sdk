@@ -1,6 +1,8 @@
 import { z } from "zod";
 import {
   confirmationArgs,
+  deployLockArgs,
+  deployLockTimeout,
   deploymentArgs,
   formatConfigArg,
   recoveryContextArgs,
@@ -20,6 +22,8 @@ import { planAuth } from "#/cli/deploy/auth";
 import { warnMissingAppId } from "#/cli/deploy/config-id-injector";
 import { confirmOrCancel } from "#/cli/deploy/confirm";
 import { deployApplicationOf } from "#/cli/deploy/deploy-application";
+import { withWorkspaceDeployLock } from "#/cli/deploy/deploy-lock";
+import { printDeployLockWait } from "#/cli/deploy/deploy-lock-output";
 import { planExecutor } from "#/cli/deploy/executor";
 import { planFunctionRegistry } from "#/cli/deploy/function-registry";
 import { planIdP } from "#/cli/deploy/idp";
@@ -41,6 +45,7 @@ import { formatCommandHint } from "#/cli/errors/errors";
 import { type CLIWarning, withCollectedWarnings } from "#/cli/errors/warnings";
 import { type OperatorClient } from "#/cli/platform/client";
 import { tryLoadWorkspaceId } from "#/cli/platform/context";
+import { untilInterrupted } from "#/cli/platform/deploy-lock-command";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { type Application, defineApplication } from "#/cli/services/application";
@@ -48,6 +53,7 @@ import { logger } from "#/cli/ui/logger";
 import { printMutationResult } from "#/cli/ui/mutation-result";
 import ml from "#/utils/multiline";
 import type { ManagedResourceType } from "#/cli/deploy/managed-resource-type";
+import type { DeployLockProgressEvent } from "#/cli/deploy/progress-events";
 import type { PlanContext } from "#/cli/deploy/types";
 
 export interface RemoveOptions {
@@ -56,11 +62,16 @@ export interface RemoveOptions {
   configPath?: string | undefined;
   /**
    * Stops the removal before it starts deleting, rejecting with the signal's reason, and stops a
-   * read in flight until then. Once it deletes, it stops only while it waits for another deploy's
-   * secrets state file lock, and a request in flight finishes first. A wait for the CLI's config
-   * file stops at once.
+   * read in flight until then, or a wait for the workspace's deploy lock or a TailorDB migration
+   * run. Once it deletes, it goes on to the end. A wait for the CLI's config file stops at once.
    */
   signal?: AbortSignal | undefined;
+  /**
+   * How long to wait, in milliseconds, while another run holds the workspace's deploy lock or a
+   * TailorDB migration run is active (default 0). The removal then fails with `DEPLOY_LOCK_HELD` or
+   * `MIGRATION_EXECUTION_ACTIVE`.
+   */
+  lockTimeout?: number | undefined;
 }
 
 /** What {@link remove} removed. */
@@ -289,6 +300,7 @@ export async function removeWith(deps: CliDeps, options?: RemoveOptions): Promis
 
 /** What only the `tailor remove` command adds to a removal: its output and its confirmation. */
 interface RemoveAdapter {
+  onWaiting?: ((event: DeployLockProgressEvent) => void) | undefined;
   /** Called with the application once its options are loaded, before it plans. */
   onLoaded?: ((application: Application) => void) | undefined;
   confirm?: ((removal: PlannedRemoval) => Promise<void>) | undefined;
@@ -304,8 +316,21 @@ async function runRemove(
   return withCollectedWarnings(() =>
     withDeploySignal(signal, async () => {
       const { client, workspaceId, application, config } = await loadOptions(deps, options);
-      adapter.onLoaded?.(application);
-      return execRemove(client, workspaceId, application, config, adapter.confirm);
+      return withWorkspaceDeployLock(
+        {
+          deps,
+          profile: options?.profile,
+          client,
+          workspaceId,
+          operation: "remove",
+          lockTimeoutMs: options?.lockTimeout,
+          onWaiting: adapter.onWaiting,
+        },
+        async () => {
+          adapter.onLoaded?.(application);
+          return execRemove(client, workspaceId, application, config, adapter.confirm);
+        },
+      );
     }),
   );
 }
@@ -316,39 +341,48 @@ export const removeCommand = defineAppCommand({
   args: z.strictObject({
     ...deploymentArgs,
     ...confirmationArgs,
+    ...deployLockArgs,
   }),
-  run: async (args) => {
-    await assertWritable({ profile: args.profile });
-    const removal = await runRemove(
-      cliDeps(args),
-      { workspaceId: args["workspace-id"], profile: args.profile, configPath: args.config },
-      {
-        onLoaded: (application) => {
-          logger.info(`Planning removal of resources managed by "${application.name}"...`);
-          logger.newline();
+  gracefulShutdown: true,
+  run: (args) =>
+    untilInterrupted(args, async () => {
+      await assertWritable({ profile: args.profile });
+      const removal = await runRemove(
+        cliDeps(args),
+        {
+          workspaceId: args["workspace-id"],
+          profile: args.profile,
+          configPath: args.config,
+          lockTimeout: deployLockTimeout(args),
         },
-        confirm: async (planned) => {
-          if (planned.lines.length > 0) logger.log(planned.lines.join("\n"));
-          await confirmOrCancel(args.yes ? "yes" : "prompt", {
-            question: "Are you sure you want to remove all resources?",
-            proceeding: "Removing all resources",
-            cancelled: {
-              code: "REMOVE_CANCELLED",
-              message: "Remove cancelled. No resources were deleted.",
-            },
-          });
+        {
+          onWaiting: printDeployLockWait,
+          onLoaded: (application) => {
+            logger.info(`Planning removal of resources managed by "${application.name}"...`);
+            logger.newline();
+          },
+          confirm: async (planned) => {
+            if (planned.lines.length > 0) logger.log(planned.lines.join("\n"));
+            await confirmOrCancel(args.yes ? "yes" : "prompt", {
+              question: "Are you sure you want to remove all resources?",
+              proceeding: "Removing all resources",
+              cancelled: {
+                code: "REMOVE_CANCELLED",
+                message: "Remove cancelled. No resources were deleted.",
+              },
+            });
+          },
         },
-      },
-    );
+      );
 
-    printMutationResult(removal);
-    if (!removal.complete) {
-      logger.warn(ml`
+      printMutationResult(removal);
+      if (!removal.complete) {
+        logger.warn(ml`
         Resources tagged with "${removal.application}" were left in place: they carry an application id this config does not match.
         Record that id for this config (in .github/tailor.lock, or the config's 'id'), or run deploy to take them over first, then remove again.
       `);
-      return;
-    }
-    logger.success(`Successfully removed all resources managed by "${removal.application}".`);
-  },
+        return;
+      }
+      logger.success(`Successfully removed all resources managed by "${removal.application}".`);
+    }),
 });

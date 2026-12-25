@@ -2,6 +2,7 @@ import { Readable } from "node:stream";
 import { runCommand } from "@politty/zod";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
+import { deployLockRpcs } from "#/cli/test-helpers/deploy-lock";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { tempPlatformConfigDirForTest } from "#/cli/test-helpers/platform-config-dir";
 import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
@@ -136,6 +137,7 @@ describe("resolveSecretValue", () => {
 
 function stubClient() {
   const client = mockOperatorClient({
+    ...deployLockRpcs(),
     createSecretManagerSecret: {},
     updateSecretManagerSecret: {},
   });
@@ -195,7 +197,7 @@ describe.each([
 
   test("rejects a missing value before contacting the platform", async () => {
     tempPlatformConfigDirForTest();
-    const deps = fakeCliDeps({ client: mockOperatorClient({}) });
+    const deps = fakeCliDeps({ client: mockOperatorClient({ ...deployLockRpcs() }) });
     vi.spyOn(process, "stdin", "get").mockReturnValue(
       input([], true) as unknown as typeof process.stdin,
     );

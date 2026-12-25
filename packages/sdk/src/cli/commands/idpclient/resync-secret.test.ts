@@ -4,6 +4,7 @@ import { describe, expect, test } from "vitest";
 import { reportWarning } from "#/cli/errors/warnings";
 import { captureStdout } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
+import { deployLockRpcs } from "#/cli/test-helpers/deploy-lock";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
@@ -14,6 +15,7 @@ let deps: FakeCliDeps;
 
 function mockContextClient() {
   const client = mockOperatorClient({
+    ...deployLockRpcs(),
     listAuthServices: { authServices: [{ namespace: { name: "app-auth" } }], nextPageToken: "" },
     listAuthIDPConfigs: {
       idpConfigs: [

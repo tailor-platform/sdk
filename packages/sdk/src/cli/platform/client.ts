@@ -26,6 +26,12 @@ import { invalidDataError } from "#/cli/errors/validation-errors";
 import { logger } from "#/cli/ui/logger";
 import { createApplyLimiter } from "./apply-concurrency";
 import { markGated, resendGate, sendGateInterceptor } from "./call-signal";
+import {
+  currentDeployLease,
+  type DeployLease,
+  inheritedDeployLease,
+  isDeployLockLost,
+} from "./deploy-lock-lease";
 import { userAgent } from "./user-agent";
 import { sleep, untilAborted } from "./wait-error";
 import type { OperatorService } from "@tailor-platform/tailor-proto/service_pb";
@@ -250,6 +256,8 @@ export async function initOperatorClient(
     createTracingInterceptor(),
     // Gates each network attempt, so a retry re-acquires a slot and backoff waits happen outside the cap.
     concurrencyLimitInterceptor(),
+    // Before the send gate, which counts a request that passes it as sent.
+    deployLockInterceptor(),
     sendGateInterceptor(),
   ];
 
@@ -694,6 +702,64 @@ export function concurrencyLimitInterceptor(): Interceptor {
   };
 }
 
+const DEPLOY_LOCK_METHODS: ReadonlySet<string> = new Set([
+  "AcquireDeployLock",
+  "RenewDeployLock",
+  "ReleaseDeployLock",
+  "ForceReleaseDeployLock",
+]);
+
+/**
+ * Create an interceptor that refuses a write once the deploy lock its run holds is lost, and sends
+ * the lock's token with every other write to the locked workspace.
+ * @returns Deploy lock interceptor
+ */
+function deployLockInterceptor(): Interceptor {
+  return (next) => async (req) => {
+    if (
+      req.method.idempotency === MethodOptions_IdempotencyLevel.NO_SIDE_EFFECTS ||
+      DEPLOY_LOCK_METHODS.has(req.method.name)
+    ) {
+      return await next(req);
+    }
+    const lease = leaseOfWrite(requestWorkspaceId(req.message));
+    if (!lease) return await next(req);
+    lease.assertWritable();
+    req.header.set("tailor-deploy-lock-token", lease.token);
+    const answered = lease.startWrite();
+    let streaming = false;
+    try {
+      const response = await next(req);
+      if (!response.stream) return response;
+      streaming = true;
+      return { ...response, message: releaseAfter(response.message, answered) };
+    } finally {
+      if (!streaming) answered();
+    }
+  };
+}
+
+function leaseOfWrite(workspaceId: string | undefined): DeployLease | undefined {
+  const current = currentDeployLease();
+  if (current) {
+    return workspaceId === undefined || workspaceId === current.workspaceId ? current : undefined;
+  }
+  const inherited = inheritedDeployLease();
+  return inherited?.workspaceId === workspaceId ? inherited : undefined;
+}
+
+function requestWorkspaceId(message: object): string | undefined {
+  const { workspaceId, trn, requests } = message as {
+    workspaceId?: unknown;
+    trn?: unknown;
+    requests?: unknown;
+  };
+  if (typeof workspaceId === "string" && workspaceId !== "") return workspaceId;
+  if (typeof trn === "string") return /^trn:v1:workspace:([^:]+)/.exec(trn)?.[1];
+  const first: unknown = Array.isArray(requests) ? requests[0] : undefined;
+  return typeof first === "object" && first !== null ? requestWorkspaceId(first) : undefined;
+}
+
 /**
  * Human-readable name for a retried error, for diagnostics.
  * @param error - Error thrown by a request (a ConnectError or a transport disconnect)
@@ -888,6 +954,7 @@ export const REPEATABLE_METHODS: ReadonlySet<string> = new Set([
   "PublishDeployment",
   "RemoveCustomDomain",
   "RemoveWorkspacePlatformUser",
+  "RenewDeployLock",
   "RepairTailorDBReplication", // the repeat finds the tables already waiting for a repair
   "RequestCustomDomainTransfer",
   "RestoreWorkspace",
@@ -962,9 +1029,10 @@ function isTransportDisconnectError(error: unknown): error is Error & { code: st
 /**
  * Whether a request failed at the Platform or on the way to it, rather than in the SDK.
  * @param error - Error thrown by the request
- * @returns True for a `ConnectError` or a raw transport disconnect
+ * @returns True for a `ConnectError` or a raw transport disconnect, unless the request was not sent because the deploy lock was lost
  */
 export function isRequestFailure(error: unknown): error is Error {
+  if (isDeployLockLost(error)) return false;
   return error instanceof ConnectError || isTransportDisconnectError(error);
 }
 
@@ -1028,6 +1096,8 @@ function isRetriable(
     case Code.Unavailable:
       return isIdempotentOrSideEffectFree || REPEATABLE_METHODS.has(method.name);
     case Code.Aborted:
+      // Another run holds the lock; how long to wait for it is the caller's choice.
+      return isIdempotentOrSideEffectFree && method.name !== "AcquireDeployLock";
     case Code.Internal:
       return isIdempotentOrSideEffectFree;
     default:
@@ -1093,7 +1163,7 @@ export function parseMethodName(methodName: string): {
   operation: string;
   resourceType: string;
 } {
-  const match = methodName.match(/^(Create|Update|Delete|Set|List|Get)(.+)$/);
+  const match = methodName.match(/^(Create|Update|Delete|Set|List|Get|Acquire|Renew|Release)(.+)$/);
   if (!match) {
     return { operation: "perform", resourceType: "resource" };
   }

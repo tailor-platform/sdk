@@ -4,6 +4,7 @@ import { createCommand } from "./create";
 import { deleteCommand } from "./delete";
 import { getCommand } from "./get";
 import { listCommand } from "./list";
+import { lockCommand } from "./lock";
 import { pruneCommand } from "./prune";
 import { restoreCommand } from "./restore";
 import { ttlCommand } from "./ttl";
@@ -18,6 +19,7 @@ export const workspaceCommand = defineAppCommand({
     delete: deleteCommand,
     get: getCommand,
     list: listCommand,
+    lock: lockCommand,
     prune: pruneCommand,
     restore: restoreCommand,
     ttl: ttlCommand,

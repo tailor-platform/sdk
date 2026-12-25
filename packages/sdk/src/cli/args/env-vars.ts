@@ -126,6 +126,11 @@ export const cliEnvVars = {
       "Make `deploy` bundle the functions and exit, without login or a workspace (see [`deploy`](./cli/application.md#deploy))",
     default: false,
   },
+  TAILOR_DEPLOY_LOCK_TIMEOUT: {
+    kind: "string",
+    description:
+      "How long commands that take the workspace's deploy lock wait for it when `--lock-timeout` is not passed, such as `5m`; they do not wait by default (see [Deploy lock](./cli/workspace.md#deploy-lock))",
+  },
   TAILOR_CI_ALLOW_ID_INJECTION: {
     kind: "boolean",
     description:
@@ -177,6 +182,12 @@ export const cliEnvVars = {
     kind: "string",
     description:
       "Absolute path under which the CLI keeps `tailor-platform/` (stored logins, profiles, crash reports, query history). Defaults to `~/.config`",
+  },
+  TAILOR_DEPLOY_LOCK: {
+    kind: "string",
+    description:
+      "Deploy lock a running command holds, which it passes to the commands its hooks run: workspace ID, token, and the file with the lock's deadline",
+    internal: true,
   },
   TAILOR_CRASH_REPORT_ENDPOINT: {
     kind: "string",
@@ -252,6 +263,28 @@ export function readRawEnv(
   env: Environment = process.env,
 ): string | undefined {
   return env[name];
+}
+
+/**
+ * Set a registered variable for this process, and the ones it starts, while a run goes on, unless
+ * it is set already.
+ * @param name - Registered variable name
+ * @param value - Value during the run
+ * @param run - The run
+ * @returns What the run returns
+ */
+export async function withStringEnv<T>(
+  name: CLIEnvVarNameOfKind<"string">,
+  value: string,
+  run: () => Promise<T>,
+): Promise<T> {
+  if (process.env[name]) return await run();
+  process.env[name] = value;
+  try {
+    return await run();
+  } finally {
+    if (process.env[name] === value) delete process.env[name];
+  }
 }
 
 /**

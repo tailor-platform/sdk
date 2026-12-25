@@ -1,6 +1,7 @@
 import { errorToJson } from "#/cli/errors/error-json";
 import { CLIError, toError } from "#/cli/errors/errors";
 import { type CLIWarning, reportWarning } from "#/cli/errors/warnings";
+import { endedDeployLock } from "#/cli/platform/deploy-lock";
 import { formatNamespaceMigrationHint } from "#/cli/tailordb/migrate/hints";
 import { getTablesDeletedAfterCheckpoint } from "#/cli/tailordb/migrate/pre-migration-schema";
 import {
@@ -9,6 +10,7 @@ import {
   isCheckpointStillOwned,
   type ExpectedMigrationCheckpoint,
 } from "#/cli/tailordb/migrate/remote-state";
+import { usesStepRunner } from "#/cli/tailordb/migrate/script-form";
 import {
   formatMigrationNumber,
   isMigrationRestricted,
@@ -37,6 +39,7 @@ import {
   migrationWithEarlierPrePhase,
 } from "./migration-flow";
 import type { OperatorClient } from "#/cli/platform/client";
+import type { HeldDeployLock } from "#/cli/platform/deploy-lock";
 import type { PendingMigration } from "#/cli/tailordb/migrate/types";
 import type { MaintenanceReport } from "./migration-timing";
 import type { TableDeletion } from "./table-deletions";
@@ -52,7 +55,7 @@ interface MigrationOutcome {
 
 /**
  * Skip restoring each namespace whose checkpoint is no longer the one this deploy
- * expects, or could not be read.
+ * expects, or could not be read. Once the deploy lock ended, only the failure is settled.
  * @param flow - Migration flow
  * @param restoration - What the tables return to, updated in place
  * @param runLog - What happened while the migrations ran
@@ -65,6 +68,10 @@ export async function verifyRestorationCheckpoints(
   runLog: MigrationRunLog,
   runFailure: MigrationFailure | undefined,
 ): Promise<MigrationOutcome> {
+  const lock = endedDeployLock();
+  if (lock) {
+    return { failure: runFailure ?? { error: lock.signal.reason }, restorationFailures: {} };
+  }
   let failure = runFailure;
   const restorationFailures: Record<string, Error> = {};
   for (const [namespaceName, expectedCheckpoint] of restoration.checkpoints) {
@@ -270,8 +277,30 @@ export function keepPartialMigrationsRestricted(
         context: { namespace: namespaceName, migrationNumber: migration.number },
       },
       [{ namespace: namespaceName, tables }],
+      { recovery: partialMigrationRecovery(flow, migration) },
     );
   }
+}
+
+function partialMigrationRecovery(
+  flow: MigrationFlow,
+  migration: PendingMigration,
+): string | undefined {
+  const resumed =
+    flow.validation.inProgressMigrations[migration.namespace]?.number === migration.number;
+  const needsSettling = migration.hasScript && !usesStepRunner(migration.scriptForm, resumed);
+  if (!needsSettling) return undefined;
+  const statusHint = formatNamespaceMigrationHint({
+    ...deployCommandContext(flow.migrationContext),
+    subcommand: ["status"],
+    namespace: migration.namespace,
+  });
+  return (
+    `Run ${statusHint}, and settle the migration with one of the commands it lists when it shows it in progress. ` +
+    (flow.phaseSettings.restricted
+      ? "Then deploy again: once it finishes, the deploy writes the tables' configured settings back."
+      : "Then deploy again.")
+  );
 }
 
 /**
@@ -322,7 +351,13 @@ export async function restoreAfterMigrations(
     await restoreTables(flow, restoration, runLog, flow.client);
     return [];
   } catch (restorationError) {
+    const lock = endedDeployLock();
+    const left =
+      lock && flow.phaseSettings.restricted
+        ? await restoreAfterLockEnded(flow, restoration, runLog, lock)
+        : [];
     if (!outcome.failure) throw restorationError;
+    if (lock) return left;
     const unrestored = readUnrestoredTables(restorationError);
     if (flow.phaseSettings.restricted) {
       warnTablesLeftRestricted(
@@ -353,6 +388,23 @@ export async function restoreAfterMigrations(
 }
 
 export async function releaseHeldMaintenanceMode(
+  flow: MigrationFlow,
+  restoration: RestorationState,
+  runLog: MigrationRunLog,
+  releaseClient: OperatorClient,
+): Promise<MaintenanceReport | undefined> {
+  try {
+    endedDeployLock()?.signal.throwIfAborted();
+    return await releaseOwnedMaintenanceMode(flow, restoration, runLog, releaseClient);
+  } catch (error) {
+    const lock = endedDeployLock();
+    if (!lock) throw error;
+    await restoreAfterLockEnded(flow, restoration, runLog, lock);
+    return undefined;
+  }
+}
+
+async function releaseOwnedMaintenanceMode(
   flow: MigrationFlow,
   restoration: RestorationState,
   runLog: MigrationRunLog,
@@ -445,6 +497,89 @@ async function findUnownedMigrationCheckpoints(
   return unowned;
 }
 
+/**
+ * After the deploy lock ended, take it back once to lift the maintenance mode of the namespaces
+ * where this deploy completed a migration and left none partway, and that still record its
+ * checkpoint and maintenance mode. Warns about the other tables, which stay restricted.
+ * @param flow - Migration flow
+ * @param restoration - What the tables return to, updated in place
+ * @param runLog - What happened while the migrations ran
+ * @param lock - The ended lock
+ * @returns The tables that stay restricted
+ */
+async function restoreAfterLockEnded(
+  flow: MigrationFlow,
+  restoration: RestorationState,
+  runLog: MigrationRunLog,
+  lock: HeldDeployLock,
+): Promise<readonly RestrictedTables[]> {
+  const unrestored: RestrictedTables[] = [];
+  const leaveRestricted = (namespace: string): void => {
+    if (!restoration.snapshots.has(namespace)) return;
+    const tables = skipRestoration(flow, restoration, runLog, namespace);
+    if (!runLog.partial.has(namespace)) unrestored.push({ namespace, tables });
+  };
+  for (const namespace of restoration.checkpoints.keys()) {
+    if (runLog.recordedNamespaces.has(namespace) && !runLog.partial.has(namespace)) continue;
+    leaveRestricted(namespace);
+    restoration.checkpoints.delete(namespace);
+  }
+
+  const waiting = new Set(restoration.snapshots.keys());
+  let cause: unknown = lock.signal.reason;
+  if (waiting.size > 0) {
+    try {
+      const outcome = await lock.takeBack(async () => {
+        await verifyRestorationCheckpoints(flow, restoration, runLog, { error: cause });
+        await skipNamespacesChangedElsewhere(flow, restoration, leaveRestricted);
+        await restoreTables(flow, restoration, runLog, flow.client);
+        waiting.clear();
+        if (restoration.snapshots.size > 0) finishMaintenance(flow, restoration.snapshots.keys());
+      });
+      if (!outcome.taken) cause = outcome.error;
+    } catch (error) {
+      cause = error;
+      const named = readUnrestoredTables(error);
+      if (named.length > 0) waiting.clear();
+      unrestored.push(...named);
+    }
+    for (const namespace of waiting) leaveRestricted(namespace);
+  }
+  if (unrestored.length > 0) {
+    warnTablesLeftRestricted(
+      {
+        type: "migrationRestorationFailed",
+        message: "The deploy stopped before it could end maintenance mode.",
+        context: {},
+      },
+      unrestored,
+      { namesUnknown: true, cause },
+    );
+  }
+  return unrestored;
+}
+
+async function skipNamespacesChangedElsewhere(
+  flow: MigrationFlow,
+  restoration: RestorationState,
+  leaveRestricted: (namespace: string) => void,
+): Promise<void> {
+  for (const namespace of restoration.snapshots.keys()) {
+    const { maintenanceModeCheckpoint, inProgress, inProgressInvalid } =
+      await fetchRemoteMigrationState(
+        flow.client,
+        resourceTrn(flow.migrationContext.workspaceId, "tailordb", namespace),
+      );
+    const stillOwn =
+      maintenanceModeCheckpoint === restoration.checkpoints.get(namespace)?.number &&
+      inProgress === null &&
+      !inProgressInvalid;
+    if (stillOwn) continue;
+    if (maintenanceModeCheckpoint === null) restoration.snapshots.delete(namespace);
+    else leaveRestricted(namespace);
+  }
+}
+
 async function restoreTables(
   flow: MigrationFlow,
   restoration: RestorationState,
@@ -468,6 +603,7 @@ async function restoreTables(
   ]);
   for (const namespaceName of namespacesWithRecords) {
     if (!restoration.snapshots.has(namespaceName)) continue;
+    if (endedDeployLock() && runLog.partial.has(namespaceName)) continue;
     await clearRecordAfterRelease(restoreClient, migrationContext.workspaceId, namespaceName);
   }
 }
@@ -544,9 +680,12 @@ export function warnIncompleteRollbacks(
   }
 }
 
-export function finishMaintenance(flow: MigrationFlow): MaintenanceReport | undefined {
+export function finishMaintenance(
+  flow: MigrationFlow,
+  namespaces: Iterable<string> = flow.migratingNamespaces,
+): MaintenanceReport | undefined {
   if (!flow.timeline) return undefined;
-  const report = flow.timeline.report([...flow.migratingNamespaces]);
+  const report = flow.timeline.report([...namespaces]);
   reportDeployProgress({ type: "maintenanceModeEnded", report });
   return report;
 }

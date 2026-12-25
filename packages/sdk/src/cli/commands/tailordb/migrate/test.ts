@@ -1,6 +1,8 @@
 import { arg } from "@politty/zod";
 import { z } from "zod";
 import {
+  deployLockArgs,
+  deployLockTimeout,
   deploymentArgs,
   durationArg,
   locationIds,
@@ -11,6 +13,7 @@ import { defineAppCommand } from "#/cli/args/command";
 import { parseOptions } from "#/cli/args/parse-options";
 import { assertWritable } from "#/cli/args/readonly-guard";
 import { CLIError, formatCommandHint } from "#/cli/errors/errors";
+import { untilInterrupted } from "#/cli/platform/deploy-lock-command";
 import { cliDeps, type CliDeps } from "#/cli/platform/deps";
 import { MAX_DEADLINE_DELAY_MS } from "#/cli/platform/read-within-deadline";
 import {
@@ -141,29 +144,31 @@ export async function runMigrationTest(
 
   try {
     const target = { prepared, targetWorkspaceId: workspace.id };
-    await dependencies.deployBaseline(target);
+    await dependencies.lockTarget(workspace.id, async () => {
+      await dependencies.deployBaseline(target);
 
-    const dataTarget = {
-      ...target,
-      sourceWorkspaceId: prepared.sourceWorkspaceId,
-      applicationName: prepared.sourceApplicationName,
-      cloneTimeout: options.cloneTimeout,
-    };
-    if (options.data === "clone") {
-      await dependencies.cloneData(dataTarget);
-    } else {
-      await dependencies.seedData(dataTarget);
-    }
-
-    const scriptTarget = { ...target, machineUser: options.machineUser };
-    await dependencies.deployMigrations(scriptTarget);
-    if (options.assertionPath) {
-      await dependencies.runAssertion({
+      const dataTarget = {
         ...target,
-        assertionPath: options.assertionPath,
-        assertion: assertDefined(prepared.assertion, "assertion missing after preparation"),
-      });
-    }
+        sourceWorkspaceId: prepared.sourceWorkspaceId,
+        applicationName: prepared.sourceApplicationName,
+        cloneTimeout: options.cloneTimeout,
+      };
+      if (options.data === "clone") {
+        await dependencies.cloneData(dataTarget);
+      } else {
+        await dependencies.seedData(dataTarget);
+      }
+
+      const scriptTarget = { ...target, machineUser: options.machineUser };
+      await dependencies.deployMigrations(scriptTarget);
+      if (options.assertionPath) {
+        await dependencies.runAssertion({
+          ...target,
+          assertionPath: options.assertionPath,
+          assertion: assertDefined(prepared.assertion, "assertion missing after preparation"),
+        });
+      }
+    });
   } catch (error) {
     primaryError = error;
     failed = true;
@@ -237,6 +242,7 @@ export const testCommand = defineAppCommand({
     "The source workspace is read-only. Without --target-workspace-id, the command creates a workspace in the source workspace's region and deletes it after success or failure; pass --keep to retain it for inspection. Right after creating the workspace it records a 24h expiry (unless --keep is given without --keep-ttl), so if the run is interrupted before the command can delete the workspace, workspace prune --expired removes it later. A designated target is retained and requires --yes. Clone mode copies TailorDB records only; it does not copy IdP users or file blobs. With --keep-ttl, the kept workspace records an expiry; it is not deleted automatically, but workspace prune --expired removes it once the expiry has passed. Command-line options take precedence over TAILOR_PLATFORM_ORGANIZATION_ID and TAILOR_PLATFORM_FOLDER_ID, including values loaded by --env-file, and an empty value of either variable is ignored.",
   args: z.strictObject({
     ...deploymentArgs,
+    ...deployLockArgs,
     yes: arg(z.boolean().default(false), {
       alias: "y",
       description: "Acknowledge that a designated target workspace may be overwritten",
@@ -281,23 +287,26 @@ export const testCommand = defineAppCommand({
         "Machine user for seed, migration, and assertion script execution: its name, or `<auth>/<name>` to name its Auth service too",
     }),
   }),
-  run: async (args) => {
-    await assertWritable({ profile: args.profile });
-    await migrationTest(cliDeps(args), {
-      configPath: args.config,
-      workspaceId: args["workspace-id"],
-      profile: args.profile,
-      data: args.data,
-      targetWorkspaceId: args["target-workspace-id"],
-      keep: args.keep,
-      keepTtl: args["keep-ttl"],
-      ...parseOptions(locationIdsSchema, locationIds(args)),
-      assertionPath: args.assert,
-      assertionNamespace: args["assert-namespace"],
-      machineUser: args["machine-user"],
-      cloneTimeout:
-        args["clone-timeout"] === undefined ? undefined : parseDuration(args["clone-timeout"]),
-      yes: args.yes,
-    });
-  },
+  gracefulShutdown: true,
+  run: (args) =>
+    untilInterrupted(args, async () => {
+      await assertWritable({ profile: args.profile });
+      await migrationTest(cliDeps(args), {
+        configPath: args.config,
+        workspaceId: args["workspace-id"],
+        profile: args.profile,
+        data: args.data,
+        targetWorkspaceId: args["target-workspace-id"],
+        keep: args.keep,
+        keepTtl: args["keep-ttl"],
+        ...parseOptions(locationIdsSchema, locationIds(args)),
+        assertionPath: args.assert,
+        assertionNamespace: args["assert-namespace"],
+        machineUser: args["machine-user"],
+        cloneTimeout:
+          args["clone-timeout"] === undefined ? undefined : parseDuration(args["clone-timeout"]),
+        lockTimeout: deployLockTimeout(args),
+        yes: args.yes,
+      });
+    }),
 });
