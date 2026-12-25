@@ -41,6 +41,10 @@ export async function untilInterrupted<T>(
     end();
   };
   const onSignal = () => void interrupt(() => ended.reject(reason));
+  const onTerminalClosed = () => {
+    for (const output of [process.stdout, process.stderr]) output.on("error", () => {});
+    onSignal();
+  };
   const restorePromptExit = takeOverPromptExit(() => {
     void interrupt(() => process.exit(130));
     return reason;
@@ -55,13 +59,13 @@ export async function untilInterrupted<T>(
     }
   };
   args.$signal?.addEventListener("abort", onSignal, { once: true });
-  process.once("SIGHUP", onSignal);
+  process.once("SIGHUP", onTerminalClosed);
   try {
     if (args.$signal?.aborted) onSignal();
     return await Promise.race([settled(), ended.promise]);
   } finally {
     args.$signal?.removeEventListener("abort", onSignal);
-    process.off("SIGHUP", onSignal);
+    process.off("SIGHUP", onTerminalClosed);
     restorePromptExit();
   }
 }

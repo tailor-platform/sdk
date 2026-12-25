@@ -1,5 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
 import * as path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { create, toBinary } from "@bufbuild/protobuf";
 import { durationFromMs } from "@bufbuild/protobuf/wkt";
@@ -90,6 +91,26 @@ function runCommand(
   );
 }
 
+async function runInTerminal(
+  url: string,
+  body: string,
+  waitFor: string,
+  input: string,
+): Promise<Pick<Ended, "code" | "output">> {
+  const { TAILOR_PLATFORM_URL, TAILOR_PLATFORM_TOKEN, ...env } = childEnv(url);
+  const settings = `Object.assign(process.env, ${JSON.stringify({ TAILOR_PLATFORM_URL, TAILOR_PLATFORM_TOKEN })});`;
+  const command = [process.execPath, "--input-type=module", "-e", settings + commandScript(body)];
+  const child = spawn("python3", ["-I", ptyScript, waitFor, input, "30", ...command], {
+    env,
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  let printed = "";
+  child.stdout.on("data", (chunk: Buffer) => (printed += chunk.toString()));
+  await new Promise((resolve) => child.once("close", resolve));
+  const [code, ...output] = printed.split("\n");
+  return { code: Number(code), output: output.join("\n") };
+}
+
 const waitForever = `console.log("READY"); await new Promise((r) => setTimeout(r, 60_000));`;
 const writeOnce = `
   const write = client.createWorkspace({});
@@ -178,35 +199,34 @@ describe.skipIf(!posix)("an interrupted command", () => {
   }, 60_000);
 });
 
-test.skipIf(!hasPython)(
-  "Ctrl-C at a prompt releases the lock and exits with 130",
-  async () => {
+describe.skipIf(!hasPython)("in a terminal", () => {
+  test("Ctrl-C at a prompt releases the lock and exits with 130", async () => {
     const platform = await fakePlatform();
-    const { TAILOR_PLATFORM_URL, TAILOR_PLATFORM_TOKEN, ...env } = childEnv(platform.url);
-    const settings = `Object.assign(process.env, ${JSON.stringify({ TAILOR_PLATFORM_URL, TAILOR_PLATFORM_TOKEN })});`;
-    const script = settings + commandScript(`await prompt.confirm({ message: "PROMPT>" });`);
-    const child = spawn(
-      "python3",
-      [
-        "-I",
-        ptyScript,
-        "PROMPT>",
-        "03",
-        "30",
-        process.execPath,
-        "--input-type=module",
-        "-e",
-        script,
-      ],
-      { env, stdio: ["ignore", "pipe", "inherit"] },
-    );
-    let output = "";
-    child.stdout.on("data", (chunk: Buffer) => (output += chunk.toString()));
-    await new Promise((resolve) => child.once("close", resolve));
 
-    expect(output.split("\n")[0]).toBe("130");
+    const { code, output } = await runInTerminal(
+      platform.url,
+      `await prompt.confirm({ message: "PROMPT>" });`,
+      "PROMPT>",
+      "03",
+    );
+
+    expect(code).toBe(130);
     expect(output).not.toContain("Process interrupted");
     expect(platform.received).toEqual(["AcquireDeployLock", "ReleaseDeployLock"]);
-  },
-  60_000,
-);
+  }, 60_000);
+
+  test("closing it releases the lock once the write in flight is answered", async () => {
+    const platform = await fakePlatform((method) =>
+      method === "CreateWorkspace" ? sleep(2_500) : undefined,
+    );
+
+    const { code } = await runInTerminal(platform.url, writeOnce, "READY", "close");
+
+    expect(platform.received).toEqual([
+      "AcquireDeployLock",
+      "CreateWorkspace",
+      "ReleaseDeployLock",
+    ]);
+    expect(code).toBe(1);
+  }, 60_000);
+});
