@@ -1227,12 +1227,14 @@ export function createMigrationTestDependencies(deps: CliDeps): MigrationTestDep
         code: bundled.bundledCode,
         invoker: assertion.invoker,
       });
+      if (execution.logs.trim()) logger.log(`Assertion logs:\n${execution.logs}`);
       if (!execution.success) {
         throw CLIError({
           code: "MIGRATION_TEST_ASSERTION_FAILED",
           message: execution.error ?? `Migration assertion failed for namespace "${namespace}".`,
         });
       }
+      logger.success("Assertion passed.");
     },
     deleteWorkspace: async (workspaceId) => {
       const state = stateOrThrow(runtimeState);

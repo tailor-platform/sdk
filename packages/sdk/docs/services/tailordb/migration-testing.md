@@ -69,6 +69,8 @@ tailor tailordb migration test \
 
 `--assert-namespace` is inferred when only one namespace has pending migrations and is required otherwise.
 
+The command prints what the assertion script logs with `console`, then `Assertion passed.` or the error, all on stderr. With `--json`, a passed assertion also adds `"assertion": "passed"` to the result.
+
 To inspect the result after a run, pass `--keep` so the automatically created workspace survives instead of being deleted, on success and on failure:
 
 ```bash
