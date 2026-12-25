@@ -301,8 +301,8 @@ export function inProgressMigrationActions(
 ): InProgressMigrationAction[] {
   const { state, namespace, nextDeploy, ...context } = params;
   const record = state.inProgress;
-  const { recordWay } = decideMigrationRecovery(state);
-  if (!record || (recordWay !== "settle" && recordWay !== "resumeOrSettle")) return [];
+  const decision = decideMigrationRecovery(state);
+  if (!record || decision.record !== "next") return [];
   const label = formatMigrationNumber(record.number);
   const previousLabel = formatMigrationNumber(record.number - 1);
   const settleAction = (resolution: MigrationResolution, description: string) => ({
@@ -311,7 +311,7 @@ export function inProgressMigrationActions(
     command: "tailor",
     args: migrationResolveArgs(resolution, namespace, context),
   });
-  if (recordWay === "settle") {
+  if (!decision.takesDeploy) {
     return [
       settleAction(
         "complete",
@@ -476,10 +476,11 @@ export function describeInProgressWayOut(
       ...actions.map((action) => `- ${formatInProgressMigrationAction(action)}`),
     ].join("\n");
   }
-  if (decideMigrationRecovery(state).recordWay === "deploy") {
+  const { record } = decideMigrationRecovery(state);
+  if (record === "covered") {
     return `Run ${formatCommandHint(deployAction(context))} first, which removes the record. The deploy also applies migrations that are still pending.`;
   }
-  if (state.inProgressInvalid) {
+  if (record === "unreadable") {
     return "The namespace metadata was edited outside the SDK. Restore the in-progress labels it recorded first.";
   }
   const status = formatNamespaceMigrationHint({ ...context, subcommand: ["status"], namespace });
@@ -517,11 +518,11 @@ export function assertNoMigrationInProgress(
   namespace: string,
   context: MigrationCommandContext,
 ): void {
-  const { sync, recordWay } = decideMigrationRecovery(state);
-  if (sync === "accepted") return;
+  const { record } = decideMigrationRecovery(state);
+  if (record === "none") return;
   throw CLIError({
     code: "MIGRATION_IN_PROGRESS",
-    message: describeInProgressRecord(state, namespace, recordWay === "deploy"),
+    message: describeInProgressRecord(state, namespace, record === "covered"),
     suggestion: describeInProgressWayOut(state, namespace, context),
   });
 }

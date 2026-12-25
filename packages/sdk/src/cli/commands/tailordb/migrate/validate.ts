@@ -45,7 +45,7 @@ import {
   migrationCommandContext,
   type MigrationCommandContext,
 } from "#/cli/tailordb/migrate/hints";
-import { isStaleMigrationInProgress } from "#/cli/tailordb/migrate/recovery-decision";
+import { decideMigrationRecovery } from "#/cli/tailordb/migrate/recovery-decision";
 import { type RemoteMigrationState } from "#/cli/tailordb/migrate/remote-state";
 import {
   checkMigrationDiffs,
@@ -431,11 +431,10 @@ async function reportNamespaceInProgress(
   check: NamespacePendingCheck,
 ): Promise<NamespaceInProgressResult> {
   const { state } = check;
-  if (!state.inProgress && !state.inProgressInvalid) return {};
+  const { record } = decideMigrationRecovery(state);
+  if (record === "none") return {};
   const recorded =
-    state.inProgress && !isStaleMigrationInProgress(state)
-      ? { migrationNumber: state.inProgress.number }
-      : {};
+    state.inProgress && record !== "covered" ? { migrationNumber: state.inProgress.number } : {};
   try {
     const outcome = await checkNamespaceInProgress(check);
     if (outcome.kind !== "resume") return {};

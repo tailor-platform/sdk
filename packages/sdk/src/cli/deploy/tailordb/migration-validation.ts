@@ -11,10 +11,7 @@ import {
   migrationCommandContext,
   type MigrationCommandContext,
 } from "#/cli/tailordb/migrate/hints";
-import {
-  classifyInProgressRecord,
-  isStaleMigrationInProgress,
-} from "#/cli/tailordb/migrate/recovery-decision";
+import { decideMigrationRecovery } from "#/cli/tailordb/migrate/recovery-decision";
 import {
   describeMigrationCheckpoint,
   describeInProgressWayOut,
@@ -154,11 +151,11 @@ async function assertMainRunSettled(
   client: OperatorClient,
   workspaceId: string,
   namespace: string,
-  state: Pick<RemoteMigrationState, "number" | "inProgress">,
+  state: RemoteMigrationState,
   commandContext: MigrationCommandContext,
 ): Promise<void> {
   const record = state.inProgress;
-  if (record?.kind !== "main" || isStaleMigrationInProgress(state)) return;
+  if (record?.kind !== "main" || decideMigrationRecovery(state).takesDeploy) return;
   const runStatus = await readMigrationRunStatus(client, workspaceId, namespace, record);
   const migrationLabel = `${namespace}/${formatMigrationNumber(record.number)}`;
   const workflowName = migrationWorkflowResourceName(namespace, record.number);
@@ -253,7 +250,7 @@ export async function checkMigrationInProgress(
   check: MigrationInProgressCheck,
 ): Promise<MigrationInProgressOutcome> {
   const { client, workspaceId, namespace, state, next, commandContext } = check;
-  const record = classifyInProgressRecord(state);
+  const { record } = decideMigrationRecovery(state);
   if (record === "unreadable") throw inProgressRecordUnreadableError(namespace);
   const inProgress = state.inProgress;
   if (!inProgress) return { kind: "none" };
@@ -511,10 +508,10 @@ export async function validateAndDetectMigrations(
             client,
             workspaceId,
             result.namespace,
-            {
-              number: result.remoteMigrationNumber,
-              inProgress: result.migrationInProgress ?? null,
-            },
+            assertDefined(
+              verifiedStates.get(result.namespace),
+              "the verification read every namespace",
+            ),
             commandContext,
           );
         }

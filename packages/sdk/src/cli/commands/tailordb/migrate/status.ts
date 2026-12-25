@@ -29,7 +29,7 @@ import {
   migrationCommandContext,
   type MigrationCommandContext,
 } from "#/cli/tailordb/migrate/hints";
-import { isStaleMigrationInProgress } from "#/cli/tailordb/migrate/recovery-decision";
+import { decideMigrationRecovery } from "#/cli/tailordb/migrate/recovery-decision";
 import {
   deployMaintenanceModeRelease,
   fetchRemoteMigrationState,
@@ -316,7 +316,8 @@ async function collectMigrationStatuses(
       rows.push({ status: "error", namespace, error: errorSummary(repairConflict) });
       continue;
     }
-    if (remoteState.inProgressInvalid) {
+    const { record } = decideMigrationRecovery(remoteState);
+    if (record === "unreadable") {
       rows.push({
         status: "error",
         namespace,
@@ -361,7 +362,7 @@ async function collectMigrationStatuses(
       label: formatMigrationNumber(num),
       ...(descriptions.has(num) ? { description: descriptions.get(num) } : {}),
     }));
-    const inProgress = isStaleMigrationInProgress(remoteState) ? null : remoteState.inProgress;
+    const inProgress = record === "covered" ? null : remoteState.inProgress;
     const inProgressSteps =
       inProgress?.kind === "steps" && inProgress.number === pendingNumbers[0]
         ? await readStatusSteps(migrationsDir, {
