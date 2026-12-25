@@ -287,7 +287,7 @@ function moreEl(
   if (buttons.length === 0) return false;
   const group = h("div", { class: "flow-mores" }, ...buttons);
   group.style.left = `${x + size.width - 4}px`;
-  group.style.top = `${top(card.row, size) + 4}px`;
+  group.style.top = `${top(card.row, size) + 2}px`;
   return group;
 }
 

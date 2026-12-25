@@ -177,6 +177,16 @@ kbd {
   overflow-wrap: anywhere;
 }
 
+.arrow {
+  display: inline-flex;
+  color: var(--muted-foreground);
+}
+
+.arrow svg {
+  width: 16px;
+  height: 16px;
+}
+
 .empty {
   color: var(--muted-foreground);
 }

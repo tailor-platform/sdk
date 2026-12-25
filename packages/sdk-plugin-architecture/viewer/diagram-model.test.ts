@@ -1594,6 +1594,13 @@ describe("buildDiagram of a function that picks between others", () => {
     expect(maybes(diagram)).toContain("from-screen > Audit");
   });
 
+  test("keeps what it reads through a file that none of those it picks from has", () => {
+    const g = graph(nodes, [...picking, reads("executor:from-screen", "Invoice", "lib/audit.ts")]);
+    const diagram = asShown(g, "executor:from-screen");
+
+    expect(maybes(diagram)).toContain("Invoice > from-screen");
+  });
+
   test("is certain of a start in its own file", () => {
     const g = graph(nodes, [
       ...picking,
@@ -1629,6 +1636,14 @@ describe("buildDiagram what starts an executor no line leads to", () => {
       },
       to: "workflow:billing",
       meta: "Executor · on start of billing",
+    },
+    {
+      attrs: {
+        trigger: "workflow",
+        triggerDetail: "workflow.job_execution.success",
+      },
+      to: "workflow:billing",
+      meta: "Executor · after a job of billing",
     },
   ])("says $meta", ({ attrs, to, meta }: Trigger) => {
     const g = graph(
