@@ -147,7 +147,7 @@ CLI commands use the nearest `tailor.config.ts`, looking in the current director
 - Every resource the deploy manages carries the label `sdk-managed: workspace`. Each application, and each TailorDB namespace, resolver namespace with its resolver functions, Auth service, and IdP that an application lists, also carries one `sdk-on-app-<application>` label for each application that lists it. Searching the Resources page of the Tailor Platform console for `sdk-on-app-shop`, for example, lists the resources of `shop`.
 - A resource holds at most 20 labels. When the `sdk-on-app-*` labels of a resource do not fit, `deploy` writes as many as fit, warns, and completes; with `--json`, the result lists them under `warnings`.
 - An application removed from `apps` is deleted. The deletion needs [confirmation](./cli/application.md#deploy), like the deletion of a TailorDB table.
-- A service that an application stops listing stays deployed while the workspace declares it; only the application's GraphQL API changes. A service removed from the config is deleted.
+- A service that an application stops listing stays deployed while the workspace declares it; only the application's GraphQL API changes. A service removed from the config is deleted with its data, such as the tables of a TailorDB namespace or the user accounts of an IdP. `deploy` asks for [confirmation](./cli/application.md#deploy) before the deletions listed there.
 
 ### First Deploy After `defineConfig()`
 

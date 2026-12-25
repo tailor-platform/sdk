@@ -42,6 +42,7 @@ describe("collectImportantResourceDeletions", () => {
     ["auth.connection", "delete", "Auth connection"],
     ["auth.oauth2_client", "delete", "OAuth2 client"],
     ["auth.oauth2_client", "replace", "OAuth2 client (client type change)"],
+    ["idp.service", "delete", "IdP service"],
     ["secret.secret", "delete", "Secret Manager secret"],
     ["secret.vault", "delete", "Secret Manager vault"],
     ["staticwebsite", "delete", "StaticWebsite"],
