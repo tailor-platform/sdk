@@ -1,0 +1,5 @@
+---
+"@tailor-platform/sdk": minor
+---
+
+`mockFile()` and `mockIdp()` can keep files and users in memory, so a test of code that stores and reads them needs no fake of its own. With `onUnhandled: "memory"`, calls without a configured result are answered from what the mock keeps, and fail as on the Platform for an unknown user, a user name that is taken, or a `download` of more than 10 MB. The new `stored()` returns the kept files or users as a `Map`, to put some in before the code under test runs and to read them after it. The default is unchanged.

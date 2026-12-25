@@ -378,6 +378,28 @@ test("namespace-specific mock", async () => {
 
 Each namespace exposes typed mocks for `users`, `user`, `userByName`, `createUser`, `updateUser`, `deleteUser`, `sendPasswordResetEmail`, and `unenrollMfa`. The existing resolver, queue, and aggregate `calls` APIs remain supported.
 
+To test code that creates, finds, and changes users, pass `onUnhandled: "memory"`. The mock then keeps users in memory and answers from them every call without a configured result. `idp.stored(namespace)` returns the users of a namespace as a `Map` by user ID: put users in before the code runs, and read them after it.
+
+```typescript
+import { mockIdp } from "@tailor-platform/sdk/vitest";
+
+test("disables a user", async () => {
+  using idp = mockIdp({ onUnhandled: "memory" });
+  const users = idp.stored("my-ns");
+  users.set("u-1", { name: "alice@example.com", password: "secret-1" });
+
+  const client = new tailor.idp.Client({ namespace: "my-ns" });
+  const user = await client.userByName("alice@example.com");
+  await client.updateUser({ id: user.id, disabled: true });
+
+  expect(users.get("u-1")).toMatchObject({ name: "alice@example.com", disabled: true });
+});
+```
+
+As on the Platform, a call for an unknown user fails with `permission denied`, a name can belong to one user only, and names that differ only in case are different names. Without a `query`, `users()` lists users in the order of their IDs, which is not the order you created them in; with one, it follows the order of the query and leaves out unknown users.
+
+The mock does not know your configuration, so it does not check permissions, whether the namespace exists, whether the IdP accepts a name or a password, or whether it can send a password reset email: `sendPasswordResetEmail` returns `true` for every user it keeps. It also accepts an `updateUser` that changes nothing, which the Platform refuses.
+
 ### File Mock
 
 ```typescript
@@ -418,6 +440,37 @@ test("mock file download stream", async () => {
   expect(result.metadata.fileSize).toBe(3);
 });
 ```
+
+To test code that stores, copies, or deletes files, pass `onUnhandled: "memory"`. The mock then keeps files in memory and answers from them every call without a configured result. `file.stored(namespace, tableName, fieldName)` returns the files of a field as a `Map` by record ID: put files in before the code runs, and read them after it.
+
+```typescript
+import { mockFile } from "@tailor-platform/sdk/vitest";
+
+test("copies a file with its content type", async () => {
+  using file = mockFile({ onUnhandled: "memory" });
+  const files = file.stored("ns", "Doc", "attachment");
+  files.set("r-1", { data: new Uint8Array([1, 2, 3]), contentType: "image/png" });
+
+  const { body, metadata } = await tailordb.file.downloadStream("ns", "Doc", "attachment", "r-1");
+  await tailordb.file.uploadStream("ns", "Doc", "attachment", "r-2", body, {
+    contentType: metadata.contentType,
+  });
+
+  expect(files.get("r-2")).toMatchObject({
+    data: new Uint8Array([1, 2, 3]),
+    contentType: "image/png",
+  });
+});
+```
+
+As on the Platform:
+
+- For a record without a file, `getMetadata` returns a `fileSize` of 0 and an empty `contentType`, the downloads fail, and `delete` succeeds.
+- `download` and `downloadAsBase64` fail with the code `FILE_TOO_LARGE` for a file over 10 MB (10,485,760 bytes). `downloadStream` has no such limit, and sends a large file in several chunks.
+- A file uploaded without a `contentType`, or an `encoding` that sets one, gets `application/octet-stream`, also when it replaces a file that had another type.
+- When the source of `uploadStream` fails partway, the call fails, but the bytes sent before the failure have replaced the file.
+
+The mock does not know your data or schema, so it does not check whether the record exists and is committed, permissions, or whether the namespace, table, and field exist. It accepts any record ID, while the Platform accepts only UUIDs, and it stores an empty file, which the Platform refuses.
 
 ### Iconv Mock
 
