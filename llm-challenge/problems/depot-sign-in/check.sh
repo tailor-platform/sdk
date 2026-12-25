@@ -293,10 +293,17 @@ const problems = [];
 
 const checks = {
   async deployed() {
-    const { summary, changes } = await tailor("deploy", "--dry-run");
-    if (["create", "update", "delete", "replace"].every((kind) => summary[kind] === 0)) return;
-    const differing = (changes ?? []).map(({ action, name, labels }) => `${action} ${name} (${(labels ?? []).join(", ")})`);
-    problems.push(`the workspace differs from this code: ${JSON.stringify(summary)}: ${differing.join("; ")}`);
+    const pending = (await tailor("tailordb", "migration", "status")).flatMap(({ pendingMigrations }) => pendingMigrations);
+    if (pending.length > 0) problems.push(`migrations are not deployed: ${pending.map(({ label }) => label).join(", ")}`);
+    const { changes } = await tailor("deploy", "--dry-run");
+    // The dry run lists a table as an update after a migration that added a field with a default, because the order of
+    // the fields differs. A change that was not deployed is a pending migration, or none covers it.
+    const tableOnly = ({ action, labels }) => action === "update" && labels.join() === "table";
+    const described = (listed) => listed.map(({ action, name, labels }) => `${action} ${name} (${labels.join(", ")})`).join("; ");
+    const tables = changes.filter(tableOnly);
+    const differing = changes.filter((change) => !tableOnly(change));
+    if (tables.length > 0) console.log(`listed by the dry run, and not counted: ${described(tables)}`);
+    if (differing.length > 0) problems.push(`the workspace differs from this code: ${described(differing)}`);
   },
   // Reads what the cases need, and the rows before the cases change any.
   async session() {
