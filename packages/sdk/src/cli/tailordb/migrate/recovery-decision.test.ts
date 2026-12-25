@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { decideMigrationRecovery } from "./recovery-decision";
+import { decideMigrationRecovery, isStaleMigrationInProgress } from "./recovery-decision";
 import { remoteMigrationState } from "./test-helpers/remote-migration-states";
 
 const everyState = ([undefined, 2, 3, 5, "unreadable"] as const).flatMap((record) =>
@@ -102,5 +102,17 @@ describe("decideMigrationRecovery", () => {
     ],
   ] as const)("releases maintenance mode recorded at %s", (_label, records, way) => {
     expect(decideMigrationRecovery(remoteMigrationState(records)).maintenanceWay).toBe(way);
+  });
+});
+
+describe("isStaleMigrationInProgress", () => {
+  test.each([
+    ["the checkpoint already covers the migration", { checkpoint: 3, record: 3 }, true],
+    ["the checkpoint moved past the migration", { checkpoint: 4, record: 3 }, true],
+    ["the migration is the next one", { checkpoint: 2, record: 3 }, false],
+    ["no checkpoint was recorded", { checkpoint: null, record: 3 }, false],
+    ["nothing is in progress", { checkpoint: 3 }, false],
+  ])("%s", (_label, records, expected) => {
+    expect(isStaleMigrationInProgress(remoteMigrationState(records))).toBe(expected);
   });
 });

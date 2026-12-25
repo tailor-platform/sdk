@@ -477,7 +477,7 @@ export function describeInProgressWayOut(
     ].join("\n");
   }
   if (decideMigrationRecovery(state).recordWay === "deploy") {
-    return `Run ${formatCommandHint(deployAction(context))} first, which removes the record.`;
+    return `Run ${formatCommandHint(deployAction(context))} first, which removes the record. The deploy also applies migrations that are still pending.`;
   }
   if (state.inProgressInvalid) {
     return "The namespace metadata was edited outside the SDK. Restore the in-progress labels it recorded first.";

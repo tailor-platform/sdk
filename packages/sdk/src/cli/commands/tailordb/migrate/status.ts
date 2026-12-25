@@ -94,6 +94,8 @@ interface MigrationStatusInfo {
   inProgressMigrationSteps?: InProgressMigration | undefined;
   /** Commands that continue or settle the in-progress migration. */
   inProgressMigrationActions?: InProgressMigrationAction[] | undefined;
+  /** What to do when no command accepts the in-progress migration. */
+  inProgressMigrationSuggestion?: string | undefined;
   /** Checkpoint a deploy's maintenance mode record names, when no migration is in progress. */
   maintenanceModeCheckpoint?: number | undefined;
   maintenanceModeCheckpointLabel?: string | undefined;
@@ -318,7 +320,8 @@ async function collectMigrationStatuses(
       rows.push({
         status: "error",
         namespace,
-        error: "Remote in-progress migration record is invalid.",
+        error:
+          "Remote in-progress migration record is invalid. The namespace metadata was edited outside the SDK. Restore the in-progress labels it recorded first.",
       });
       continue;
     }
@@ -370,6 +373,14 @@ async function collectMigrationStatuses(
             commandContext,
           })
         : undefined;
+    const actions = inProgress
+      ? inProgressMigrationActions({
+          ...commandContext,
+          nextDeploy: inProgressSteps?.nextDeploy,
+          state: remoteState,
+          namespace,
+        })
+      : [];
     const maintenanceModeRelease = checkpointRepair
       ? resettingDeployRelease(remoteState, commandContext)
       : maintenanceModeReleaseAction(remoteState, namespace, commandContext);
@@ -387,12 +398,13 @@ async function collectMigrationStatuses(
             inProgressMigrationLabel: formatMigrationNumber(inProgress.number),
             inProgressMigrationRun: inProgress.kind,
             ...(inProgressSteps ? { inProgressMigrationSteps: inProgressSteps } : {}),
-            inProgressMigrationActions: inProgressMigrationActions({
-              ...commandContext,
-              nextDeploy: inProgressSteps?.nextDeploy,
-              state: remoteState,
-              namespace,
-            }),
+            inProgressMigrationActions: actions,
+            ...(actions.length === 0
+              ? {
+                  inProgressMigrationSuggestion:
+                    "The in-progress migration is not the one after the checkpoint. Restore the label that was changed outside the SDK.",
+                }
+              : {}),
           }
         : {}),
       ...(maintenanceModeRelease
@@ -436,6 +448,9 @@ function printMigrationStatuses(rows: MigrationStatusRow[]): void {
       if (steps?.suggestion) logger.log(`    ${steps.suggestion}`);
       for (const action of row.inProgressMigrationActions ?? []) {
         logger.log(`    ${formatInProgressMigrationAction(action)}`);
+      }
+      if (row.inProgressMigrationSuggestion) {
+        logger.log(`    ${row.inProgressMigrationSuggestion}`);
       }
     }
 

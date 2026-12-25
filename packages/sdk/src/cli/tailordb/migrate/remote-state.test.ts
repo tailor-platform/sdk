@@ -2,7 +2,6 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { describe, expect, test } from "vitest";
 import { isCLIError } from "#/cli/errors/errors";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
-import { isStaleMigrationInProgress } from "./recovery-decision";
 import {
   assertNoMigrationInProgress,
   fetchRemoteMigrationState,
@@ -193,7 +192,7 @@ describe("assertNoMigrationInProgress", () => {
         message:
           'Namespace "tailordb" still holds the in-progress record of migration 0003, which its checkpoint 0003 already covers.',
         suggestion:
-          "Run `tailor deploy --config=custom.config.ts --workspace-id=ws-1` first, which removes the record.",
+          "Run `tailor deploy --config=custom.config.ts --workspace-id=ws-1` first, which removes the record. The deploy also applies migrations that are still pending.",
       }),
     );
   });
@@ -212,7 +211,7 @@ describe("the way out assertNoMigrationInProgress suggests", () => {
 
   test("is a deploy, not the resolve that refuses it, for a `main` run the checkpoint covers", () => {
     expect(suggestionFor({ record: 2, kind: "main" })).toBe(
-      "Run `tailor deploy` first, which removes the record.",
+      "Run `tailor deploy` first, which removes the record. The deploy also applies migrations that are still pending.",
     );
   });
 
@@ -241,29 +240,6 @@ describe("maintenanceModeReleaseAction", () => {
       command: "tailor",
       args: ["deploy"],
     });
-  });
-});
-
-describe("isStaleMigrationInProgress", () => {
-  const state = (number: number | null, inProgress: number | null): RemoteMigrationState => ({
-    metadataExists: true,
-    number,
-    historyId: null,
-    historyIdInvalid: false,
-    inProgress: inProgress === null ? null : { number: inProgress, kind: "steps" },
-    inProgressInvalid: false,
-    maintenanceModeCheckpoint: null,
-    cleanupCheckpoint: null,
-  });
-
-  test.each([
-    ["the checkpoint already covers the migration", state(3, 3), true],
-    ["the checkpoint moved past the migration", state(4, 3), true],
-    ["the migration is the next one", state(2, 3), false],
-    ["no checkpoint was recorded", state(null, 3), false],
-    ["nothing is in progress", state(3, null), false],
-  ])("%s", (_label, input, expected) => {
-    expect(isStaleMigrationInProgress(input)).toBe(expected);
   });
 });
 
