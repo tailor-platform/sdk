@@ -24,7 +24,7 @@ When editing files matching these globs, read and follow the linked rule documen
 - `packages/sdk/src/cli/lib.ts`: [Programmatic API](.agents/rules/programmatic-api.md)
 - `packages/sdk/src/types/**/*.ts`, `packages/sdk/src/parser/**/types.ts`, `packages/sdk/src/configure/**/types.ts`, `packages/sdk/src/configure/**/*.types.ts`, `packages/sdk/src/plugin/types.ts`, `packages/sdk/src/runtime/types.ts`, `packages/sdk/src/parser/**/schema.ts`, `packages/sdk/zinfer.config.ts`: [Schema Types](.agents/rules/schema-types.md)
 - `packages/sdk/src/configure/**/*.ts`, `packages/sdk/src/parser/**/*.ts`, `packages/sdk/src/cli/**/*.ts`, `packages/sdk/src/plugin/**/*.ts`, `packages/sdk/src/types/**/*.ts`: [SDK Internals](.agents/rules/sdk-internals.md)
-- `packages/sdk/docs/configuration.md`, `packages/sdk/docs/services/tailordb/sql.md`, `packages/sdk/docs/testing.md`, `packages/sdk/e2e/sql-parity.test.ts`, `packages/sdk/e2e/fixtures/sql-parity/**`: [SQL Parity Suite](.agents/rules/sql-parity.md)
+- `packages/sdk/docs/configuration.md`, `packages/sdk/docs/services/resolver.md`, `packages/sdk/docs/services/tailordb/index.md`, `packages/sdk/docs/services/tailordb/migration.md`, `packages/sdk/docs/services/tailordb/sql.md`, `packages/sdk/docs/testing.md`, `packages/sdk/e2e/sql-parity.test.ts`, `packages/sdk/e2e/fixtures/sql-parity/**`: [SQL Parity Suite](.agents/rules/sql-parity.md)
 - `packages/sdk/src/cli/deploy/tailordb/**`: [TailorDB Migration Deploy Flow](.agents/rules/tailordb-migration-deploy.md)
 
 <!-- agent-rules:end -->

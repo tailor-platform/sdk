@@ -83,7 +83,7 @@ export function hasFieldShapeChange(
 }
 
 /**
- * Whether a decimal field's stored values can round when written under its new scale.
+ * Whether a decimal field's new scale is too small for some values its old scale allows.
  * @param before - Previous field configuration
  * @param after - Target field configuration
  * @returns Whether both are decimal and the scale decreases

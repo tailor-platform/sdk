@@ -50,6 +50,24 @@ describe("collectBreakingFieldChanges", () => {
   });
 });
 
+describe("scaffoldFieldChange", () => {
+  test("warns that a decimal array can keep digits beyond a smaller scale", () => {
+    const before: SnapshotFieldConfig = { type: "decimal", array: true, required: true, scale: 4 };
+    const [statement] = scaffoldFieldChange(
+      {
+        kind: "field_modified",
+        tableName: "Item",
+        fieldName: "prices",
+        before,
+        after: { ...before, scale: 2 },
+      },
+      new Map(),
+    );
+    expect(statement).toContain("WARNING: Array elements can keep digits beyond the new scale");
+    expect(statement).not.toContain("rounded half-up, so");
+  });
+});
+
 describe("collectBreakingFieldChanges: foreign key retargets", () => {
   const renames = new Map([["User", "Person"]]);
 

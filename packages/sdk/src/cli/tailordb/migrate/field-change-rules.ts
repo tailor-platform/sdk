@@ -383,30 +383,43 @@ function generatePopulateScript(change: FieldAddedChange): string {
     .execute();`;
 }
 
-function generateFillNullScript(change: FieldModifiedChange | FieldTypeModifiedChange): string {
-  return `  // Set ${change.fieldName} for ${change.tableName} records where it is null
-  await trx
-    .updateTable("${change.tableName}")
-    .set({
-      ${change.fieldName}: TODO("set the value ${change.tableName}.${change.fieldName} takes where it is null"),
-    })
-    .where("${change.fieldName}", "is", null)
-    .execute();`;
+// TailorDB fails a query that has a condition on an array or nested field.
+function takesCondition(field: SnapshotFieldConfig): boolean {
+  return !field.array && field.type !== "nested";
 }
 
-function generateFieldTypeChangeScript(
-  change: FieldModifiedChange | FieldTypeModifiedChange,
-): string {
-  return `  // Normalize ${change.tableName}.${change.fieldName} from ${change.before.type} to ${change.after.type} while the previous type is still active
-  {
+interface RowScan {
+  tableName: string;
+  /** Fields each `row` holds beside its `id`. */
+  fieldNames: readonly string[];
+  /** Leave out the rows where a field is null. */
+  notNull?: boolean;
+  /** Lock the rows until the step commits. */
+  forUpdate?: boolean;
+  /** Statements to run for each `row`. */
+  body: string;
+}
+
+/**
+ * The block that runs statements for a table's rows, read in batches ordered by id.
+ * @param scan - Rows to read and the statements to run for each
+ * @returns The block
+ */
+export function generateRowScan(scan: RowScan): string {
+  const columns = scan.fieldNames.map((name) => JSON.stringify(name));
+  const calls = [
+    `.selectFrom(${JSON.stringify(scan.tableName)})`,
+    `.select(["id", ${columns.join(", ")}])`,
+    ...(scan.notNull ? columns.map((column) => `.where(${column}, "is not", null)`) : []),
+    `.orderBy("id", "asc")`,
+    ".limit(100)",
+    ...(scan.forUpdate ? [".forUpdate()"] : []),
+  ];
+  return `  {
     let lastId: string | undefined;
     while (true) {
       let query = trx
-        .selectFrom("${change.tableName}")
-        .select(["id", "${change.fieldName}"])
-        .where("${change.fieldName}", "is not", null)
-        .orderBy("id", "asc")
-        .limit(100);
+        ${calls.join("\n        ")};
       if (lastId) {
         query = query.where("id", ">", lastId);
       }
@@ -414,19 +427,62 @@ function generateFieldTypeChangeScript(
       if (rows.length === 0) break;
 
       for (const row of rows) {
-        const sourceValue = row.${change.fieldName};
-        if (sourceValue === null) continue;
-        const normalizedValue = TODO("normalize ${change.tableName}.${change.fieldName} to a value the active ${change.before.type} type accepts and the ${change.after.type} type can cast");
-        if (Object.is(normalizedValue, sourceValue)) continue;
-        await trx
-          .updateTable("${change.tableName}")
-          .set({ [${JSON.stringify(change.fieldName)}]: normalizedValue })
-          .where("id", "=", row.id)
-          .execute();
+${scan.body}
       }
       lastId = rows[rows.length - 1]!.id;
     }
   }`;
+}
+
+function generateFillNullScript(change: FieldModifiedChange | FieldTypeModifiedChange): string {
+  const { tableName, fieldName, before } = change;
+  const heading = `  // Set ${fieldName} for ${tableName} records where it is null`;
+  const value = `TODO("set the value ${tableName}.${fieldName} takes where it is null")`;
+  if (takesCondition(before)) {
+    return `${heading}
+  await trx
+    .updateTable("${tableName}")
+    .set({
+      ${fieldName}: ${value},
+    })
+    .where("${fieldName}", "is", null)
+    .execute();`;
+  }
+  return `${heading}
+${generateRowScan({
+  tableName,
+  fieldNames: [fieldName],
+  forUpdate: true,
+  body: `        if (row.${fieldName} !== null) continue;
+        await trx
+          .updateTable("${tableName}")
+          .set({
+            ${fieldName}: ${value},
+          })
+          .where("id", "=", row.id)
+          .execute();`,
+})}`;
+}
+
+function generateFieldTypeChangeScript(
+  change: FieldModifiedChange | FieldTypeModifiedChange,
+): string {
+  const { tableName, fieldName, before, after } = change;
+  return `  // Normalize ${tableName}.${fieldName} from ${before.type} to ${after.type} while the previous type is still active
+${generateRowScan({
+  tableName,
+  fieldNames: [fieldName],
+  notNull: true,
+  body: `        const sourceValue = row.${fieldName};
+        if (sourceValue === null) continue;
+        const normalizedValue = TODO("normalize ${tableName}.${fieldName} to a value the active ${before.type} type accepts and the ${after.type} type can cast");
+        if (Object.is(normalizedValue, sourceValue)) continue;
+        await trx
+          .updateTable("${tableName}")
+          .set({ [${JSON.stringify(fieldName)}]: normalizedValue })
+          .where("id", "=", row.id)
+          .execute();`,
+})}`;
 }
 
 function generateUnmatchedReferenceScript(
@@ -466,46 +522,46 @@ function generateUnmatchedReferenceScript(
 function generateDecimalScaleChangeScript(
   change: FieldModifiedChange | FieldTypeModifiedChange,
 ): string {
-  const { before, after } = change;
-  const valueExpression = becomesRequired(before, after)
-    ? `row.${change.fieldName}!`
-    : `row.${change.fieldName}`;
-  const roundingWarning = narrowsDecimalScale(before, after)
+  const { tableName, fieldName, before, after } = change;
+  const warningText = before.array
     ? `
+  // WARNING: Array elements can keep digits beyond the new scale until a
+  // GraphQL update rounds them, so review the resulting precision before deploying.`
+    : `
   // WARNING: Values that exceed the new scale may be rounded half-up, so
-  // review the resulting precision before deploying.`
-    : "";
-
-  return `  // Re-save existing ${change.tableName} rows so ${change.fieldName} is stored under the new scale.
+  // review the resulting precision before deploying.`;
+  const precisionWarning = narrowsDecimalScale(before, after) ? warningText : "";
+  const heading = `  // Re-save existing ${tableName} rows so ${fieldName} is stored under the new scale.
   // This is a workaround for a platform-side gap where rows written under the
   // previous scale could fail on later updates until re-saved. Keep it unless
-  // your platform is confirmed to handle stored values across scale changes.${roundingWarning}
-  {
-    let lastId: string | undefined;
-    while (true) {
-      let query = trx
-        .selectFrom("${change.tableName}")
-        .select(["id", "${change.fieldName}"])
-        .where("${change.fieldName}", "is not", null)
-        .orderBy("id", "asc")
-        .limit(100);
-      if (lastId) {
-        query = query.where("id", ">", lastId);
-      }
-      const rows = await query.execute();
-      if (rows.length === 0) break;
-
-      for (const row of rows) {
+  // your platform is confirmed to handle stored values across scale changes.${precisionWarning}`;
+  if (!takesCondition(before)) {
+    return `${heading}
+${generateRowScan({
+  tableName,
+  fieldNames: [fieldName],
+  forUpdate: true,
+  body: `        if (row.${fieldName} === null) continue;
         await trx
-          .updateTable("${change.tableName}")
-          .set({ ${change.fieldName}: ${valueExpression} })
+          .updateTable("${tableName}")
+          .set({ ${fieldName}: row.${fieldName} })
           .where("id", "=", row.id)
-          .where("${change.fieldName}", "=", ${valueExpression})
-          .execute();
-      }
-      lastId = rows[rows.length - 1]!.id;
-    }
-  }`;
+          .execute();`,
+})}`;
+  }
+  const value = `row.${fieldName}${becomesRequired(before, after) ? "!" : ""}`;
+  return `${heading}
+${generateRowScan({
+  tableName,
+  fieldNames: [fieldName],
+  notNull: true,
+  body: `        await trx
+          .updateTable("${tableName}")
+          .set({ ${fieldName}: ${value} })
+          .where("id", "=", row.id)
+          .where("${fieldName}", "=", ${value})
+          .execute();`,
+})}`;
 }
 
 /**
@@ -570,25 +626,12 @@ function generateEnumValueMigrationScript(
     .where("${change.fieldName}", "in", [${removedValues.map((v) => JSON.stringify(v)).join(", ")}])
     .execute();`;
   }
-  const table = JSON.stringify(change.tableName);
   const column = JSON.stringify(change.fieldName);
   return `  // Migrate array elements with removed enum values: ${removedValues.join(", ")}
-  {
-    let lastId: string | undefined;
-    while (true) {
-      let query = trx
-        .selectFrom(${table})
-        .select(["id", ${column}])
-        .orderBy("id", "asc")
-        .limit(100);
-      if (lastId) {
-        query = query.where("id", ">", lastId);
-      }
-      const rows = await query.execute();
-      if (rows.length === 0) break;
-
-      for (const row of rows) {
-        const values = row[${column}];
+${generateRowScan({
+  tableName: change.tableName,
+  fieldNames: [change.fieldName],
+  body: `        const values = row[${column}];
         if (values === null) continue;
         let changed = false;
         const converted = values.map((value) => {
@@ -602,12 +645,9 @@ ${removedValues.map((value) => `            case ${JSON.stringify(value)}:`).joi
         });
         if (!changed) continue;
         await trx
-          .updateTable(${table})
+          .updateTable(${JSON.stringify(change.tableName)})
           .set({ [${column}]: converted })
           .where("id", "=", row.id)
-          .execute();
-      }
-      lastId = rows[rows.length - 1]!.id;
-    }
-  }`;
+          .execute();`,
+})}`;
 }

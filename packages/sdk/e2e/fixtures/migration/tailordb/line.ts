@@ -10,6 +10,7 @@ export const line = db
     ratio: db.float(),
     price: db.decimal({ scale: 2 }),
     rate: db.decimal({ scale: 10 }),
+    discounts: db.decimal({ scale: 2, array: true, optional: true }),
     grp: db.string(),
     body: db.string().vector(),
   })
