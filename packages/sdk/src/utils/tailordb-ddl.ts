@@ -31,7 +31,7 @@ export interface DDLTableConfig {
 }
 
 const MAX_IDENTIFIER_BYTES = 63;
-// The platform rounds decimals to their scale (6 unless configured); numeric
+// The platform rounds single decimals to their scale (6 unless configured); numeric
 // needs a precision to carry a scale, and the maximum leaves it unconstrained.
 const DECIMAL_PRECISION = 1000;
 const DEFAULT_DECIMAL_SCALE = 6;

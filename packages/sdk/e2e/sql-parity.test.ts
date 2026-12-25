@@ -52,10 +52,15 @@ const DECIMAL_LITERAL = documented(
   "TailorDB reads a decimal literal in the select list as a float",
   "packages/sdk/docs/testing.md and packages/sdk/docs/configuration.md",
 );
+const DECIMAL_ARRAY_WRITE = documented(
+  "TailorDB keeps the digits of decimal array elements beyond the column's scale",
+  "packages/sdk/docs/testing.md, packages/sdk/docs/services/tailordb/index.md, packages/sdk/docs/services/tailordb/migration.md, and packages/sdk/docs/services/resolver.md",
+);
 
 const KNOWN_GAPS: Partial<Record<CaseName, string>> = {
   rateRows: DECIMAL_EXPONENT,
   zeroPrice: DECIMAL_ZERO,
+  decimalArrayWrite: DECIMAL_ARRAY_WRITE,
   avgPrice: DECIMAL_AVG_SCALE,
   avgPriceDecimal: DECIMAL_AVG_SCALE,
   sumPrice: DECIMAL_RESULT_SCALE,

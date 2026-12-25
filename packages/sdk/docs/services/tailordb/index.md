@@ -121,6 +121,11 @@ Negative values follow the same rule based on absolute magnitude:
 | `"1.123456"`  | 6     | `"1.123456"` |
 | `"1.1234567"` | 6     | `"1.123457"` |
 
+SQL writes, such as Kysely queries in a resolver or a migration script, do not round the elements of
+a decimal array (`db.decimal({ array: true })`) or a decimal inside `db.object()`. These values keep
+the extra digits until a GraphQL update of the record rounds them. Round them before you write them,
+for example with `new Decimal(value).toFixed(2)`.
+
 To work with [`Decimal`](https://mikemcl.github.io/decimal.js/) values from decimal.js instead of
 strings, use `t.decimal({ as: "decimal" })` in a [resolver](../resolver.md#decimal-values) and the
 [`decimal` option of `kyselyTypePlugin`](../../configuration.md#plugins-beta) for Kysely queries.

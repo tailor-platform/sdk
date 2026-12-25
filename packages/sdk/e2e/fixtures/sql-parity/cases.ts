@@ -8,6 +8,7 @@ export interface ParityDB {
     ratio: number;
     price: string;
     rate: string;
+    discounts: string[] | null;
     grp: string;
     body: string;
   };
@@ -102,6 +103,17 @@ export const CASES = {
           .where("id", "=", FIRST_ID)
           .execute();
       }
+    },
+  },
+  decimalArrayWrite: {
+    platform: "accepts",
+    run: async (db) => {
+      await db
+        .updateTable("Line")
+        .set({ discounts: ["1.005", "2.50"] })
+        .where("id", "=", FIRST_ID)
+        .execute();
+      return await db.selectFrom("Line").select("discounts").where("id", "=", FIRST_ID).execute();
     },
   },
   avgQty: {
