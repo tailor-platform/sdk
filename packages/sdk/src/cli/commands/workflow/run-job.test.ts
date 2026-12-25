@@ -309,6 +309,13 @@ describe("runWorkflowJob", () => {
     expect(startWorkflowRun).not.toHaveBeenCalled();
   });
 
+  test("refuses an argument that serializes to nothing", async () => {
+    await expect(
+      runWorkflowJobWith(deps, { ...options(), arg: { toJSON: () => undefined as never } }),
+    ).rejects.toMatchObject({ code: "WORKFLOW_RUN_ARG_NOT_OBJECT" });
+    expect(startWorkflowRun).not.toHaveBeenCalled();
+  });
+
   test("starts the run with the argument as it was when the call was made", async () => {
     const arg = { orderId: "a" };
 

@@ -945,8 +945,7 @@ export function assertWorkflowArg(value: Jsonifiable | undefined): Jsonifiable |
   if (typeof value !== "object" || Array.isArray(value)) throw invalidWorkflowArg();
   // `toJSON` can turn an object into another kind of value, as a `Date` does.
   const serialized = serializeWorkflowArg(value);
-  if (serialized === undefined) return undefined;
-  if (serialized !== "null" && !serialized.startsWith("{")) throw invalidWorkflowArg();
+  if (serialized !== "null" && !serialized?.startsWith("{")) throw invalidWorkflowArg();
   return JSON.parse(serialized) as Jsonifiable;
 }
 
