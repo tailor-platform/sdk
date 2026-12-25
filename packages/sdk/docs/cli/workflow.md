@@ -182,7 +182,7 @@ The file must export workflow jobs created with `createWorkflowJob`; a file that
 
 When the wait stops (`--timeout` elapsed), the run keeps going and its temporary resources stay in place. The command prints the run ID; read the outcome with `tailor workflow executions`. `tailor workflow prune` removes the resources of runs that have finished, and the next `workflow run` does the same before it starts. A run that finished within the last few minutes is left alone by that automatic sweep (and by `tailor deploy`), so the command still waiting for it can read its result; `tailor workflow prune` removes it at once.
 
-**Programmatic API (Beta)**
+**Programmatic API**
 
 `runWorkflowJobAsTemporaryWorkflow` runs a workflow job the same way from a script. It returns the
 result with the logs and result of every job, reports progress through

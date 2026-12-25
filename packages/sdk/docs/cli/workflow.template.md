@@ -41,7 +41,7 @@ tailor workflow start my-workflow -m admin -W
 
 {{politty:command:workflow run}}
 
-**Programmatic API (Beta)**
+**Programmatic API**
 
 `runWorkflowJobAsTemporaryWorkflow` runs a workflow job the same way from a script. It returns the
 result with the logs and result of every job, reports progress through

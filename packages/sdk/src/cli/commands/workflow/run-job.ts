@@ -54,7 +54,6 @@ const waitOptionsSchema = z.strictObject({
   timeoutMs: z.int().positive().or(z.literal(Number.POSITIVE_INFINITY)).optional(),
 });
 
-/** **Beta:** This API may change in future releases. */
 export interface RunWorkflowJobAsTemporaryWorkflowOptions {
   /** Path of the file that exports the workflow job */
   file: string;
@@ -94,8 +93,6 @@ export interface RunWorkflowJobAsTemporaryWorkflowOptions {
  * - `bundling`: the job and the jobs it starts are being bundled.
  * - `started`: the run has started; its ids read it from the Platform.
  * - `running`: a poll found the run still going.
- *
- * **Beta:** This API may change in future releases.
  */
 export type WorkflowJobRunProgressEvent =
   | { type: "bundling"; jobName: string }
@@ -105,7 +102,6 @@ export type WorkflowJobRunProgressEvent =
       jobExecutions: Array<WorkflowJobExecutionInfo & { jobName?: string | undefined }>;
     };
 
-/** **Beta:** This API may change in future releases. */
 export type WorkflowJobRunExecution = WorkflowJobExecutionInfo & {
   /** Name of the workflow job it ran; absent for a wait */
   jobName?: string | undefined;
@@ -115,7 +111,6 @@ export type WorkflowJobRunExecution = WorkflowJobExecutionInfo & {
   result?: string | undefined;
 };
 
-/** **Beta:** This API may change in future releases. */
 export interface WorkflowJobRunResult {
   runId: string;
   executionId: string;
@@ -173,8 +168,6 @@ interface ExecutedWorkflowJobRun {
  *
  * The file and the files of the config are imported into this process, so a long-lived program that
  * has to see edits to them runs the call in a worker.
- *
- * **Beta:** This API may change in future releases.
  * @param options - File, job, argument, and the workspace to run in
  * @returns What the run did, with the logs of every job
  */
