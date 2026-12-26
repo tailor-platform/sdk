@@ -2,12 +2,12 @@ import { arg } from "@politty/zod";
 import { z } from "zod";
 import {
   confirmationArgs,
-  deployLockArgs,
-  deployLockTimeout,
+  deployLockWaitTimeout,
   locationIds,
   multiConfigArg,
   readDeployConfigPathEnv,
   workspaceArgs,
+  workspaceDeployLockArgs,
 } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { assertWritable } from "#/cli/args/readonly-guard";
@@ -25,7 +25,7 @@ export const deployCommand = defineAppCommand({
     ...workspaceArgs,
     ...multiConfigArg,
     ...confirmationArgs,
-    ...deployLockArgs,
+    ...workspaceDeployLockArgs,
     "create-workspace": arg(z.boolean().optional(), {
       description: "Create a workspace when the account has none",
     }),
@@ -90,7 +90,7 @@ export const deployCommand = defineAppCommand({
           validate: !args["no-validate"],
           cache: !args["no-cache"],
           cleanCache: args["clean-cache"],
-          lockTimeout: deployLockTimeout(args),
+          lockWaitTimeout: deployLockWaitTimeout(args),
         },
         { verbose: args.verbose },
       );

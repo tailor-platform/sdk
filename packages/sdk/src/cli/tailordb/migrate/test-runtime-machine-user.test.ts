@@ -401,7 +401,7 @@ describe("migration test source application", () => {
   });
 });
 
-test("changes nothing in a target whose deploy lock another run keeps longer than lockTimeout", async () => {
+test("changes nothing in a target whose deploy lock another run keeps longer than lockWaitTimeout", async () => {
   using _logger = silenceLogger("info", "warn", "log");
   using tmp = tempDir("migration-test-deploy-lock-");
   vi.useFakeTimers({ toFake: ["Date", "hrtime"] });
@@ -421,7 +421,7 @@ test("changes nothing in a target whose deploy lock another run keeps longer tha
 
   await expect(
     runMigrationTest(
-      { ...options, profile: "staging", targetWorkspaceId, yes: true, lockTimeout: 50 },
+      { ...options, profile: "staging", targetWorkspaceId, yes: true, lockWaitTimeout: 50 },
       dependencies,
     ),
   ).rejects.toMatchObject({

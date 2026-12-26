@@ -67,7 +67,7 @@ export const cliWarningTypes = {
   },
   deployLockRequestFailed: {
     description:
-      "a command that waits for the deploy lock of the workspace `context.workspaceId` names could not ask the Platform for it. It keeps trying as long as `--lock-timeout`, or `lockTimeout` in the programmatic API, says, and reports this again only after the Platform answered in between. `context.error` tells why the request failed.",
+      "a command that waits for the deploy lock of the workspace `context.workspaceId` names could not ask the Platform for it. It keeps trying as long as `--lock-wait-timeout`, or `lockWaitTimeout` in the programmatic API, says, and reports this again only after the Platform answered in between. `context.error` tells why the request failed.",
   },
   deployLockUnknown: {
     description:

@@ -87,20 +87,20 @@ describe("deploy workspace resolution", () => {
   });
 
   test.each([
-    { timeout: undefined, lockTimeout: 0, args: [] },
-    { timeout: "5m", lockTimeout: 0, args: ["--lock-timeout", "0m"] },
-    { timeout: "5m", lockTimeout: 300_000, args: ["--lock-timeout", "5m"] },
+    { timeout: undefined, lockWaitTimeout: 0, args: [] },
+    { timeout: "5m", lockWaitTimeout: 0, args: ["--lock-wait-timeout", "0m"] },
+    { timeout: "5m", lockWaitTimeout: 300_000, args: ["--lock-wait-timeout", "5m"] },
   ])(
     "keeps the wait for the deploy lock in the suggested retry: $args",
-    async ({ timeout, lockTimeout, args }) => {
-      vi.stubEnv("TAILOR_DEPLOY_LOCK_TIMEOUT", timeout);
+    async ({ timeout, lockWaitTimeout, args }) => {
+      vi.stubEnv("TAILOR_DEPLOY_LOCK_WAIT_TIMEOUT", timeout);
       onTestFinished(() => void vi.unstubAllEnvs());
       mocks.resolveDeployWorkspace.mockRejectedValue(new Error("stopped"));
       const configPath = "src/cli/deploy/__test_fixtures__/tailor.config.ts";
 
-      await expect(deployFromCLI(defaultCliDeps, { configPath, lockTimeout }, {})).rejects.toThrow(
-        "stopped",
-      );
+      await expect(
+        deployFromCLI(defaultCliDeps, { configPath, lockWaitTimeout }, {}),
+      ).rejects.toThrow("stopped");
 
       expect(mocks.resolveDeployWorkspace).toHaveBeenCalledWith(
         defaultCliDeps,

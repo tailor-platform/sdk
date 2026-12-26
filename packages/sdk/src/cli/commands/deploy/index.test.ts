@@ -97,11 +97,11 @@ describe("deployCommand", () => {
   });
 
   test("forwards how long to wait for the deploy lock", async () => {
-    await runCommand(deployCommand, ["--lock-timeout", "5m"], { deps });
+    await runCommand(deployCommand, ["--lock-wait-timeout", "5m"], { deps });
 
     expect(mocks.deployFromCLI).toHaveBeenCalledWith(
       deps,
-      expect.objectContaining({ lockTimeout: 300_000 }),
+      expect.objectContaining({ lockWaitTimeout: 300_000 }),
       expect.any(Object),
     );
   });

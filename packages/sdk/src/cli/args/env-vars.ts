@@ -126,10 +126,10 @@ export const cliEnvVars = {
       "Make `deploy` bundle the functions and exit, without login or a workspace (see [`deploy`](./cli/application.md#deploy))",
     default: false,
   },
-  TAILOR_DEPLOY_LOCK_TIMEOUT: {
+  TAILOR_DEPLOY_LOCK_WAIT_TIMEOUT: {
     kind: "string",
     description:
-      "How long commands that take the workspace's deploy lock wait for it when `--lock-timeout` is not passed, such as `5m`; they do not wait by default (see [Deploy lock](./cli/workspace.md#deploy-lock))",
+      "Default of `--lock-wait-timeout`, such as `5m`: how long to wait for another run's deploy lock or a running TailorDB migration; no wait when unset (see [Deploy lock](./cli/workspace.md#deploy-lock))",
   },
   TAILOR_CI_ALLOW_ID_INJECTION: {
     kind: "boolean",

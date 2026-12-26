@@ -201,13 +201,13 @@ See [Automatic Migration Execution](../services/tailordb/migration-operations.md
 
 **Concurrent Deploys:**
 
-Only one run changes a workspace at a time. `deploy` takes the [deploy lock](./workspace.md#deploy-lock) of the workspace before it builds anything, keeps it while it waits for your confirmation, and releases it when it ends. While another run holds the lock, also for another application or from another machine, `deploy` stops with `DEPLOY_LOCK_HELD` before it changes anything and tells who holds the lock. To wait for that run instead, pass `--lock-timeout` or set `TAILOR_DEPLOY_LOCK_TIMEOUT`:
+Only one run changes a workspace at a time. `deploy` takes the [deploy lock](./workspace.md#deploy-lock) of the workspace before it builds anything, keeps it while it waits for your confirmation, and releases it when it ends. While another run holds the lock, also for another application or from another machine, `deploy` stops with `DEPLOY_LOCK_HELD` before it changes anything and tells who holds the lock. To wait for that run instead, pass `--lock-wait-timeout` or set `TAILOR_DEPLOY_LOCK_WAIT_TIMEOUT`:
 
 ```bash
-tailor deploy --lock-timeout 5m
+tailor deploy --lock-wait-timeout 5m
 ```
 
-The script of a TailorDB migration that an earlier run started may still be running after that run ended (Beta). A `deploy` that continues a [multi-step migration](../services/tailordb/migration.md#splitting-a-migration-into-steps) waits for it, however long it takes, and stops if it fails or is canceled, after rolling the migration back when `migrate.ts` exports `onFailure = "rollback"`; if you changed the steps, every step runs again after the wait. Any other `deploy` waits as long as `--lock-timeout` says and then stops with `MIGRATION_EXECUTION_ACTIVE`.
+The script of a TailorDB migration that an earlier run started may still be running after that run ended (Beta). A `deploy` that continues a [multi-step migration](../services/tailordb/migration.md#splitting-a-migration-into-steps) waits for it, however long it takes, and stops if it fails or is canceled, after rolling the migration back when `migrate.ts` exports `onFailure = "rollback"`; if you changed the steps, every step runs again after the wait. Any other `deploy` waits as long as `--lock-wait-timeout` says and then stops with `MIGRATION_EXECUTION_ACTIVE`.
 
 `--dry-run` and `--build-only` do not take the lock. A dry run that finds another run holding it warns that the plan may be out of date.
 

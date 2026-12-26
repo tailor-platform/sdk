@@ -499,7 +499,7 @@ Commands that change what `tailor deploy` manages take the workspace's deploy lo
 
 The lock covers the whole workspace, so deploys of different applications to one workspace take turns too. Changes made in the console, through `tailor api`, or by an SDK version without the lock do not take it.
 
-**Waiting for the lock:** While another run holds the lock, a command stops with `DEPLOY_LOCK_HELD` before it changes anything and tells who holds the lock, for which command, and since when. `--lock-timeout <duration>`, such as `--lock-timeout 5m`, makes it wait that long first. `TAILOR_DEPLOY_LOCK_TIMEOUT` sets the same for every command, which suits CI. The programmatic API takes `lockTimeout` in milliseconds and does not read the variable.
+**Waiting for the lock:** While another run holds the lock, a command stops with `DEPLOY_LOCK_HELD` before it changes anything and tells who holds the lock, for which command, and since when. `--lock-wait-timeout <duration>`, such as `--lock-wait-timeout 5m`, makes it wait that long first. `TAILOR_DEPLOY_LOCK_WAIT_TIMEOUT` sets the same for every command, which suits CI. The programmatic API takes `lockWaitTimeout` in milliseconds and does not read the variable.
 
 **While a migration still runs (Beta):** The script of a TailorDB migration can go on after the deploy that started it ended. `tailor deploy`, `tailor remove`, and the `tailor tailordb migration` commands above wait for it too, within the same time, and then stop with `MIGRATION_EXECUTION_ACTIVE`. A deploy that continues a [multi-step migration](../services/tailordb/migration.md#splitting-a-migration-into-steps) waits for it without a limit.
 

@@ -17,7 +17,7 @@ import {
   loadEnvFiles,
   loadEnvFilesFromArgv,
   deployLockArgs,
-  deployLockTimeout,
+  deployLockWaitTimeout,
   durationArg,
   nonNegativeIntArg,
   formatDuration,
@@ -345,10 +345,10 @@ test.each([
   { value: "0s", ms: 0 },
   { value: "", ms: 0 },
   { value: "30s", ms: 30_000 },
-])("a lock timeout of $value waits $ms ms", ({ value, ms }) => {
-  const parsed = deployLockArgs["lock-timeout"].parse(value);
+])("a lock wait timeout of $value waits $ms ms", ({ value, ms }) => {
+  const parsed = deployLockArgs["lock-wait-timeout"].parse(value);
 
-  expect(deployLockTimeout({ "lock-timeout": parsed })).toBe(ms);
+  expect(deployLockWaitTimeout({ "lock-wait-timeout": parsed })).toBe(ms);
 });
 
 test("a wait without a unit is rejected", () => {

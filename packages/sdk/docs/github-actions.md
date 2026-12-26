@@ -745,7 +745,7 @@ that build and post the plan comment on the pull request; neither writes it to
 If installing your dependencies fetches git repositories
 that require authentication, configure the credentials in your own step.
 
-The deploy step sets `TAILOR_DEPLOY_LOCK_TIMEOUT: 5m`: when another run, such as a
+The deploy step sets `TAILOR_DEPLOY_LOCK_WAIT_TIMEOUT: 5m`: when another run, such as a
 deploy of another application or one from a developer's machine, holds the
 workspace's [deploy lock](./cli/workspace.md#deploy-lock), the step waits up to
 5 minutes for it before it fails with `DEPLOY_LOCK_HELD`. Within the same 5 minutes it

@@ -1,13 +1,13 @@
 import { arg } from "@politty/zod";
 import { z } from "zod";
 import {
-  deployLockArgs,
-  deployLockTimeout,
+  deployLockWaitTimeout,
   deploymentArgs,
   durationArg,
   locationIds,
   parseDuration,
   recoveryContextArgs,
+  workspaceDeployLockArgs,
 } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { parseOptions } from "#/cli/args/parse-options";
@@ -242,7 +242,7 @@ export const testCommand = defineAppCommand({
     "The source workspace is read-only. Without --target-workspace-id, the command creates a workspace in the source workspace's region and deletes it after success or failure; pass --keep to retain it for inspection. Right after creating the workspace it records a 24h expiry (unless --keep is given without --keep-ttl), so if the run is interrupted before the command can delete the workspace, workspace prune --expired removes it later. A designated target is retained and requires --yes. Clone mode copies TailorDB records only; it does not copy IdP users or file blobs. With --keep-ttl, the kept workspace records an expiry; it is not deleted automatically, but workspace prune --expired removes it once the expiry has passed. Command-line options take precedence over TAILOR_PLATFORM_ORGANIZATION_ID and TAILOR_PLATFORM_FOLDER_ID, including values loaded by --env-file, and an empty value of either variable is ignored.",
   args: z.strictObject({
     ...deploymentArgs,
-    ...deployLockArgs,
+    ...workspaceDeployLockArgs,
     yes: arg(z.boolean().default(false), {
       alias: "y",
       description: "Acknowledge that a designated target workspace may be overwritten",
@@ -305,7 +305,7 @@ export const testCommand = defineAppCommand({
         machineUser: args["machine-user"],
         cloneTimeout:
           args["clone-timeout"] === undefined ? undefined : parseDuration(args["clone-timeout"]),
-        lockTimeout: deployLockTimeout(args),
+        lockWaitTimeout: deployLockWaitTimeout(args),
         yes: args.yes,
       });
     }),

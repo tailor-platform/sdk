@@ -1339,14 +1339,14 @@ describe("the deploy lock", () => {
     expect(client.releaseDeployLock).toHaveBeenCalledOnce();
   });
 
-  test("is waited for as long as lockTimeout says, reporting the holder", async () => {
+  test("is waited for as long as lockWaitTimeout says, reporting the holder", async () => {
     using _logger = silenceLogger("info", "warn", "success", "out", "log");
     vi.useFakeTimers();
     onTestFinished(() => void vi.useRealTimers());
     client.acquireDeployLock.mockRejectedValueOnce(heldDeployLock());
     const onProgress = vi.fn();
 
-    const deployed = deploy({ validate: false, lockTimeout: 10_000, onProgress });
+    const deployed = deploy({ validate: false, lockWaitTimeout: 10_000, onProgress });
     await vi.advanceTimersByTimeAsync(10_000);
 
     await expect(deployed).resolves.toMatchObject({ status: "applied" });

@@ -1,5 +1,5 @@
 import { errorMonitor } from "node:events";
-import { deployLockTimeout, type DeployLockTimeoutArgs } from "#/cli/args/args";
+import { deployLockWaitTimeout, type DeployLockWaitTimeoutArgs } from "#/cli/args/args";
 import { internalError } from "#/cli/errors/errors";
 import { logger } from "#/cli/ui/logger";
 import { takeOverPromptExit } from "#/cli/ui/prompt-exit";
@@ -95,7 +95,7 @@ export function printDeployLockHolder(
 }
 
 /** The args {@link withPublicCommandDeployLock} reads. */
-export type DeployLockArgs = DeployLockTimeoutArgs & {
+export type DeployLockArgs = DeployLockWaitTimeoutArgs & {
   readonly profile?: string | undefined;
 };
 
@@ -155,7 +155,7 @@ async function lockForCommand<T>(
       profile: args.profile,
       workspaceId,
       operation,
-      lockTimeoutMs: deployLockTimeout(args),
+      lockWaitTimeoutMs: deployLockWaitTimeout(args),
       onWaiting: (holder) => printDeployLockHolder(workspaceId, holder),
     },
     run,

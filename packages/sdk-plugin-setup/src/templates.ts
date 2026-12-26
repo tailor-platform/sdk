@@ -359,7 +359,7 @@ function changesGuardIds(job: string, patterns: readonly string[] | undefined): 
 }
 
 const ENV_CHECK_STEP = "tailor-env-check";
-const DEPLOY_LOCK_TIMEOUT = "5m";
+const DEPLOY_LOCK_WAIT_TIMEOUT = "5m";
 
 /** How a job's `tailor-env-check` step checks the secrets and variables the job reads. */
 type EnvCheck = {
@@ -580,7 +580,7 @@ function applyCommon(
   out = line(
     out,
     "DEPLOY_ENV",
-    `env:${configEnv}\n  TAILOR_DEPLOY_LOCK_TIMEOUT: ${DEPLOY_LOCK_TIMEOUT}`,
+    `env:${configEnv}\n  TAILOR_DEPLOY_LOCK_WAIT_TIMEOUT: ${DEPLOY_LOCK_WAIT_TIMEOUT}`,
   );
   out = line(
     out,

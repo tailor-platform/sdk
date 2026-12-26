@@ -202,7 +202,8 @@ describe("computeManagedHash", () => {
     ["the trigger", (c: string) => c.replace('branches: ["main"]', 'branches: ["develop"]')],
     [
       "a managed step's env",
-      (c: string) => c.replace("TAILOR_DEPLOY_LOCK_TIMEOUT: 5m", "TAILOR_DEPLOY_LOCK_TIMEOUT: 15m"),
+      (c: string) =>
+        c.replace("TAILOR_DEPLOY_LOCK_WAIT_TIMEOUT: 5m", "TAILOR_DEPLOY_LOCK_WAIT_TIMEOUT: 15m"),
     ],
     [
       "a removed managed step",
@@ -281,7 +282,8 @@ describe("findEditedParts", () => {
     ],
     [
       "a managed step whose content changed",
-      (c: string) => c.replace("TAILOR_DEPLOY_LOCK_TIMEOUT: 5m", "TAILOR_DEPLOY_LOCK_TIMEOUT: 15m"),
+      (c: string) =>
+        c.replace("TAILOR_DEPLOY_LOCK_WAIT_TIMEOUT: 5m", "TAILOR_DEPLOY_LOCK_WAIT_TIMEOUT: 15m"),
       ["tailor-deploy/tailor-apply"],
     ],
     [

@@ -150,7 +150,7 @@ describe.each(COMMANDS)("tailor $operation", ({ operation, command, args, writes
     fs.writeFileSync(path.join(siteDir, "index.html"), "<html></html>");
   });
 
-  test("writes only while it holds the deploy lock, taken with the login of --profile, waiting for it as long as --lock-timeout says", async () => {
+  test("writes only while it holds the deploy lock, taken with the login of --profile, waiting for it as long as --lock-wait-timeout says", async () => {
     using _logger = silenceLogger("info", "warn", "success", "out", "log");
     vi.useFakeTimers({ toFake: ["Date", "hrtime"] });
     onTestFinished(() => {
@@ -166,7 +166,7 @@ describe.each(COMMANDS)("tailor $operation", ({ operation, command, args, writes
     expect(logger.info).not.toHaveBeenCalled();
 
     client.acquireDeployLock.mockRejectedValueOnce(heldDeployLock());
-    const waited = await runCommand(command, [...argv, "--lock-timeout", "100ms"], { deps });
+    const waited = await runCommand(command, [...argv, "--lock-wait-timeout", "100ms"], { deps });
 
     expect(waited.error).toBeUndefined();
     expect(logger.info).toHaveBeenCalledWith(expect.stringContaining("alice@example.com"));

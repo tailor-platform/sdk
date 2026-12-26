@@ -3,7 +3,7 @@ import { z } from "zod";
 import {
   confirmationArgs,
   deployLockArgs,
-  deployLockTimeout,
+  deployLockWaitTimeout,
   deploymentArgs,
   recoveryContextArgs,
   SKIP_CONFIRMATION_SUGGESTION,
@@ -66,7 +66,7 @@ export interface RotateIdPClientSecretOptions {
    * How long to wait, in milliseconds, while another run holds the workspace's deploy lock (default
    * 0). The call then fails with `DEPLOY_LOCK_HELD`.
    */
-  lockTimeout?: number | undefined;
+  lockWaitTimeout?: number | undefined;
 }
 
 interface RotationTarget {
@@ -300,7 +300,7 @@ async function runRotation(
           profile,
           workspaceId,
           operation: "idpclient rotate-secret",
-          lockTimeoutMs: options.lockTimeout,
+          lockWaitTimeoutMs: options.lockWaitTimeout,
           signal: call.signal,
           onWaiting: (holder) => hooks.onWaiting?.(workspaceId, holder),
         },
@@ -337,7 +337,7 @@ export const rotateSecretCommand = defineAppCommand({
           profile: args.profile,
           configPath: args.config,
           vaultName: args["vault-name"],
-          lockTimeout: deployLockTimeout(args),
+          lockWaitTimeout: deployLockWaitTimeout(args),
         },
         {
           onWaiting: printDeployLockHolder,

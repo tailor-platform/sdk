@@ -88,11 +88,11 @@ describe("erdDeployCommand", () => {
   test("uploads nothing until it holds the deploy lock", async () => {
     sdk.withCommandDeployLock.mockRejectedValueOnce(new Error("held by another run"));
 
-    const refused = await runCommand(erdDeployCommand, ["--lock-timeout", "5m"]);
+    const refused = await runCommand(erdDeployCommand, ["--lock-wait-timeout", "5m"]);
 
     expect(refused.error).toMatchObject({ message: "held by another run" });
     expect(sdk.withCommandDeployLock).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ "lock-timeout": "5m" }),
+      expect.objectContaining({ "lock-wait-timeout": "5m" }),
       { workspaceId: "ws-1", operation: "tailordb erd deploy" },
       expect.any(Function),
     );

@@ -48,7 +48,7 @@ export interface WithDeployLockOptions {
   /** What the run does, shown to those who find the lock held: the command without `tailor` */
   operation: string;
   /** How long to wait for a lock another run holds (default 0) */
-  lockTimeoutMs?: number | undefined;
+  lockWaitTimeoutMs?: number | undefined;
   /** Stops the wait for the lock; it does not stop the run */
   signal?: AbortSignal | undefined;
   /** Called when the wait for the lock starts, and again when another run got the lock first */
@@ -275,7 +275,7 @@ async function acquire(
           code: "DEPLOY_LOCK_HELD",
           message: deployLockHeldMessage(workspaceId, holder),
           suggestion:
-            "Run the command again later, or make it wait for the lock: `--lock-timeout` on the command line, `lockTimeout` in the programmatic API.",
+            "Run the command again later, or make it wait for the lock: `--lock-wait-timeout` on the command line, `lockWaitTimeout` in the programmatic API.",
           next: {
             command: "tailor",
             args: [
@@ -522,10 +522,10 @@ async function holdInherited<T>(
 }
 
 const waitSchema = z.strictObject({
-  lockTimeout: z
+  lockWaitTimeout: z
     .custom<number>(
       (value) => typeof value === "number" && value >= 0,
-      "`lockTimeout` must be a number of milliseconds, 0 or more",
+      "`lockWaitTimeout` must be a number of milliseconds, 0 or more",
     )
     .optional(),
 });
@@ -547,13 +547,15 @@ export async function withDeployLock<T>(
   run: (lock: HeldDeployLock) => Promise<T>,
 ): Promise<T> {
   const { deps = defaultCliDeps, profile, workspaceId, operation, signal, onWaiting } = options;
-  const { lockTimeout } = parseOptions(waitSchema, { lockTimeout: options.lockTimeoutMs });
+  const { lockWaitTimeout } = parseOptions(waitSchema, {
+    lockWaitTimeout: options.lockWaitTimeoutMs,
+  });
   const current = currentDeployLock();
   if (current?.workspaceId === workspaceId) return await run(current);
   const inherited = inheritedDeployLease();
   if (inherited?.workspaceId === workspaceId) return await holdInherited(inherited, run);
 
-  const waitUntil = deadlineAfter(lockTimeout ?? 0);
+  const waitUntil = deadlineAfter(lockWaitTimeout ?? 0);
   const stopping = new AbortController();
   const finished = Promise.withResolvers<void>();
   const stopAcquiring = async (reason: unknown): Promise<void> => {

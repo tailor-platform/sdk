@@ -3,9 +3,9 @@ import * as path from "pathe";
 import { z } from "zod";
 import {
   confirmationArgs,
-  deployLockArgs,
-  deployLockTimeout,
+  deployLockWaitTimeout,
   deploymentArgs,
+  workspaceDeployLockArgs,
 } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { assertWritable } from "#/cli/args/readonly-guard";
@@ -80,7 +80,7 @@ interface ResolveOptions {
   yes?: boolean | undefined;
   workspaceId?: string | undefined;
   profile?: string | undefined;
-  lockTimeoutMs: number;
+  lockWaitTimeoutMs: number;
 }
 
 type ResolveResult = {
@@ -398,7 +398,7 @@ async function resolve(deps: CliDeps, options: ResolveOptions): Promise<ResolveR
       client,
       workspaceId,
       operation: "tailordb migration resolve",
-      lockTimeoutMs: options.lockTimeoutMs,
+      lockWaitTimeoutMs: options.lockWaitTimeoutMs,
       onWaiting: printDeployLockWait,
     },
     () => resolveLocked({ options, loaded, target, client, workspaceId }),
@@ -631,7 +631,7 @@ export const resolveCommand = defineAppCommand({
 - \`--rollback\` sends the schema of the migration before the failed one. The next deploy runs the failed migration again, from its first step for a script that exports \`steps\`. Data changes the script already made are not undone.
 - \`--complete\` sends the schema of the failed migration itself and records it as completed, without running its \`migrate.ts\` again. Fix the data first (for example with \`tailor query --engine sql\`), and make sure no record lacks a value for a field that becomes required or holds an enum value that the migration removes.
 
-For a run that a deploy could not confirm, the command reads how the run ended and shows it before asking for confirmation: use \`--complete\` when it succeeded, and \`--rollback\` when it failed, was canceled, or did not start. It refuses while the run is still running, unless \`--lock-timeout\` lets it wait, and warns when the option you chose does not fit how the run ended.
+For a run that a deploy could not confirm, the command reads how the run ended and shows it before asking for confirmation: use \`--complete\` when it succeeded, and \`--rollback\` when it failed, was canceled, or did not start. It refuses while the run is still running, unless \`--lock-wait-timeout\` lets it wait, and warns when the option you chose does not fit how the run ended.
 
 \`--rollback\` also settles a migration that no deploy recorded as in progress, but whose pre-migration schema or maintenance mode a deploy left in place, for example because the deploy stopped before recording it. See "Settling a migration that stays in progress" in the TailorDB Migrations guide for when it runs.
 
@@ -641,7 +641,7 @@ Both \`--rollback\` and \`--complete\` take the tables out of maintenance mode a
   args: z.strictObject({
     ...deploymentArgs,
     ...confirmationArgs,
-    ...deployLockArgs,
+    ...workspaceDeployLockArgs,
     rollback: arg(z.boolean().default(false), {
       description: "Return the namespace to the schema before the in-progress migration",
     }),
@@ -674,7 +674,7 @@ Both \`--rollback\` and \`--complete\` take the tables out of maintenance mode a
         yes: args.yes,
         workspaceId: args["workspace-id"],
         profile: args.profile,
-        lockTimeoutMs: deployLockTimeout(args),
+        lockWaitTimeoutMs: deployLockWaitTimeout(args),
       });
       printMutationResult(resolved);
     }),

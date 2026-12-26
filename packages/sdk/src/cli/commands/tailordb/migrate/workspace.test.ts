@@ -309,7 +309,7 @@ describe("tailordb migration commands with a workspace config", () => {
       vi.clearAllMocks();
     });
 
-    test("changes the workspace only while it holds the lock, taken with the login of --profile, waiting for it as long as --lock-timeout says", async () => {
+    test("changes the workspace only while it holds the lock, taken with the login of --profile, waiting for it as long as --lock-wait-timeout says", async () => {
       vi.useFakeTimers({ toFake: ["Date", "hrtime"] });
       onTestFinished(() => {
         vi.useRealTimers();
@@ -319,7 +319,7 @@ describe("tailordb migration commands with a workspace config", () => {
       platformLoginForTest({ profiles: { staging: { workspaceId: platform.workspaceId } } });
       const deps = fakeCliDeps({ client: remote.client });
 
-      await run(command, [...args, "--profile", "staging", "--lock-timeout", "100ms"], deps);
+      await run(command, [...args, "--profile", "staging", "--lock-wait-timeout", "100ms"], deps);
 
       const tokens = deps.initOperatorClient.mock.calls.map(([token]) => token);
       expect(new Set(tokens)).toEqual(new Set([testProfileToken("staging")]));

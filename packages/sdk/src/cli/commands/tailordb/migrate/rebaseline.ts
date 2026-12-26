@@ -5,9 +5,9 @@ import * as path from "pathe";
 import { z } from "zod";
 import {
   confirmationArgs,
-  deployLockArgs,
-  deployLockTimeout,
+  deployLockWaitTimeout,
   deploymentArgs,
+  workspaceDeployLockArgs,
 } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { assertWritable } from "#/cli/args/readonly-guard";
@@ -72,7 +72,7 @@ interface RebaselineOptions {
   yes?: boolean | undefined;
   workspaceId?: string | undefined;
   profile?: string | undefined;
-  lockTimeoutMs: number;
+  lockWaitTimeoutMs: number;
 }
 
 const MIGRATION_ARTIFACT_NAMES = new Set(Object.values(MIGRATION_FILE_NAMES));
@@ -402,7 +402,7 @@ async function rebaseline(deps: CliDeps, options: RebaselineOptions): Promise<Re
       client,
       workspaceId,
       operation: "tailordb migration rebaseline",
-      lockTimeoutMs: options.lockTimeoutMs,
+      lockWaitTimeoutMs: options.lockWaitTimeoutMs,
       onWaiting: printDeployLockWait,
     },
     replaceHistory,
@@ -416,7 +416,7 @@ export const rebaselineCommand = defineAppCommand({
   args: z.strictObject({
     ...deploymentArgs,
     ...confirmationArgs,
-    ...deployLockArgs,
+    ...workspaceDeployLockArgs,
     namespace: arg(z.string().optional(), {
       alias: "n",
       description: "Target TailorDB namespace (required if multiple namespaces exist)",
@@ -432,7 +432,7 @@ export const rebaselineCommand = defineAppCommand({
         yes: args.yes,
         workspaceId: args["workspace-id"],
         profile: args.profile,
-        lockTimeoutMs: deployLockTimeout(args),
+        lockWaitTimeoutMs: deployLockWaitTimeout(args),
       });
       printMutationResult(rebaselined);
     }),

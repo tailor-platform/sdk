@@ -713,7 +713,7 @@ export const cliErrorCodes = {
   },
   MIGRATION_EXECUTION_ACTIVE: {
     description:
-      "a run of a TailorDB migration that an earlier deploy started is still active in the workspace, so `tailor deploy`, `tailor remove`, or `tailor tailordb migration sync`, `resolve`, `rebaseline`, or `test` stopped before changing anything. `--lock-timeout`, or `lockTimeout` in the programmatic API, makes them wait for it. `error.context.namespace` and `error.context.migrationNumber` name the migration, and `error.context.executionId` the run, when it is known.",
+      "a run of a TailorDB migration that an earlier deploy started is still active in the workspace, so `tailor deploy`, `tailor remove`, or `tailor tailordb migration sync`, `resolve`, `rebaseline`, or `test` stopped before changing anything. `--lock-wait-timeout`, or `lockWaitTimeout` in the programmatic API, makes them wait for it. `error.context.namespace` and `error.context.migrationNumber` name the migration, and `error.context.executionId` the run, when it is known.",
     beta: true,
   },
   MIGRATION_EXPAND_CONTRACT_FLAG_INVALID: {

@@ -243,7 +243,7 @@ describe("remove command", () => {
     );
   });
 
-  test("deletes only while it holds the deploy lock, taken with the login of --profile, waiting as long as --lock-timeout says", async () => {
+  test("deletes only while it holds the deploy lock, taken with the login of --profile, waiting as long as --lock-wait-timeout says", async () => {
     vi.useFakeTimers({ toFake: ["Date", "hrtime"] });
     onTestFinished(() => {
       vi.useRealTimers();
@@ -263,7 +263,7 @@ describe("remove command", () => {
     const deps = fakeCliDeps({ client });
     const removed = await runCommand(
       removeCommand,
-      ["--yes", "--profile", "staging", "--lock-timeout", "200ms"],
+      ["--yes", "--profile", "staging", "--lock-wait-timeout", "200ms"],
       { deps },
     );
 

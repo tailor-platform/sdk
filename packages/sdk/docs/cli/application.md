@@ -68,7 +68,7 @@ tailor deploy [options]
 | `--profile <PROFILE>`                           | `-p`  | Workspace profile                                                                                                                                                 | No       | -       | `TAILOR_PLATFORM_PROFILE`         |
 | `--config <CONFIG>`                             | `-c`  | Path to SDK config file (default: the nearest tailor.config.ts in the current or a parent directory). Use comma-separated paths to deploy multiple apps together. | No       | -       | `TAILOR_CONFIG_PATH`              |
 | `--yes`                                         | `-y`  | Skip confirmation prompts                                                                                                                                         | No       | `false` | -                                 |
-| `--lock-timeout <LOCK_TIMEOUT>`                 | -     | How long to wait while another run holds the workspace's deploy lock (e.g. 30s, 5m)                                                                               | No       | `"0s"`  | `TAILOR_DEPLOY_LOCK_TIMEOUT`      |
+| `--lock-wait-timeout <LOCK_WAIT_TIMEOUT>`       | -     | How long to wait for another run's deploy lock or a running TailorDB migration (e.g. 30s, 5m)                                                                     | No       | `"0s"`  | `TAILOR_DEPLOY_LOCK_WAIT_TIMEOUT` |
 | `--create-workspace`                            | -     | Create a workspace when the account has none                                                                                                                      | No       | -       | -                                 |
 | `--workspace-name <WORKSPACE_NAME>`             | -     | Name for a workspace created during deploy                                                                                                                        | No       | -       | -                                 |
 | `--workspace-region <WORKSPACE_REGION>`         | -     | Region for a workspace created during deploy                                                                                                                      | No       | -       | -                                 |
@@ -271,13 +271,13 @@ See [Automatic Migration Execution](../services/tailordb/migration-operations.md
 
 **Concurrent Deploys:**
 
-Only one run changes a workspace at a time. `deploy` takes the [deploy lock](./workspace.md#deploy-lock) of the workspace before it builds anything, keeps it while it waits for your confirmation, and releases it when it ends. While another run holds the lock, also for another application or from another machine, `deploy` stops with `DEPLOY_LOCK_HELD` before it changes anything and tells who holds the lock. To wait for that run instead, pass `--lock-timeout` or set `TAILOR_DEPLOY_LOCK_TIMEOUT`:
+Only one run changes a workspace at a time. `deploy` takes the [deploy lock](./workspace.md#deploy-lock) of the workspace before it builds anything, keeps it while it waits for your confirmation, and releases it when it ends. While another run holds the lock, also for another application or from another machine, `deploy` stops with `DEPLOY_LOCK_HELD` before it changes anything and tells who holds the lock. To wait for that run instead, pass `--lock-wait-timeout` or set `TAILOR_DEPLOY_LOCK_WAIT_TIMEOUT`:
 
 ```bash
-tailor deploy --lock-timeout 5m
+tailor deploy --lock-wait-timeout 5m
 ```
 
-The script of a TailorDB migration that an earlier run started may still be running after that run ended (Beta). A `deploy` that continues a [multi-step migration](../services/tailordb/migration.md#splitting-a-migration-into-steps) waits for it, however long it takes, and stops if it fails or is canceled, after rolling the migration back when `migrate.ts` exports `onFailure = "rollback"`; if you changed the steps, every step runs again after the wait. Any other `deploy` waits as long as `--lock-timeout` says and then stops with `MIGRATION_EXECUTION_ACTIVE`.
+The script of a TailorDB migration that an earlier run started may still be running after that run ended (Beta). A `deploy` that continues a [multi-step migration](../services/tailordb/migration.md#splitting-a-migration-into-steps) waits for it, however long it takes, and stops if it fails or is canceled, after rolling the migration back when `migrate.ts` exports `onFailure = "rollback"`; if you changed the steps, every step runs again after the wait. Any other `deploy` waits as long as `--lock-wait-timeout` says and then stops with `MIGRATION_EXECUTION_ACTIVE`.
 
 `--dry-run` and `--build-only` do not take the lock. A dry run that finds another run holding it warns that the plan may be out of date.
 
@@ -507,13 +507,13 @@ tailor remove [options]
 
 **Options**
 
-| Option                          | Alias | Description                                                                                             | Required | Default | Env                            |
-| ------------------------------- | ----- | ------------------------------------------------------------------------------------------------------- | -------- | ------- | ------------------------------ |
-| `--workspace-id <WORKSPACE_ID>` | `-w`  | Workspace ID                                                                                            | No       | -       | `TAILOR_PLATFORM_WORKSPACE_ID` |
-| `--profile <PROFILE>`           | `-p`  | Workspace profile                                                                                       | No       | -       | `TAILOR_PLATFORM_PROFILE`      |
-| `--config <CONFIG>`             | `-c`  | Path to Tailor config file (default: the nearest tailor.config.ts in the current or a parent directory) | No       | -       | `TAILOR_CONFIG_PATH`           |
-| `--yes`                         | `-y`  | Skip confirmation prompts                                                                               | No       | `false` | -                              |
-| `--lock-timeout <LOCK_TIMEOUT>` | -     | How long to wait while another run holds the workspace's deploy lock (e.g. 30s, 5m)                     | No       | `"0s"`  | `TAILOR_DEPLOY_LOCK_TIMEOUT`   |
+| Option                                    | Alias | Description                                                                                             | Required | Default | Env                               |
+| ----------------------------------------- | ----- | ------------------------------------------------------------------------------------------------------- | -------- | ------- | --------------------------------- |
+| `--workspace-id <WORKSPACE_ID>`           | `-w`  | Workspace ID                                                                                            | No       | -       | `TAILOR_PLATFORM_WORKSPACE_ID`    |
+| `--profile <PROFILE>`                     | `-p`  | Workspace profile                                                                                       | No       | -       | `TAILOR_PLATFORM_PROFILE`         |
+| `--config <CONFIG>`                       | `-c`  | Path to Tailor config file (default: the nearest tailor.config.ts in the current or a parent directory) | No       | -       | `TAILOR_CONFIG_PATH`              |
+| `--yes`                                   | `-y`  | Skip confirmation prompts                                                                               | No       | `false` | -                                 |
+| `--lock-wait-timeout <LOCK_WAIT_TIMEOUT>` | -     | How long to wait for another run's deploy lock or a running TailorDB migration (e.g. 30s, 5m)           | No       | `"0s"`  | `TAILOR_DEPLOY_LOCK_WAIT_TIMEOUT` |
 
 See [Global Options](../cli-reference.md#global-options) for options available to all commands.
 

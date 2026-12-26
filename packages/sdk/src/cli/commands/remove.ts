@@ -1,11 +1,11 @@
 import { z } from "zod";
 import {
   confirmationArgs,
-  deployLockArgs,
-  deployLockTimeout,
+  deployLockWaitTimeout,
   deploymentArgs,
   formatConfigArg,
   recoveryContextArgs,
+  workspaceDeployLockArgs,
 } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { assertWritable } from "#/cli/args/readonly-guard";
@@ -71,7 +71,7 @@ export interface RemoveOptions {
    * TailorDB migration run is active (default 0). The removal then fails with `DEPLOY_LOCK_HELD` or
    * `MIGRATION_EXECUTION_ACTIVE`.
    */
-  lockTimeout?: number | undefined;
+  lockWaitTimeout?: number | undefined;
 }
 
 /** What {@link remove} removed. */
@@ -323,7 +323,7 @@ async function runRemove(
           client,
           workspaceId,
           operation: "remove",
-          lockTimeoutMs: options?.lockTimeout,
+          lockWaitTimeoutMs: options?.lockWaitTimeout,
           onWaiting: adapter.onWaiting,
         },
         async () => {
@@ -341,7 +341,7 @@ export const removeCommand = defineAppCommand({
   args: z.strictObject({
     ...deploymentArgs,
     ...confirmationArgs,
-    ...deployLockArgs,
+    ...workspaceDeployLockArgs,
   }),
   gracefulShutdown: true,
   run: (args) =>
@@ -353,7 +353,7 @@ export const removeCommand = defineAppCommand({
           workspaceId: args["workspace-id"],
           profile: args.profile,
           configPath: args.config,
-          lockTimeout: deployLockTimeout(args),
+          lockWaitTimeout: deployLockWaitTimeout(args),
         },
         {
           onWaiting: printDeployLockWait,

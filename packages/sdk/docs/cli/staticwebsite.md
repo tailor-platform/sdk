@@ -39,13 +39,13 @@ tailor staticwebsite deploy [options]
 
 **Options**
 
-| Option                          | Alias | Description                                                                         | Required | Default | Env                            |
-| ------------------------------- | ----- | ----------------------------------------------------------------------------------- | -------- | ------- | ------------------------------ |
-| `--workspace-id <WORKSPACE_ID>` | `-w`  | Workspace ID                                                                        | No       | -       | `TAILOR_PLATFORM_WORKSPACE_ID` |
-| `--profile <PROFILE>`           | `-p`  | Workspace profile                                                                   | No       | -       | `TAILOR_PLATFORM_PROFILE`      |
-| `--lock-timeout <LOCK_TIMEOUT>` | -     | How long to wait while another run holds the workspace's deploy lock (e.g. 30s, 5m) | No       | `"0s"`  | `TAILOR_DEPLOY_LOCK_TIMEOUT`   |
-| `--name <NAME>`                 | `-n`  | Static website name                                                                 | Yes      | -       | -                              |
-| `--dir <DIR>`                   | `-d`  | Path to the static website files                                                    | Yes      | -       | -                              |
+| Option                                    | Alias | Description                                                                         | Required | Default | Env                               |
+| ----------------------------------------- | ----- | ----------------------------------------------------------------------------------- | -------- | ------- | --------------------------------- |
+| `--workspace-id <WORKSPACE_ID>`           | `-w`  | Workspace ID                                                                        | No       | -       | `TAILOR_PLATFORM_WORKSPACE_ID`    |
+| `--profile <PROFILE>`                     | `-p`  | Workspace profile                                                                   | No       | -       | `TAILOR_PLATFORM_PROFILE`         |
+| `--lock-wait-timeout <LOCK_WAIT_TIMEOUT>` | -     | How long to wait while another run holds the workspace's deploy lock (e.g. 30s, 5m) | No       | `"0s"`  | `TAILOR_DEPLOY_LOCK_WAIT_TIMEOUT` |
+| `--name <NAME>`                           | `-n`  | Static website name                                                                 | Yes      | -       | -                                 |
+| `--dir <DIR>`                             | `-d`  | Path to the static website files                                                    | Yes      | -       | -                                 |
 
 See [Global Options](../cli-reference.md#global-options) for options available to all commands.
 

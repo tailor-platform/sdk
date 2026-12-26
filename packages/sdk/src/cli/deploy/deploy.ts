@@ -210,7 +210,7 @@ export interface DeployOptions {
    * a TailorDB migration run that this deploy does not go on with is active (default 0). The deploy
    * then fails with `DEPLOY_LOCK_HELD` or `MIGRATION_EXECUTION_ACTIVE` before it builds.
    */
-  lockTimeout?: number | undefined;
+  lockWaitTimeout?: number | undefined;
   createWorkspace?: boolean | undefined;
   workspaceName?: string | undefined;
   workspaceRegion?: string | undefined;
@@ -1102,7 +1102,7 @@ async function deployInternal(
         client,
         workspaceId,
         operation: "deploy",
-        lockTimeoutMs: options.lockTimeout,
+        lockWaitTimeoutMs: options.lockWaitTimeout,
         resumedNamespaces: preflightConfigs.flatMap(ownedNamespaces),
         onWaiting: reportDeployProgress,
       },

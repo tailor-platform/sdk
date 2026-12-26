@@ -217,15 +217,15 @@ describe("tailordb migration test", () => {
     );
   });
 
-  test("waits for the target's deploy lock as long as --lock-timeout says", async () => {
+  test("waits for the target's deploy lock as long as --lock-wait-timeout says", async () => {
     const dependencies = createDependencies([]);
     mocks.dependencies = dependencies;
 
-    const result = await runCommand(testCommand, ["--lock-timeout", "5m"], { deps });
+    const result = await runCommand(testCommand, ["--lock-wait-timeout", "5m"], { deps });
 
     expect(result.success).toBe(true);
     expect(dependencies.prepare).toHaveBeenCalledWith(
-      expect.objectContaining({ lockTimeout: 300_000 }),
+      expect.objectContaining({ lockWaitTimeout: 300_000 }),
     );
   });
 

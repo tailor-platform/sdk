@@ -3,9 +3,9 @@ import * as path from "pathe";
 import { z } from "zod";
 import {
   confirmationArgs,
-  deployLockArgs,
-  deployLockTimeout,
+  deployLockWaitTimeout,
   deploymentArgs,
+  workspaceDeployLockArgs,
 } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { assertWritable } from "#/cli/args/readonly-guard";
@@ -69,7 +69,7 @@ interface SyncOptions {
   force: boolean;
   workspaceId?: string | undefined;
   profile?: string | undefined;
-  lockTimeoutMs: number;
+  lockWaitTimeoutMs: number;
 }
 
 /**
@@ -234,7 +234,7 @@ async function sync(deps: CliDeps, options: SyncOptions): Promise<SyncResult> {
       client,
       workspaceId,
       operation: "tailordb migration sync",
-      lockTimeoutMs: options.lockTimeoutMs,
+      lockWaitTimeoutMs: options.lockWaitTimeoutMs,
       onWaiting: printDeployLockWait,
     },
     () =>
@@ -433,7 +433,7 @@ export const syncCommand = defineAppCommand({
   args: z.strictObject({
     ...deploymentArgs,
     ...confirmationArgs,
-    ...deployLockArgs,
+    ...workspaceDeployLockArgs,
     number: arg(z.string(), {
       positional: true,
       description: "Migration number to sync to (e.g., 0001 or 1; 0 targets the baseline snapshot)",
@@ -459,7 +459,7 @@ export const syncCommand = defineAppCommand({
         force: args.force,
         workspaceId: args["workspace-id"],
         profile: args.profile,
-        lockTimeoutMs: deployLockTimeout(args),
+        lockWaitTimeoutMs: deployLockWaitTimeout(args),
       });
       printMutationResult(synced);
     }),

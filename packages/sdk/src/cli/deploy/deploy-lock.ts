@@ -97,7 +97,7 @@ async function waitForMigrationRuns(
         code: "MIGRATION_EXECUTION_ACTIVE",
         message: `Migration ${namespace}/${formatMigrationNumber(migrationNumber)} has an execution that is still running (${executionId}).`,
         suggestion:
-          "Wait for it to finish and run the command again, or make the command wait: `--lock-timeout` on the command line, `lockTimeout` in the programmatic API.",
+          "Wait for it to finish and run the command again, or make the command wait: `--lock-wait-timeout` on the command line, `lockWaitTimeout` in the programmatic API.",
         context: { namespace, migrationNumber, executionId },
       });
     }
@@ -133,14 +133,14 @@ export async function withWorkspaceDeployLock<T>(
   options: WorkspaceDeployLockOptions,
   run: (awaitedMigrationRuns: ReadonlySet<string>) => Promise<T>,
 ): Promise<T> {
-  const { deps, profile, workspaceId, operation, lockTimeoutMs, onWaiting } = options;
+  const { deps, profile, workspaceId, operation, lockWaitTimeoutMs, onWaiting } = options;
   return await withDeployLock(
     {
       deps,
       profile,
       workspaceId,
       operation,
-      lockTimeoutMs,
+      lockWaitTimeoutMs,
       signal: deploySignal(),
       onWaiting: (holder) => onWaiting?.({ type: "waitingForDeployLock", workspaceId, holder }),
     },

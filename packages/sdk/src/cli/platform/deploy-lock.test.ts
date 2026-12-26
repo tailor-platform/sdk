@@ -202,7 +202,7 @@ describe("taking the lock", () => {
       .mockRejectedValueOnce(heldDeployLock({ lockId: "next", holderEmail: "bob@example.com" }));
     const onWaiting = vi.fn();
 
-    const run = lock(async () => "done", { lockTimeoutMs: 30_000, onWaiting });
+    const run = lock(async () => "done", { lockWaitTimeoutMs: 30_000, onWaiting });
     await vi.runAllTimersAsync();
 
     await expect(run).resolves.toBe("done");
@@ -223,7 +223,7 @@ describe("taking the lock", () => {
   ])("goes on waiting after an attempt that failed with %s", async (failure) => {
     client.acquireDeployLock.mockRejectedValueOnce(heldDeployLock()).mockRejectedValueOnce(failure);
 
-    const run = lock(async () => "done", { lockTimeoutMs: 30_000 });
+    const run = lock(async () => "done", { lockWaitTimeoutMs: 30_000 });
     await vi.runAllTimersAsync();
 
     await expect(run).resolves.toBe("done");
@@ -241,7 +241,7 @@ describe("taking the lock", () => {
       .mockRejectedValueOnce(heldDeployLock())
       .mockRejectedValueOnce(down);
 
-    const run = collectWarnings(() => lock(async () => "done", { lockTimeoutMs: 89_600 }));
+    const run = collectWarnings(() => lock(async () => "done", { lockWaitTimeoutMs: 89_600 }));
     await vi.runAllTimersAsync();
 
     await expect(run).resolves.toMatchObject({
@@ -264,7 +264,7 @@ describe("taking the lock", () => {
     const down = new ConnectError("down", Code.Unavailable);
     client.acquireDeployLock.mockRejectedValue(down);
 
-    const run = settled(lock(vi.fn(), { lockTimeoutMs: 3_000 }));
+    const run = settled(lock(vi.fn(), { lockWaitTimeoutMs: 3_000 }));
     await vi.advanceTimersByTimeAsync(10_000);
 
     await expect(run).resolves.toEqual({ error: down });
@@ -272,10 +272,10 @@ describe("taking the lock", () => {
     expect(client.acquireDeployLock).toHaveBeenCalledTimes(3);
   });
 
-  test.each([Number.NaN, -1])("refuses to wait %d milliseconds", async (lockTimeoutMs) => {
-    await expect(lock(vi.fn(), { lockTimeoutMs })).rejects.toMatchObject({
+  test.each([Number.NaN, -1])("refuses to wait %d milliseconds", async (lockWaitTimeoutMs) => {
+    await expect(lock(vi.fn(), { lockWaitTimeoutMs })).rejects.toMatchObject({
       code: "OPTIONS_INVALID",
-      context: { issues: [expect.objectContaining({ path: ["lockTimeout"] })] },
+      context: { issues: [expect.objectContaining({ path: ["lockWaitTimeout"] })] },
     });
     expect(client.acquireDeployLock).not.toHaveBeenCalled();
   });
@@ -284,7 +284,7 @@ describe("taking the lock", () => {
     client.acquireDeployLock.mockRejectedValue(heldDeployLock());
     const started = Date.now();
 
-    const run = settled(lock(vi.fn(), { lockTimeoutMs: 3_000 }));
+    const run = settled(lock(vi.fn(), { lockWaitTimeoutMs: 3_000 }));
     const waited = run.then(() => Date.now() - started);
     await vi.advanceTimersByTimeAsync(10_000);
 
@@ -301,7 +301,7 @@ describe("taking the lock", () => {
     const controller = new AbortController();
 
     const run = settled(
-      lock(vi.fn(), { lockTimeoutMs: 30_000, signal: controller.signal, onWaiting: vi.fn() }),
+      lock(vi.fn(), { lockWaitTimeoutMs: 30_000, signal: controller.signal, onWaiting: vi.fn() }),
     );
     await vi.advanceTimersByTimeAsync(500);
     controller.abort("stopped");

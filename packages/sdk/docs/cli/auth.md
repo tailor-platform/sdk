@@ -63,13 +63,13 @@ tailor authconnection delete [options]
 
 **Options**
 
-| Option                          | Alias | Description                                                                         | Required | Default | Env                            |
-| ------------------------------- | ----- | ----------------------------------------------------------------------------------- | -------- | ------- | ------------------------------ |
-| `--workspace-id <WORKSPACE_ID>` | `-w`  | Workspace ID                                                                        | No       | -       | `TAILOR_PLATFORM_WORKSPACE_ID` |
-| `--profile <PROFILE>`           | `-p`  | Workspace profile                                                                   | No       | -       | `TAILOR_PLATFORM_PROFILE`      |
-| `--name <NAME>`                 | `-n`  | Auth connection name                                                                | Yes      | -       | -                              |
-| `--yes`                         | `-y`  | Skip confirmation prompts                                                           | No       | `false` | -                              |
-| `--lock-timeout <LOCK_TIMEOUT>` | -     | How long to wait while another run holds the workspace's deploy lock (e.g. 30s, 5m) | No       | `"0s"`  | `TAILOR_DEPLOY_LOCK_TIMEOUT`   |
+| Option                                    | Alias | Description                                                                         | Required | Default | Env                               |
+| ----------------------------------------- | ----- | ----------------------------------------------------------------------------------- | -------- | ------- | --------------------------------- |
+| `--workspace-id <WORKSPACE_ID>`           | `-w`  | Workspace ID                                                                        | No       | -       | `TAILOR_PLATFORM_WORKSPACE_ID`    |
+| `--profile <PROFILE>`                     | `-p`  | Workspace profile                                                                   | No       | -       | `TAILOR_PLATFORM_PROFILE`         |
+| `--name <NAME>`                           | `-n`  | Auth connection name                                                                | Yes      | -       | -                                 |
+| `--yes`                                   | `-y`  | Skip confirmation prompts                                                           | No       | `false` | -                                 |
+| `--lock-wait-timeout <LOCK_WAIT_TIMEOUT>` | -     | How long to wait while another run holds the workspace's deploy lock (e.g. 30s, 5m) | No       | `"0s"`  | `TAILOR_DEPLOY_LOCK_WAIT_TIMEOUT` |
 
 See [Global Options](../cli-reference.md#global-options) for options available to all commands.
 
@@ -365,13 +365,13 @@ tailor idpclient resync-secret [options] <name>
 
 **Options**
 
-| Option                          | Alias | Description                                                                                                                                           | Required | Default | Env                            |
-| ------------------------------- | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------- | ------------------------------ |
-| `--workspace-id <WORKSPACE_ID>` | `-w`  | Workspace ID                                                                                                                                          | No       | -       | `TAILOR_PLATFORM_WORKSPACE_ID` |
-| `--profile <PROFILE>`           | `-p`  | Workspace profile                                                                                                                                     | No       | -       | `TAILOR_PLATFORM_PROFILE`      |
-| `--config <CONFIG>`             | `-c`  | Path to Tailor config file (default: the nearest tailor.config.ts in the current or a parent directory)                                               | No       | -       | `TAILOR_CONFIG_PATH`           |
-| `--vault-name <VAULT_NAME>`     | -     | Vault to write the secret to, when no Auth service's built-in IdP reads it for this client. Must be the vault `tailor deploy` creates for the client. | No       | -       | -                              |
-| `--lock-timeout <LOCK_TIMEOUT>` | -     | How long to wait while another run holds the workspace's deploy lock (e.g. 30s, 5m)                                                                   | No       | `"0s"`  | `TAILOR_DEPLOY_LOCK_TIMEOUT`   |
+| Option                                    | Alias | Description                                                                                                                                           | Required | Default | Env                               |
+| ----------------------------------------- | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------- | --------------------------------- |
+| `--workspace-id <WORKSPACE_ID>`           | `-w`  | Workspace ID                                                                                                                                          | No       | -       | `TAILOR_PLATFORM_WORKSPACE_ID`    |
+| `--profile <PROFILE>`                     | `-p`  | Workspace profile                                                                                                                                     | No       | -       | `TAILOR_PLATFORM_PROFILE`         |
+| `--config <CONFIG>`                       | `-c`  | Path to Tailor config file (default: the nearest tailor.config.ts in the current or a parent directory)                                               | No       | -       | `TAILOR_CONFIG_PATH`              |
+| `--vault-name <VAULT_NAME>`               | -     | Vault to write the secret to, when no Auth service's built-in IdP reads it for this client. Must be the vault `tailor deploy` creates for the client. | No       | -       | -                                 |
+| `--lock-wait-timeout <LOCK_WAIT_TIMEOUT>` | -     | How long to wait while another run holds the workspace's deploy lock (e.g. 30s, 5m)                                                                   | No       | `"0s"`  | `TAILOR_DEPLOY_LOCK_WAIT_TIMEOUT` |
 
 See [Global Options](../cli-reference.md#global-options) for options available to all commands.
 
@@ -397,14 +397,14 @@ tailor idpclient rotate-secret [options] <name>
 
 **Options**
 
-| Option                          | Alias | Description                                                                                                                                           | Required | Default | Env                            |
-| ------------------------------- | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------- | ------------------------------ |
-| `--workspace-id <WORKSPACE_ID>` | `-w`  | Workspace ID                                                                                                                                          | No       | -       | `TAILOR_PLATFORM_WORKSPACE_ID` |
-| `--profile <PROFILE>`           | `-p`  | Workspace profile                                                                                                                                     | No       | -       | `TAILOR_PLATFORM_PROFILE`      |
-| `--config <CONFIG>`             | `-c`  | Path to Tailor config file (default: the nearest tailor.config.ts in the current or a parent directory)                                               | No       | -       | `TAILOR_CONFIG_PATH`           |
-| `--yes`                         | `-y`  | Skip confirmation prompts                                                                                                                             | No       | `false` | -                              |
-| `--vault-name <VAULT_NAME>`     | -     | Vault to write the secret to, when no Auth service's built-in IdP reads it for this client. Must be the vault `tailor deploy` creates for the client. | No       | -       | -                              |
-| `--lock-timeout <LOCK_TIMEOUT>` | -     | How long to wait while another run holds the workspace's deploy lock (e.g. 30s, 5m)                                                                   | No       | `"0s"`  | `TAILOR_DEPLOY_LOCK_TIMEOUT`   |
+| Option                                    | Alias | Description                                                                                                                                           | Required | Default | Env                               |
+| ----------------------------------------- | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------- | --------------------------------- |
+| `--workspace-id <WORKSPACE_ID>`           | `-w`  | Workspace ID                                                                                                                                          | No       | -       | `TAILOR_PLATFORM_WORKSPACE_ID`    |
+| `--profile <PROFILE>`                     | `-p`  | Workspace profile                                                                                                                                     | No       | -       | `TAILOR_PLATFORM_PROFILE`         |
+| `--config <CONFIG>`                       | `-c`  | Path to Tailor config file (default: the nearest tailor.config.ts in the current or a parent directory)                                               | No       | -       | `TAILOR_CONFIG_PATH`              |
+| `--yes`                                   | `-y`  | Skip confirmation prompts                                                                                                                             | No       | `false` | -                                 |
+| `--vault-name <VAULT_NAME>`               | -     | Vault to write the secret to, when no Auth service's built-in IdP reads it for this client. Must be the vault `tailor deploy` creates for the client. | No       | -       | -                                 |
+| `--lock-wait-timeout <LOCK_WAIT_TIMEOUT>` | -     | How long to wait while another run holds the workspace's deploy lock (e.g. 30s, 5m)                                                                   | No       | `"0s"`  | `TAILOR_DEPLOY_LOCK_WAIT_TIMEOUT` |
 
 See [Global Options](../cli-reference.md#global-options) for options available to all commands.
 

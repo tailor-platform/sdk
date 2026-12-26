@@ -20,8 +20,8 @@ export interface MigrationTestOptions {
   assertionNamespace?: string | undefined;
   machineUser?: string | undefined;
   cloneTimeout?: number | undefined;
-  /** Milliseconds to wait while another run holds the target's deploy lock */
-  lockTimeout?: number | undefined;
+  /** Milliseconds to wait while another run holds the target's deploy lock, or a migration still runs there */
+  lockWaitTimeout?: number | undefined;
   yes?: boolean | undefined;
 }
 

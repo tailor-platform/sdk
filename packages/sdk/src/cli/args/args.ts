@@ -640,25 +640,33 @@ export const confirmationArgs = {
   }),
 } satisfies ArgsShape;
 
+const lockWaitTimeoutArg = (description: string) =>
+  arg(waitDurationArg.default("0s"), { description, env: "TAILOR_DEPLOY_LOCK_WAIT_TIMEOUT" });
+
 /** Arguments of the commands that take the workspace's deploy lock. */
 export const deployLockArgs = {
-  "lock-timeout": arg(waitDurationArg.default("0s"), {
-    description:
-      "How long to wait while another run holds the workspace's deploy lock (e.g. 30s, 5m)",
-    env: "TAILOR_DEPLOY_LOCK_TIMEOUT",
-  }),
+  "lock-wait-timeout": lockWaitTimeoutArg(
+    "How long to wait while another run holds the workspace's deploy lock (e.g. 30s, 5m)",
+  ),
+} satisfies ArgsShape;
+
+/** {@link deployLockArgs} of the commands that also wait for the TailorDB migration of an earlier run. */
+export const workspaceDeployLockArgs = {
+  "lock-wait-timeout": lockWaitTimeoutArg(
+    "How long to wait for another run's deploy lock or a running TailorDB migration (e.g. 30s, 5m)",
+  ),
 } satisfies ArgsShape;
 
 /** The parsed {@link deployLockArgs}. */
-export type DeployLockTimeoutArgs = { readonly "lock-timeout": string };
+export type DeployLockWaitTimeoutArgs = { readonly "lock-wait-timeout": string };
 
 /**
  * Read how long a command waits for the deploy lock.
  * @param args - The command's {@link deployLockArgs}
  * @returns Milliseconds
  */
-export function deployLockTimeout(args: DeployLockTimeoutArgs): number {
-  return parseDuration(args["lock-timeout"] || "0s");
+export function deployLockWaitTimeout(args: DeployLockWaitTimeoutArgs): number {
+  return parseDuration(args["lock-wait-timeout"] || "0s");
 }
 
 /** Suggestion for a confirmation prompt that {@link confirmationArgs} skips but cannot be shown. */

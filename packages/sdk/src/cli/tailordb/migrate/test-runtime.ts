@@ -1095,7 +1095,7 @@ export function createMigrationTestDependencies(deps: CliDeps): MigrationTestDep
           client,
           workspaceId: targetWorkspaceId,
           operation: "tailordb migration test",
-          lockTimeoutMs: options.lockTimeout,
+          lockWaitTimeoutMs: options.lockWaitTimeout,
           onWaiting: printDeployLockWait,
         },
         run,

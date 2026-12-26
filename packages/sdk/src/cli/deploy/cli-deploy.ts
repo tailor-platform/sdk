@@ -279,11 +279,11 @@ function migrationSkipStepsArgs(options: DeployCLIOptions): readonly string[] {
   return value === undefined ? [] : ["--migration-skip-steps", value];
 }
 
-function lockTimeoutArgs(options: DeployCLIOptions): readonly string[] {
-  const { lockTimeout } = options;
-  if (lockTimeout === undefined) return [];
-  const isDefault = lockTimeout === 0 && !readStringEnv("TAILOR_DEPLOY_LOCK_TIMEOUT");
-  return isDefault ? [] : ["--lock-timeout", formatDuration(lockTimeout)];
+function lockWaitTimeoutArgs(options: DeployCLIOptions): readonly string[] {
+  const { lockWaitTimeout } = options;
+  if (lockWaitTimeout === undefined) return [];
+  const isDefault = lockWaitTimeout === 0 && !readStringEnv("TAILOR_DEPLOY_LOCK_WAIT_TIMEOUT");
+  return isDefault ? [] : ["--lock-wait-timeout", formatDuration(lockWaitTimeout)];
 }
 
 function retryDeployArgs(
@@ -303,7 +303,7 @@ function retryDeployArgs(
     ...(options.validate === false ? ["--no-validate"] : []),
     ...(options.cache === false ? ["--no-cache"] : []),
     ...(options.cleanCache ? ["--clean-cache"] : []),
-    ...lockTimeoutArgs(options),
+    ...lockWaitTimeoutArgs(options),
     ...recoveryOutputArgs(cliContext),
   ];
 }

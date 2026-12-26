@@ -85,7 +85,7 @@ test("stops waiting for the lock when the run is aborted", async () => {
   const controller = new AbortController();
 
   const run = withDeploySignal(controller.signal, () =>
-    underLock(vi.fn(), { lockTimeoutMs: 60_000 }),
+    underLock(vi.fn(), { lockWaitTimeoutMs: 60_000 }),
   ).catch((error: unknown) => error);
   await vi.advanceTimersByTimeAsync(500);
   controller.abort("stopped");
@@ -120,10 +120,10 @@ describe("migration runs of earlier deploys", () => {
     expect(client.releaseDeployLock).toHaveBeenCalledOnce();
   });
 
-  test("are waited for within the lock timeout", async () => {
+  test("are waited for within the lock wait timeout", async () => {
     activeTimes(2);
 
-    const run = underLock(async (awaitedRuns) => [...awaitedRuns], { lockTimeoutMs: 60_000 });
+    const run = underLock(async (awaitedRuns) => [...awaitedRuns], { lockWaitTimeoutMs: 60_000 });
     await vi.advanceTimersByTimeAsync(60_000);
 
     await expect(run).resolves.toEqual([]);
@@ -137,10 +137,10 @@ describe("migration runs of earlier deploys", () => {
     ]);
   });
 
-  test("stop the command once the lock timeout passed", async () => {
+  test("stop the command once the lock wait timeout passed", async () => {
     activeTimes(100);
 
-    const run = underLock(vi.fn(), { lockTimeoutMs: 10_000 }).catch((error: unknown) => error);
+    const run = underLock(vi.fn(), { lockWaitTimeoutMs: 10_000 }).catch((error: unknown) => error);
     await vi.advanceTimersByTimeAsync(20_000);
 
     await expect(run).resolves.toMatchObject({ code: "MIGRATION_EXECUTION_ACTIVE" });

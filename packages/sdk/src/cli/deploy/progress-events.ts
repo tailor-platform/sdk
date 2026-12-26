@@ -227,7 +227,7 @@ export type TailorDBMigrationProgressEvent =
  * - `workspaceDefaultsApplied`: a workspace is about to be created in the organization (and
  *   folder) `tailor user update` set as the default.
  * - `waitingForDeployLock`: another run, `holder`, holds the workspace's deploy lock, and the deploy
- *   waits for it as long as `lockTimeout` says; fires again when the holder changes.
+ *   waits for it as long as `lockWaitTimeout` says; fires again when the holder changes.
  * - `waitingForMigrationRun`: a TailorDB migration's run that an earlier deploy started is still
  *   active, and the deploy waits for it before it builds.
  * - `cacheCleaned`: `cleanCache` removed the bundle cache.
