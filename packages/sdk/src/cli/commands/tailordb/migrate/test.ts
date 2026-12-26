@@ -12,10 +12,13 @@ import {
 import { defineAppCommand } from "#/cli/args/command";
 import { parseOptions } from "#/cli/args/parse-options";
 import { assertWritable } from "#/cli/args/readonly-guard";
-import { CLIError, formatCommandHint } from "#/cli/errors/errors";
+import { isRefusedByRecords } from "#/cli/deploy/tailordb/migration-local-definitions";
+import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
+import { CLIError, formatCommandHint, isCLIError } from "#/cli/errors/errors";
 import { untilInterrupted } from "#/cli/platform/deploy-lock-command";
 import { cliDeps, type CliDeps } from "#/cli/platform/deps";
 import { MAX_DEADLINE_DELAY_MS } from "#/cli/platform/read-within-deadline";
+import { TEST_MIGRATIONS_AGAIN } from "#/cli/tailordb/migrate/hints";
 import {
   assertCloneTargetRegion,
   assertTargetWorkspaceDiffers,
@@ -25,6 +28,7 @@ import { logBetaWarning } from "#/cli/ui/beta";
 import { logger } from "#/cli/ui/logger";
 import { ttlArg, ttlLimit } from "#/cli/workspace/age";
 import { assertDefined } from "#/utils/assert";
+import type { CLIErrorCode } from "#/cli/errors/codes";
 import type {
   MigrationTestDependencies,
   MigrationTestOptions,
@@ -38,6 +42,33 @@ export type {
 } from "#/cli/tailordb/migrate/test-types";
 
 const DEFAULT_WORKSPACE_TTL = "24h";
+
+/** Failures of a test's deploys that `tailor deploy` says to deploy again after, or gives no suggestion for. */
+const TEST_AGAIN_AFTER = new Set<CLIErrorCode>([
+  "DEPLOY_PLAN_STALE",
+  "MIGRATION_CHECKPOINT_CONFLICT",
+  "MIGRATION_CHECKPOINT_UNVERIFIED",
+  "MIGRATION_FAILED",
+  "MIGRATION_OUTCOME_UNKNOWN",
+  "MIGRATION_PARTIALLY_APPLIED",
+  "MIGRATION_ROLLED_BACK",
+]);
+
+function suggestTestingAgain(error: unknown, leftWorkspace: string): unknown {
+  const testAgainAfter = (cause: unknown) => ({
+    suggestion: [
+      cause instanceof Error ? getErrorDiagnostics(cause).suggestion : undefined,
+      TEST_MIGRATIONS_AGAIN,
+      leftWorkspace,
+    ]
+      .filter(Boolean)
+      .join(" "),
+  });
+  if (isCLIError(error) && TEST_AGAIN_AFTER.has(error.code)) {
+    return Object.assign(error, testAgainAfter(error.cause));
+  }
+  return isRefusedByRecords(error) ? withErrorDiagnostics(error, testAgainAfter(error)) : error;
+}
 
 /**
  * Run pending migrations against an isolated target workspace.
@@ -203,7 +234,13 @@ export async function runMigrationTest(
     }
   }
   if (failed) {
-    throw primaryError;
+    const label = workspace.name ? `${workspace.name} (${workspace.id})` : workspace.id;
+    throw suggestTestingAgain(
+      primaryError,
+      deleted
+        ? ""
+        : `Workspace ${label} stays as this test left it. Unless maintenance mode is off, its tables can still refuse GraphQL writes.${temporary ? "" : " Pass an empty workspace as `--target-workspace-id`."}`,
+    );
   }
 
   return {

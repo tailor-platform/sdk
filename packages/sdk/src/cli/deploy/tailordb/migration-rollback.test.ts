@@ -1927,6 +1927,30 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
       });
     });
 
+    test("does not warn about the tables of a partially applied migration in a migration test", async () => {
+      using _logger = silenceLogger("warn", "log");
+      const client = createMockClient();
+      const planResult = createMockPlanResult();
+      planResult.context.migrationTest = true;
+      planResult.context.pendingMigrations = setPendingMigrations([
+        {
+          ...mkAddTypeMigration(1, "StockReservation"),
+          scriptForm: { kind: "steps", order: ["a", "b"] },
+        },
+      ]);
+      vi.mocked(migrationModule.executeMigrations).mockRejectedValue(
+        CLIError({ code: "MIGRATION_PARTIALLY_APPLIED", message: "failed at b after a completed" }),
+      );
+
+      const { warnings } = await collectWarnings(() =>
+        expect(applyTailorDB(client, planResult, "create-update")).rejects.toThrow(
+          "failed at b after a completed",
+        ),
+      );
+
+      expect(warnings.map(({ type }) => type)).not.toContain("migrationPartiallyApplied");
+    });
+
     test("keeps a table in the manual-repair warning when its restoration failed too", async () => {
       const client = createMockClient();
       const planResult = withRestorableGoodsReceipt(createUpdatePlanResult());
@@ -2044,6 +2068,46 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
           restoration: RestorationErrorJson;
         };
         expect(warnings).toEqual(expect.arrayContaining(expected(restoration)));
+      },
+    );
+
+    test.each([
+      {
+        maintenanceMode: "migration",
+        advised: ["migrationRestorationFailed", "migrationRollbackIncomplete"],
+      },
+      { maintenanceMode: false, advised: ["migrationRollbackIncomplete"] },
+    ] as const)(
+      "says to test again when a rollback fails in a migration test (maintenanceMode: $maintenanceMode)",
+      async ({ maintenanceMode, advised }) => {
+        using _logger = silenceLogger("warn", "log");
+        const client = createMockClient();
+        const planResult = withRestorableGoodsReceipt(createUpdatePlanResult());
+        planResult.context.config = { ...mockConfig, maintenanceMode };
+        planResult.context.migrationTest = true;
+        planResult.context.pendingMigrations = setPendingMigrations([
+          mkAddFieldMigration(1, "GoodsReceipt", "note"),
+        ]);
+        vi.mocked(migrationModule.executeMigrations).mockImplementation(async () => {
+          client.updateTailorDBType.mockRejectedValue(new Error("write refused"));
+          throw new Error("original migration failure");
+        });
+
+        const { value: error, warnings } = await collectWarnings(() =>
+          applyTailorDB(client, planResult, "create-update").catch((thrown: Error) => thrown),
+        );
+
+        const suggestion = expect.stringMatching(
+          /^Fix the failure and run `tailor tailordb migration test` again with the same options\./,
+        );
+        expect(warnings).toEqual(
+          expect.arrayContaining(
+            advised.map((type) => expect.objectContaining({ type, suggestion })),
+          ),
+        );
+        expect(JSON.stringify([errorToJson(error), warnings])).not.toMatch(
+          /deploy again|retrying the deployment/i,
+        );
       },
     );
 
@@ -3520,6 +3584,27 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
       expect(goodsReceiptWrites[3]).toEqual(goodsReceiptWrites[1]);
       expect(migrationModule.updateMigrationLabel).not.toHaveBeenCalled();
       expect(removeMigrationWorkflowResources).not.toHaveBeenCalled();
+    });
+
+    test("says to check the script when the post-phase fails after every step succeeded in a migration test", async () => {
+      const client = createMockClient();
+      const planResult = withInputs(createUpdatePlanResult());
+      planResult.context.migrationTest = true;
+      planResult.context.pendingMigrations = setPendingMigrations([
+        { ...mkAddFieldMigration(1, "GoodsReceipt", "note"), scriptForm: stepsForm },
+      ]);
+      vi.mocked(migrationModule.executeMigrations).mockResolvedValue(undefined);
+      failPostPhase(client, requiredFieldNullValuesError());
+
+      const error = await applyTailorDB(client, planResult, "create-update").catch(
+        (caught: unknown) => caught,
+      );
+
+      expect(errorToJson(error).error).toMatchObject({
+        code: "TAILORDB_REQUIRED_FIELD_HAS_NULL_VALUES",
+        suggestion:
+          "This error occurred during post-migration phase. Please check your migration script. Ensure all existing records have values for fields being changed to required.",
+      });
     });
 
     test("says how to change the records when a removed enum value they hold fails the post-phase after every step succeeded", async () => {

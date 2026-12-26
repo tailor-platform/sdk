@@ -139,16 +139,32 @@ describe("migration flow: namespaces without pending migrations", () => {
         ...refusal,
         when: "alongside another namespace's migration",
         pending: () => [mkPendingMigration()],
+        migrationTest: false,
+        next: ", then deploy again",
       },
-      { ...refusal, when: "when no migration is pending", pending: () => [] },
+      {
+        ...refusal,
+        when: "when no migration is pending",
+        pending: () => [],
+        migrationTest: false,
+        next: ", then deploy again",
+      },
+      {
+        ...refusal,
+        when: "in a migration test",
+        pending: () => [mkPendingMigration()],
+        migrationTest: true,
+        next: "",
+      },
     ]),
   )(
     "says how to proceed when $records refuse a table update $when",
-    async ({ rejection, code, remedy, pending }) => {
+    async ({ rejection, code, remedy, pending, migrationTest, next }) => {
       const client = checkpoint.createMockClient();
       vi.mocked(client.updateTailorDBType).mockRejectedValue(rejection());
       const planResult = createMockPlanResult();
       planResult.context.pendingMigrations = checkpoint.mockPending(pending());
+      planResult.context.migrationTest = migrationTest;
 
       const error = await applyTailorDB(client, planResult, "create-update").catch(
         (failure: unknown) => failure,
@@ -157,10 +173,11 @@ describe("migration flow: namespaces without pending migrations", () => {
       expect(errorToJson(error).error).toMatchObject({
         code,
         suggestion: expect.stringMatching(
-          /`tailor query`, then deploy again\..*`migration` configured.*`tailor tailordb migration generate --config=\S*\/test\/tailor\.config\.ts`/s,
+          /`tailor query`.*`migration` configured.*`tailor tailordb migration generate --config=\S*\/test\/tailor\.config\.ts`/s,
         ),
       });
       expect(errorToJson(error).error.suggestion).toContain(remedy);
+      expect(errorToJson(error).error.suggestion).toContain(`\`tailor query\`${next}. For`);
     },
   );
 

@@ -63,6 +63,7 @@ const addField = (number: number, fieldName: string, namespace = "test-ns") =>
   });
 
 type DeployOptions = {
+  migrationTest?: true;
   maintenanceMode?: "migration" | "deploy" | false;
   migrations?: PendingMigration[];
   inProgress?: MigrationInProgress;
@@ -119,6 +120,7 @@ describe("losing the deploy lock", () => {
   }
 
   async function deployWithLock({
+    migrationTest,
     maintenanceMode = "migration",
     migrations = [addField(1, "nickname"), addField(2, "email")],
     inProgress,
@@ -138,6 +140,7 @@ describe("losing the deploy lock", () => {
       },
     });
     const { context } = planResult;
+    if (migrationTest) context.migrationTest = migrationTest;
     context.tailorDBInputs = namespaces.flatMap((namespace) =>
       context.tailorDBInputs.map((input) => ({ ...input, namespace })),
     );
@@ -381,47 +384,71 @@ describe("losing the deploy lock", () => {
     });
   });
 
-  test("names the tables it could not release after taking the lock back", async () => {
-    loseLockAfterCommitOf(2, () =>
-      client.updateTailorDBType.mockRejectedValue(
-        new ConnectError("denied", Code.PermissionDenied),
-      ),
-    );
+  // karaburi-ignore: the advice of `tailor deploy` must stay
+  test.each<{ command: string; options: DeployOptions; next: RegExp }>([
+    { command: "a deploy", options: {}, next: /^Deploy again/ },
+    {
+      command: "a migration test",
+      options: { migrationTest: true },
+      next: /^Fix the failure and run `tailor tailordb migration test` again/,
+    },
+  ])(
+    "names the tables $command could not release after taking the lock back",
+    async ({ options, next }) => {
+      loseLockAfterCommitOf(2, () =>
+        client.updateTailorDBType.mockRejectedValue(
+          new ConnectError("denied", Code.PermissionDenied),
+        ),
+      );
 
-    const { warnings } = await deployWithLock();
+      const { warnings } = await deployWithLock(options);
 
-    expect(warnings).toEqual([
-      expect.objectContaining({
-        type: "migrationRestorationFailed",
-        message: expect.stringContaining("denied"),
-        context: expect.objectContaining({
-          restrictedTables: [{ namespace: "test-ns", tables: ["User"] }],
+      expect(warnings).toEqual([
+        expect.objectContaining({
+          type: "migrationRestorationFailed",
+          message: expect.stringContaining("denied"),
+          suggestion: expect.stringMatching(next),
+          context: expect.objectContaining({
+            error: expect.objectContaining({ suggestion: expect.stringMatching(next) }),
+            restrictedTables: [{ namespace: "test-ns", tables: ["User"] }],
+          }),
         }),
-      }),
-    ]);
-  });
+      ]);
+    },
+  );
 
-  test("names the tables left in maintenance mode and the run that holds the lock now", async () => {
-    loseLockAfterCommitOf(2, () =>
-      client.acquireDeployLock.mockRejectedValueOnce(
-        heldDeployLock({ holderEmail: "bob@example.com" }),
-      ),
-    );
+  // karaburi-ignore: the advice of `tailor deploy` must stay
+  test.each<{ command: string; options: DeployOptions; next: string }>([
+    { command: "a deploy", options: {}, next: "Deploy again" },
+    {
+      command: "a migration test",
+      options: { migrationTest: true },
+      next: "run `tailor tailordb migration test` again",
+    },
+  ])(
+    "names the tables $command leaves in maintenance mode and the run that holds the lock now",
+    async ({ options, next }) => {
+      loseLockAfterCommitOf(2, () =>
+        client.acquireDeployLock.mockRejectedValueOnce(
+          heldDeployLock({ holderEmail: "bob@example.com" }),
+        ),
+      );
 
-    const { warnings } = await deployWithLock();
+      const { warnings } = await deployWithLock(options);
 
-    expect(isRestricted(written.at(-1))).toBe(true);
-    expect(warnings).toEqual([
-      expect.objectContaining({
-        type: "migrationRestorationFailed",
-        message: expect.stringContaining("bob@example.com"),
-        suggestion: expect.stringContaining("Deploy again"),
-        context: expect.objectContaining({
-          restrictedTables: [{ namespace: "test-ns", tables: ["User"] }],
+      expect(isRestricted(written.at(-1))).toBe(true);
+      expect(warnings).toEqual([
+        expect.objectContaining({
+          type: "migrationRestorationFailed",
+          message: expect.stringContaining("bob@example.com"),
+          suggestion: expect.stringContaining(next),
+          context: expect.objectContaining({
+            restrictedTables: [{ namespace: "test-ns", tables: ["User"] }],
+          }),
         }),
-      }),
-    ]);
-  });
+      ]);
+    },
+  );
 
   test.each([
     {

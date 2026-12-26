@@ -6,6 +6,10 @@ import { formatConfigArg, recoveryContextArgs, type RecoveryContext } from "#/cl
 import { formatCommandHint } from "#/cli/errors/errors";
 import { formatMigrationNumber } from "./migration-number";
 
+/** What to do after a failure in `tailor tailordb migration test`, where `tailor deploy` says to deploy again. */
+export const TEST_MIGRATIONS_AGAIN =
+  "Fix the failure and run `tailor tailordb migration test` again with the same options.";
+
 export interface MigrationScriptCommandOptions {
   migrationNumber: number;
   namespace: string;

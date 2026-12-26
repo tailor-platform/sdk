@@ -1,8 +1,9 @@
+import { withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
 import { errorToJson } from "#/cli/errors/error-json";
 import { CLIError, toError } from "#/cli/errors/errors";
 import { type CLIWarning, reportWarning } from "#/cli/errors/warnings";
 import { endedDeployLock } from "#/cli/platform/deploy-lock";
-import { formatNamespaceMigrationHint } from "#/cli/tailordb/migrate/hints";
+import { formatNamespaceMigrationHint, TEST_MIGRATIONS_AGAIN } from "#/cli/tailordb/migrate/hints";
 import { getTablesDeletedAfterCheckpoint } from "#/cli/tailordb/migrate/pre-migration-schema";
 import {
   describeMigrationCheckpoint,
@@ -46,6 +47,17 @@ import type { TableDeletion } from "./table-deletions";
 
 const ROLLBACK_LEFTOVER_RECOVERY =
   "Deploy again to run the migration again: a table left with the migration's pre-migration schema does not stop it. If that deploy stops with remote schema drift on these tables, check them in the workspace and delete or repair them by hand.";
+
+function testRecovery(flow: MigrationFlow): string | undefined {
+  return flow.migrationContext.migrationTest ? TEST_MIGRATIONS_AGAIN : undefined;
+}
+
+function adviseTestingAgain(flow: MigrationFlow, restorationError: unknown): void {
+  const suggestion = testRecovery(flow);
+  if (suggestion && restorationError instanceof Error) {
+    withErrorDiagnostics(restorationError, { suggestion });
+  }
+}
 
 interface MigrationOutcome {
   failure: MigrationFailure | undefined;
@@ -270,6 +282,7 @@ export function keepPartialMigrationsRestricted(
       restoration.settings,
       restrictionHistoryOf(flow, runLog, namespaceName),
     );
+    if (flow.migrationContext.migrationTest) continue;
     warnTablesLeftRestricted(
       {
         type: "migrationPartiallyApplied",
@@ -351,6 +364,7 @@ export async function restoreAfterMigrations(
     await restoreTables(flow, restoration, runLog, flow.client);
     return [];
   } catch (restorationError) {
+    adviseTestingAgain(flow, restorationError);
     const lock = endedDeployLock();
     const left =
       lock && flow.phaseSettings.restricted
@@ -368,6 +382,7 @@ export async function restoreAfterMigrations(
         },
         unrestored,
         {
+          recovery: testRecovery(flow),
           namesUnknown: unrestored.every((entry) => entry.tables.length === 0),
           cause: restorationError,
         },
@@ -434,6 +449,7 @@ async function releaseOwnedMaintenanceMode(
   try {
     await restoreTables(flow, restoration, runLog, releaseClient);
   } catch (restorationError) {
+    adviseTestingAgain(flow, restorationError);
     if (!ownership) throw restorationError;
     reportWarning({
       type: "migrationRestorationFailed",
@@ -540,7 +556,10 @@ async function restoreAfterLockEnded(
     } catch (error) {
       cause = error;
       const named = readUnrestoredTables(error);
-      if (named.length > 0) waiting.clear();
+      if (named.length > 0) {
+        adviseTestingAgain(flow, error);
+        waiting.clear();
+      }
       unrestored.push(...named);
     }
     for (const namespace of waiting) leaveRestricted(namespace);
@@ -553,7 +572,7 @@ async function restoreAfterLockEnded(
         context: {},
       },
       unrestored,
-      { namesUnknown: true, cause },
+      { recovery: testRecovery(flow), namesUnknown: true, cause },
     );
   }
   return unrestored;
@@ -636,6 +655,7 @@ export function warnIncompleteRollbacks(
   runLog: MigrationRunLog,
   unrestored: readonly RestrictedTables[],
 ): void {
+  const recovery = testRecovery(flow) ?? ROLLBACK_LEFTOVER_RECOVERY;
   for (const { migration, tables, permissions } of runLog.unrolledBack) {
     const failedRestoration = unrestored.find((entry) => entry.namespace === migration.namespace);
     const lifted = new Set(
@@ -664,7 +684,7 @@ export function warnIncompleteRollbacks(
       reportWarning({
         type: "migrationRollbackIncomplete",
         message: `Migration ${migration.namespace}/${formatMigrationNumber(migration.number)} was not rolled back completely. Tables needing manual repair in namespace '${migration.namespace}': ${remaining.join(", ")}.`,
-        suggestion: ROLLBACK_LEFTOVER_RECOVERY,
+        suggestion: recovery,
         context: { ...warningContext, tables: remaining },
       });
       continue;
@@ -676,7 +696,7 @@ export function warnIncompleteRollbacks(
         context: warningContext,
       },
       [{ namespace: migration.namespace, tables: remaining }],
-      { recovery: ROLLBACK_LEFTOVER_RECOVERY },
+      { recovery },
     );
   }
 }

@@ -343,6 +343,7 @@ export async function planTailorDB(context: PlanContext) {
       ...(awaitedMigrationRuns ? { awaitedMigrationRuns } : {}),
       ...(stepsInProgress.length > 0 ? { stepsInProgress } : {}),
       ...(migrationRecoveryProfile ? { migrationRecoveryProfile } : {}),
+      ...(migrationTestSnapshots ? { migrationTest: true } : {}),
       ...(migrationTestBaselines ? { migrationTestBaselines } : {}),
       ...(context.migrationMachineUserOverride !== undefined
         ? { migrationMachineUserOverride: context.migrationMachineUserOverride }

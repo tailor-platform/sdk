@@ -718,6 +718,7 @@ describe("resolveDeployWorkspace", () => {
     expect(client.getWorkspace).toHaveBeenCalledWith({ workspaceId });
   });
 
+  // karaburi-ignore: a dry run must stay without saving the workspace
   test.each([{ dryRun: true }, { keepSavedSelection: true }])(
     "does not persist an explicit workspace with %o",
     async (options) => {

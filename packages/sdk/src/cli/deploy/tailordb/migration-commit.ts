@@ -3,7 +3,7 @@ import { errorToJson } from "#/cli/errors/error-json";
 import { CLIError, toError } from "#/cli/errors/errors";
 import { reportWarning } from "#/cli/errors/warnings";
 import { endedDeployLock } from "#/cli/platform/deploy-lock";
-import { formatNamespaceMigrationHint } from "#/cli/tailordb/migrate/hints";
+import { formatNamespaceMigrationHint, TEST_MIGRATIONS_AGAIN } from "#/cli/tailordb/migrate/hints";
 import {
   getTablesDeletedAfterCheckpoint,
   includeTablesDeletedAfterCheckpoint,
@@ -138,7 +138,9 @@ export async function commitMigration(
     const failure = toError(error);
     throw withErrorDiagnostics(failure, {
       suggestion: [
-        `Deploy again to delete the leftover tables, or run ${syncHint}.`,
+        migrationContext.migrationTest
+          ? TEST_MIGRATIONS_AGAIN
+          : `Deploy again to delete the leftover tables, or run ${syncHint}.`,
         getErrorDiagnostics(failure).suggestion,
       ]
         .filter(Boolean)
