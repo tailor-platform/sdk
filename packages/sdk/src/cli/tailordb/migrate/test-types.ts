@@ -103,4 +103,6 @@ export interface MigrationTestResult {
   deleted: boolean;
   data: MigrationTestDataMode;
   pendingNamespaces: string[];
+  /** Set when the run had an assertion script */
+  assertion?: "passed" | undefined;
 }

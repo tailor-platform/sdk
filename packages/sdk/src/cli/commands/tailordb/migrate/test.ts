@@ -214,6 +214,7 @@ export async function runMigrationTest(
     deleted,
     data: options.data,
     pendingNamespaces: prepared.pendingNamespaces,
+    ...(options.assertionPath ? { assertion: "passed" } : {}),
   };
 }
 

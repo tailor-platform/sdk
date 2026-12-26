@@ -20,6 +20,7 @@ import {
   writeInitialSchema,
 } from "./test-helpers/schema-fixtures";
 import { createMigrationTestDependencies } from "./test-runtime";
+import type { CLIError } from "#/cli/errors/errors";
 import type { MigrationTestOptions } from "./test-types";
 
 interface FixtureOptions {
@@ -259,7 +260,26 @@ describe("migration test machine users", () => {
     );
   });
 
-  test("executes the assertion supplied by the caller", async () => {
+  test.each([
+    {
+      outcome: "passes",
+      logs: ["checked 2 rows", "all have a name"],
+      printed: [["Assertion logs:\nchecked 2 rows\nall have a name"]],
+      failure: undefined,
+    },
+    {
+      outcome: "passes and logs only blank lines",
+      logs: ["", ""],
+      printed: [],
+      failure: undefined,
+    },
+    {
+      outcome: "fails",
+      logs: ["checked 2 rows"],
+      printed: [["Assertion logs:\nchecked 2 rows"]],
+      failure: "Error: a row has no name",
+    },
+  ])("reports that the caller's assertion $outcome", async ({ logs, printed, failure }) => {
     using tmp = tempDir("migration-test-machine-user-");
     const app = fixture(tmp.dir);
     const prepared = await app.dependencies.prepare({
@@ -270,14 +290,29 @@ describe("migration test machine users", () => {
       namespace: "audit",
       invoker: { namespace: "other-auth", machineUserName: "migrator" },
     };
-
-    await app.dependencies.runAssertion({
-      prepared,
-      targetWorkspaceId: "target",
-      assertionPath: app.assertionPath,
-      assertion,
+    app.client.execScript.mockResolvedValue({ executionId: "execution", result: failure ?? "" });
+    app.client.getFunctionExecution.mockResolvedValue({
+      execution: {
+        status: failure ? FunctionExecution_Status.FAILED : FunctionExecution_Status.SUCCESS,
+        logEntries: logs.map((message) => ({ message })),
+      },
     });
 
+    using _logger = silenceLogger("log", "success");
+    const rejection = await app.dependencies
+      .runAssertion({
+        prepared,
+        targetWorkspaceId: "target",
+        assertionPath: app.assertionPath,
+        assertion,
+      })
+      .catch(({ code, message }: CLIError) => ({ code, message }));
+
+    expect(rejection).toEqual(
+      failure && { code: "MIGRATION_TEST_ASSERTION_FAILED", message: failure },
+    );
+    expect(vi.mocked(logger.log).mock.calls).toEqual(printed);
+    expect(vi.mocked(logger.success).mock.calls).toEqual(failure ? [] : [["Assertion passed."]]);
     expect(app.client.execScript).toHaveBeenCalledWith(
       expect.objectContaining({
         name: "migration-test-assert-audit.ts",

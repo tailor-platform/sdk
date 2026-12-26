@@ -125,6 +125,7 @@ describe("tailordb migration test", () => {
       deleted: true,
       data: "seed",
       pendingNamespaces: ["tailordb"],
+      assertion: "passed",
     });
   });
 
@@ -407,6 +408,7 @@ describe("tailordb migration test", () => {
     expect(events).toEqual(["prepare", "create", "lock", "baseline", "seed", "migrate", "unlock"]);
     expect(dependencies.deleteWorkspace).not.toHaveBeenCalled();
     expect(result).toMatchObject({ temporary: true, deleted: false });
+    expect(result).not.toHaveProperty("assertion");
   });
 
   test("keeps an automatically-created workspace on failure when --keep is passed", async () => {
