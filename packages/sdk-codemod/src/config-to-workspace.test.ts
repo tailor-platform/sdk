@@ -2079,6 +2079,23 @@ describe("v3/config-to-workspace", () => {
     },
   );
 
+  test("reports a repeated resolver name at the line of its `name`", async () => {
+    const findings = await nameFindings("resolver", {
+      ...SUBSCRIBER,
+      "a/resolver/getUser.ts": 'export default createResolver({ name: "getUser" });\n',
+      "b/resolver/getUser.ts": lines(
+        "export default createResolver({",
+        '  operation: "query",',
+        '  name: "getUser",',
+        "});",
+      ),
+    });
+
+    expect(findings).toEqual([
+      { file: "b/resolver/getUser.ts", line: 3, message: DUPLICATE_RESOLVER },
+    ]);
+  });
+
   test("reports a resolver name that three namespaces define against the first of them", async () => {
     const getUser = 'export default createResolver({ name: "getUser" });\n';
     const findings = await nameFindings(
