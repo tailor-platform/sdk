@@ -321,7 +321,7 @@ class SectionsBuilder {
         this.stop(
           member,
           item,
-          `The configs set env key ${name} differently (${[...existing.members, member].map((other) => other.path).join(", ")}), so they were not merged. A workspace config has one root value per key, which a resolver namespace, the executors, the workflows, or an Auth service can override.`,
+          `The configs set env key ${name} differently (${[...existing.members, member].map((other) => other.path).join(", ")}), so they were not merged. A workspace config has one root value per key, and an override on \`executor\` or \`workflow\` applies to every executor or workflow of the workspace. To settle it, undo the changes of this run, rename the key in one of the configs and in the functions that read it, then run \`tailor upgrade\` again with the same \`--from\`.`,
           name,
         );
       } else {
