@@ -1497,7 +1497,7 @@ export const cliErrorCodes = {
   },
   SCRIPT_OUTCOME_READ_TIMEOUT: {
     description:
-      "reading the result of a finished script run did not finish within one minute. `tailor workflow run` reports this as `WORKFLOW_RUN_OUTCOME_UNAVAILABLE`.",
+      "reading the result of a finished script run did not finish within one minute. `tailor workflow run` and `runWorkflowJobAsTemporaryWorkflow()` report this as `WORKFLOW_RUN_OUTCOME_UNAVAILABLE`.",
   },
   SCRIPT_PATH_INVALID: {
     description:
@@ -1847,42 +1847,42 @@ export const cliErrorCodes = {
   },
   WORKFLOW_RUN_ARG_NOT_OBJECT: {
     description:
-      "the argument given to `tailor workflow run` with `--arg` or `--arg-file` is JSON but not an object or `null`, such as a number, string, boolean, or array.",
+      "the argument given to `tailor workflow run` with `--arg` or `--arg-file` is JSON but not an object or `null`, such as a number, string, boolean, or array. `runWorkflowJobAsTemporaryWorkflow()` reports this for such an `arg`, and for one that cannot be serialized.",
   },
   WORKFLOW_RUN_BUNDLED_FILE: {
     description:
-      "the file passed to `tailor workflow run` is a pre-bundled `.js` file, which holds no workflow job source to run.",
+      "the file passed to `tailor workflow run` or `runWorkflowJobAsTemporaryWorkflow()` is a pre-bundled `.js` file, which holds no workflow job source to run.",
   },
   WORKFLOW_RUN_INTERVAL_TOO_LONG: {
     description:
-      "the `--interval` of `tailor workflow run` or `tailor function run --async` is longer than 1 minute.",
+      "the `--interval` of `tailor workflow run` or `tailor function run --async`, or the `pollIntervalMs` of `runWorkflowJobAsTemporaryWorkflow()`, is longer than 1 minute.",
   },
   WORKFLOW_RUN_JOB_NAME_COLLISION: {
     description:
-      "two jobs of a `tailor workflow run` run would be registered on the Platform under the same name.",
+      "two jobs of a `tailor workflow run` or `runWorkflowJobAsTemporaryWorkflow()` run would be registered on the Platform under the same name.",
   },
   WORKFLOW_RUN_MAIN_JOB_IMPORTED: {
     description:
-      "`tailor workflow run` was given no `--job`, and the file does not export the main job of the workflow it exports as default: the job is defined in another file.",
+      "`tailor workflow run` was given no `--job`, or `runWorkflowJobAsTemporaryWorkflow()` no `job`, and the file does not export the main job of the workflow it exports as default: the job is defined in another file.",
   },
   WORKFLOW_RUN_OPTIONS_CONFLICT: {
     description: "`tailor workflow run` was given both `--arg` and `--arg-file`.",
   },
   WORKFLOW_RUN_OUTCOME_UNAVAILABLE: {
     description:
-      "`tailor workflow run` could not read the result of its run: the run finished but its result was unreadable, or the run's temporary workflow was removed while the command waited, before the result was read. `error.context.runId` and `error.context.executionId` identify the run.",
+      "`tailor workflow run` or `runWorkflowJobAsTemporaryWorkflow()` could not read the result of its run: the run finished but its result was unreadable, or the run's temporary workflow was removed while it was waited for, before the result was read. `error.context.runId` and `error.context.executionId` identify the run.",
   },
   WORKFLOW_RUN_TIMEOUT_TOO_LONG: {
     description:
-      "the `--timeout` of `tailor workflow run` or `tailor function run --async` is longer than 2147483647 ms (about 24 days).",
+      "the `--timeout` of `tailor workflow run` or `tailor function run --async`, or the `timeoutMs` of `runWorkflowJobAsTemporaryWorkflow()`, is longer than 2147483647 ms (about 24 days).",
   },
   WORKFLOW_RUN_WAIT_TIMEOUT: {
     description:
-      "`--timeout` elapsed before the run of `tailor workflow run` ended. The run keeps going and its temporary resources stay in place; `error.context.runId` and `error.context.executionId` identify it.",
+      "`--timeout` elapsed before the run of `tailor workflow run` ended, or `timeoutMs` before that of `runWorkflowJobAsTemporaryWorkflow()`. The run keeps going and its temporary resources stay in place; `error.context.runId` and `error.context.executionId` identify it.",
   },
   WORKFLOW_RUN_WORKFLOW_REQUIRED: {
     description:
-      "the file passed to `tailor workflow run` defines no workflow job to run: it exports no job created with `createWorkflowJob`, or the CLI detects it as a resolver or an executor instead.",
+      "the file passed to `tailor workflow run` or `runWorkflowJobAsTemporaryWorkflow()` defines no workflow job to run: it exports no job created with `createWorkflowJob`, or the CLI detects it as a resolver or an executor instead.",
   },
   WORKFLOW_SOURCE_PARSE_FAILED: {
     description:
