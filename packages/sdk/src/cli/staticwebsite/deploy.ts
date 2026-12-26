@@ -80,6 +80,8 @@ export interface DeployStaticWebsiteOptions {
 
 /**
  * Deploy a static website by creating a deployment, uploading files, and publishing it.
+ * It does not take the workspace's deploy lock: in a CLI plugin's command, call it within
+ * `withCommandDeployLock()`.
  * @param client - Operator client instance
  * @param workspaceId - Workspace ID
  * @param name - Static website name

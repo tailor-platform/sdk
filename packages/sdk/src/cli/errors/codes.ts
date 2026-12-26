@@ -264,9 +264,20 @@ export const cliErrorCodes = {
     description:
       "the Platform rejected the labels that `tailor deploy` wrote to an application because the application would hold more labels than the Platform allows, counting its `metadata` entries and the labels kept from earlier deploys. The rest of the deploy was applied. `error.context.applications` lists each rejected application.",
   },
-  DEPLOY_LOCK_TIMEOUT: {
+  DEPLOY_LOCK_HELD: {
     description:
-      "`tailor deploy` or `tailor remove` waited 5 minutes for another run for the same application and workspace, from the same project directory, to release the lock it holds while it changes secrets and auth connections. `error.context.lockPath` names the lock directory.",
+      "another run holds the workspace's deploy lock, so the command stopped before changing anything. `error.context.holder`, when the lock could be read, tells who holds it, for what, and until when.",
+  },
+  DEPLOY_LOCK_LOST: {
+    description:
+      "the command lost the workspace's deploy lock while it ran, because it could not renew the lock in time or someone released it, and stopped changing the workspace. What it had changed until then stays. `error.context.error`, when present, is the error the command ended with after that.",
+  },
+  DEPLOY_LOCK_NOT_CURRENT: {
+    description:
+      "the lock ID given to `tailor workspace lock release` is not the one of the workspace's current deploy lock, so nothing was released.",
+  },
+  DEPLOY_LOCK_RELEASE_CANCELLED: {
+    description: "the `tailor workspace lock release` confirmation was declined.",
   },
   DEPLOY_METADATA_RECOVERY_FAILED: {
     description:
@@ -702,7 +713,7 @@ export const cliErrorCodes = {
   },
   MIGRATION_EXECUTION_ACTIVE: {
     description:
-      "`tailor tailordb migration resolve` found that a run of the migration it would settle is still running.",
+      "a run of a TailorDB migration that an earlier deploy started is still active in the workspace, so `tailor deploy`, `tailor remove`, or `tailor tailordb migration sync`, `resolve`, `rebaseline`, or `test` stopped before changing anything. `--lock-wait-timeout`, or `lockWaitTimeout` in the programmatic API, makes them wait for it. `error.context.namespace` and `error.context.migrationNumber` name the migration, and `error.context.executionId` the run, when it is known.",
     beta: true,
   },
   MIGRATION_EXPAND_CONTRACT_FLAG_INVALID: {
@@ -845,7 +856,7 @@ export const cliErrorCodes = {
   },
   MIGRATION_PARTIALLY_APPLIED: {
     description:
-      "a migration stopped partway and stays in progress, so `tailor deploy` did not roll its schema back: a migration whose `migrate.ts` exports `steps` failed after some of its steps may have been applied, could not be confirmed to have started, or found an earlier run of itself still running; the deploy lost track of such a migration's run while it waited, as when `deploy()`'s `signal` aborts; `deploy()`'s `signal` aborted before the deploy started or resumed the run of such a migration that an earlier deploy left in progress; or the deploy could not clear the in-progress record of a failed migration. `error.context.namespace` and `error.context.migrationNumber` name the migration, unless the error carries `error.context.restoration`.",
+      "a migration stopped partway and stays in progress, so `tailor deploy` did not roll its schema back: a migration whose `migrate.ts` exports `steps` failed after some of its steps may have been applied, could not be confirmed to have started, or found an earlier run of itself still running; the run of such a migration that an earlier deploy started, and that the deploy waited for, failed or was canceled, and `migrate.ts` does not set `onFailure` to `rollback`; the deploy lost track of such a migration's run while it waited, as when `deploy()`'s `signal` aborts; `deploy()`'s `signal` aborted before the deploy started or resumed the run of such a migration that an earlier deploy left in progress; or the deploy could not clear the in-progress record of a failed migration. `error.context.namespace` and `error.context.migrationNumber` name the migration, unless the error carries `error.context.restoration`.",
     beta: true,
   },
   MIGRATION_PGLITE_SCHEMA_UNSUPPORTED: {
@@ -1213,12 +1224,12 @@ export const cliErrorCodes = {
   },
   PLUGIN_COMMAND_FAILED: {
     description:
-      "a command that a plugin's `onDeployed` hook ran with `ctx.exec` exited with a non-zero code or was stopped by a signal. The message names the command, its working directory, and the exit code, followed by the last lines of its stderr when the output is captured. Unless the hook handles it, `tailor deploy` reports the hook as failed with `DEPLOYED_HOOK_FAILED`.",
+      "a command that a plugin's `onDeployed` hook ran with `ctx.exec` exited with a non-zero code or was stopped by a signal. The message names the command, its working directory, and the exit code, followed by the last lines of its stderr when the output is captured. When the hook awaits the command and does not handle the error, `tailor deploy` reports the hook as failed with `DEPLOYED_HOOK_FAILED`.",
     beta: true,
   },
   PLUGIN_COMMAND_START_FAILED: {
     description:
-      "a command that a plugin's `onDeployed` hook ran with `ctx.exec` could not be started, for example because its working directory does not exist. Unless the hook handles it, `tailor deploy` reports the hook as failed with `DEPLOYED_HOOK_FAILED`.",
+      "a command that a plugin's `onDeployed` hook ran with `ctx.exec` could not be started, for example because its working directory does not exist. When the hook awaits the command and does not handle the error, `tailor deploy` reports the hook as failed with `DEPLOYED_HOOK_FAILED`.",
     beta: true,
   },
   PLUGIN_CONTEXT_FIELD_AMBIGUOUS: {
@@ -2021,6 +2032,12 @@ export const cliErrorCodes = {
  * Codes a released version reported and this one no longer does. `check:error-codes` fails when a
  * released code is in neither this map nor `cliErrorCodes`.
  */
-export const removedCliErrorCodes = {} as const satisfies Record<string, RemovedCLIErrorCodeEntry>;
+export const removedCliErrorCodes = {
+  DEPLOY_LOCK_TIMEOUT: {
+    description:
+      "`tailor deploy` or `tailor remove` waited 5 minutes for another run for the same application and workspace, from the same project directory, to release the lock it held while it changed secrets and auth connections.",
+    replacedBy: "DEPLOY_LOCK_HELD",
+  },
+} as const satisfies Record<string, RemovedCLIErrorCodeEntry>;
 
 export type CLIErrorCode = keyof typeof cliErrorCodes;

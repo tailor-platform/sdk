@@ -2,6 +2,7 @@
 import { confirm, input, password, select } from "@inquirer/prompts";
 import { withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
 import { CIPromptError, interactiveTerminal, logger } from "./logger";
+import { exitFromPrompt } from "./prompt-exit";
 
 /**
  * Whether the CLI can ask a question: it runs at an interactive terminal and JSON output is off.
@@ -35,8 +36,7 @@ function withGuard<Config extends BasePromptConfig, R>(
     try {
       return await fn(config);
     } catch (error) {
-      if (isExitPromptError(error)) process.exit(130);
-      throw error;
+      throw isExitPromptError(error) ? exitFromPrompt() : error;
     }
   };
 }

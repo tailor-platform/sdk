@@ -3,6 +3,7 @@ import { describe, expect, test, vi } from "vitest";
 import { SKIP_CONFIRMATION_SUGGESTION } from "#/cli/args/args";
 import { captureStdout } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
+import { deployLockRpcs } from "#/cli/test-helpers/deploy-lock";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
@@ -21,7 +22,7 @@ vi.mock("./check-vault-managed", () => ({
 }));
 
 function mockContextClient() {
-  const client = mockOperatorClient({ deleteSecretManagerSecret: {} });
+  const client = mockOperatorClient({ ...deployLockRpcs(), deleteSecretManagerSecret: {} });
   platformLoginForTest({ workspaceId: testWorkspaceId });
   const deps = fakeCliDeps({ client });
   return { client, deps };

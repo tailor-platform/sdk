@@ -203,7 +203,7 @@ describe("computeManagedHash", () => {
     [
       "a managed step's env",
       (c: string) =>
-        c.replace(/( {6}- id: tailor-apply\n)/, "$1        env:\n          FOO: bar\n"),
+        c.replace("TAILOR_DEPLOY_LOCK_WAIT_TIMEOUT: 5m", "TAILOR_DEPLOY_LOCK_WAIT_TIMEOUT: 15m"),
     ],
     [
       "a removed managed step",
@@ -283,7 +283,7 @@ describe("findEditedParts", () => {
     [
       "a managed step whose content changed",
       (c: string) =>
-        c.replace(/( {6}- id: tailor-apply\n)/, "$1        env:\n          FOO: bar\n"),
+        c.replace("TAILOR_DEPLOY_LOCK_WAIT_TIMEOUT: 5m", "TAILOR_DEPLOY_LOCK_WAIT_TIMEOUT: 15m"),
       ["tailor-deploy/tailor-apply"],
     ],
     [

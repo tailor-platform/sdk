@@ -7,6 +7,7 @@ import type { Message } from "@bufbuild/protobuf";
 import type { AddOrganizationTeamMemberRequestSchema, AddOrganizationTeamMemberResponseSchema, CreateOrganizationFolderRequestSchema, CreateOrganizationFolderResponseSchema, CreateOrganizationTeamRequestSchema, CreateOrganizationTeamResponseSchema, CreateWorkspaceRequestSchema, CreateWorkspaceResponseSchema, DeleteOrganizationFolderIPRestrictionRequestSchema, DeleteOrganizationFolderIPRestrictionResponseSchema, DeleteOrganizationFolderRequestSchema, DeleteOrganizationFolderResponseSchema, DeleteOrganizationIPRestrictionRequestSchema, DeleteOrganizationIPRestrictionResponseSchema, DeleteOrganizationTeamRequestSchema, DeleteOrganizationTeamResponseSchema, DeleteWorkspaceRequestSchema, DeleteWorkspaceResponseSchema, GetOrganizationAccessRequestSchema, GetOrganizationAccessResponseSchema, GetOrganizationFolderAccessRequestSchema, GetOrganizationFolderAccessResponseSchema, GetOrganizationFolderIPRestrictionRequestSchema, GetOrganizationFolderIPRestrictionResponseSchema, GetOrganizationFolderRequestSchema, GetOrganizationFolderResponseSchema, GetOrganizationIPRestrictionRequestSchema, GetOrganizationIPRestrictionResponseSchema, GetOrganizationRequestSchema, GetOrganizationResponseSchema, GetOrganizationTeamMemberRequestSchema, GetOrganizationTeamMemberResponseSchema, GetOrganizationTeamRequestSchema, GetOrganizationTeamResponseSchema, GetPlatformAccountPlanRequestSchema, GetPlatformAccountPlanResponseSchema, GetWorkspacePlatformUserRequestSchema, GetWorkspacePlatformUserResponseSchema, GetWorkspaceRequestSchema, GetWorkspaceResponseSchema, GetWorkspaceRoleRequestSchema, GetWorkspaceRoleResponseSchema, GrantOrganizationAccessRequestSchema, GrantOrganizationAccessResponseSchema, GrantOrganizationFolderAccessRequestSchema, GrantOrganizationFolderAccessResponseSchema, InviteWorkspacePlatformUserRequestSchema, InviteWorkspacePlatformUserResponseSchema, ListAvailableWorkspacePlatformUserRolesRequestSchema, ListAvailableWorkspacePlatformUserRolesResponseSchema, ListAvailableWorkspaceRegionsRequestSchema, ListAvailableWorkspaceRegionsResponseSchema, ListOrganizationAccessesRequestSchema, ListOrganizationAccessesResponseSchema, ListOrganizationFolderAccessesRequestSchema, ListOrganizationFolderAccessesResponseSchema, ListOrganizationFoldersRequestSchema, ListOrganizationFoldersResponseSchema, ListOrganizationsRequestSchema, ListOrganizationsResponseSchema, ListOrganizationTeamMembersRequestSchema, ListOrganizationTeamMembersResponseSchema, ListOrganizationTeamsRequestSchema, ListOrganizationTeamsResponseSchema, ListOrganizationWorkspacesRequestSchema, ListOrganizationWorkspacesResponseSchema, ListUserOrganizationsRequestSchema, ListUserOrganizationsResponseSchema, ListWorkspacePlatformUsersRequestSchema, ListWorkspacePlatformUsersResponseSchema, ListWorkspacesRequestSchema, ListWorkspacesResponseSchema, RemoveOrganizationTeamMemberRequestSchema, RemoveOrganizationTeamMemberResponseSchema, RemoveWorkspacePlatformUserRequestSchema, RemoveWorkspacePlatformUserResponseSchema, RestoreWorkspaceRequestSchema, RestoreWorkspaceResponseSchema, RevokeOrganizationAccessRequestSchema, RevokeOrganizationAccessResponseSchema, RevokeOrganizationFolderAccessRequestSchema, RevokeOrganizationFolderAccessResponseSchema, UpdateOrganizationAccessRequestSchema, UpdateOrganizationAccessResponseSchema, UpdateOrganizationFolderAccessRequestSchema, UpdateOrganizationFolderAccessResponseSchema, UpdateOrganizationFolderRequestSchema, UpdateOrganizationFolderResponseSchema, UpdateOrganizationRequestSchema, UpdateOrganizationResponseSchema, UpdateOrganizationTeamMemberRequestSchema, UpdateOrganizationTeamMemberResponseSchema, UpdateOrganizationTeamRequestSchema, UpdateOrganizationTeamResponseSchema, UpdateWorkspacePlatformUserRequestSchema, UpdateWorkspacePlatformUserResponseSchema, UpdateWorkspaceRequestSchema, UpdateWorkspaceResponseSchema, UpsertOrganizationFolderIPRestrictionRequestSchema, UpsertOrganizationFolderIPRestrictionResponseSchema, UpsertOrganizationIPRestrictionRequestSchema, UpsertOrganizationIPRestrictionResponseSchema } from "./workspace_pb";
 import type { CreateOrganizationSecurityFindingMuteRequestSchema, CreateOrganizationSecurityFindingMuteResponseSchema, DeleteOrganizationSecurityFindingMuteRequestSchema, DeleteOrganizationSecurityFindingMuteResponseSchema, ListOrganizationSecurityChecksRequestSchema, ListOrganizationSecurityChecksResponseSchema, ListOrganizationSecurityFindingMutesRequestSchema, ListOrganizationSecurityFindingMutesResponseSchema, ListOrganizationSecurityFindingsRequestSchema, ListOrganizationSecurityFindingsResponseSchema } from "./security_pb";
 import type { CloneApplicationDataRequestSchema, CloneApplicationDataResponseSchema, CreateApplicationRequestSchema, CreateApplicationResponseSchema, DeleteApplicationRequestSchema, DeleteApplicationResponseSchema, GetApplicationRequestSchema, GetApplicationResponseSchema, GetApplicationSchemaHealthRequestSchema, GetApplicationSchemaHealthResponseSchema, GetCloneApplicationDataOperationRequestSchema, GetCloneApplicationDataOperationResponseSchema, ListApplicationsRequestSchema, ListApplicationsResponseSchema, UpdateApplicationRequestSchema, UpdateApplicationResponseSchema } from "./application_pb";
+import type { AcquireDeployLockRequestSchema, AcquireDeployLockResponseSchema, ForceReleaseDeployLockRequestSchema, ForceReleaseDeployLockResponseSchema, GetDeployLockRequestSchema, GetDeployLockResponseSchema, ReleaseDeployLockRequestSchema, ReleaseDeployLockResponseSchema, RenewDeployLockRequestSchema, RenewDeployLockResponseSchema } from "./deploy_lock_pb";
 import type { CreateAIGatewayRequestSchema, CreateAIGatewayResponseSchema, DeleteAIGatewayRequestSchema, DeleteAIGatewayResponseSchema, GetAIGatewayRequestSchema, GetAIGatewayResponseSchema, ListAIGatewaysRequestSchema, ListAIGatewaysResponseSchema, UpdateAIGatewayRequestSchema, UpdateAIGatewayResponseSchema } from "./aigateway_pb";
 import type { ComposeTailorDBSDLRequestSchema, ComposeTailorDBSDLResponseSchema, CreateTailorDBGQLPermissionRequestSchema, CreateTailorDBGQLPermissionResponseSchema, CreateTailorDBReplicationDestinationRequestSchema, CreateTailorDBReplicationDestinationResponseSchema, CreateTailorDBReplicationRequestSchema, CreateTailorDBReplicationResponseSchema, CreateTailorDBServiceRequestSchema, CreateTailorDBServiceResponseSchema, CreateTailorDBTypeRequestSchema, CreateTailorDBTypeResponseSchema, DeleteTailorDBGQLPermissionRequestSchema, DeleteTailorDBGQLPermissionResponseSchema, DeleteTailorDBReplicationDestinationRequestSchema, DeleteTailorDBReplicationDestinationResponseSchema, DeleteTailorDBReplicationRequestSchema, DeleteTailorDBReplicationResponseSchema, DeleteTailorDBServiceRequestSchema, DeleteTailorDBServiceResponseSchema, DeleteTailorDBTypeRequestSchema, DeleteTailorDBTypeResponseSchema, GetTailorDBGQLPermissionRequestSchema, GetTailorDBGQLPermissionResponseSchema, GetTailorDBReplicationDestinationRequestSchema, GetTailorDBReplicationDestinationResponseSchema, GetTailorDBReplicationRequestSchema, GetTailorDBReplicationResponseSchema, GetTailorDBReplicationStatusRequestSchema, GetTailorDBReplicationStatusResponseSchema, GetTailorDBServiceRequestSchema, GetTailorDBServiceResponseSchema, GetTailorDBTypeRequestSchema, GetTailorDBTypeResponseSchema, ListTailorDBGQLPermissionsRequestSchema, ListTailorDBGQLPermissionsResponseSchema, ListTailorDBReplicationDestinationsRequestSchema, ListTailorDBReplicationDestinationsResponseSchema, ListTailorDBReplicationsRequestSchema, ListTailorDBReplicationsResponseSchema, ListTailorDBServicesRequestSchema, ListTailorDBServicesResponseSchema, ListTailorDBTypesRequestSchema, ListTailorDBTypesResponseSchema, RepairTailorDBReplicationRequestSchema, RepairTailorDBReplicationResponseSchema, TruncateTailorDBTypeRequestSchema, TruncateTailorDBTypeResponseSchema, TruncateTailorDBTypesRequestSchema, TruncateTailorDBTypesResponseSchema, UpdateTailorDBGQLPermissionRequestSchema, UpdateTailorDBGQLPermissionResponseSchema, UpdateTailorDBReplicationRequestSchema, UpdateTailorDBReplicationResponseSchema, UpdateTailorDBServiceRequestSchema, UpdateTailorDBServiceResponseSchema, UpdateTailorDBTypeRequestSchema, UpdateTailorDBTypeResponseSchema, VerifyTailorDBReplicationDestinationRequestSchema, VerifyTailorDBReplicationDestinationResponseSchema } from "./tailordb_pb";
 import type { ComposePipelineSDLRequestSchema, ComposePipelineSDLResponseSchema, CreatePipelineResolverRequestSchema, CreatePipelineResolverResponseSchema, CreatePipelineServiceRequestSchema, CreatePipelineServiceResponseSchema, DeletePipelineResolverRequestSchema, DeletePipelineResolverResponseSchema, DeletePipelineServiceRequestSchema, DeletePipelineServiceResponseSchema, GetPipelineResolverExecutionResultRequestSchema, GetPipelineResolverExecutionResultResponseSchema, GetPipelineResolverRequestSchema, GetPipelineResolverResponseSchema, GetPipelineServiceRequestSchema, GetPipelineServiceResponseSchema, ListPipelineResolverExecutionResultsRequestSchema, ListPipelineResolverExecutionResultsResponseSchema, ListPipelineResolversRequestSchema, ListPipelineResolversResponseSchema, ListPipelineServicesRequestSchema, ListPipelineServicesResponseSchema, RestartPipelineResolverRequestSchema, RestartPipelineResolverResponseSchema, UpdatePipelineResolverRequestSchema, UpdatePipelineResolverResponseSchema, UpdatePipelineServiceRequestSchema, UpdatePipelineServiceResponseSchema } from "./pipeline_pb";
@@ -1069,6 +1070,100 @@ export declare const OperatorService: GenService<{
     methodKind: "unary";
     input: typeof GetCloneApplicationDataOperationRequestSchema;
     output: typeof GetCloneApplicationDataOperationResponseSchema;
+  },
+  /**
+   * AcquireDeployLock takes the workspace's deploy lock, a lease that the caller renews with
+   * RenewDeployLock and ends with ReleaseDeployLock. It succeeds when nobody holds the lock or
+   * the holder's lease has passed. It also succeeds on a live lock that the same caller took
+   * with the same request_id: the lock ID stays, a new token replaces the earlier one, and the
+   * lease is never shortened.
+   *
+   * [Errors]
+   * - Unauthenticated: token is missing, expired, or invalid
+   * - InvalidArgument: request is invalid
+   * - PermissionDenied: can view workspace but no permission to update its resources
+   * - NotFound: workspace does not exist or can not be accessed, including a workspace whose deletion was requested
+   * - Aborted: another acquisition holds a live lock; the error carries a DeployLock detail naming the holder
+   *
+   * @generated from rpc tailor.v1.OperatorService.AcquireDeployLock
+   */
+  acquireDeployLock: {
+    methodKind: "unary";
+    input: typeof AcquireDeployLockRequestSchema;
+    output: typeof AcquireDeployLockResponseSchema;
+  },
+  /**
+   * RenewDeployLock sets the end of a live lock's lease to one TTL from now. Once the lease has passed,
+   * renewal fails even when nobody else has taken the lock, because another writer may have
+   * changed the workspace since.
+   *
+   * [Errors]
+   * - Unauthenticated: token is missing, expired, or invalid
+   * - InvalidArgument: request is invalid
+   * - PermissionDenied: can view workspace but no permission to update its resources
+   * - NotFound: workspace does not exist or can not be accessed
+   * - Aborted: the token does not match a live lock: the lock was released, expired, or replaced by a later acquisition
+   *
+   * @generated from rpc tailor.v1.OperatorService.RenewDeployLock
+   */
+  renewDeployLock: {
+    methodKind: "unary";
+    input: typeof RenewDeployLockRequestSchema;
+    output: typeof RenewDeployLockResponseSchema;
+  },
+  /**
+   * ReleaseDeployLock releases the lock the token belongs to. A token that matches no lock,
+   * because the lock was released, or expired and was taken over, succeeds without releasing anything.
+   * So does a token that a later acquisition with the same request_id replaced, and the lock then
+   * stays held until its lease passes.
+   *
+   * [Errors]
+   * - Unauthenticated: token is missing, expired, or invalid
+   * - InvalidArgument: request is invalid
+   * - PermissionDenied: can view workspace but no permission to update its resources
+   * - NotFound: workspace does not exist or can not be accessed
+   *
+   * @generated from rpc tailor.v1.OperatorService.ReleaseDeployLock
+   */
+  releaseDeployLock: {
+    methodKind: "unary";
+    input: typeof ReleaseDeployLockRequestSchema;
+    output: typeof ReleaseDeployLockResponseSchema;
+  },
+  /**
+   * GetDeployLock returns the workspace's live deploy lock, or no lock when nobody holds it.
+   *
+   * [Errors]
+   * - Unauthenticated: token is missing, expired, or invalid
+   * - InvalidArgument: request is invalid
+   * - PermissionDenied: no permission to read the workspace's resources
+   * - NotFound: workspace does not exist or can not be accessed
+   *
+   * @generated from rpc tailor.v1.OperatorService.GetDeployLock
+   */
+  getDeployLock: {
+    methodKind: "unary";
+    input: typeof GetDeployLockRequestSchema;
+    output: typeof GetDeployLockResponseSchema;
+  },
+  /**
+   * ForceReleaseDeployLock releases the lock with the given lock ID, whoever holds it, and
+   * records the release in the workspace's audit log. Releasing a live lock lets another deploy
+   * write while the holder may still be applying changes.
+   *
+   * [Errors]
+   * - Unauthenticated: token is missing, expired, or invalid
+   * - InvalidArgument: request is invalid
+   * - PermissionDenied: can view workspace but no permission to update its resources
+   * - NotFound: workspace does not exist or can not be accessed, including a workspace whose deletion was requested
+   * - FailedPrecondition: lock_id is not the workspace's current lock, including a retried request whose first attempt released it
+   *
+   * @generated from rpc tailor.v1.OperatorService.ForceReleaseDeployLock
+   */
+  forceReleaseDeployLock: {
+    methodKind: "unary";
+    input: typeof ForceReleaseDeployLockRequestSchema;
+    output: typeof ForceReleaseDeployLockResponseSchema;
   },
   /**
    * CreateAIGateway creates a new AI Gateway in a given workspace.

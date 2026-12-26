@@ -134,7 +134,7 @@ export interface InProgressMigration {
   /**
    * - `resume`: it goes on from the first step that has not completed.
    * - `rerun`: it runs every step again. If the earlier run is still running, it waits for it first.
-   * - `wait`: it waits for the earlier run, which is still running, and takes its result.
+   * - `wait`: it takes the earlier run's result, after waiting for it when it is still running.
    * - `unknown`: the earlier run or the script could not be read.
    */
   nextDeploy: "resume" | "rerun" | "wait" | "unknown";

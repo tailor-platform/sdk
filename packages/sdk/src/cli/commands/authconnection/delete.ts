@@ -1,9 +1,15 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { z } from "zod";
-import { confirmationArgs, SKIP_CONFIRMATION_SUGGESTION, workspaceArgs } from "#/cli/args/args";
+import {
+  confirmationArgs,
+  SKIP_CONFIRMATION_SUGGESTION,
+  deployLockArgs,
+  workspaceArgs,
+} from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { assertWritable } from "#/cli/args/readonly-guard";
 import { CLIError } from "#/cli/errors/errors";
+import { untilInterrupted, withCommandDeployLock } from "#/cli/platform/deploy-lock-command";
 import { cliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { logger } from "#/cli/ui/logger";
@@ -18,44 +24,53 @@ export const deleteAuthConnectionCommand = defineAppCommand({
     ...workspaceArgs,
     ...connectionNameArgs,
     ...confirmationArgs,
+    ...deployLockArgs,
   }),
-  run: async (args) => {
-    await assertWritable({ profile: args.profile });
-    const { client, workspaceId } = await loadOperatorWorkspaceContext(cliDeps(args), {
-      profile: args.profile,
-      workspaceId: args["workspace-id"],
-    });
-
-    if (!args.yes) {
-      const confirmation = await prompt.text({
-        message: `Enter the connection name to confirm deletion ("${args.name}"):`,
-        suggestion: SKIP_CONFIRMATION_SUGGESTION,
+  gracefulShutdown: true,
+  run: (args) =>
+    untilInterrupted(args, async () => {
+      await assertWritable({ profile: args.profile });
+      const { client, workspaceId } = await loadOperatorWorkspaceContext(cliDeps(args), {
+        profile: args.profile,
+        workspaceId: args["workspace-id"],
       });
 
-      if (confirmation !== args.name) {
-        throw CLIError({
-          code: "AUTH_CONNECTION_DELETION_CANCELLED",
-          message: "Auth connection deletion cancelled: the entered name did not match.",
-          suggestion:
-            "Run the command again and enter the name exactly as shown, or pass --yes to skip the confirmation.",
-        });
-      }
-    }
+      await withCommandDeployLock(
+        args,
+        { workspaceId, operation: "authconnection delete" },
+        async () => {
+          if (!args.yes) {
+            const confirmation = await prompt.text({
+              message: `Enter the connection name to confirm deletion ("${args.name}"):`,
+              suggestion: SKIP_CONFIRMATION_SUGGESTION,
+            });
 
-    try {
-      await client.deleteAuthConnection({ workspaceId, connectionName: args.name });
-    } catch (error) {
-      if (error instanceof ConnectError && error.code === Code.NotFound) {
-        throw CLIError({
-          code: "AUTH_CONNECTION_NOT_FOUND",
-          message: `Auth connection "${args.name}" not found.`,
-          cause: error,
-        });
-      }
-      throw error;
-    }
+            if (confirmation !== args.name) {
+              throw CLIError({
+                code: "AUTH_CONNECTION_DELETION_CANCELLED",
+                message: "Auth connection deletion cancelled: the entered name did not match.",
+                suggestion:
+                  "Run the command again and enter the name exactly as shown, or pass --yes to skip the confirmation.",
+              });
+            }
+          }
 
-    logger.success(`Auth connection "${args.name}" deleted.`);
-    printMutationResult({ changed: true, workspaceId, name: args.name });
-  },
+          try {
+            await client.deleteAuthConnection({ workspaceId, connectionName: args.name });
+          } catch (error) {
+            if (error instanceof ConnectError && error.code === Code.NotFound) {
+              throw CLIError({
+                code: "AUTH_CONNECTION_NOT_FOUND",
+                message: `Auth connection "${args.name}" not found.`,
+                cause: error,
+              });
+            }
+            throw error;
+          }
+
+          logger.success(`Auth connection "${args.name}" deleted.`);
+          printMutationResult({ changed: true, workspaceId, name: args.name });
+        },
+      );
+    }),
 });

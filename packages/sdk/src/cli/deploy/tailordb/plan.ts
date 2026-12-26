@@ -55,7 +55,7 @@ import {
 } from "../label";
 import { createOwnershipTracker, fetchExistingResourcesWithLabels } from "../owned-resource";
 import { sortPermissionPolicies, tailordbTypeComparison } from "./compare";
-import { assertPendingMigrationsRunnable } from "./migration";
+import { assertAwaitedRunsSucceeded, assertPendingMigrationsRunnable } from "./migration";
 import { readInProgressMigrations, selectSkipStepsOfNamespaces } from "./migration-skip-steps";
 import {
   logMigrationPlanNotices,
@@ -157,6 +157,7 @@ export async function planTailorDB(context: PlanContext) {
     config,
     noSchemaCheck,
     migrationSkipSteps,
+    awaitedMigrationRuns,
     migrationRecoveryProfile,
     forceApplyAll = false,
   } = context;
@@ -235,6 +236,7 @@ export async function planTailorDB(context: PlanContext) {
       ),
       pendingMigrations: detected.pendingMigrations,
       inProgressByNamespace: detected.inProgressMigrations,
+      awaitedRuns: awaitedMigrationRuns,
       commandContext: migrationCommandContext({
         workspaceId,
         profile: migrationRecoveryProfile,
@@ -242,6 +244,7 @@ export async function planTailorDB(context: PlanContext) {
       }),
       source: context,
     };
+    await assertAwaitedRunsSucceeded(runnableCheck);
     await assertPendingMigrationsRunnable(runnableCheck);
     stepsInProgress = await readInProgressMigrations(runnableCheck);
     logMigrationPlanNotices(detected, stepsInProgress);
@@ -316,6 +319,7 @@ export async function planTailorDB(context: PlanContext) {
       config,
       noSchemaCheck: noSchemaCheck ?? false,
       ...(migrationSkipSteps ? { migrationSkipSteps } : {}),
+      ...(awaitedMigrationRuns ? { awaitedMigrationRuns } : {}),
       ...(stepsInProgress.length > 0 ? { stepsInProgress } : {}),
       ...(migrationRecoveryProfile ? { migrationRecoveryProfile } : {}),
       ...(migrationTestBaselines ? { migrationTestBaselines } : {}),

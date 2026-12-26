@@ -5,6 +5,7 @@ import * as path from "pathe";
 import { describe, expect, test } from "vitest";
 import { captureStderr, captureStdout } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
+import { deployLockRpcs } from "#/cli/test-helpers/deploy-lock";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
@@ -14,6 +15,7 @@ function siteDeps(): FakeCliDeps {
   platformLoginForTest({ workspaceId: testWorkspaceId });
   return fakeCliDeps({
     client: mockOperatorClient({
+      ...deployLockRpcs(),
       createDeployment: { deploymentId: "deployment-1" },
       uploadFile: async (requests) => {
         for await (const _request of requests) {

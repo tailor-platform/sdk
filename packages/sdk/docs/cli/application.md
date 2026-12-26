@@ -68,6 +68,7 @@ tailor deploy [options]
 | `--profile <PROFILE>`                           | `-p`  | Workspace profile                                                                                                                                                 | No       | -       | `TAILOR_PLATFORM_PROFILE`         |
 | `--config <CONFIG>`                             | `-c`  | Path to SDK config file (default: the nearest tailor.config.ts in the current or a parent directory). Use comma-separated paths to deploy multiple apps together. | No       | -       | `TAILOR_CONFIG_PATH`              |
 | `--yes`                                         | `-y`  | Skip confirmation prompts                                                                                                                                         | No       | `false` | -                                 |
+| `--lock-wait-timeout <LOCK_WAIT_TIMEOUT>`       | -     | How long to wait for another run's deploy lock or a running TailorDB migration (e.g. 30s, 5m)                                                                     | No       | `"0s"`  | `TAILOR_DEPLOY_LOCK_WAIT_TIMEOUT` |
 | `--create-workspace`                            | -     | Create a workspace when the account has none                                                                                                                      | No       | -       | -                                 |
 | `--workspace-name <WORKSPACE_NAME>`             | -     | Name for a workspace created during deploy                                                                                                                        | No       | -       | -                                 |
 | `--workspace-region <WORKSPACE_REGION>`         | -     | Region for a workspace created during deploy                                                                                                                      | No       | -       | -                                 |
@@ -149,7 +150,8 @@ change, while it reads from the Platform: when it aborts while the deploy runs, 
 `abortReceived` event, and the deploy rejects with the signal's reason, or, when it aborts after the
 last step, such as during the last `onDeployed` hook, returns its result. A TailorDB
 migration run it was waiting for goes on: the next deploy stops until the run is settled, or, for a
-`migrate.ts` that exports two or more `steps`, waits for the run and goes on from its outcome. When
+`migrate.ts` that exports two or more `steps`, waits for the run and finishes the migration if it
+succeeds. When
 the reason is an `Error`, its `errorToJson(reason).error.context.warnings` then lists a
 `deployAborted` warning with what to do next.
 
@@ -269,7 +271,15 @@ See [Automatic Migration Execution](../services/tailordb/migration-operations.md
 
 **Concurrent Deploys:**
 
-Deploys that target the same workspace and application from the same project directory are serialized while secrets and auth connections are updated: one deploy proceeds and the other waits for it to finish. A deploy that cannot proceed within 5 minutes fails with an error, which normally means another deploy is still running. If a previous deploy was interrupted, the next deploy recovers automatically within about a minute. If the error persists, stop any `tailor deploy` still running from the project directory, then delete the lock directory that the error names and retry. Deploys to different workspaces or applications are not affected.
+Only one run changes a workspace at a time. `deploy` takes the [deploy lock](./workspace.md#deploy-lock) of the workspace before it builds anything, keeps it while it waits for your confirmation, and releases it when it ends. While another run holds the lock, also for another application or from another machine, `deploy` stops with `DEPLOY_LOCK_HELD` before it changes anything and tells who holds the lock. To wait for that run instead, pass `--lock-wait-timeout` or set `TAILOR_DEPLOY_LOCK_WAIT_TIMEOUT`:
+
+```bash
+tailor deploy --lock-wait-timeout 5m
+```
+
+The script of a TailorDB migration that an earlier run started may still be running after that run ended (Beta). A `deploy` that continues a [multi-step migration](../services/tailordb/migration.md#splitting-a-migration-into-steps) waits for it, however long it takes, and stops if it fails or is canceled, after rolling the migration back when `migrate.ts` exports `onFailure = "rollback"`; if you changed the steps, every step runs again after the wait. Any other `deploy` waits as long as `--lock-wait-timeout` says and then stops with `MIGRATION_EXECUTION_ACTIVE`.
+
+`--dry-run` and `--build-only` do not take the lock. A dry run that finds another run holding it warns that the plan may be out of date.
 
 **Schema Check:**
 
@@ -405,7 +415,7 @@ Pass the global `--json` / `-j` flag to get machine-readable output.
   - A `missingDependentApp` entry names the missing application's `appId`, the `reason` it depends on this deploy, and the resource whose event publishing turns off when applying without it (`resourceType` and `name`, plus `namespace` for a TailorDB table or resolver). An entry about a workflow's jobs rather than the workflow itself has `scope: "jobs"`.
 - `conflicts` — resources owned by another application that conflict with the current config. Require confirmation in apply mode; apply is cancelled if declined.
 - `takeovers` — present only for a [workspace config](../workspace.md#first-deploy-after-defineconfig) (Beta) that finds resources `defineConfig()` configs deployed: each entry has `resourceType`, `name`, `action` (`"update"` for a resource the workspace config takes over, `"delete"` for one it deletes), and, when known, `currentOwner`, the application that deployed it. Require confirmation in apply mode.
-- `inProgressMigrations` (Beta) — present only when an earlier deploy left a [multi-step migration](../services/tailordb/migration.md#editing-steps-of-a-migration-in-progress) in progress. Each entry has `namespace`, `migrationNumber`, `nextDeploy`, and `message`, plus `suggestion` when there is something to do. `nextDeploy` is `"resume"`, `"rerun"` (every step runs again), `"wait"` (the earlier run is still running, and the deploy takes its result), or `"unknown"` (the earlier run could not be read). `"resume"` comes with `completedSteps`, the step it `resumesAt` unless every step completed, and the `error` that step failed with. `"rerun"` comes with `completedSteps`, the `rerunSteps` among them, and, unless `rerunSteps` is empty, `migrationSkipSteps`, the steps to pass to `--migration-skip-steps` as `<namespace>/<step>` entries to keep `rerunSteps` from running again. It has only `completedSteps` while the earlier run is still running, because more steps can complete, and when the result of a completed step could not be read, because that step is missing from the list. When no earlier run is available, it has none of the three.
+- `inProgressMigrations` (Beta) — present only when an earlier deploy left a [multi-step migration](../services/tailordb/migration.md#editing-steps-of-a-migration-in-progress) in progress. Each entry has `namespace`, `migrationNumber`, `nextDeploy`, and `message`, plus `suggestion` when there is something to do. `nextDeploy` is `"resume"`, `"rerun"` (every step runs again), `"wait"` (the deploy takes the earlier run's result, after waiting for it when it is still running), or `"unknown"` (the earlier run could not be read). `"resume"` comes with `completedSteps`, the step it `resumesAt` unless every step completed, and the `error` that step failed with. `"rerun"` comes with `completedSteps`, the `rerunSteps` among them, and, unless `rerunSteps` is empty, `migrationSkipSteps`, the steps to pass to `--migration-skip-steps` as `<namespace>/<step>` entries to keep `rerunSteps` from running again. It has only `completedSteps` while the earlier run is still running, because more steps can complete, and when the result of a completed step could not be read, because that step is missing from the list. When no earlier run is available, it has none of the three.
 - `confirmations` — everything applying this plan asks to confirm (see Confirmation above); empty when it asks nothing. Each entry has `type`, `resourceType`, and `name`:
   - `migrationCheckpointReset` (Beta) — `name` is the TailorDB namespace whose migration checkpoint is reset from migration `from` to `to`.
   - `missingDependentApp` — the same fields as its entry in `warnings`.
@@ -497,12 +507,13 @@ tailor remove [options]
 
 **Options**
 
-| Option                          | Alias | Description                                                                                             | Required | Default | Env                            |
-| ------------------------------- | ----- | ------------------------------------------------------------------------------------------------------- | -------- | ------- | ------------------------------ |
-| `--workspace-id <WORKSPACE_ID>` | `-w`  | Workspace ID                                                                                            | No       | -       | `TAILOR_PLATFORM_WORKSPACE_ID` |
-| `--profile <PROFILE>`           | `-p`  | Workspace profile                                                                                       | No       | -       | `TAILOR_PLATFORM_PROFILE`      |
-| `--config <CONFIG>`             | `-c`  | Path to Tailor config file (default: the nearest tailor.config.ts in the current or a parent directory) | No       | -       | `TAILOR_CONFIG_PATH`           |
-| `--yes`                         | `-y`  | Skip confirmation prompts                                                                               | No       | `false` | -                              |
+| Option                                    | Alias | Description                                                                                             | Required | Default | Env                               |
+| ----------------------------------------- | ----- | ------------------------------------------------------------------------------------------------------- | -------- | ------- | --------------------------------- |
+| `--workspace-id <WORKSPACE_ID>`           | `-w`  | Workspace ID                                                                                            | No       | -       | `TAILOR_PLATFORM_WORKSPACE_ID`    |
+| `--profile <PROFILE>`                     | `-p`  | Workspace profile                                                                                       | No       | -       | `TAILOR_PLATFORM_PROFILE`         |
+| `--config <CONFIG>`                       | `-c`  | Path to Tailor config file (default: the nearest tailor.config.ts in the current or a parent directory) | No       | -       | `TAILOR_CONFIG_PATH`              |
+| `--yes`                                   | `-y`  | Skip confirmation prompts                                                                               | No       | `false` | -                                 |
+| `--lock-wait-timeout <LOCK_WAIT_TIMEOUT>` | -     | How long to wait for another run's deploy lock or a running TailorDB migration (e.g. 30s, 5m)           | No       | `"0s"`  | `TAILOR_DEPLOY_LOCK_WAIT_TIMEOUT` |
 
 See [Global Options](../cli-reference.md#global-options) for options available to all commands.
 

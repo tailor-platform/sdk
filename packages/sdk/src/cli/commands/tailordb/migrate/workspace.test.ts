@@ -9,17 +9,30 @@ import {
   type TailorDBGQLPermission,
   type TailorDBType,
 } from "@tailor-platform/tailor-proto/tailordb_resource_pb";
+import { WorkflowExecution_Status } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 import * as path from "pathe";
-import { afterEach, aroundAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
+import {
+  afterEach,
+  aroundAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  onTestFinished,
+  test,
+  vi,
+} from "vitest";
 import { resourceTrn } from "#/cli/deploy/label";
 import { loadSnapshot, reconstructSnapshotFromMigrations } from "#/cli/tailordb/migrate/snapshot";
 import { captureStdout } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
+import { deployLockRpcs, heldDeployLock } from "#/cli/test-helpers/deploy-lock";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
-import { platformLoginForTest } from "#/cli/test-helpers/platform-login";
+import { platformLoginForTest, testProfileToken } from "#/cli/test-helpers/platform-login";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { writeWorkspaceProject } from "#/cli/test-helpers/workspace-config";
+import { logger } from "#/cli/ui/logger";
 import { assertDefined } from "#/utils/assert";
 import { generate } from "./generate";
 import { rebaselineCommand } from "./rebaseline";
@@ -84,6 +97,7 @@ function fakePlatform() {
     return {};
   };
   const client = mockOperatorClient({
+    ...deployLockRpcs(),
     listTailorDBTypes: async ({ namespaceName }) => ({
       tailordbTypes: [...namespaceStore(tables, namespaceName).values()],
       nextPageToken: "",
@@ -189,10 +203,12 @@ describe("tailordb migration commands with a workspace config", () => {
     vi.unstubAllEnvs();
   });
 
-  async function run(command: AnyCommand, args: string[]): Promise<void> {
-    const result = await runCommand(command, [...args, "--config", configPath], {
-      deps: fakeCliDeps({ client: remote.client }),
-    });
+  async function run(
+    command: AnyCommand,
+    args: string[],
+    deps = fakeCliDeps({ client: remote.client }),
+  ): Promise<void> {
+    const result = await runCommand(command, [...args, "--config", configPath], { deps });
     if (!result.success) throw result.error;
   }
 
@@ -279,6 +295,68 @@ describe("tailordb migration commands with a workspace config", () => {
     expect(remote.labels.get(LEDGER_TRN)).toEqual({
       "sdk-migration": "m0000",
       "sdk-migration-history": rebaseline?.historyId,
+    });
+  });
+
+  describe.each([
+    { name: "sync", command: syncCommand, args: ["1", "--yes"], checkpoint: 0 },
+    { name: "resolve", command: resolveCommand, args: ["--rollback", "--yes"], checkpoint: 0 },
+    { name: "rebaseline", command: rebaselineCommand, args: ["--yes"], checkpoint: 1 },
+  ])("$name and the deploy lock", ({ name, command, args, checkpoint }) => {
+    beforeEach(async () => {
+      const inProgress = name === "resolve" ? { "sdk-migration-in-progress": "m0001" } : undefined;
+      await deployLedger(checkpoint, { "sdk-migration": `m000${checkpoint}`, ...inProgress });
+      vi.clearAllMocks();
+    });
+
+    test("changes the workspace only while it holds the lock, taken with the login of --profile, waiting for it as long as --lock-wait-timeout says", async () => {
+      vi.useFakeTimers({ toFake: ["Date", "hrtime"] });
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      const { acquireDeployLock, releaseDeployLock, setMetadata } = remote.client;
+      acquireDeployLock.mockRejectedValueOnce(heldDeployLock());
+      platformLoginForTest({ profiles: { staging: { workspaceId: platform.workspaceId } } });
+      const deps = fakeCliDeps({ client: remote.client });
+
+      await run(command, [...args, "--profile", "staging", "--lock-wait-timeout", "100ms"], deps);
+
+      const tokens = deps.initOperatorClient.mock.calls.map(([token]) => token);
+      expect(new Set(tokens)).toEqual(new Set([testProfileToken("staging")]));
+      expect(logger.info).toHaveBeenCalledWith(expect.stringContaining("alice@example.com"));
+      expect(acquireDeployLock).toHaveBeenCalledTimes(2);
+      expect(acquireDeployLock).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          workspaceId: platform.workspaceId,
+          operation: `tailordb migration ${name}`,
+        }),
+        expect.anything(),
+      );
+      const acquired = acquireDeployLock.mock.invocationCallOrder[1]!;
+      const [released = 0] = releaseDeployLock.mock.invocationCallOrder;
+      const writes = setMetadata.mock.invocationCallOrder;
+      expect(writes).not.toEqual([]);
+      expect(acquired).toBeLessThan(Math.min(...writes));
+      expect(released).toBeGreaterThan(Math.max(...writes));
+    });
+
+    test("changes nothing while another run holds it, or while a migration runs", async () => {
+      const { client } = remote;
+      client.acquireDeployLock.mockRejectedValueOnce(heldDeployLock());
+      await expect(run(command, args)).rejects.toMatchObject({ code: "DEPLOY_LOCK_HELD" });
+
+      client.listWorkflows.mockResolvedValueOnce({
+        workflows: [{ name: "tailordb-migration--customer-db--0001" }],
+        nextPageToken: "",
+      });
+      client.listWorkflowExecutions.mockResolvedValueOnce({
+        executions: [{ id: "run-id", status: WorkflowExecution_Status.RUNNING }],
+      });
+      await expect(run(command, args)).rejects.toMatchObject({
+        code: "MIGRATION_EXECUTION_ACTIVE",
+      });
+
+      expect(client.setMetadata).not.toHaveBeenCalled();
     });
   });
 

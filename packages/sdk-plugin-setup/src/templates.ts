@@ -359,6 +359,7 @@ function changesGuardIds(job: string, patterns: readonly string[] | undefined): 
 }
 
 const ENV_CHECK_STEP = "tailor-env-check";
+const DEPLOY_LOCK_WAIT_TIMEOUT = "5m";
 
 /** How a job's `tailor-env-check` step checks the secrets and variables the job reads. */
 type EnvCheck = {
@@ -572,12 +573,14 @@ function applyCommon(
     "PER_APP_MIGRATION_DRIFT_CHECK",
     apps ? perAppMigrationDriftCheckSteps(apps) : undefined,
   );
+  const configEnv = apps
+    ? `\n  TAILOR_CONFIG_PATH: ${apps.map((app) => configPathOf(app.dir)).join(",")}`
+    : "";
+  out = line(out, "CONFIG_ENV", configEnv && `env:${configEnv}`);
   out = line(
     out,
-    "CONFIG_ENV",
-    apps
-      ? `env:\n  TAILOR_CONFIG_PATH: ${apps.map((app) => configPathOf(app.dir)).join(",")}`
-      : undefined,
+    "DEPLOY_ENV",
+    `env:${configEnv}\n  TAILOR_DEPLOY_LOCK_WAIT_TIMEOUT: ${DEPLOY_LOCK_WAIT_TIMEOUT}`,
   );
   out = line(
     out,

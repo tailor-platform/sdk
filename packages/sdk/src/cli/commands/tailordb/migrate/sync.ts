@@ -1,15 +1,23 @@
 import { arg } from "@politty/zod";
 import * as path from "pathe";
 import { z } from "zod";
-import { confirmationArgs, deploymentArgs } from "#/cli/args/args";
+import {
+  confirmationArgs,
+  deployLockWaitTimeout,
+  deploymentArgs,
+  workspaceDeployLockArgs,
+} from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { assertWritable } from "#/cli/args/readonly-guard";
 import { configOf, defineConfigFileServices } from "#/cli/config/config-file";
 import { loadConfigFile, type LoadedConfigFile } from "#/cli/config/config-loader";
+import { withWorkspaceDeployLock } from "#/cli/deploy/deploy-lock";
+import { printDeployLockWait } from "#/cli/deploy/deploy-lock-output";
 import { localTailorDBTriggerNamespace } from "#/cli/deploy/executor";
 import { resourceTrn } from "#/cli/deploy/label";
 import { clearMaintenanceModeRecord, updateMigrationLabel } from "#/cli/deploy/tailordb/migration";
 import { CLIError, formatCommandHint } from "#/cli/errors/errors";
+import { untilInterrupted } from "#/cli/platform/deploy-lock-command";
 import { cliDeps, type CliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import {
@@ -49,6 +57,8 @@ import { logger, styles } from "#/cli/ui/logger";
 import { printMutationResult } from "#/cli/ui/mutation-result";
 import { prompt } from "#/cli/ui/prompt";
 import { applySnapshotPlan, planSnapshotApply } from "./snapshot-apply";
+import type { OperatorClient } from "#/cli/platform/client";
+import type { NormalizedSchemaSnapshot } from "#/cli/tailordb/migrate/snapshot";
 import type { GenerateAllManifestsOptions } from "#/cli/tailordb/migrate/snapshot-manifest";
 
 interface SyncOptions {
@@ -59,6 +69,7 @@ interface SyncOptions {
   force: boolean;
   workspaceId?: string | undefined;
   profile?: string | undefined;
+  lockWaitTimeoutMs: number;
 }
 
 /**
@@ -216,6 +227,44 @@ async function sync(deps: CliDeps, options: SyncOptions): Promise<SyncResult> {
     clientOptions: { createsPlannedResources: true },
   });
 
+  return await withWorkspaceDeployLock(
+    {
+      deps,
+      profile: options.profile,
+      client,
+      workspaceId,
+      operation: "tailordb migration sync",
+      lockWaitTimeoutMs: options.lockWaitTimeoutMs,
+      onWaiting: printDeployLockWait,
+    },
+    () =>
+      syncLocked({
+        options,
+        target,
+        targetVersion,
+        latest,
+        snapshot,
+        manifestOptions,
+        client,
+        workspaceId,
+      }),
+  );
+}
+
+type LockedSync = {
+  options: SyncOptions;
+  target: NamespaceWithMigrations;
+  targetVersion: number;
+  latest: number;
+  snapshot: NormalizedSchemaSnapshot;
+  manifestOptions: GenerateAllManifestsOptions;
+  client: OperatorClient;
+  workspaceId: string;
+};
+
+async function syncLocked(params: LockedSync): Promise<SyncResult> {
+  const { options, target, targetVersion, latest, snapshot, manifestOptions, client, workspaceId } =
+    params;
   const trn = resourceTrn(workspaceId, "tailordb", target.namespace);
   const currentState = await fetchRemoteMigrationState(client, trn);
   const commandContext = migrationCommandContext({
@@ -384,6 +433,7 @@ export const syncCommand = defineAppCommand({
   args: z.strictObject({
     ...deploymentArgs,
     ...confirmationArgs,
+    ...workspaceDeployLockArgs,
     number: arg(z.string(), {
       positional: true,
       description: "Migration number to sync to (e.g., 0001 or 1; 0 targets the baseline snapshot)",
@@ -397,17 +447,20 @@ export const syncCommand = defineAppCommand({
         "Proceed even when the namespace records a migration history ID other than the local one",
     }),
   }),
-  run: async (args) => {
-    await assertWritable({ profile: args.profile });
-    const synced = await sync(cliDeps(args), {
-      configPath: args.config,
-      number: args.number,
-      namespace: args.namespace,
-      yes: args.yes,
-      force: args.force,
-      workspaceId: args["workspace-id"],
-      profile: args.profile,
-    });
-    printMutationResult(synced);
-  },
+  gracefulShutdown: true,
+  run: (args) =>
+    untilInterrupted(args, async () => {
+      await assertWritable({ profile: args.profile });
+      const synced = await sync(cliDeps(args), {
+        configPath: args.config,
+        number: args.number,
+        namespace: args.namespace,
+        yes: args.yes,
+        force: args.force,
+        workspaceId: args["workspace-id"],
+        profile: args.profile,
+        lockWaitTimeoutMs: deployLockWaitTimeout(args),
+      });
+      printMutationResult(synced);
+    }),
 });

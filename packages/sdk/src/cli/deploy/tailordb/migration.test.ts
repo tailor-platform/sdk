@@ -1079,6 +1079,30 @@ describe("migration", () => {
       });
     });
 
+    test.each([
+      { awaitedRuns: new Set(["exec-1"]), awaited: true },
+      { awaitedRuns: new Set(["another"]), awaited: false },
+      { awaitedRuns: undefined, awaited: false },
+    ])("tells the run whether the deploy waited for it: $awaited", async (scenario) => {
+      executeMigrationStepsAsWorkflowMock.mockResolvedValueOnce({
+        success: true,
+        logs: "",
+        completedSteps: [],
+        failedSteps: [],
+        stepsMayHaveCommitted: true,
+      });
+      const migration = createMockMigration({ number: 3, scriptForm: stepsForm });
+      const { awaitedRuns, awaited } = scenario;
+
+      await executeMigrations({ ...stepsContext(), awaitedRuns }, [migration], checkpoints, {
+        tailordb: { number: 3, kind: "steps", executionId: "exec-1" },
+      });
+
+      expect(executeMigrationStepsAsWorkflowMock.mock.calls.at(-1)![0]).toMatchObject({
+        inProgress: { executionId: "exec-1", awaited },
+      });
+    });
+
     test("skips nothing in a migration that is not the one in progress", async () => {
       bundleMigrationStepsMock.mockClear();
       executeMigrationStepsAsWorkflowMock.mockResolvedValueOnce({

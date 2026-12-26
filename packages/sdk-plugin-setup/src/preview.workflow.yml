@@ -68,7 +68,7 @@ jobs:
           fail-on-drift: ${{ vars.TAILOR_PLATFORM_FAIL_ON_DRIFT == 'true' }}
       - id: tailor-preview-deploy
         uses: tailor-platform/actions/preview-deploy@d44cfade165fb7d165d182e47451106671075b0f # v2.13.0
-        # __CONFIG_ENV__
+        # __DEPLOY_ENV__
         with:
           workspace-name-prefix: __WORKSPACE_NAME__
           region: "__REGION__"

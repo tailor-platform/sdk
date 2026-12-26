@@ -372,7 +372,7 @@ export function warnTablesLeftRestricted(
   restricted: readonly RestrictedTables[],
   options: LeftRestrictedOptions = {},
 ): void {
-  const { recovery = RESTRICTED_TABLES_RECOVERY, namesUnknown = false, cause } = options;
+  const { recovery, namesUnknown = false, cause } = options;
   const causeSuffix = cause === undefined ? "" : ` Reason: ${toError(cause).message}`;
   const tables = restricted.filter((entry) => entry.tables.length > 0);
   const facts: LeftRestrictedFacts = {
@@ -380,12 +380,13 @@ export function warnTablesLeftRestricted(
     ...(cause === undefined ? {} : { error: errorToJson(cause).error }),
   };
   if (tables.length === 0) {
+    const suggestion = recovery ?? (namesUnknown ? RESTRICTED_TABLES_RECOVERY : undefined);
     reportWarning(
       leftRestrictedWarning(
         reason,
         {
           message: `${reason.message}${causeSuffix}`,
-          ...(namesUnknown ? { suggestion: recovery } : {}),
+          ...(suggestion ? { suggestion } : {}),
         },
         facts,
       ),
@@ -400,7 +401,7 @@ export function warnTablesLeftRestricted(
           `${reason.message} Still restricted (${RESTRICTION_EFFECT}): ` +
           `${tables.map((entry) => `namespace '${entry.namespace}': ${entry.tables.join(", ")}`).join("; ")}.` +
           causeSuffix,
-        suggestion: recovery,
+        suggestion: recovery ?? RESTRICTED_TABLES_RECOVERY,
       },
       facts,
     ),

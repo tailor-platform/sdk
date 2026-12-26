@@ -1,13 +1,22 @@
 import { Code, ConnectError } from "@connectrpc/connect";
+import { WorkflowExecution_Status } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 import { beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
+import { defaultCliDeps } from "#/cli/platform/deps";
 import { captureStderr, captureStdoutStream } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
+import {
+  DEPLOY_LOCK_TOKEN,
+  deployLock,
+  deployLockRpcs,
+  heldDeployLock,
+} from "#/cli/test-helpers/deploy-lock";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import {
   mockOperatorClient,
   withOperatorClientMocks,
   withSendGate,
 } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest, testProfileToken } from "#/cli/test-helpers/platform-login";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { logger } from "#/cli/ui/logger";
 import { prompt } from "#/cli/ui/prompt";
@@ -69,12 +78,15 @@ vi.mock("#/cli/process/package-json", () => ({
   readPackageJson: async () => ({ version: "1.2.3" }),
 }));
 const client = mockOperatorClient({
+  ...deployLockRpcs(),
   getApplication: {},
   getStaticWebsite: {},
   getAIGateway: {},
   listAuthOAuth2Clients: {},
   getMetadata: {},
   setMetadata: {},
+  listWorkflowExecutions: async () => ({ executions: [] }),
+  getWorkflowExecution: {},
 });
 vi.mock("./workspace", () => ({
   resolveDeployWorkspace: mocks.resolveDeployWorkspace,
@@ -215,6 +227,8 @@ beforeEach(() => {
       authHooks: new Map(),
     },
   } as unknown as BuiltDeploymentTarget;
+  platformLoginForTest({ profiles: { ci: { workspaceId: "ws" } } });
+  vi.spyOn(defaultCliDeps, "initOperatorClient").mockResolvedValue(client);
   mocks.results = emptyPlanResults();
   mocks.buildDeploymentTargets.mockImplementation(async () => [mocks.target]);
   mocks.loadDeployConfigs.mockImplementation(async () => loadedConfigs());
@@ -240,7 +254,7 @@ function register(hook: NonNullable<Plugin["onDeployed"]>) {
   mocks.target.plugins = [{ id: "hook", description: "deploy test", onDeployed: hook }];
 }
 async function runDeployCommand(options: DeployCLIOptions) {
-  const result = await deployFromCLI(fakeCliDeps(), options, {});
+  const result = await deployFromCLI(fakeCliDeps({ client }), options, {});
   printDeployResult(result);
   return result;
 }
@@ -333,6 +347,8 @@ test("returns the bundles of a build-only run without executing hooks or printin
   });
   expect(hook).not.toHaveBeenCalled();
   expect(client.getApplication).not.toHaveBeenCalled();
+  expect(client.acquireDeployLock).not.toHaveBeenCalled();
+  expect(client.getDeployLock).not.toHaveBeenCalled();
   expect(logger.out).not.toHaveBeenCalled();
 });
 test.each(
@@ -344,7 +360,7 @@ test.each(
       planned: { migrationTestBaselines: new Map(), migrationTestSnapshots: new Map() },
       run: () =>
         deployMigrationTestBaseline(
-          fakeCliDeps(),
+          fakeCliDeps({ client }),
           { yes: true, validate: false },
           new Map(),
           new Map(),
@@ -356,7 +372,11 @@ test.each(
       entry: "target",
       planned: { migrationTestSnapshots: new Map() },
       run: () =>
-        deployMigrationTestTarget(fakeCliDeps(), { yes: true, validate: false }, new Map()),
+        deployMigrationTestTarget(
+          fakeCliDeps({ client }),
+          { yes: true, validate: false },
+          new Map(),
+        ),
     },
   ]),
 )(
@@ -394,7 +414,7 @@ test("plans a migration target deploy with its snapshots, skipped steps, profile
   });
   Object.assign(mocks.target.config, { staticWebsites: [{ name: "web" }] });
   await deployMigrationTestTarget(
-    fakeCliDeps(),
+    fakeCliDeps({ client }),
     { yes: true, validate: false, profile: "ci", migrationSkipSteps },
     snapshots,
     "admin",
@@ -416,7 +436,7 @@ test("adds hook outputs to the JSON deployment result", async () => {
   using _json = jsonMode();
   register(() => ({ outputs: { value: 42 } }));
   await expect(
-    deployFromCLI(fakeCliDeps(), { yes: true, validate: false }, {}),
+    deployFromCLI(fakeCliDeps({ client }), { yes: true, validate: false }, {}),
   ).resolves.toMatchObject({
     status: "applied",
     applications: [expect.objectContaining({ url: "https://app" })],
@@ -481,15 +501,15 @@ test.each([
     using _logger = silenceLogger("info", "warn", "success", "out", "log");
     using _json = jsonMode(json);
     mocks.target.plugins = registered;
-    await expect(deployFromCLI(fakeCliDeps(), { yes: true, validate: false }, {})).resolves.toEqual(
-      {
-        summary: expect.any(Object),
-        status: "applied",
-        workspaceId: "ws",
-        changes: [],
-        applications,
-      },
-    );
+    await expect(
+      deployFromCLI(fakeCliDeps({ client }), { yes: true, validate: false }, {}),
+    ).resolves.toEqual({
+      summary: expect.any(Object),
+      status: "applied",
+      workspaceId: "ws",
+      changes: [],
+      applications,
+    });
     expect(client.getApplication.mock.calls).toEqual(
       Array.from({ length: lookups }, () => [{ workspaceId: "ws", applicationName: "app" }]),
     );
@@ -572,7 +592,9 @@ test("prints the plan before asking to confirm a table deletion that is then dec
   using confirm = vi.spyOn(prompt, "confirm").mockResolvedValue(false);
   mocks.results.tailorDB.changeSet.type.deletes.push({ name: "Order", request: {} });
 
-  await expect(deployFromCLI(fakeCliDeps(), { validate: false }, {})).rejects.toMatchObject({
+  await expect(
+    deployFromCLI(fakeCliDeps({ client }), { validate: false }, {}),
+  ).rejects.toMatchObject({
     code: "DEPLOY_CANCELLED",
   });
 
@@ -586,7 +608,7 @@ test("confirms a deletion against the printed plan before applying what the URL 
   referenceWebsiteUrlFromEnv();
   mocks.results.tailorDB.changeSet.type.deletes.push({ name: "Order", request: {} });
 
-  await deployFromCLI(fakeCliDeps(), { validate: false }, {});
+  await deployFromCLI(fakeCliDeps({ client }), { validate: false }, {});
 
   expect(confirm).toHaveBeenCalledOnce();
   expect(planPrintedAt()).toBeLessThan(confirm.mock.invocationCallOrder[0]!);
@@ -616,7 +638,7 @@ test("asks again only about what the URL rebuild's plan adds, and reports the wa
     };
   });
 
-  const result = await deployFromCLI(fakeCliDeps(), { validate: false }, {});
+  const result = await deployFromCLI(fakeCliDeps({ client }), { validate: false }, {});
 
   expect(confirm.mock.calls.map(([options]) => options.message)).toEqual([
     "Continue without them?",
@@ -648,7 +670,7 @@ test.each([
   {
     entry: "tailor deploy at a terminal",
     interactive: true,
-    run: () => deployFromCLI(fakeCliDeps(), { dryRun: true, validate: false }, {}),
+    run: () => deployFromCLI(fakeCliDeps({ client }), { dryRun: true, validate: false }, {}),
     asks: true,
   },
   {
@@ -660,7 +682,7 @@ test.each([
   {
     entry: "tailor deploy off a terminal",
     interactive: false,
-    run: () => deployFromCLI(fakeCliDeps(), { dryRun: true, validate: false }, {}),
+    run: () => deployFromCLI(fakeCliDeps({ client }), { dryRun: true, validate: false }, {}),
     asks: false,
   },
 ])(
@@ -929,13 +951,9 @@ describe("deploy() for API callers", () => {
   ])(
     "returns the result of a deploy whose signal $when, reclaiming finished workflow runs only without an abort and reporting an abort it receives while it runs, and none after it settles",
     async ({ aborts, reclaims, received }) => {
-      const listWorkflows = vi.fn(async () => ({ workflows: [], nextPageToken: "" }));
-      Object.assign(client, {
-        listWorkflows,
-        listWorkflowJobFunctions: async () => ({ jobFunctions: [], nextPageToken: "" }),
-      });
+      const listWorkflowJobFunctions = vi.fn(async () => ({ jobFunctions: [], nextPageToken: "" }));
+      Object.assign(client, { listWorkflowJobFunctions });
       onTestFinished(() => {
-        Reflect.deleteProperty(client, "listWorkflows");
         Reflect.deleteProperty(client, "listWorkflowJobFunctions");
       });
       const controller = new AbortController();
@@ -960,7 +978,7 @@ describe("deploy() for API callers", () => {
       hookEnds.resolve();
 
       await expect(deploying).resolves.toMatchObject({ status: "applied" });
-      expect(listWorkflows).toHaveBeenCalledTimes(reclaims);
+      expect(listWorkflowJobFunctions).toHaveBeenCalledTimes(reclaims);
       controller.abort(new Error("after the deploy"));
       expect(abortsReceived()).toHaveLength(received);
     },
@@ -1196,6 +1214,320 @@ describe("deploy() for API callers", () => {
   );
 });
 
+describe("the deploy lock", () => {
+  const steps = () => {
+    const order: string[] = [];
+    const record = (name: string) => () => {
+      order.push(name);
+    };
+    client.acquireDeployLock.mockImplementationOnce(async () => {
+      record("acquire")();
+      return await deployLockRpcs().acquireDeployLock();
+    });
+    client.releaseDeployLock.mockImplementationOnce(async () => {
+      record("release")();
+      return {};
+    });
+    mocks.resolveDeployWorkspace.mockImplementationOnce(async () => {
+      record("workspace")();
+      return { workspaceId: "ws", client };
+    });
+    mocks.buildDeploymentTargets.mockImplementationOnce(async () => {
+      record("build")();
+      return [mocks.target];
+    });
+    register(record("hook"));
+    return order;
+  };
+
+  test("is held from the build to the last hook, taken with the login of the profile", async () => {
+    using _logger = silenceLogger("info", "warn", "success", "out", "log");
+    const order = steps();
+
+    await deploy({ confirm: () => true, validate: false, profile: "ci" });
+
+    expect(defaultCliDeps.initOperatorClient).toHaveBeenCalledExactlyOnceWith(
+      testProfileToken("ci"),
+    );
+    expect(order).toEqual(["workspace", "acquire", "build", "hook", "release"]);
+    expect(client.acquireDeployLock).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ workspaceId: "ws", operation: "deploy", waiting: false }),
+      expect.anything(),
+    );
+  });
+
+  test.each([
+    { hook: "fails", ends: "exit 1", outcome: "PLUGIN_COMMAND_FAILED" },
+    { hook: "returns", ends: "exit 0", outcome: "ended" },
+  ])("is released after the other commands of a hook that $hook ended", async (scenario) => {
+    using _logger = silenceLogger("info", "warn", "success", "out", "log");
+    const order: string[] = [];
+    client.releaseDeployLock.mockImplementationOnce(async () => {
+      order.push("release");
+      return {};
+    });
+    register(async ({ exec }) => {
+      const options = { workingDir: process.cwd() };
+      const seconds = scenario.hook === "fails" ? 60 : 0.3;
+      void exec(`exec sleep ${seconds}`, options).then(
+        () => order.push("ended"),
+        (error: { code: string }) => order.push(error.code),
+      );
+      await exec(scenario.ends, options);
+    });
+
+    await deploy({ validate: false }).catch(() => {});
+
+    expect(order).toEqual([scenario.outcome, "release"]);
+  });
+
+  test("is released after a command that another command's end started", async () => {
+    using _logger = silenceLogger("info", "warn", "success", "out", "log");
+    const order: string[] = [];
+    client.releaseDeployLock.mockImplementationOnce(async () => {
+      order.push("release");
+      return {};
+    });
+    register(({ exec }) => {
+      const run = async (command: string) => await exec(command, { workingDir: process.cwd() });
+      const sh = async (command: string) => await run(command);
+      const publish = async () => {
+        await sh("exit 0");
+        await sh("sleep 0.3");
+        order.push("ended");
+      };
+      void publish();
+    });
+
+    await deploy({ validate: false });
+
+    expect(order).toEqual(["ended", "release"]);
+  });
+
+  test.each([
+    { when: "after the hook ended", rest: "exit 0" },
+    { when: "while the hook ran", rest: "sleep 0.3" },
+  ])("is released although a command that no hook awaited failed $when", async ({ rest }) => {
+    using _logger = silenceLogger("info", "warn", "success", "out", "log", "debug");
+    register(async ({ exec }) => {
+      const options = { workingDir: process.cwd() };
+      void exec(rest === "exit 0" ? "sleep 0.3; exit 3" : "exit 3", options);
+      await exec(rest, options);
+    });
+
+    await expect(deploy({ validate: false })).resolves.toMatchObject({ status: "applied" });
+
+    expect(client.releaseDeployLock).toHaveBeenCalledOnce();
+    expect(logger.debug).toHaveBeenCalledWith(
+      expect.stringMatching(/^A command of a hook failed: Command failed: .*exit 3/),
+    );
+  });
+
+  test("is released although a failing hook left commands that no one awaits", async () => {
+    using _logger = silenceLogger("info", "warn", "success", "out", "log");
+    register(({ exec }) => {
+      const options = { workingDir: process.cwd() };
+      void exec("exec sleep 60", options);
+      queueMicrotask(() => setImmediate(() => void exec("exit 0", options)));
+      throw new Error("publish failed");
+    });
+
+    await expect(deploy({ validate: false })).rejects.toMatchObject({
+      code: "DEPLOYED_HOOK_FAILED",
+    });
+
+    expect(client.releaseDeployLock).toHaveBeenCalledOnce();
+  });
+
+  test("is waited for as long as lockWaitTimeout says, reporting the holder", async () => {
+    using _logger = silenceLogger("info", "warn", "success", "out", "log");
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    client.acquireDeployLock.mockRejectedValueOnce(heldDeployLock());
+    const onProgress = vi.fn();
+
+    const deployed = deploy({ validate: false, lockWaitTimeout: 10_000, onProgress });
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    await expect(deployed).resolves.toMatchObject({ status: "applied" });
+    expect(onProgress).toHaveBeenCalledWith({
+      type: "waitingForDeployLock",
+      workspaceId: "ws",
+      holder: expect.objectContaining({ user: "alice@example.com" }),
+    });
+  });
+
+  test("tells the plan which earlier runs the deploy waited for", async () => {
+    using _logger = silenceLogger("info", "warn", "success", "out", "log");
+    const id = "0f8fad5b-d9cb-469f-a165-70867728950e";
+    Object.assign(mocks.target.config, { db: { "main-db": { files: [] } } });
+    client.listWorkflows.mockResolvedValue({
+      workflows: [{ name: "tailordb-migration--main-db--0002" }],
+      nextPageToken: "",
+    });
+    client.listWorkflowExecutions.mockResolvedValueOnce({
+      executions: [{ id, status: WorkflowExecution_Status.RUNNING }],
+    });
+    client.getWorkflowExecution.mockResolvedValueOnce({
+      execution: { id, status: WorkflowExecution_Status.FAILED },
+    });
+    client.getMetadata.mockResolvedValueOnce({
+      metadata: {
+        labels: {
+          "sdk-migration-in-progress": "m0002",
+          "sdk-migration-execution": `e${id.replaceAll("-", "")}`,
+        },
+      },
+    });
+
+    await deploy({ confirm: () => true, validate: false });
+
+    expect(mocks.planTailorDB).toHaveBeenCalledWith(
+      expect.objectContaining({ awaitedMigrationRuns: new Set([id]) }),
+    );
+  });
+
+  test("is not taken by a dry run, which warns about its holder", async () => {
+    client.getDeployLock.mockResolvedValueOnce({ lock: deployLock() });
+
+    await expect(deploy({ dryRun: true, validate: false })).resolves.toMatchObject({
+      status: "dryRun",
+      warnings: [
+        {
+          type: "deployLockHeld",
+          message: expect.stringContaining("is locked by alice@example.com (tailor deploy, since"),
+          context: { workspaceId: "ws", holder: { lockId: "lock-id" } },
+        },
+      ],
+    });
+    expect(client.acquireDeployLock).not.toHaveBeenCalled();
+  });
+
+  test("stops the deploy with DEPLOY_LOCK_LOST once lost, without reporting an abort", async () => {
+    using _logger = silenceLogger("info", "warn", "success", "out", "log");
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    client.renewDeployLock.mockRejectedValueOnce(new ConnectError("no match", Code.Aborted));
+    mocks.prerequisite.mockImplementationOnce(async () => {
+      await vi.advanceTimersByTimeAsync(20_000);
+    });
+    const onProgress = vi.fn();
+    const hook = vi.fn();
+    register(hook);
+
+    const error = await deploy({ validate: false, onProgress }).catch((thrown: unknown) => thrown);
+
+    expect(error).toMatchObject({
+      code: "DEPLOY_LOCK_LOST",
+      details: expect.stringContaining("Lost the deploy lock"),
+    });
+    expect(errorToJson(error).error.context).not.toHaveProperty("warnings");
+    expect(hook).not.toHaveBeenCalled();
+    expect(onProgress).not.toHaveBeenCalledWith({ type: "abortReceived" });
+  });
+
+  test("is passed to the commands a hook runs, with exec or on its own", async () => {
+    using _logger = silenceLogger("info", "warn", "success", "out", "log");
+    vi.stubEnv("TAILOR_DEPLOY_LOCK", "");
+    const seen: Array<string | undefined> = [];
+    register(async ({ exec }) => {
+      const inherited = process.env.TAILOR_DEPLOY_LOCK;
+      seen.push(inherited);
+      vi.stubEnv("TAILOR_DEPLOY_LOCK", "another-workspace:OTHER:/other.json");
+      const printed = await exec(`node -p process.env.TAILOR_DEPLOY_LOCK`, {
+        workingDir: process.cwd(),
+        output: "capture",
+      });
+      seen.push(printed.stdout.trim());
+      vi.stubEnv("TAILOR_DEPLOY_LOCK", inherited);
+    });
+
+    await deploy({ validate: false });
+
+    const lock = expect.stringMatching(`^ws:${DEPLOY_LOCK_TOKEN}:`);
+    expect(seen).toEqual([lock, lock]);
+    expect(process.env.TAILOR_DEPLOY_LOCK).toBeFalsy();
+  });
+
+  test.each([
+    { caller: "`tailor deploy`", run: () => runDeployCommand({ validate: false }), own: true },
+    { caller: "deploy()", run: () => deploy({ validate: false }), own: false },
+  ])(
+    "runs a hook's command in a process group of its own: $own, from $caller",
+    async (scenario) => {
+      using _logger = silenceLogger("info", "warn", "success", "out", "log");
+      const ids: string[] = [];
+      register(async ({ exec }) => {
+        const { stdout } = await exec("echo $$; ps -o pgid= -p $$", {
+          workingDir: process.cwd(),
+          output: "capture",
+        });
+        ids.push(...stdout.trim().split(/\s+/));
+      });
+
+      await scenario.run();
+
+      const [pid, group] = ids;
+      expect(group === pid).toBe(scenario.own);
+    },
+  );
+
+  test("ends the command a hook runs once lost", async () => {
+    using _logger = silenceLogger("info", "warn", "success", "out", "log");
+    vi.useFakeTimers({ toFake: ["setTimeout", "setInterval", "Date", "performance"] });
+    onTestFinished(() => void vi.useRealTimers());
+    client.renewDeployLock.mockRejectedValueOnce(new ConnectError("no match", Code.Aborted));
+    let command: Promise<unknown> | undefined;
+    register(async ({ exec }) => {
+      command = exec("exec sleep 60", { workingDir: process.cwd() });
+      await vi.advanceTimersByTimeAsync(20_000);
+      await command;
+    });
+
+    await expect(deploy({ validate: false })).rejects.toMatchObject({ code: "DEPLOY_LOCK_LOST" });
+    await expect(command).rejects.toMatchObject({
+      code: "PLUGIN_COMMAND_FAILED",
+      message: expect.stringContaining("SIGTERM"),
+    });
+  });
+
+  test("keeps two deploys of one process from interleaving", async () => {
+    using _logger = silenceLogger("info", "warn", "success", "out", "log");
+    let held = false;
+    const lockClient = mockOperatorClient({
+      ...deployLockRpcs(),
+      acquireDeployLock: async () => {
+        if (held) throw heldDeployLock();
+        held = true;
+        return await deployLockRpcs().acquireDeployLock();
+      },
+      releaseDeployLock: async () => {
+        held = false;
+        return {};
+      },
+    });
+    vi.mocked(defaultCliDeps.initOperatorClient).mockResolvedValue(lockClient);
+    mocks.apply.mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      return { maintenance: [], labelRejections: [] };
+    });
+
+    const runs = await Promise.allSettled([
+      deploy({ validate: false }),
+      deploy({ validate: false }),
+    ]);
+
+    expect(runs.filter(({ status }) => status === "fulfilled")).toHaveLength(1);
+    expect(runs.find(({ status }) => status === "rejected")).toMatchObject({
+      reason: {
+        code: "DEPLOY_LOCK_HELD",
+        message: expect.stringContaining("alice@example.com"),
+      },
+    });
+    expect(mocks.buildDeploymentTargets).toHaveBeenCalledOnce();
+    expect(mocks.apply).toHaveBeenCalledOnce();
+  });
+});
 test("does not execute hooks after resource application fails", async () => {
   using _logger = silenceLogger("info", "warn", "success", "out", "log");
   const hook = vi.fn();
@@ -1230,7 +1562,7 @@ test("fails a JSON deploy on rejected application labels without loading the res
   using _json = jsonMode();
   rejectApplicationLabels();
   await expect(
-    deployFromCLI(fakeCliDeps(), { yes: true, validate: false }, {}),
+    deployFromCLI(fakeCliDeps({ client }), { yes: true, validate: false }, {}),
   ).rejects.toMatchObject({
     code: "DEPLOY_LABEL_LIMIT_EXCEEDED",
   });
@@ -1241,7 +1573,7 @@ test("fails a migration target deploy on rejected application labels", async () 
   using _logger = silenceLogger("info", "warn", "success", "out", "log");
   rejectApplicationLabels();
   await expect(
-    deployMigrationTestTarget(fakeCliDeps(), { yes: true, validate: false }, new Map()),
+    deployMigrationTestTarget(fakeCliDeps({ client }), { yes: true, validate: false }, new Map()),
   ).rejects.toMatchObject({ code: "DEPLOY_LABEL_LIMIT_EXCEEDED" });
 });
 
@@ -1283,7 +1615,7 @@ test("includes how long TailorDB migrations kept tables in maintenance mode in J
   });
 
   await expect(
-    deployFromCLI(fakeCliDeps(), { yes: true, validate: false }, {}),
+    deployFromCLI(fakeCliDeps({ client }), { yes: true, validate: false }, {}),
   ).resolves.toMatchObject({
     status: "applied",
     tailordbMaintenance: [maintenance],
@@ -1297,7 +1629,9 @@ test("includes a static website in JSON when the config has no application", asy
     new ConnectError("application not found", Code.NotFound),
   );
 
-  await expect(deployFromCLI(fakeCliDeps(), { yes: true, validate: false }, {})).resolves.toEqual({
+  await expect(
+    deployFromCLI(fakeCliDeps({ client }), { yes: true, validate: false }, {}),
+  ).resolves.toEqual({
     summary: expect.any(Object),
     status: "applied",
     workspaceId: "ws",
@@ -1328,7 +1662,7 @@ test("includes AI Gateway URLs and public OAuth clients in JSON", async () => {
   };
   mocks.target.applications = [{ name: "app", subgraphs: [], authNamespace: "auth", settings: {} }];
   await expect(
-    deployFromCLI(fakeCliDeps(), { yes: true, validate: false }, {}),
+    deployFromCLI(fakeCliDeps({ client }), { yes: true, validate: false }, {}),
   ).resolves.toMatchObject({
     applications: [
       expect.objectContaining({
@@ -1343,7 +1677,7 @@ test.each([
   {
     entry: "tailor deploy --json",
     json: true,
-    run: () => deployFromCLI(fakeCliDeps(), { yes: true, validate: false }, {}),
+    run: () => deployFromCLI(fakeCliDeps({ client }), { yes: true, validate: false }, {}),
   },
   {
     entry: "deploy() in human mode",
@@ -1474,7 +1808,7 @@ function useWorkspaceTarget() {
   const subgraphs = [{ Type: "tailordb", Name: "main" }];
   mocks.target = {
     ...mocks.target,
-    source: { kind: "workspace", workspace: { path: "/repo/tailor.config.ts", apps: {} } },
+    source: { kind: "workspace", workspace: { path: "/repo/tailor.config.ts", apps: {}, db: {} } },
     owner: { kind: "workspace" },
     applications: [
       { name: "shop", subgraphs, authNamespace: undefined, settings: {} },
@@ -1489,7 +1823,7 @@ test("runs the onDeployed hooks of a workspace config and reports their outputs 
   useWorkspaceTarget();
   register(() => ({ outputs: { published: true } }));
   await expect(
-    deployFromCLI(fakeCliDeps(), { yes: true, validate: false }, {}),
+    deployFromCLI(fakeCliDeps({ client }), { yes: true, validate: false }, {}),
   ).resolves.toMatchObject({
     deployedHooks: [{ pluginId: "hook", outputs: { published: true } }],
   });
@@ -1518,7 +1852,11 @@ test("reports every application of a workspace config in JSON", async () => {
   using _logger = silenceLogger("info", "warn", "success", "out", "log");
   using _json = jsonMode();
   useWorkspaceTarget();
-  const result = (await deployFromCLI(fakeCliDeps(), { yes: true, validate: false }, {})) as {
+  const result = (await deployFromCLI(
+    fakeCliDeps({ client }),
+    { yes: true, validate: false },
+    {},
+  )) as {
     applications: object[];
   };
   expect(result.applications).toEqual([
@@ -1539,7 +1877,7 @@ test("stops a defineApp() config before checking resources in use when it would 
   using _logger = silenceLogger("info", "warn", "success", "out", "log");
   useWorkspaceTarget();
   Object.assign(mocks.target.source, {
-    workspace: { path: "/repo/tailor.config.ts", apps: {}, definedBy: "defineApp" },
+    workspace: { path: "/repo/tailor.config.ts", apps: {}, db: {}, definedBy: "defineApp" },
   });
   const takeover = (resourceName: string, currentOwner: string, currentAppId: string) => ({
     resourceType: "tailordb.service" as const,
@@ -1565,7 +1903,7 @@ test("stops a defineApp() config that would delete an application another worksp
   Object.assign(mocks.target, {
     source: {
       kind: "workspace",
-      workspace: { path: "/repo/tailor.config.ts", apps: {}, definedBy: "defineApp" },
+      workspace: { path: "/repo/tailor.config.ts", apps: {}, db: {}, definedBy: "defineApp" },
     },
     applications: [mocks.target.applications[0]],
   });
@@ -1646,7 +1984,7 @@ test("warns that a workspace with no room for more labels does not record the SD
     message: "transferred",
   });
   await expect(
-    deployFromCLI(fakeCliDeps(), { yes: true, validate: false }, {}),
+    deployFromCLI(fakeCliDeps({ client }), { yes: true, validate: false }, {}),
   ).resolves.toMatchObject({
     status: "applied",
     warnings: [

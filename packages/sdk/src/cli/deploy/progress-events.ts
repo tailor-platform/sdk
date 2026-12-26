@@ -1,3 +1,4 @@
+import type { DeployLockHolder } from "#/cli/errors/warnings";
 import type { GenerateUserTypesResult } from "#/cli/generate/type-generator";
 import type { StaticWebsiteDeployProgressEvent } from "#/cli/staticwebsite/deploy";
 
@@ -36,6 +37,21 @@ export type DeployWorkspaceProgressEvent =
       selection: DeployWorkspaceSelection;
     }
   | { type: "workspaceDefaultsApplied"; organizationId: string; folderId?: string | undefined };
+
+/** What a deploy waits for before it builds: the workspace's deploy lock, then migration runs. */
+export type DeployLockProgressEvent =
+  | {
+      type: "waitingForDeployLock";
+      workspaceId: string;
+      /** Left out when the Platform did not name the holder. */
+      holder?: DeployLockHolder | undefined;
+    }
+  | {
+      type: "waitingForMigrationRun";
+      namespace: string;
+      migrationNumber: number;
+      executionId: string;
+    };
 
 /** Progress a deploy reports while it builds and records app ids. */
 export type DeployBuildProgressEvent =
@@ -210,6 +226,10 @@ export type TailorDBMigrationProgressEvent =
  * - `workspaceResolved`: the deploy chose its workspace; `selection` says how.
  * - `workspaceDefaultsApplied`: a workspace is about to be created in the organization (and
  *   folder) `tailor user update` set as the default.
+ * - `waitingForDeployLock`: another run, `holder`, holds the workspace's deploy lock, and the deploy
+ *   waits for it as long as `lockWaitTimeout` says; fires again when the holder changes.
+ * - `waitingForMigrationRun`: a TailorDB migration's run that an earlier deploy started is still
+ *   active, and the deploy waits for it before it builds.
  * - `cacheCleaned`: `cleanCache` removed the bundle cache.
  * - `appIdRecorded`: the deploy recorded an app id in `.github/tailor.lock`, generated or, with
  *   `movedFrom`, kept from the entry of an app directory that moved.
@@ -260,6 +280,7 @@ export type TailorDBMigrationProgressEvent =
 export type DeployProgressEvent =
   | { type: "abortReceived" }
   | DeployWorkspaceProgressEvent
+  | DeployLockProgressEvent
   | DeployBuildProgressEvent
   | DeployApplyProgressEvent
   | TailorDBMigrationProgressEvent;

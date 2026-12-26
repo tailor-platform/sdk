@@ -120,7 +120,6 @@ On `tailor deploy`:
 
 - If the secret does not exist, it is created with `value`, and its vault is created too if needed.
 - If the secret already exists, it is left as it is, even when `value` differs from the stored value.
-- If two deploys create the same secret at the same time, the secret keeps the value of the deploy that created it first.
 - A `null` or `undefined` `value` is handled like a plain `null` or `undefined` secret value: an error, or skipped with `ignoreNullishValues: true` (see [Skipping Secrets with Missing Values](#skipping-secrets-with-missing-values)).
 
 Removing the secret or its vault from the config still deletes it on the next deploy, and the old value cannot be recovered, so data encrypted with that key can no longer be decrypted. The SDK does not keep a record that it created the secret: if the secret is deleted, the next deploy creates it again with a new value. Have your application detect a key it cannot use rather than relying on deploy to notice.

@@ -2,6 +2,7 @@ import { runCommand } from "@politty/zod";
 import { describe, expect, test, vi } from "vitest";
 import { captureStdout } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
+import { deployLockRpcs } from "#/cli/test-helpers/deploy-lock";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
@@ -21,7 +22,7 @@ vi.mock("./check-vault-managed", () => ({
 }));
 
 function mockContextClient() {
-  const client = mockOperatorClient({ updateSecretManagerSecret: {} });
+  const client = mockOperatorClient({ ...deployLockRpcs(), updateSecretManagerSecret: {} });
   platformLoginForTest({ workspaceId: testWorkspaceId });
   const deps = fakeCliDeps({ client });
   return { client, deps };

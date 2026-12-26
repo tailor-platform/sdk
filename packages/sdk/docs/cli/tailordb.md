@@ -151,13 +151,14 @@ tailor tailordb migration rebaseline [options]
 
 **Options**
 
-| Option                          | Alias | Description                                                                                             | Required | Default | Env                            |
-| ------------------------------- | ----- | ------------------------------------------------------------------------------------------------------- | -------- | ------- | ------------------------------ |
-| `--workspace-id <WORKSPACE_ID>` | `-w`  | Workspace ID                                                                                            | No       | -       | `TAILOR_PLATFORM_WORKSPACE_ID` |
-| `--profile <PROFILE>`           | `-p`  | Workspace profile                                                                                       | No       | -       | `TAILOR_PLATFORM_PROFILE`      |
-| `--config <CONFIG>`             | `-c`  | Path to Tailor config file (default: the nearest tailor.config.ts in the current or a parent directory) | No       | -       | `TAILOR_CONFIG_PATH`           |
-| `--yes`                         | `-y`  | Skip confirmation prompts                                                                               | No       | `false` | -                              |
-| `--namespace <NAMESPACE>`       | `-n`  | Target TailorDB namespace (required if multiple namespaces exist)                                       | No       | -       | -                              |
+| Option                                    | Alias | Description                                                                                             | Required | Default | Env                               |
+| ----------------------------------------- | ----- | ------------------------------------------------------------------------------------------------------- | -------- | ------- | --------------------------------- |
+| `--workspace-id <WORKSPACE_ID>`           | `-w`  | Workspace ID                                                                                            | No       | -       | `TAILOR_PLATFORM_WORKSPACE_ID`    |
+| `--profile <PROFILE>`                     | `-p`  | Workspace profile                                                                                       | No       | -       | `TAILOR_PLATFORM_PROFILE`         |
+| `--config <CONFIG>`                       | `-c`  | Path to Tailor config file (default: the nearest tailor.config.ts in the current or a parent directory) | No       | -       | `TAILOR_CONFIG_PATH`              |
+| `--yes`                                   | `-y`  | Skip confirmation prompts                                                                               | No       | `false` | -                                 |
+| `--lock-wait-timeout <LOCK_WAIT_TIMEOUT>` | -     | How long to wait for another run's deploy lock or a running TailorDB migration (e.g. 30s, 5m)           | No       | `"0s"`  | `TAILOR_DEPLOY_LOCK_WAIT_TIMEOUT` |
+| `--namespace <NAMESPACE>`                 | `-n`  | Target TailorDB namespace (required if multiple namespaces exist)                                       | No       | -       | -                                 |
 
 See [Global Options](../cli-reference.md#global-options) for options available to all commands.
 
@@ -177,16 +178,17 @@ tailor tailordb migration resolve [options]
 
 **Options**
 
-| Option                          | Alias | Description                                                                                             | Required | Default | Env                            |
-| ------------------------------- | ----- | ------------------------------------------------------------------------------------------------------- | -------- | ------- | ------------------------------ |
-| `--workspace-id <WORKSPACE_ID>` | `-w`  | Workspace ID                                                                                            | No       | -       | `TAILOR_PLATFORM_WORKSPACE_ID` |
-| `--profile <PROFILE>`           | `-p`  | Workspace profile                                                                                       | No       | -       | `TAILOR_PLATFORM_PROFILE`      |
-| `--config <CONFIG>`             | `-c`  | Path to Tailor config file (default: the nearest tailor.config.ts in the current or a parent directory) | No       | -       | `TAILOR_CONFIG_PATH`           |
-| `--yes`                         | `-y`  | Skip confirmation prompts                                                                               | No       | `false` | -                              |
-| `--rollback`                    | -     | Return the namespace to the schema before the in-progress migration                                     | No       | `false` | -                              |
-| `--complete`                    | -     | Apply the schema of the in-progress migration and mark it as completed                                  | No       | `false` | -                              |
-| `--maintenance`                 | -     | Take the tables out of the maintenance mode a deploy left in place after its migration was committed    | No       | `false` | -                              |
-| `--namespace <NAMESPACE>`       | `-n`  | Target TailorDB namespace (required if multiple namespaces exist)                                       | No       | -       | -                              |
+| Option                                    | Alias | Description                                                                                             | Required | Default | Env                               |
+| ----------------------------------------- | ----- | ------------------------------------------------------------------------------------------------------- | -------- | ------- | --------------------------------- |
+| `--workspace-id <WORKSPACE_ID>`           | `-w`  | Workspace ID                                                                                            | No       | -       | `TAILOR_PLATFORM_WORKSPACE_ID`    |
+| `--profile <PROFILE>`                     | `-p`  | Workspace profile                                                                                       | No       | -       | `TAILOR_PLATFORM_PROFILE`         |
+| `--config <CONFIG>`                       | `-c`  | Path to Tailor config file (default: the nearest tailor.config.ts in the current or a parent directory) | No       | -       | `TAILOR_CONFIG_PATH`              |
+| `--yes`                                   | `-y`  | Skip confirmation prompts                                                                               | No       | `false` | -                                 |
+| `--lock-wait-timeout <LOCK_WAIT_TIMEOUT>` | -     | How long to wait for another run's deploy lock or a running TailorDB migration (e.g. 30s, 5m)           | No       | `"0s"`  | `TAILOR_DEPLOY_LOCK_WAIT_TIMEOUT` |
+| `--rollback`                              | -     | Return the namespace to the schema before the in-progress migration                                     | No       | `false` | -                                 |
+| `--complete`                              | -     | Apply the schema of the in-progress migration and mark it as completed                                  | No       | `false` | -                                 |
+| `--maintenance`                           | -     | Take the tables out of the maintenance mode a deploy left in place after its migration was committed    | No       | `false` | -                                 |
+| `--namespace <NAMESPACE>`                 | `-n`  | Target TailorDB namespace (required if multiple namespaces exist)                                       | No       | -       | -                                 |
 
 See [Global Options](../cli-reference.md#global-options) for options available to all commands.
 
@@ -197,7 +199,7 @@ Use this after a deploy failed partway through a migration whose `migrate.ts` ex
 - `--rollback` sends the schema of the migration before the failed one. The next deploy runs the failed migration again, from its first step for a script that exports `steps`. Data changes the script already made are not undone.
 - `--complete` sends the schema of the failed migration itself and records it as completed, without running its `migrate.ts` again. Fix the data first (for example with `tailor query --engine sql`), and make sure no record lacks a value for a field that becomes required or holds an enum value that the migration removes.
 
-For a run that a deploy could not confirm, the command reads how the run ended and shows it before asking for confirmation: use `--complete` when it succeeded, and `--rollback` when it failed, was canceled, or did not start. It refuses while the run is still running, and warns when the option you chose does not fit how the run ended.
+For a run that a deploy could not confirm, the command reads how the run ended and shows it before asking for confirmation: use `--complete` when it succeeded, and `--rollback` when it failed, was canceled, or did not start. It refuses while the run is still running, unless `--lock-wait-timeout` lets it wait, and warns when the option you chose does not fit how the run ended.
 
 `--rollback` also settles a migration that no deploy recorded as in progress, but whose pre-migration schema or maintenance mode a deploy left in place, for example because the deploy stopped before recording it. See "Settling a migration that stays in progress" in the TailorDB Migrations guide for when it runs.
 
@@ -282,14 +284,15 @@ tailor tailordb migration sync [options] <number>
 
 **Options**
 
-| Option                          | Alias | Description                                                                                             | Required | Default | Env                            |
-| ------------------------------- | ----- | ------------------------------------------------------------------------------------------------------- | -------- | ------- | ------------------------------ |
-| `--workspace-id <WORKSPACE_ID>` | `-w`  | Workspace ID                                                                                            | No       | -       | `TAILOR_PLATFORM_WORKSPACE_ID` |
-| `--profile <PROFILE>`           | `-p`  | Workspace profile                                                                                       | No       | -       | `TAILOR_PLATFORM_PROFILE`      |
-| `--config <CONFIG>`             | `-c`  | Path to Tailor config file (default: the nearest tailor.config.ts in the current or a parent directory) | No       | -       | `TAILOR_CONFIG_PATH`           |
-| `--yes`                         | `-y`  | Skip confirmation prompts                                                                               | No       | `false` | -                              |
-| `--namespace <NAMESPACE>`       | `-n`  | Target TailorDB namespace (required if multiple namespaces exist)                                       | No       | -       | -                              |
-| `--force`                       | -     | Proceed even when the namespace records a migration history ID other than the local one                 | No       | `false` | -                              |
+| Option                                    | Alias | Description                                                                                             | Required | Default | Env                               |
+| ----------------------------------------- | ----- | ------------------------------------------------------------------------------------------------------- | -------- | ------- | --------------------------------- |
+| `--workspace-id <WORKSPACE_ID>`           | `-w`  | Workspace ID                                                                                            | No       | -       | `TAILOR_PLATFORM_WORKSPACE_ID`    |
+| `--profile <PROFILE>`                     | `-p`  | Workspace profile                                                                                       | No       | -       | `TAILOR_PLATFORM_PROFILE`         |
+| `--config <CONFIG>`                       | `-c`  | Path to Tailor config file (default: the nearest tailor.config.ts in the current or a parent directory) | No       | -       | `TAILOR_CONFIG_PATH`              |
+| `--yes`                                   | `-y`  | Skip confirmation prompts                                                                               | No       | `false` | -                                 |
+| `--lock-wait-timeout <LOCK_WAIT_TIMEOUT>` | -     | How long to wait for another run's deploy lock or a running TailorDB migration (e.g. 30s, 5m)           | No       | `"0s"`  | `TAILOR_DEPLOY_LOCK_WAIT_TIMEOUT` |
+| `--namespace <NAMESPACE>`                 | `-n`  | Target TailorDB namespace (required if multiple namespaces exist)                                       | No       | -       | -                                 |
+| `--force`                                 | -     | Proceed even when the namespace records a migration history ID other than the local one                 | No       | `false` | -                                 |
 
 See [Global Options](../cli-reference.md#global-options) for options available to all commands.
 
@@ -314,6 +317,7 @@ tailor tailordb migration test [options]
 | `--workspace-id <WORKSPACE_ID>`               | `-w`  | Workspace ID                                                                                                                                                                                                                     | No       | -        | `TAILOR_PLATFORM_WORKSPACE_ID`    |
 | `--profile <PROFILE>`                         | `-p`  | Workspace profile                                                                                                                                                                                                                | No       | -        | `TAILOR_PLATFORM_PROFILE`         |
 | `--config <CONFIG>`                           | `-c`  | Path to Tailor config file (default: the nearest tailor.config.ts in the current or a parent directory)                                                                                                                          | No       | -        | `TAILOR_CONFIG_PATH`              |
+| `--lock-wait-timeout <LOCK_WAIT_TIMEOUT>`     | -     | How long to wait for another run's deploy lock or a running TailorDB migration (e.g. 30s, 5m)                                                                                                                                    | No       | `"0s"`   | `TAILOR_DEPLOY_LOCK_WAIT_TIMEOUT` |
 | `--yes`                                       | `-y`  | Acknowledge that a designated target workspace may be overwritten                                                                                                                                                                | No       | `false`  | -                                 |
 | `--data <DATA>`                               | -     | Data source for the migration test (seed or clone)                                                                                                                                                                               | No       | `"seed"` | -                                 |
 | `--target-workspace-id <TARGET_WORKSPACE_ID>` | -     | Existing throwaway workspace to retain after the test (requires --yes)                                                                                                                                                           | No       | -        | -                                 |

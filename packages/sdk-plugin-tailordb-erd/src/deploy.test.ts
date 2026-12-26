@@ -5,6 +5,9 @@ import { erdDeployCommand } from "./deploy";
 const sdk = vi.hoisted(() => ({
   assertWritable: vi.fn(),
   deployStaticWebsite: vi.fn(),
+  withCommandDeployLock: vi.fn(
+    async (_args: unknown, _target: unknown, run: () => Promise<unknown>) => await run(),
+  ),
 }));
 
 const logger = await vi.hoisted(async () => {
@@ -80,5 +83,19 @@ describe("erdDeployCommand", () => {
     expect(sdk.deployStaticWebsite).toHaveBeenCalledWith({}, "ws-1", "main-erd", "/dist/main", {
       onProgress: undefined,
     });
+  });
+
+  test("uploads nothing until it holds the deploy lock", async () => {
+    sdk.withCommandDeployLock.mockRejectedValueOnce(new Error("held by another run"));
+
+    const refused = await runCommand(erdDeployCommand, ["--lock-wait-timeout", "5m"]);
+
+    expect(refused.error).toMatchObject({ message: "held by another run" });
+    expect(sdk.withCommandDeployLock).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ "lock-wait-timeout": "5m" }),
+      { workspaceId: "ws-1", operation: "tailordb erd deploy" },
+      expect.any(Function),
+    );
+    expect(sdk.deployStaticWebsite).not.toHaveBeenCalled();
   });
 });

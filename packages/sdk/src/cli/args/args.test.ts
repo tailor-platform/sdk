@@ -16,9 +16,13 @@ import {
   globalArgsApplied,
   loadEnvFiles,
   loadEnvFilesFromArgv,
+  deployLockArgs,
+  deployLockWaitTimeout,
   durationArg,
   nonNegativeIntArg,
+  formatDuration,
   parseDuration,
+  waitDurationArg,
   positiveIntArg,
   readDeployConfigPathEnv,
   recoveryContextArgs,
@@ -336,6 +340,27 @@ describe("durationArg", () => {
     expect(() => durationArg.parse(value)).toThrow(/Duration must be greater than 0/);
   });
 });
+
+test.each([
+  { value: "0s", ms: 0 },
+  { value: "", ms: 0 },
+  { value: "30s", ms: 30_000 },
+])("a lock wait timeout of $value waits $ms ms", ({ value, ms }) => {
+  const parsed = deployLockArgs["lock-wait-timeout"].parse(value);
+
+  expect(deployLockWaitTimeout({ "lock-wait-timeout": parsed })).toBe(ms);
+});
+
+test("a wait without a unit is rejected", () => {
+  expect(() => waitDurationArg.parse("30")).toThrow("Invalid duration format");
+});
+
+test.each(["0m", "500ms", "90s", "5m"])(
+  "formatDuration writes back what parseDuration read from %s",
+  (value) => {
+    expect(formatDuration(parseDuration(value))).toBe(value);
+  },
+);
 
 describe("parseDuration", () => {
   test.each([

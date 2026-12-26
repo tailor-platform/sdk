@@ -1,5 +1,5 @@
 import * as path from "pathe";
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, onTestFinished, test, vi } from "vitest";
 import { defaultCliDeps } from "#/cli/platform/deps";
 import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
@@ -85,6 +85,31 @@ describe("deploy workspace resolution", () => {
       }),
     );
   });
+
+  test.each([
+    { timeout: undefined, lockWaitTimeout: 0, args: [] },
+    { timeout: "5m", lockWaitTimeout: 0, args: ["--lock-wait-timeout", "0m"] },
+    { timeout: "5m", lockWaitTimeout: 300_000, args: ["--lock-wait-timeout", "5m"] },
+  ])(
+    "keeps the wait for the deploy lock in the suggested retry: $args",
+    async ({ timeout, lockWaitTimeout, args }) => {
+      vi.stubEnv("TAILOR_DEPLOY_LOCK_WAIT_TIMEOUT", timeout);
+      onTestFinished(() => void vi.unstubAllEnvs());
+      mocks.resolveDeployWorkspace.mockRejectedValue(new Error("stopped"));
+      const configPath = "src/cli/deploy/__test_fixtures__/tailor.config.ts";
+
+      await expect(
+        deployFromCLI(defaultCliDeps, { configPath, lockWaitTimeout }, {}),
+      ).rejects.toThrow("stopped");
+
+      expect(mocks.resolveDeployWorkspace).toHaveBeenCalledWith(
+        defaultCliDeps,
+        expect.objectContaining({
+          deployArgs: ["deploy", "--config", expect.stringContaining("tailor.config.ts"), ...args],
+        }),
+      );
+    },
+  );
 
   test("preserves global environment and output options in the suggested retry", async () => {
     const workspaceError = new Error("workspace resolution stopped deploy");

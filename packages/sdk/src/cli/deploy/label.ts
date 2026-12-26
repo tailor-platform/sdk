@@ -9,6 +9,7 @@ import {
   isCLIError,
 } from "#/cli/errors/errors";
 import { getOrNull } from "#/cli/platform/client";
+import { isDeployLockLost } from "#/cli/platform/deploy-lock-lease";
 import { readPackageJson } from "#/cli/process/package-json";
 import { plainRedacted } from "#/cli/ui/logger";
 import { assertDefined } from "#/utils/assert";
@@ -903,7 +904,7 @@ export async function withMetadataWriteBatch<TClient extends MetadataLabelBulkCl
       await batch.flush();
     } catch (flushError) {
       // The deploy's signal refuses a flush only when the step it ran in sent nothing.
-      if (isDeployAbortReason(flushError)) throw applyError;
+      if (isDeployAbortReason(flushError) || isDeployLockLost(flushError)) throw applyError;
       throw metadataRecoveryError(applyError, flushError);
     }
     throw applyError;

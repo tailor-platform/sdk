@@ -57,6 +57,10 @@ function createDependencies(events: string[]): MigrationTestDependencies {
     recordWorkspaceExpiry: vi.fn(async () => {
       events.push("expiry");
     }),
+    lockTarget: vi.fn(async (_targetWorkspaceId, run) => {
+      events.push("lock");
+      await run().finally(() => events.push("unlock"));
+    }),
     deployBaseline: vi.fn(async () => {
       events.push("baseline");
     }),
@@ -101,12 +105,18 @@ describe("tailordb migration test", () => {
       "prepare",
       "create",
       "expiry",
+      "lock",
       "baseline",
       "seed",
       "migrate",
       "assert",
+      "unlock",
       "delete",
     ]);
+    expect(dependencies.lockTarget).toHaveBeenCalledWith(
+      "44444444-4444-4444-8444-444444444444",
+      expect.any(Function),
+    );
     expect(result).toEqual({
       success: true,
       workspaceId: "44444444-4444-4444-8444-444444444444",
@@ -128,9 +138,11 @@ describe("tailordb migration test", () => {
       "prepare",
       "create",
       "expiry",
+      "lock",
       "baseline",
       "clone",
       "migrate",
+      "unlock",
       "delete",
     ]);
     expect(dependencies.cloneData).toHaveBeenCalledWith(
@@ -202,6 +214,18 @@ describe("tailordb migration test", () => {
     expect(result.success).toBe(true);
     expect(dependencies.cloneData).toHaveBeenCalledWith(
       expect.objectContaining({ cloneTimeout: 600_000 }),
+    );
+  });
+
+  test("waits for the target's deploy lock as long as --lock-wait-timeout says", async () => {
+    const dependencies = createDependencies([]);
+    mocks.dependencies = dependencies;
+
+    const result = await runCommand(testCommand, ["--lock-wait-timeout", "5m"], { deps });
+
+    expect(result.success).toBe(true);
+    expect(dependencies.prepare).toHaveBeenCalledWith(
+      expect.objectContaining({ lockWaitTimeout: 300_000 }),
     );
   });
 
@@ -317,7 +341,7 @@ describe("tailordb migration test", () => {
       dependencies,
     );
 
-    expect(events).toEqual(["prepare", "baseline", "seed", "migrate"]);
+    expect(events).toEqual(["prepare", "lock", "baseline", "seed", "migrate", "unlock"]);
     expect(dependencies.createWorkspace).not.toHaveBeenCalled();
     expect(dependencies.deleteWorkspace).not.toHaveBeenCalled();
     expect(result).toMatchObject({
@@ -380,7 +404,7 @@ describe("tailordb migration test", () => {
 
     const result = await runMigrationTest({ data: "seed", keep: true }, dependencies);
 
-    expect(events).toEqual(["prepare", "create", "baseline", "seed", "migrate"]);
+    expect(events).toEqual(["prepare", "create", "lock", "baseline", "seed", "migrate", "unlock"]);
     expect(dependencies.deleteWorkspace).not.toHaveBeenCalled();
     expect(result).toMatchObject({ temporary: true, deleted: false });
   });
@@ -426,7 +450,7 @@ describe("tailordb migration test", () => {
 
     await runMigrationTest({ data: "seed" }, dependencies);
 
-    expect(events.slice(0, 4)).toEqual(["prepare", "create", "expiry", "baseline"]);
+    expect(events.slice(0, 4)).toEqual(["prepare", "create", "expiry", "lock"]);
     expect(dependencies.recordWorkspaceExpiry).toHaveBeenCalledWith(
       "44444444-4444-4444-8444-444444444444",
       "24h",
@@ -531,9 +555,11 @@ describe("tailordb migration test", () => {
       "prepare",
       "create",
       "expiry",
+      "lock",
       "baseline",
       "seed",
       "migrate",
+      "unlock",
       "delete",
     ]);
   });

@@ -850,6 +850,26 @@ describe("executeMigrationStepsAsWorkflow", () => {
       expect(client.resumeWorkflowExecution).not.toHaveBeenCalled();
     });
 
+    test.each([
+      { end: "failed", status: WorkflowExecution_Status.FAILED },
+      { end: "was canceled", status: WorkflowExecution_Status.CANCELED },
+    ])("takes the result of a run that $end when the deploy waited for it", async ({ status }) => {
+      const { client, calls } = createStepsClient({
+        existingWorkflow: { id: "wf-old", plan: migrationPlanFingerprint(ORDER) },
+        listed: [{ ...failedRun, status }],
+      });
+
+      const result = await run(client, { inProgress: { executionId: "exec-old", awaited: true } });
+
+      expect(result).toMatchObject({
+        success: false,
+        executionId: "exec-old",
+        completedSteps: [ORDER[0]],
+        runEnded: true,
+      });
+      expect(calls.filter((call) => !/^(get|list)/.test(call))).toEqual([]);
+    });
+
     test("finds the run by name when its execution id was never recorded", async () => {
       const { client } = createStepsClient({
         existingWorkflow: { id: "wf-old", plan: migrationPlanFingerprint(ORDER) },
@@ -1665,7 +1685,7 @@ describe("readStepsOnNextDeploy", () => {
       announced: {
         nextDeploy: "wait",
         message:
-          "Migration tailordb/0003 is still running from an earlier deploy, and a deploy waits for that run first. The deploy finishes the migration if that run succeeds, and stops if it fails or is canceled.",
+          'Migration tailordb/0003 is still running from an earlier deploy, and a deploy waits for that run first. The deploy finishes the migration if that run succeeds, and stops if it fails or is canceled, after rolling the migration back when migrate.ts exports `onFailure = "rollback"`.',
       },
       deployed: "neither",
     },
@@ -1706,6 +1726,22 @@ describe("readStepsOnNextDeploy", () => {
       expect(did).toBe(deployed);
     },
   );
+
+  test("announces the rollback of a run that failed while the deploy waited for it", async () => {
+    const { client } = createStepsClient({
+      existingWorkflow: madeFor(ORDER),
+      listed: [earlierRun(FAILED)],
+    });
+
+    await expect(
+      announce(client, { inProgress: { executionId: "exec-old", awaited: true } }),
+    ).resolves.toEqual({
+      ...MIGRATION,
+      nextDeploy: "wait",
+      message:
+        "The run of migration tailordb/0003 that an earlier deploy started did not succeed, so the deploy rolls the migration back and stops.",
+    });
+  });
 
   test("counts only requested skips the deploy accepts, and offers the rest in one value", async () => {
     const { client } = createStepsClient({

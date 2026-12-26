@@ -2,6 +2,8 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { z } from "zod";
 import {
   confirmationArgs,
+  deployLockArgs,
+  deployLockWaitTimeout,
   deploymentArgs,
   recoveryContextArgs,
   SKIP_CONFIRMATION_SUGGESTION,
@@ -10,8 +12,10 @@ import { defineAppCommand } from "#/cli/args/command";
 import { assertWritable } from "#/cli/args/readonly-guard";
 import { CLIError, isCLIError } from "#/cli/errors/errors";
 import { type CLIWarning, reportWarning, withCollectedWarnings } from "#/cli/errors/warnings";
-import { type CallScope, withCallSignal } from "#/cli/platform/call-signal";
+import { withCallSignal } from "#/cli/platform/call-signal";
 import { type OperatorClient } from "#/cli/platform/client";
+import { withDeployLock } from "#/cli/platform/deploy-lock";
+import { printDeployLockHolder, untilInterrupted } from "#/cli/platform/deploy-lock-command";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { isRotationRefused } from "#/cli/platform/rotation";
@@ -58,6 +62,11 @@ export interface RotateIdPClientSecretOptions {
    * rotation is sent, the call finishes.
    */
   signal?: AbortSignal | undefined;
+  /**
+   * How long to wait, in milliseconds, while another run holds the workspace's deploy lock (default
+   * 0). The call then fails with `DEPLOY_LOCK_HELD`.
+   */
+  lockWaitTimeout?: number | undefined;
 }
 
 interface RotationTarget {
@@ -91,6 +100,8 @@ function idpClientCommand(
 }
 
 interface RotationHooks {
+  /** Called with the workspace and the holder while the call waits for the deploy lock. */
+  onWaiting?: typeof printDeployLockHolder | undefined;
   /** Build the command to run again with `--vault-name` when the vault cannot be written on its own */
   retry?: ((params: IdPClientCommandParams) => { command: string; args: string[] }) | undefined;
   /** Called once the client and its vault are resolved, before its secret is rotated. */
@@ -108,16 +119,11 @@ interface RotationHooks {
 }
 
 async function prepareRotation(
-  deps: CliDeps,
+  context: Pick<RotationTarget, "client" | "workspaceId">,
   options: RotateIdPClientSecretOptions,
-  call: CallScope,
-  hooks: RotationHooks = {},
+  hooks: RotationHooks,
 ): Promise<RotationTarget> {
-  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
-    profile: options.profile,
-    workspaceId: options.workspaceId,
-    call,
-  });
+  const { client, workspaceId } = context;
   const target = await resolveIdPClientTarget(options.name, options.configPath);
   await assertVaultNotShared({ client, workspaceId, target });
   const { profile } = options;
@@ -281,9 +287,29 @@ async function runRotation(
 ): Promise<RotatedIdPClientSecret> {
   return withCollectedWarnings(() =>
     withCallSignal(options.signal, async (call) => {
-      const prepared = await prepareRotation(deps, options, call, hooks);
-      await hooks.confirm?.();
-      return await performRotation(prepared, hooks);
+      const { profile } = options;
+      const context = await loadOperatorWorkspaceContext(deps, {
+        profile,
+        workspaceId: options.workspaceId,
+        call,
+      });
+      const { workspaceId } = context;
+      return await withDeployLock(
+        {
+          deps,
+          profile,
+          workspaceId,
+          operation: "idpclient rotate-secret",
+          lockWaitTimeoutMs: options.lockWaitTimeout,
+          signal: call.signal,
+          onWaiting: (holder) => hooks.onWaiting?.(workspaceId, holder),
+        },
+        async () => {
+          const prepared = await prepareRotation(context, options, hooks);
+          await hooks.confirm?.();
+          return await performRotation(prepared, hooks);
+        },
+      );
     }),
   );
 }
@@ -297,49 +323,56 @@ export const rotateSecretCommand = defineAppCommand({
     ...deploymentArgs,
     ...confirmationArgs,
     ...idpClientArgs,
+    ...deployLockArgs,
   }),
-  run: async (args) => {
-    await assertWritable({ profile: args.profile });
-    const result = await runRotation(
-      cliDeps(args),
-      {
-        name: args.name,
-        workspaceId: args["workspace-id"],
-        profile: args.profile,
-        configPath: args.config,
-        vaultName: args["vault-name"],
-      },
-      {
-        retry: (params) => idpClientCommand("rotate-secret", params),
-        confirm: args.yes
-          ? undefined
-          : async () => {
-              const confirmation = await prompt.text({
-                message: `Enter the IdP client name to confirm the secret rotation ("${args.name}"):`,
-                suggestion: SKIP_CONFIRMATION_SUGGESTION,
-              });
-              if (confirmation !== args.name) {
-                throw CLIError({
-                  code: "IDP_CLIENT_SECRET_ROTATION_CANCELLED",
-                  message: "Secret rotation cancelled: the entered name did not match.",
-                  suggestion:
-                    "Run the command again and enter the name exactly as shown, or pass --yes to skip the confirmation.",
-                });
-              }
-            },
-        printSecretOnVaultFailure: async (rotated, prepared) => {
-          const current = await currentClientSecret(prepared);
-          if (current !== undefined && current !== rotated.clientSecret) {
-            logger.warn(
-              `Another rotation replaced the secret of IdP client "${rotated.idpNamespace}/${rotated.name}" while this one ran. The secret printed is the client's current one.`,
-            );
-          }
-          logger.out({ ...rotated, clientSecret: current ?? rotated.clientSecret });
-          return current !== undefined;
+  gracefulShutdown: true,
+  run: (args) =>
+    untilInterrupted(args, async () => {
+      await assertWritable({ profile: args.profile });
+      const result = await runRotation(
+        cliDeps(args),
+        {
+          name: args.name,
+          workspaceId: args["workspace-id"],
+          profile: args.profile,
+          configPath: args.config,
+          vaultName: args["vault-name"],
+          lockWaitTimeout: deployLockWaitTimeout(args),
         },
-      },
-    );
-    logger.success(`Client secret of IdP client "${result.idpNamespace}/${result.name}" rotated.`);
-    logger.out(result, { display: { warnings: null } });
-  },
+        {
+          onWaiting: printDeployLockHolder,
+          retry: (params) => idpClientCommand("rotate-secret", params),
+          confirm: args.yes
+            ? undefined
+            : async () => {
+                const confirmation = await prompt.text({
+                  message: `Enter the IdP client name to confirm the secret rotation ("${args.name}"):`,
+                  suggestion: SKIP_CONFIRMATION_SUGGESTION,
+                });
+                if (confirmation !== args.name) {
+                  throw CLIError({
+                    code: "IDP_CLIENT_SECRET_ROTATION_CANCELLED",
+                    message: "Secret rotation cancelled: the entered name did not match.",
+                    suggestion:
+                      "Run the command again and enter the name exactly as shown, or pass --yes to skip the confirmation.",
+                  });
+                }
+              },
+          printSecretOnVaultFailure: async (rotated, prepared) => {
+            const current = await currentClientSecret(prepared);
+            if (current !== undefined && current !== rotated.clientSecret) {
+              logger.warn(
+                `Another rotation replaced the secret of IdP client "${rotated.idpNamespace}/${rotated.name}" while this one ran. The secret printed is the client's current one.`,
+              );
+            }
+            logger.out({ ...rotated, clientSecret: current ?? rotated.clientSecret });
+            return current !== undefined;
+          },
+        },
+      );
+      logger.success(
+        `Client secret of IdP client "${result.idpNamespace}/${result.name}" rotated.`,
+      );
+      logger.out(result, { display: { warnings: null } });
+    }),
 });

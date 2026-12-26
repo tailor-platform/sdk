@@ -21,13 +21,18 @@ import { defineApplication } from "#/cli/services/application";
 import { captureStderr, captureStdoutStream } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { neverAnswers } from "#/cli/test-helpers/deadline-read";
+import { deployLockRpcs, heldDeployLock } from "#/cli/test-helpers/deploy-lock";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import {
   mockOperatorClient,
   type OperatorClientMocks,
   withOperatorClientMocks,
 } from "#/cli/test-helpers/operator-client";
-import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
+import {
+  platformLoginForTest,
+  testProfileToken,
+  testWorkspaceId,
+} from "#/cli/test-helpers/platform-login";
 import { tailorArgv } from "#/cli/test-helpers/process-argv";
 import { brandedDefault } from "#/cli/test-helpers/workspace-config";
 import { prompt } from "#/cli/ui/prompt";
@@ -187,6 +192,7 @@ const APPLY_BY_PLAN: Record<keyof PlanResults, Mock> = {
 function mockClient<K extends keyof OperatorClient = never>(methods?: OperatorClientMocks<K>) {
   const client = withOperatorClientMocks(
     mockOperatorClient({
+      ...deployLockRpcs(),
       listWorkflowJobFunctionExecutionPolicies: { policies: [], nextPageToken: "" },
     }),
     methods,
@@ -223,10 +229,9 @@ describe("remove command", () => {
     expect(logger.log).toHaveBeenCalledWith(
       expect.stringContaining("Workflow execution policies:\n  - premium"),
     );
-    expect(client.deleteWorkflowJobFunctionExecutionPolicy).toHaveBeenCalledWith({
-      workspaceId: testWorkspaceId,
-      executionPolicyName: "premium",
-    });
+    expect(client.deleteWorkflowJobFunctionExecutionPolicy.mock.calls).toEqual([
+      [{ workspaceId: testWorkspaceId, executionPolicyName: "premium" }, undefined],
+    ]);
     expect(logger.success).toHaveBeenNthCalledWith(
       1,
       "Removing all resources (--yes flag specified)...",
@@ -236,6 +241,43 @@ describe("remove command", () => {
       2,
       'Successfully removed all resources managed by "my-app".',
     );
+  });
+
+  test("deletes only while it holds the deploy lock, taken with the login of --profile, waiting as long as --lock-wait-timeout says", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "hrtime"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const client = mockClient();
+    client.acquireDeployLock.mockRejectedValueOnce(heldDeployLock());
+    mocks.plans.executor.changeSet.deletes.push({ ...PLANNED_ITEM, name: "old-executor" });
+
+    await expect(runRemove(client)).resolves.toMatchObject({
+      success: false,
+      error: { code: "DEPLOY_LOCK_HELD" },
+    });
+    expect(mocks.applyExecutor).not.toHaveBeenCalled();
+
+    client.acquireDeployLock.mockRejectedValueOnce(heldDeployLock());
+    platformLoginForTest({ profiles: { staging: { workspaceId: testWorkspaceId } } });
+    const deps = fakeCliDeps({ client });
+    const removed = await runCommand(
+      removeCommand,
+      ["--yes", "--profile", "staging", "--lock-wait-timeout", "200ms"],
+      { deps },
+    );
+
+    expect(removed).toMatchObject({ success: true });
+    expect(logger.info).toHaveBeenCalledWith(expect.stringContaining("alice@example.com"));
+    expect(client.acquireDeployLock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ workspaceId: testWorkspaceId, operation: "remove" }),
+      expect.anything(),
+    );
+    const applied = mocks.applyExecutor.mock.invocationCallOrder[0]!;
+    expect(client.acquireDeployLock.mock.invocationCallOrder.at(-1)).toBeLessThan(applied);
+    expect(client.releaseDeployLock.mock.invocationCallOrder[0]).toBeGreaterThan(applied);
+    const tokens = deps.initOperatorClient.mock.calls.map(([token]) => token);
+    expect(new Set(tokens)).toEqual(new Set([testProfileToken("staging")]));
   });
 
   test("deletes nothing when the confirmation is declined", async () => {
@@ -367,7 +409,7 @@ describe("remove command", () => {
       (path) => !DELETE_LISTS_REMOVAL_NEVER_PLANS.has(path),
     ),
   )("lists and applies a planned delete from %s when it is the only one", async (path) => {
-    const client = mockOperatorClient({
+    const client = mockClient({
       deleteWorkflowJobFunctionExecutionPolicy: {},
       listOTLPExporters: { otlpExporters: [], nextPageToken: "" },
     });

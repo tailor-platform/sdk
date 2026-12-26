@@ -8,6 +8,8 @@ import { type RecoveryContext } from "#/cli/args/args";
 import { buildOptionsOf } from "#/cli/bundler/build-options";
 import { configOf } from "#/cli/config/config-file";
 import { deployMigrationTestBaseline, deployMigrationTestTarget } from "#/cli/deploy/cli-deploy";
+import { withWorkspaceDeployLock } from "#/cli/deploy/deploy-lock";
+import { printDeployLockWait } from "#/cli/deploy/deploy-lock-output";
 import { resourceTrn } from "#/cli/deploy/label";
 import {
   pendingMigrationsAfter,
@@ -1082,6 +1084,21 @@ export function createMigrationTestDependencies(deps: CliDeps): MigrationTestDep
         state.client,
         workspaceId,
         new Date(createdAt.getTime() + parseAge(ttl)),
+      );
+    },
+    lockTarget: async (targetWorkspaceId, run) => {
+      const { client, options } = stateOrThrow(runtimeState);
+      await withWorkspaceDeployLock(
+        {
+          deps,
+          profile: options.profile,
+          client,
+          workspaceId: targetWorkspaceId,
+          operation: "tailordb migration test",
+          lockWaitTimeoutMs: options.lockWaitTimeout,
+          onWaiting: printDeployLockWait,
+        },
+        run,
       );
     },
     deployBaseline: async ({ prepared, targetWorkspaceId }) => {

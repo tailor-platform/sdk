@@ -20,6 +20,8 @@ export interface MigrationTestOptions {
   assertionNamespace?: string | undefined;
   machineUser?: string | undefined;
   cloneTimeout?: number | undefined;
+  /** Milliseconds to wait while another run holds the target's deploy lock, or a migration still runs there */
+  lockWaitTimeout?: number | undefined;
   yes?: boolean | undefined;
 }
 
@@ -83,6 +85,8 @@ export interface MigrationTestDependencies {
   prepare(options: MigrationTestOptions): Promise<PreparedMigrationTest>;
   createWorkspace(prepared: PreparedMigrationTest): Promise<MigrationTestWorkspace>;
   recordWorkspaceExpiry(workspaceId: string, ttl: string, createdAt?: Date): Promise<void>;
+  /** Hold the target's deploy lock while `run` deploys, writes data, and runs scripts there. */
+  lockTarget(targetWorkspaceId: string, run: () => Promise<void>): Promise<void>;
   deployBaseline(target: MigrationTestTarget): Promise<void>;
   seedData(target: MigrationTestDataTarget): Promise<void>;
   cloneData(target: MigrationTestDataTarget): Promise<void>;

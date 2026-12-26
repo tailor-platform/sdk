@@ -467,10 +467,18 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
 
     const previousFunctions = mockPreviousFunctions();
 
-    await expect(
-      applyTailorDB(client, planResult, "create-update", { previousFunctions }),
-    ).rejects.toMatchObject({ code: "MIGRATION_OUTCOME_UNKNOWN" });
+    const { warnings } = await collectWarnings(() =>
+      expect(
+        applyTailorDB(client, planResult, "create-update", { previousFunctions }),
+      ).rejects.toMatchObject({ code: "MIGRATION_OUTCOME_UNKNOWN" }),
+    );
 
+    expect(warnings).toMatchObject([
+      {
+        type: "migrationPartiallyApplied",
+        suggestion: expect.stringContaining("tailor tailordb migration status --namespace test-ns"),
+      },
+    ]);
     expect(previousFunctions.migrated.mock.calls).toEqual([
       [expect.objectContaining({ namespace: "test-ns", number: 1 })],
     ]);
@@ -2613,6 +2621,30 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
           1,
         );
         expect(migrationModule.updateMigrationLabel).not.toHaveBeenCalled();
+      });
+
+      test("rolls back a resumed migration whose run failed while the deploy waited for it", async () => {
+        const client = createMockClient();
+        const planResult = withInputs(createMockPlanResult());
+        planResult.context.awaitedMigrationRuns = new Set(["exec-1"]);
+        planResult.context.pendingMigrations = mockPendingMigrations(
+          [mkRollbackMigration()],
+          () => ({
+            number: 0,
+            historyId: null,
+            inProgress: { number: 1, executionId: "exec-1", kind: "steps" },
+          }),
+        );
+        vi.mocked(migrationModule.executeMigrations).mockRejectedValue(runEndedPartiallyApplied());
+
+        await expect(applyTailorDB(client, planResult, "create-update")).rejects.toMatchObject({
+          code: "MIGRATION_ROLLED_BACK",
+        });
+
+        expect(vi.mocked(migrationModule.executeMigrations).mock.lastCall?.[0]).toMatchObject({
+          awaitedRuns: new Set(["exec-1"]),
+        });
+        expect(deletedTableNames(client)).toContain("StockReservation");
       });
 
       test("returns the schema to the state before the migration when the post-phase fails after every step succeeded", async () => {

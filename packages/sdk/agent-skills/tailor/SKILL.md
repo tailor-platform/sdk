@@ -56,7 +56,7 @@ Read the pages whose descriptions match the task before writing code. Paths are 
 - `cli/upgrade.md`: Upgrade your project to a new SDK version by running codemods that update your code for breaking changes.
 - `cli/user.md`: Log in and out of the Tailor Platform, check authentication status, print access tokens, switch users, and manage personal access tokens.
 - `cli/workflow.md`: List and inspect workflows, start and wait for workflow runs, and view and resume workflow executions with the tailor CLI.
-- `cli/workspace.md`: Create, inspect, and delete workspaces, manage workspace users, apps, and expiry, and manage CLI profiles that pair a user with a workspace.
+- `cli/workspace.md`: Create, inspect, and delete workspaces, manage workspace users, apps, and expiry, see and release the deploy lock that commands take, and manage CLI profiles that pair a user with a workspace.
 - `configuration.md`: Configure your application in tailor.config.ts, including application settings, services, bundling, auth, static websites, secrets, environment variables, workflows, plugins, and type definitions.
 - `data-clone.md`: Copy the TailorDB records, files, and IdP users of an application from one workspace to another with tailor data clone, and rehearse migrations against cloned data.
 - `deploying-to-production.md`: Deploy a change to production or any workspace whose records must be kept: generate the migration and its backfill, rehearse it on a copy of the records, get approval before destructive commands, deploy, and confirm the deploy landed.

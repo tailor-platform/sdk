@@ -42,6 +42,21 @@ type CheckedWarningContexts<
   T extends Record<MessageWarningType, Readonly<Record<string, Jsonifiable | undefined>>>,
 > = T;
 
+/** Who holds a workspace's deploy lock, as the holder and the Platform describe it. */
+export type DeployLockHolder = {
+  lockId: string;
+  /** Email address of the user, or the user ID when a machine user holds the lock. */
+  user: string;
+  /** Command that holds the lock, without `tailor`, such as `deploy`. */
+  operation: string;
+  /** What the holder added, such as the URL of its CI run. */
+  description?: string | undefined;
+  /** ISO 8601. */
+  acquiredAt?: string | undefined;
+  /** ISO 8601; the holder extends it while it runs. */
+  expiresAt?: string | undefined;
+};
+
 /** The facts the warnings of each type carry in `context`. */
 type WarningContexts = CheckedWarningContexts<{
   appIdMissing: { configPath: string; lockKey?: string | undefined };
@@ -53,6 +68,10 @@ type WarningContexts = CheckedWarningContexts<{
   configIdNotRemoved: { lockKey: string; configPath: string };
   deleteSkippedStillReferenced: { resourceType: string; name: string };
   deployAborted: { error: WarningError };
+  deployLockHeld: { workspaceId: string; holder: DeployLockHolder };
+  deployLockNotReleased: { workspaceId: string };
+  deployLockRequestFailed: { workspaceId: string; error: string };
+  deployLockUnknown: { workspaceId: string; error: string };
   downstreamExecutionNotTracked: {
     executor: string;
     jobId: string;

@@ -1,5 +1,9 @@
 import { CLIError } from "#/cli/errors/errors";
-import { assertSkippableSteps, readStepsOnNextDeploy } from "./migration-workflow";
+import {
+  assertSkippableSteps,
+  type EarlierStepsRecord,
+  readStepsOnNextDeploy,
+} from "./migration-workflow";
 import type { OperatorClient } from "#/cli/platform/client";
 import type { MigrationCommandContext } from "#/cli/tailordb/migrate/hints";
 import type {
@@ -75,6 +79,8 @@ export interface MigrationSkipStepsCheck {
   pendingMigrations: readonly Pick<PendingMigration, "namespace" | "number" | "scriptForm">[];
   /** Migrations an earlier deploy left in progress, by namespace. */
   inProgressByNamespace: Readonly<Record<string, MigrationInProgress>>;
+  /** Executions of those migrations that this deploy waited for. */
+  awaitedRuns?: ReadonlySet<string> | undefined;
   /** Config and workspace selection of the run, kept in the commands its errors suggest. */
   commandContext: MigrationCommandContext;
 }
@@ -125,6 +131,23 @@ export async function assertMigrationSkipSteps(check: MigrationSkipStepsCheck): 
 }
 
 /**
+ * Add to a migration's record whether this deploy waited for the run it names.
+ * @param inProgress - What an earlier deploy recorded
+ * @param awaitedRuns - Executions the deploy waited for
+ * @returns The record with `awaited`
+ */
+export function withAwaited(
+  inProgress: MigrationInProgress,
+  awaitedRuns: ReadonlySet<string> | undefined,
+): EarlierStepsRecord {
+  const { executionId } = inProgress;
+  return {
+    ...inProgress,
+    awaited: executionId !== undefined && awaitedRuns?.has(executionId) === true,
+  };
+}
+
+/**
  * Read what the next deploy does with each multi-step migration in progress. Requests nothing when
  * there is none.
  * @param check - The pending migrations, the requested skips, and what earlier deploys recorded
@@ -143,7 +166,7 @@ export async function readInProgressMigrations(
       namespace,
       migrationNumber: number,
       order: scriptForm.order,
-      inProgress,
+      inProgress: withAwaited(inProgress, check.awaitedRuns),
       requested: check.requested.get(namespace) ?? [],
       commandContext,
     });

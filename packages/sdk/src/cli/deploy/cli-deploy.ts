@@ -1,5 +1,6 @@
 import { basename } from "pathe";
-import { recoveryContextArgs } from "#/cli/args/args";
+import { formatDuration, recoveryContextArgs } from "#/cli/args/args";
+import { readStringEnv } from "#/cli/args/env-vars";
 import { formatCommandHint } from "#/cli/errors/errors";
 import { printTypeDefinitions } from "#/cli/generate/type-definitions-output";
 import {
@@ -22,6 +23,7 @@ import {
   type ConfirmMode,
 } from "./confirm";
 import { type DeployAdapter, type DeployResult, type DeployRunOptions, runDeploy } from "./deploy";
+import { printDeployLockWait } from "./deploy-lock-output";
 import { sourceApplicationName } from "./deployment-target";
 import { printDeploymentPlanTexts } from "./plan-report";
 import {
@@ -156,6 +158,10 @@ export function deployProgressPrinter(
       case "workspaceDefaultsApplied":
         announceUserDefaults({ organizationId: event.organizationId, folderId: event.folderId });
         return;
+      case "waitingForDeployLock":
+      case "waitingForMigrationRun":
+        printDeployLockWait(event);
+        return;
       case "cacheCleaned":
         logger.info("Bundle cache cleaned");
         return;
@@ -273,6 +279,13 @@ function migrationSkipStepsArgs(options: DeployCLIOptions): readonly string[] {
   return value === undefined ? [] : ["--migration-skip-steps", value];
 }
 
+function lockWaitTimeoutArgs(options: DeployCLIOptions): readonly string[] {
+  const { lockWaitTimeout } = options;
+  if (lockWaitTimeout === undefined) return [];
+  const isDefault = lockWaitTimeout === 0 && !readStringEnv("TAILOR_DEPLOY_LOCK_WAIT_TIMEOUT");
+  return isDefault ? [] : ["--lock-wait-timeout", formatDuration(lockWaitTimeout)];
+}
+
 function retryDeployArgs(
   options: DeployCLIOptions,
   configPaths: readonly string[],
@@ -290,6 +303,7 @@ function retryDeployArgs(
     ...(options.validate === false ? ["--no-validate"] : []),
     ...(options.cache === false ? ["--no-cache"] : []),
     ...(options.cleanCache ? ["--clean-cache"] : []),
+    ...lockWaitTimeoutArgs(options),
     ...recoveryOutputArgs(cliContext),
   ];
 }
@@ -306,6 +320,7 @@ function terminalAdapter(options: DeployCLIOptions, cliContext?: DeployCLIContex
       ...(cliContext?.verbose ? ["--verbose"] : []),
     ],
     workspaceCommandJson: logger.jsonMode,
+    ownCommandGroups: true,
     onProgress: deployProgressPrinter({ profile: options.profile }),
   };
 }

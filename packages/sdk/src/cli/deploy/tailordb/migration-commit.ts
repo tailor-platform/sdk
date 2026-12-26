@@ -2,6 +2,7 @@ import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/errors/error-di
 import { errorToJson } from "#/cli/errors/error-json";
 import { CLIError, toError } from "#/cli/errors/errors";
 import { reportWarning } from "#/cli/errors/warnings";
+import { endedDeployLock } from "#/cli/platform/deploy-lock";
 import { formatNamespaceMigrationHint } from "#/cli/tailordb/migrate/hints";
 import {
   getTablesDeletedAfterCheckpoint,
@@ -90,6 +91,7 @@ export async function commitMigration(
       attempt,
       error,
       restoration,
+      runLog,
       postMigrationSnapshot,
     );
   }
@@ -153,6 +155,7 @@ export async function commitMigration(
  * @param attempt - Attempt whose checkpoint update failed
  * @param updateError - Error the checkpoint update failed with
  * @param restoration - What the tables return to, updated in place
+ * @param runLog - What happened while the migrations ran, updated in place
  * @param postMigrationSnapshot - Schema state the migration produced
  */
 async function confirmCheckpointAfterUpdateFailure(
@@ -160,6 +163,7 @@ async function confirmCheckpointAfterUpdateFailure(
   attempt: MigrationAttempt,
   updateError: unknown,
   restoration: RestorationState,
+  runLog: MigrationRunLog,
   postMigrationSnapshot: SchemaSnapshot,
 ): Promise<void> {
   const { migration } = attempt;
@@ -228,6 +232,10 @@ async function confirmCheckpointAfterUpdateFailure(
   }
 
   if (remoteMigrationNumber !== migration.number) {
+    if (endedDeployLock()) {
+      runLog.partial.set(migration.namespace, migration);
+      throw updateError;
+    }
     keepTablesRestricted(restoration, migration.namespace, changedTables);
     restoration.snapshots.set(
       migration.namespace,

@@ -1,14 +1,13 @@
-import { existsSync, mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
-import { beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import {
   getSecretsStatePath,
   hashValue,
   loadSecretsState,
   saveSecretsState,
   secretsStateScope,
-  withSecretsStateLock,
 } from "./secrets-state";
 import type { DeployOwner } from "./label";
 import type { SecretsStateScope } from "./secrets-state";
@@ -253,181 +252,5 @@ describe("secrets-state", () => {
     const hash1 = hashValue("value-a");
     const hash2 = hashValue("value-b");
     expect(hash1).not.toBe(hash2);
-  });
-});
-
-describe("withSecretsStateLock", () => {
-  beforeEach(() => {
-    dist.dir = tempDirForTest("tailor-test-secrets-state-");
-  });
-
-  function lockPathFor(scope: SecretsStateScope): string {
-    return `${getSecretsStatePath(scope)}.lock`;
-  }
-
-  test("returns the critical section result and releases the lock", async () => {
-    const result = await withSecretsStateLock(scopeA, async () => 42);
-    expect(result).toBe(42);
-    expect(existsSync(lockPathFor(scopeA))).toBe(false);
-  });
-
-  test("serializes concurrent critical sections for the same scope", async () => {
-    const events: string[] = [];
-    let releaseFirst!: () => void;
-    const firstGate = new Promise<void>((resolve) => (releaseFirst = resolve));
-
-    const first = withSecretsStateLock(scopeA, async () => {
-      events.push("first-start");
-      await firstGate;
-      events.push("first-end");
-    });
-    const second = withSecretsStateLock(scopeA, async () => {
-      events.push("second-start");
-    });
-
-    await vi.waitFor(() => expect(events).toContain("first-start"));
-    expect(events).toEqual(["first-start"]);
-
-    releaseFirst();
-    await Promise.all([first, second]);
-    expect(events).toEqual(["first-start", "first-end", "second-start"]);
-  });
-
-  test("releases the lock when the critical section throws", async () => {
-    await expect(
-      withSecretsStateLock(scopeA, async () => {
-        throw new Error("boom");
-      }),
-    ).rejects.toThrow("boom");
-
-    expect(existsSync(lockPathFor(scopeA))).toBe(false);
-    await expect(withSecretsStateLock(scopeA, async () => "recovered")).resolves.toBe("recovered");
-  });
-
-  test("waits while another process holds a fresh lock", async () => {
-    const lockPath = lockPathFor(scopeA);
-    mkdirSync(lockPath, { recursive: true });
-    writeFileSync(
-      path.join(lockPath, "owner.json"),
-      JSON.stringify({ pid: 12345, token: "other" }),
-    );
-
-    const fn = vi.fn().mockResolvedValue("done");
-    const pending = withSecretsStateLock(scopeA, fn);
-
-    await new Promise((resolve) => setTimeout(resolve, 150));
-    expect(fn).not.toHaveBeenCalled();
-
-    rmSync(lockPath, { recursive: true });
-    await expect(pending).resolves.toBe("done");
-  });
-
-  test("takes a lock nothing holds even after the signal aborted, also once callers that overlapped finished", async () => {
-    const aborted = AbortSignal.abort(new Error("stop"));
-    await expect(withSecretsStateLock(scopeA, async () => "first", aborted)).resolves.toBe("first");
-    let release: () => void = () => {};
-    const gate = new Promise<void>((resolve) => (release = resolve));
-    const holding = withSecretsStateLock(scopeA, () => gate);
-    const queued = withSecretsStateLock(scopeA, async () => "queued");
-    release();
-    await Promise.all([holding, queued]);
-
-    await expect(withSecretsStateLock(scopeA, async () => "after", aborted)).resolves.toBe("after");
-  });
-
-  test("stops waiting for a lock another process holds when the signal aborts", async () => {
-    const lockPath = lockPathFor(scopeA);
-    mkdirSync(lockPath, { recursive: true });
-    writeFileSync(
-      path.join(lockPath, "owner.json"),
-      JSON.stringify({ pid: 12345, token: "other" }),
-    );
-    const controller = new AbortController();
-    const reason = new Error("stop");
-    setTimeout(() => controller.abort(reason), 50);
-    const release = setTimeout(() => rmSync(lockPath, { recursive: true, force: true }), 400);
-    onTestFinished(() => clearTimeout(release));
-    const fn = vi.fn().mockResolvedValue("done");
-
-    await expect(withSecretsStateLock(scopeA, fn, controller.signal)).rejects.toBe(reason);
-    expect(fn).not.toHaveBeenCalled();
-  });
-
-  test("stops waiting behind a holder in this process when the signal aborts, and the holder's release lets a later caller in", async () => {
-    let releaseFirst: () => void = () => {};
-    const firstGate = new Promise<void>((resolve) => (releaseFirst = resolve));
-    const first = withSecretsStateLock(scopeA, () => firstGate);
-    const controller = new AbortController();
-    const reason = new Error("stop");
-    const abortedFn = vi.fn().mockResolvedValue("aborted");
-    const aborted = withSecretsStateLock(scopeA, abortedFn, controller.signal);
-    setTimeout(() => controller.abort(reason), 20);
-    const release = setTimeout(releaseFirst, 400);
-    onTestFinished(() => clearTimeout(release));
-
-    await expect(aborted).rejects.toBe(reason);
-    releaseFirst();
-    await first;
-    await expect(withSecretsStateLock(scopeA, async () => "later")).resolves.toBe("later");
-    expect(abortedFn).not.toHaveBeenCalled();
-  });
-
-  test("names the lock directory when another holder keeps the lock past the timeout", async () => {
-    const lockPath = lockPathFor(scopeA);
-    mkdirSync(lockPath, { recursive: true });
-    writeFileSync(
-      path.join(lockPath, "owner.json"),
-      JSON.stringify({ pid: 12345, token: "other" }),
-    );
-    const refreshedLater = new Date(Date.now() + 60 * 60 * 1000);
-    utimesSync(lockPath, refreshedLater, refreshedLater);
-
-    vi.useFakeTimers();
-    try {
-      const pending = withSecretsStateLock(scopeA, async () => "acquired");
-      const settled = pending.catch((error: unknown) => error);
-      await vi.advanceTimersByTimeAsync(5 * 60 * 1000 + 200);
-
-      expect(await settled).toMatchObject({
-        code: "DEPLOY_LOCK_TIMEOUT",
-        suggestion: expect.stringContaining(lockPath),
-        context: { lockPath },
-      });
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  test("release leaves a lock taken over by another process", async () => {
-    const lockPath = lockPathFor(scopeA);
-    await withSecretsStateLock(scopeA, async () => {
-      writeFileSync(
-        path.join(lockPath, "owner.json"),
-        JSON.stringify({ pid: 12345, token: "other" }),
-      );
-    });
-
-    expect(existsSync(lockPath)).toBe(true);
-  });
-
-  test("steals a lock whose lease has expired", async () => {
-    const lockPath = lockPathFor(scopeA);
-    mkdirSync(lockPath, { recursive: true });
-    writeFileSync(
-      path.join(lockPath, "owner.json"),
-      JSON.stringify({ pid: 12345, token: "other" }),
-    );
-    const expired = new Date(Date.now() - 2 * 60 * 1000);
-    utimesSync(lockPath, expired, expired);
-
-    await expect(withSecretsStateLock(scopeA, async () => "stolen")).resolves.toBe("stolen");
-    expect(existsSync(lockPath)).toBe(false);
-  });
-
-  test("runs without locking when the scope has no stable application id", async () => {
-    const scopeWithoutId = { ...scopeA, applicationId: undefined };
-    const result = await withSecretsStateLock(scopeWithoutId, async () => "no-lock");
-    expect(result).toBe("no-lock");
-    expect(existsSync(path.dirname(getSecretsStatePath(scopeA)))).toBe(false);
   });
 });

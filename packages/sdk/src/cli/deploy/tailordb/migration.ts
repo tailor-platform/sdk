@@ -92,6 +92,7 @@ import {
   assertMigrationSkipSteps,
   formatMigrationSkipSteps,
   type MigrationSkipStepsCheck,
+  withAwaited,
 } from "./migration-skip-steps";
 import { ScriptRunTimer, type MaintenanceTimeline } from "./migration-timing";
 import {
@@ -102,6 +103,7 @@ import {
   skipCompletedStepsAdvice,
   migrationStepRunnerName,
   migrationWorkflowResourceName,
+  readUnsuccessfulStepsRun,
   removeMigrationWorkflowResources,
   type LongRunningMigrationResult,
   type MigrationRunEvent,
@@ -127,6 +129,7 @@ interface MigrationExecutionOptions {
   owner: DeployOwner;
   maintenanceMode: boolean;
   skipSteps?: ReadonlyMap<string, readonly string[]> | undefined;
+  awaitedRuns?: ReadonlySet<string> | undefined;
   /** Checkpoint each namespace must still have when one of its migrations starts running. */
   checkpoints: ReadonlyMap<string, ExpectedMigrationCheckpoint>;
   /** Migration history ID of the namespace's local migrations, if they have one. */
@@ -154,6 +157,8 @@ export interface MigrationContext {
   maintenanceMode: boolean;
   /** Steps of an in-progress multi-step migration to skip, keyed by namespace. */
   skipSteps?: ReadonlyMap<string, readonly string[]> | undefined;
+  /** Executions of in-progress multi-step migrations that this deploy waited for. */
+  awaitedRuns?: ReadonlySet<string> | undefined;
   /** Migration history ID of each namespace's local migrations, or null when they have none. */
   migrationHistoryIds: Readonly<Record<string, string | null>>;
 }
@@ -1275,7 +1280,7 @@ async function executeStepsMigration(
       maintenanceMode: options.maintenanceMode,
       order: form.order,
       skipSteps,
-      inProgress,
+      inProgress: inProgress && withAwaited(inProgress, options.awaitedRuns),
       notify,
       onBeforeStart: async () => {
         await assertCheckpointUnchanged(options, migration);
@@ -1405,6 +1410,7 @@ export async function executeMigrations(
       owner: context.owner,
       maintenanceMode: context.maintenanceMode,
       skipSteps: context.skipSteps,
+      awaitedRuns: context.awaitedRuns,
       checkpoints,
       localHistoryId: context.migrationHistoryIds[namespace] ?? null,
       commandContext: migrationCommandContext({
@@ -1662,6 +1668,37 @@ export interface PendingMigrationsRunnableCheck extends MigrationSkipStepsCheck 
   pendingMigrations: readonly PendingMigration[];
   /** Auth, config, and environment variables of the deploy */
   source: MigrationRunSource;
+}
+
+/**
+ * Stop a deploy that waited for the run of a multi-step migration in progress when the run did not
+ * complete the migration. One whose script asks for a rollback goes on, and rolls it back.
+ * @param check - The pending migrations, the runs the deploy waited for, and the deploy's config
+ */
+export async function assertAwaitedRunsSucceeded(
+  check: PendingMigrationsRunnableCheck,
+): Promise<void> {
+  const { client, workspaceId, commandContext, inProgressByNamespace, source } = check;
+  for (const migration of check.pendingMigrations) {
+    const { namespace, number: migrationNumber, scriptForm } = migration;
+    if (scriptForm?.kind !== "steps" || scriptForm.rollbackOnFailure) continue;
+    const recorded = inProgressRecordOf(migration, inProgressByNamespace);
+    const inProgress = recorded && withAwaited(recorded, check.awaitedRuns);
+    if (!inProgress?.awaited) continue;
+    const run = await readUnsuccessfulStepsRun({
+      client,
+      workspaceId,
+      namespace,
+      migrationNumber,
+      order: scriptForm.order,
+      inProgress,
+    });
+    if (!run) continue;
+    throw partiallyAppliedError(migration, run, run.error ?? "Migration failed", {
+      maintenanceMode: source.config.maintenanceMode !== false,
+      commandContext,
+    });
+  }
 }
 
 /**
