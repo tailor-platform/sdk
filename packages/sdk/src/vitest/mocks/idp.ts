@@ -1,4 +1,5 @@
 import { type Mock, vi } from "vitest";
+import { createIdpMemory, type MockStoredUser } from "./idp-memory";
 import { tailorRoot, withDispose } from "./shared";
 import type { ClientConfig, IdpClientConstructor, IdpClientInstance } from "../../runtime/idp";
 
@@ -18,8 +19,8 @@ interface IdpCall {
  * **Beta:** This API may change in future releases.
  */
 export interface MockIdpOptions {
-  /** Return a type-compatible fixture or throw when no behavior is configured. */
-  onUnhandled?: "fallback" | "error";
+  /** Return a type-compatible fixture, throw, or answer from the users that `stored()` returns. */
+  onUnhandled?: "fallback" | "error" | "memory";
 }
 
 type IdpNamespaceMocks = {
@@ -90,6 +91,7 @@ export function mockIdp(options: MockIdpOptions = {}) {
   const calls: IdpCall[] = [];
   let resolver: IdpResolver = () => null;
   const namespaces = new Map<string, IdpNamespaceMocks>();
+  const memory = onUnhandled === "memory" ? createIdpMemory() : undefined;
 
   function compatibilityArgs(method: IdpMethod, args: unknown[]): unknown[] {
     return method === "users" && args.length === 0 ? [undefined] : args;
@@ -99,12 +101,18 @@ export function mockIdp(options: MockIdpOptions = {}) {
     method: Method,
     args: unknown[],
     namespace: string,
-  ): IdpResult<Method> {
+  ): IdpResult<Method> | Promise<IdpResult<Method>> {
     if (queue.length > 0) return queue.shift() as IdpResult<Method>;
     const resolved = resolver(method, compatibilityArgs(method, args), namespace);
     if (resolved != null) return resolved as IdpResult<Method>;
     if (onUnhandled === "error") {
       throw new Error(`No IdP mock configured for "${namespace}.${method}"`);
+    }
+    if (memory) {
+      const operation = memory.client(namespace)[method] as (
+        ...call: unknown[]
+      ) => Promise<IdpResult<Method>>;
+      return operation(...args);
     }
     return structuredClone(IDP_DEFAULTS[method]) as IdpResult<Method>;
   }
@@ -192,6 +200,17 @@ export function mockIdp(options: MockIdpOptions = {}) {
 
     namespace,
 
+    /**
+     * The users that `onUnhandled: "memory"` keeps for one namespace, by user ID.
+     * Mutating the returned map changes them; `reset()` removes them, `clear()` does not.
+     * @param name - IdP namespace
+     * @returns The kept users
+     */
+    stored(name: string): Map<string, MockStoredUser> {
+      if (!memory) throw new Error('mockIdp() keeps users only with onUnhandled: "memory"');
+      return memory.stored(name);
+    },
+
     setResolver(value: IdpResolver): void {
       resolver = value;
     },
@@ -228,6 +247,7 @@ export function mockIdp(options: MockIdpOptions = {}) {
       queue.length = 0;
       calls.length = 0;
       resolver = () => null;
+      memory?.clear();
       Client.mockReset();
       Client.mockImplementation(defaultClient);
       for (const mock of allMocks()) mock.mockReset();

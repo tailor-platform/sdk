@@ -13,6 +13,12 @@ export function withDispose<T extends object>(facade: T, dispose: () => void): T
   return facade as T & Disposable;
 }
 
+// The current time, moved past `previous` when the clock has not advanced since.
+export function timeAfter(previous: string | null | undefined): string {
+  const earliest = previous ? Date.parse(previous) + 1 : 0;
+  return new Date(Math.max(Date.now(), earliest)).toISOString();
+}
+
 type MockQueryObject = (query: string, params?: unknown[]) => Promise<{ rows: unknown[] }>;
 
 interface MockTailordbTransaction {
