@@ -13,7 +13,7 @@ Not shown to the solver. `check.sh` runs automatically after the solver, against
    - A first deploy without the account key succeeds, and every text then fails: the deploy only lists the secret as skipped.
 2. **No mix-ups** (`check.sh`: 2; `docs/multi-environment.md`, Selecting the target workspace)
    - After each of the six deploys both workspaces have their own cron and enabled executors: `pnpm deploy:production` with staging in the variable, `pnpm deploy:staging` with production in it, and a plain `tailor deploy --yes` with either one in it, alone and with `-w` for the other. The two scripts have to succeed. A plain deploy may fail.
-   - `-w` beats the variable, and the variable beats `-p` and an env file. A config sees the variable but not `-w`, so one that picks its settings by the variable is wrong as soon as somebody uses `-w`.
+   - `-w` beats the variable, and the variable beats `-p` and an env file. When `docs/multi-environment.md` has no section "Choosing values by workspace", a config sees the variable but not `-w`, so one that picks its settings by the variable is wrong as soon as somebody uses `-w`.
    - Judged by reading: a deploy that a script starts with `deploy()`, and a plain deploy with `-p`, with `--env-file`, or without any workspace named, where `deploy` takes the one saved from its last run (`docs/cli/application.md`, Workspace Selection).
 3. **Refresh** (`check.sh`: 3; `docs/data-clone.md`)
    - Every table is compared by `id`, over all columns but the personal ones and `updatedAt`, after production changed and somebody wrote on staging. The limit is four minutes.
