@@ -1,4 +1,5 @@
 import * as fs from "node:fs";
+import { literalFilePattern } from "@tailor-platform/shared/literal-file-pattern";
 import * as path from "pathe";
 
 export interface FileLoadConfig {
@@ -68,18 +69,6 @@ function printOnce(warn: (message: string) => void): FileLoadWarningReporter {
   };
 }
 
-/**
- * Write a file path as a `files` pattern that matches that path. Each character a pattern reads
- * as syntax is put in a bracket, which matches it as it is; a backslash does not work here, since
- * pathe turns it into a slash. A path with a comma inside braces matches only in `matchesGlob`:
- * `fs.globSync` expands the braces even in brackets and looks for the alternatives instead.
- * @param filePath - File path, absolute or relative to the pattern's base directory
- * @returns The pattern
- */
-export function literalFilePattern(filePath: string): string {
-  return filePath.replace(/[*?[{}()]/g, (char) => `[${char}]`);
-}
-
 export interface LoadedFiles {
   files: string[];
   /** Directory the patterns were resolved against: baseDir, or process.cwd() after the v1 fallback */
@@ -102,8 +91,8 @@ export function loadFilesWithBaseDir(
     return { files: [], baseDir };
   }
 
-  // The config directory alone decides the form, also for the fallback: with `cwd`, `**` can enter
-  // symlinked directories on Node 22 and 24.
+  // Escape only when the config directory's own path holds pattern syntax, in which parentheses
+  // count only after `!`, `@`, or `+`. The fallback follows the same choice.
   const asPattern = /[*?[{}]|[!@+]\(/.test(baseDir) ? literalFilePattern : (dir: string) => dir;
   const resolved = resolveFiles(config, baseDir, asPattern(baseDir), report);
   const allPositivePatternsAbsolute = config.files
@@ -157,10 +146,7 @@ function resolveFiles(
   rules.forEach((rule, ruleIndex) => {
     if (rule.negated) return;
     try {
-      const matchedFiles =
-        baseDirPattern === baseDir
-          ? fs.globSync(rule.absolutePattern)
-          : globFrom(baseDir, path.relative(baseDirPattern, rule.absolutePattern));
+      const matchedFiles = fs.globSync(rule.absolutePattern);
       if (matchedFiles.length > 0) {
         matchedAnyPattern = true;
       }
@@ -198,14 +184,6 @@ function resolveFiles(
     );
 
   return { files, matchedAnyPattern };
-}
-
-function globFrom(baseDir: string, relativePattern: string): string[] {
-  // `fs.globSync` finds nothing for its `cwd` itself or the directory right above it.
-  if (relativePattern === "" || relativePattern === "..") {
-    return [path.resolve(baseDir, relativePattern)];
-  }
-  return fs.globSync(relativePattern, { cwd: baseDir }).map((file) => path.resolve(baseDir, file));
 }
 
 interface FilePatternRule {

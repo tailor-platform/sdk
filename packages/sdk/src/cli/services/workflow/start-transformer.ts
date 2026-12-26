@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import * as fs from "node:fs";
+import { literalFilePattern } from "@tailor-platform/shared/literal-file-pattern";
 import { parseSync } from "oxc-parser";
 import * as path from "pathe";
 import { walkBindingAware } from "#/cli/bundler/binding-aware-walk";
@@ -21,7 +22,6 @@ import {
   type StartModuleBindings,
   type StartTarget,
 } from "#/cli/services/workflow/start-context";
-import { literalFilePattern } from "#/utils/file-loader";
 import {
   type Replacement,
   type StartCallInfo,

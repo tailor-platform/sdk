@@ -1,4 +1,5 @@
 import * as fs from "node:fs";
+import { literalFilePattern } from "@tailor-platform/shared/literal-file-pattern";
 import * as path from "pathe";
 import {
   arrayElements,
@@ -65,17 +66,11 @@ function parsePattern(node: SgNode, source: string, negatable: boolean): Pattern
   return { node, negated, glob: negated ? value.slice(1) : value };
 }
 
-function matchesAny(glob: string, dir: string): boolean {
-  if (!/[*?[{}]|[!@+]\(/.test(dir)) return fs.globSync(path.resolve(dir, glob)).length > 0;
-  const relativeGlob = path.normalize(glob);
-  // `fs.globSync` finds nothing for its `cwd` itself or the directory right above it.
-  return /^\.\.?[\\/]?$/.test(relativeGlob) || fs.globSync(relativeGlob, { cwd: dir }).length > 0;
-}
-
 function globFrom(patterns: Pattern[], dir: string): GlobResult {
+  const dirPattern = literalFilePattern(dir);
   for (const pattern of patterns) {
     try {
-      if (matchesAny(pattern.glob, dir)) return { matched: true };
+      if (fs.globSync(path.resolve(dirPattern, pattern.glob)).length > 0) return { matched: true };
     } catch (error) {
       return { failed: pattern, error };
     }

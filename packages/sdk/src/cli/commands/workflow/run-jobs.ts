@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import { pathToFileURL } from "node:url";
+import { literalFilePattern } from "@tailor-platform/shared/literal-file-pattern";
 import { parseSync } from "oxc-parser";
 import * as path from "pathe";
 import { bundleSettingsOf } from "#/cli/bundler/build-options";
@@ -13,7 +14,6 @@ import { findAllJobs } from "#/cli/services/workflow/job-detector";
 import { createWorkflowService, type CollectedJob } from "#/cli/services/workflow/service";
 import { buildStartContext } from "#/cli/services/workflow/start-context";
 import { workflowRunJobFunctionName } from "#/cli/workflow/workflow-run-labels";
-import { literalFilePattern } from "#/utils/file-loader";
 import type { FunctionRunTarget } from "#/cli/function/run-function";
 
 interface BundleWorkflowRunJobsParams {

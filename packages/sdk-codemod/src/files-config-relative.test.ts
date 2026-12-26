@@ -139,17 +139,20 @@ describe("files patterns -> config-relative migration", () => {
     },
   );
 
-  test("rebases a pattern that matches only in the project directory itself, named app (1)", async () => {
-    root = path.join(root, "app (1)");
-    writeFiles("user.type.ts", "shared/readme.md");
+  test.each(["app (1)", "x {a,b}"])(
+    "rebases a pattern that matches only in the project directory itself, named %s",
+    async (name) => {
+      root = path.join(root, name);
+      writeFiles("user.type.ts", "shared/readme.md");
 
-    const { transformed, findings } = await migrate(
-      'export default defineConfig({ db: { main: { files: ["{.,shared}/*.type.ts"] } } });\n',
-    );
+      const { transformed, findings } = await migrate(
+        'export default defineConfig({ db: { main: { files: ["{.,shared}/*.type.ts"] } } });\n',
+      );
 
-    expect(transformed).toContain('files: ["../../{.,shared}/*.type.ts"]');
-    expect(findings).toEqual([]);
-  });
+      expect(transformed).toContain('files: ["../../{.,shared}/*.type.ts"]');
+      expect(findings).toEqual([]);
+    },
+  );
 
   test("resolves `..` after `**` before it looks for matches", async () => {
     root = path.join(root, "x {a,b}");

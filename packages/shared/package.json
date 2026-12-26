@@ -9,6 +9,7 @@
     "./agents-md": "./src/agents-md.ts",
     "./color": "./src/color.ts",
     "./global-options": "./src/global-options.ts",
+    "./literal-file-pattern": "./src/literal-file-pattern.ts",
     "./node-builtins": "./src/node-builtins.ts",
     "./resource-name": "./src/resource-name.ts",
     "./workflow-policy": "./src/workflow-policy.ts",

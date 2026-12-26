@@ -50,13 +50,10 @@ describe("loadFilesWithIgnores and loadFilesWithBaseDir", () => {
 
   test.each([
     { name: "app", pattern: "{./src,./other}/**/*.ts", expected: ["src/a.ts", "src/b/c.ts"] },
-    { name: "app (1)", pattern: "{./src,./other}/**/*.ts", expected: ["src/a.ts", "src/b/c.ts"] },
-    {
-      name: "app (1)",
-      pattern: "{.,shared}/*.type.ts",
-      expected: ["shared/s.type.ts", "user.type.ts"],
-    },
-    { name: "x {a,b}", pattern: "./src/**/*.ts", expected: ["src/a.ts", "src/b/c.ts"] },
+    ...["app (1)", "app [old]", "{a}", "x {a,b}"].flatMap((name) => [
+      { name, pattern: "{./src,./other}/**/*.ts", expected: ["src/a.ts", "src/b/c.ts"] },
+      { name, pattern: "{.,shared}/*.type.ts", expected: ["shared/s.type.ts", "user.type.ts"] },
+    ]),
     { name: "x {a,b}", pattern: "./src/**/../*.ts", expected: ["src/a.ts"] },
   ])(
     "loads $expected for $pattern in $name, not files behind a symlink",

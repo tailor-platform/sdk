@@ -2,11 +2,11 @@
 "@tailor-platform/sdk": patch
 ---
 
-Load the right files when the path of the config's directory contains characters that glob patterns give a meaning, such as `[` or `{`. Nothing changes for a config in any other directory.
+Load the right files when the path of the config's directory contains characters that glob patterns give a meaning, such as `[` or `{`. For a config in any other directory, only the `tailor workflow run` item below applies.
 
 - In a directory such as `app [old]` or `x {a,b}`, relative `files` patterns did not match the directory's own files. `tailor generate`, `tailor deploy`, and the other commands that load these files found no tables, resolvers, executors, workflows, or HTTP adapters, or loaded those of the current directory or of a sibling that the name matches as a pattern, such as `x a`.
 - In a directory such as `{a}`, `!` patterns and `ignores` did not exclude the files they match.
-- `tailor workflow run` now also finds the file's jobs when the config is in a directory such as `x {a,b}`.
+- `tailor workflow run` now also finds the jobs of a file whose path has a comma inside braces, such as `x {a,b}/jobs.ts`, and the `files` entry that a `WORKFLOW_START_TARGET_OUTSIDE_FILES` error suggests for such a file now matches it.
 
 The next `tailor deploy` from such a directory creates the resources that were left out, and deletes the ones an earlier deploy created from files that should have been excluded or from another directory. A deleted table loses its data. Check the plan with `tailor deploy --dry-run` first:
 

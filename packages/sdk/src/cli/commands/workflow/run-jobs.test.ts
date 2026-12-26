@@ -221,17 +221,20 @@ export { bJob };
 
   test("reads the file it was given, whose path holds glob characters, not another one its name matches as a pattern", async () => {
     using tmp = tempDir("workflow-run-jobs-");
-    const dir = path.join(tmp.dir, "x {a,b}");
-    fs.mkdirSync(dir);
-    const { target } = setup(dir, {
-      "jobs[1].ts": `import { createWorkflowJob } from "@tailor-platform/sdk";
+    fs.mkdirSync(path.join(tmp.dir, "x {a,b}"));
+    fs.mkdirSync(path.join(tmp.dir, "x a"));
+    const { target } = setup(tmp.dir, {
+      "x {a,b}/jobs[1].ts": `import { createWorkflowJob } from "@tailor-platform/sdk";
 export const bracket = createWorkflowJob({ name: "bracket-job", body: () => "from jobs[1]" });
 `,
-      "jobs1.ts": `import { createWorkflowJob } from "@tailor-platform/sdk";
+      "x {a,b}/jobs1.ts": `import { createWorkflowJob } from "@tailor-platform/sdk";
 export const one = createWorkflowJob({ name: "one-job", body: () => "from jobs1" });
 `,
+      "x a/jobs[1].ts": `import { createWorkflowJob } from "@tailor-platform/sdk";
+export const sibling = createWorkflowJob({ name: "sibling-job", body: () => "from x a" });
+`,
     });
-    (target as { filePath: string }).filePath = path.join(dir, "jobs[1].ts");
+    (target as { filePath: string }).filePath = path.join(tmp.dir, "x {a,b}", "jobs[1].ts");
 
     const bundled = await bundleWorkflowRunJobs({ target, runId: "r1", jobName: "bracket-job" });
 
