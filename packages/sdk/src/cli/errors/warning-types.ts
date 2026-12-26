@@ -91,7 +91,7 @@ export const cliWarningTypes = {
   },
   executorCallbackNamesUnavailable: {
     description:
-      "an executor callback that runs apart from its file, such as a trigger's `condition`, is deployed without the imports, variables, or globals it takes from outside itself. `context.executor` and `context.file` name the executor, `context.callback` the callback (`condition`, `response.body`, `url`, `requestBody`, `variables`, or `args`), and `context.names` the names it is deployed without. `context.reason` is `unavailable` when `context.blockedBy` lists what the deploy cannot include, such as a parameter of the function that creates the callback or a global that these callbacks do not have (`performance`, `process`, or `tailor`); `tooLong` when the script with the names is over the 10,000 characters that the platform accepts; and `buildFailed` when building it failed.",
+      "an executor callback that runs apart from its file, such as a trigger's `condition`, is deployed without the imports, variables, or globals it takes from outside itself. `context.executor` and `context.file` name the executor, `context.callback` the callback (`condition`, `response.body`, `url`, `requestBody`, `variables`, or `args`), and `context.names` the names it is deployed without. `context.reason` is `unavailable` when `context.blockedBy` lists what the deploy cannot include, such as each name of a callback that a function call returns or another file defines, or a global that these callbacks do not have (`performance`, `process`, or `tailor`); `tooLong` when the script with the names is over the 10,000 characters that the platform accepts; and `buildFailed` when building it failed.",
   },
   executorTriggerNamespaceAmbiguous: {
     description:

@@ -8,6 +8,7 @@ import { buildExecutorCallbacks } from "./executor-callbacks";
 import type { Executor } from "#/types/executor.generated";
 
 const ARGS_EXPR = "({ ...args, env: {} })";
+const READS_LIMIT = "({ total }) => total > LIMIT";
 
 const SHARED = `
 export const LIMIT = 5;
@@ -33,13 +34,35 @@ interface CallbackCase {
   file?: string;
 }
 
-async function buildCondition(input: CallbackCase) {
+function load(source: string) {
+  return vm.runInThisContext(`(${source})`) as () => never;
+}
+
+function recordTrigger(condition: () => boolean): Executor["trigger"] {
+  return {
+    kind: "tailordb",
+    events: ["tailordb.type_record.created"],
+    tableName: "Order",
+    condition,
+  };
+}
+
+async function buildCallbacks(text: string, parts: Partial<Executor>) {
   using tmp = tempDir("executor-callbacks-");
   const file = path.join(tmp.dir, "order-created.ts");
   writeFileSync(path.join(tmp.dir, "shared.ts"), SHARED);
   writeFileSync(path.join(tmp.dir, "index.ts"), 'export { LIMIT } from "./shared";\n');
   writeFileSync(path.join(tmp.dir, "clock.ts"), "export const startedAt = performance.now();\n");
   writeFileSync(path.join(tmp.dir, "broken.ts"), "export const LIMIT = ;\n");
+  writeFileSync(
+    path.join(tmp.dir, "conditions.ts"),
+    `const LIMIT = 100;
+export const isLarge = ${READS_LIMIT};
+export const trigger = { condition: isLarge };
+export const either = (condition: unknown) => condition && isLarge;
+export default { trigger };
+`,
+  );
   writeFileSync(
     path.join(tmp.dir, "order.ts"),
     `import { db } from "@tailor-platform/sdk";
@@ -49,20 +72,13 @@ export const order = db.table("Order", { total: db.int() });
   );
   mkdirSync(path.join(tmp.dir, "node_modules/@tailor-platform"), { recursive: true });
   symlinkSync(process.cwd(), path.join(tmp.dir, "node_modules/@tailor-platform/sdk"));
-  writeFileSync(
-    file,
-    input.file ?? `${input.top ?? ""}\nexport default { condition: ${input.callback} };\n`,
-  );
+  writeFileSync(file, text);
   const executor: Executor = {
     name: "order-created",
     disabled: false,
-    trigger: {
-      kind: "tailordb",
-      events: ["tailordb.type_record.created"],
-      tableName: "Order",
-      condition: vm.runInThisContext(`(${input.loaded ?? input.callback})`) as () => boolean,
-    },
+    trigger: { kind: "schedule", cron: "* * * * *", timezone: "UTC" },
     operation: { kind: "function", body: () => {} },
+    ...parts,
   };
   const { exprs, warnings } = await buildExecutorCallbacks({
     executor,
@@ -70,11 +86,18 @@ export const order = db.table("Order", { total: db.int() });
     argsExpr: ARGS_EXPR,
     config: { path: path.join(tmp.dir, "tailor.config.ts") },
   });
-  return {
-    file,
-    expr: assertDefined(exprs.condition, "condition is missing").expr,
-    warnings: warnings.map(({ warning }) => warning),
-  };
+  return { file, exprs, warnings: warnings.map(({ warning }) => warning) };
+}
+
+async function buildCondition(input: CallbackCase) {
+  const text = `import { createExecutor, recordCreatedTrigger } from "@tailor-platform/sdk";
+${input.top ?? ""}
+export default createExecutor({ trigger: recordCreatedTrigger({ condition: ${input.callback} }) });
+`;
+  const { file, exprs, warnings } = await buildCallbacks(input.file ?? text, {
+    trigger: recordTrigger(load(input.loaded ?? input.callback)),
+  });
+  return { file, expr: assertDefined(exprs.condition, "condition is missing").expr, warnings };
 }
 
 function runOnPlatform(expr: string, total: number): unknown {
@@ -244,15 +267,90 @@ describe("buildExecutorCallbacks", () => {
     expect([runOnPlatform(expr, 5), runOnPlatform(expr, 6)]).toEqual([false, true]);
   });
 
-  test("includes what a function declaration passed as the callback uses", async () => {
-    const declaration = "function condition({ total }) { return total > LIMIT; }";
-
+  test.each<[string, string, string?]>([
+    [
+      "a function declaration",
+      "function condition({ total }) { return total > LIMIT; }\nexport default createExecutor({ trigger: recordCreatedTrigger({ condition }) });",
+      "function condition({ total }) { return total > LIMIT; }",
+    ],
+    [
+      "a `const`",
+      `export const condition = ${READS_LIMIT};\nexport default createExecutor({ trigger: recordCreatedTrigger({ condition }) });`,
+    ],
+    [
+      "a method",
+      "export default createExecutor({ trigger: recordCreatedTrigger({ condition({ total }) { return total > LIMIT; } }) });",
+      "{ condition({ total }) { return total > LIMIT; } }.condition",
+    ],
+    [
+      "a part of a `const` trigger",
+      `const trigger = recordCreatedTrigger({ condition: ${READS_LIMIT} });\nexport default createExecutor({ trigger });`,
+    ],
+    [
+      "a part of an object that the trigger spreads",
+      `const options = { condition: ${READS_LIMIT} };\nexport default createExecutor({ trigger: recordCreatedTrigger({ ...options }) });`,
+    ],
+    [
+      "a property after a spread of an imported trigger",
+      `import { trigger } from "./conditions";\nexport default createExecutor({ trigger: { ...trigger, condition: ${READS_LIMIT} } });`,
+    ],
+    [
+      "a part of calls through a namespace import of the SDK",
+      `import * as sdk from "@tailor-platform/sdk";\nexport default sdk.createExecutor({ trigger: sdk.recordCreatedTrigger({ condition: ${READS_LIMIT} }) });`,
+    ],
+    [
+      "a part of an executor that the file exports by name",
+      `const executor = createExecutor({ trigger: recordCreatedTrigger({ condition: ${READS_LIMIT} }) });\nexport { executor as default, LIMIT };`,
+    ],
+  ])("includes what a callback uses when the file has it as %s", async (_, code, loaded) => {
     const { expr, warnings } = await buildCondition({
-      callback: declaration,
-      file: `const LIMIT = 5;\n${declaration}\nexport default { condition };\n`,
+      callback: loaded ?? READS_LIMIT,
+      file: `import { createExecutor, recordCreatedTrigger } from "@tailor-platform/sdk";\nconst LIMIT = 5;\n${code}\n`,
     });
 
     expect(warnings).toEqual([]);
+    expect([runOnPlatform(expr, 5), runOnPlatform(expr, 6)]).toEqual([false, true]);
+  });
+
+  test.each<[string, string, Partial<Executor>]>([
+    [
+      "response.body",
+      `trigger: incomingWebhookTrigger({ response: { body: ${READS_LIMIT} } })`,
+      { trigger: { kind: "incomingWebhook", response: { body: load(READS_LIMIT) } } },
+    ],
+    [
+      "response.body",
+      `trigger: incomingWebhookTrigger({ response: ${READS_LIMIT} })`,
+      { trigger: { kind: "incomingWebhook", response: { body: load(READS_LIMIT) } } },
+    ],
+    [
+      "url",
+      `operation: { kind: "webhook", url: ${READS_LIMIT} }`,
+      { operation: { kind: "webhook", url: load(READS_LIMIT) } },
+    ],
+    [
+      "requestBody",
+      `operation: { kind: "webhook", requestBody: ${READS_LIMIT}, url: () => "" }`,
+      { operation: { kind: "webhook", url: () => "", requestBody: load(READS_LIMIT) } },
+    ],
+    [
+      "variables",
+      `operation: { kind: "graphql", query: "", variables: ${READS_LIMIT} }`,
+      { operation: { kind: "graphql", query: "", variables: load(READS_LIMIT) } },
+    ],
+    [
+      "args",
+      `operation: { kind: "workflow", workflow, args: ${READS_LIMIT} }`,
+      { operation: { kind: "workflow", workflowName: "ship", args: load(READS_LIMIT) } },
+    ],
+  ])("includes what a %s callback uses in `%s`", async (callback, code, parts) => {
+    const { exprs, warnings } = await buildCallbacks(
+      `import { createExecutor, incomingWebhookTrigger } from "@tailor-platform/sdk";\nconst LIMIT = 5;\nexport default createExecutor({ ${code} });\n`,
+      parts,
+    );
+
+    expect(warnings).toEqual([]);
+    const { expr } = assertDefined(exprs[callback as keyof typeof exprs], `${callback} is missing`);
     expect([runOnPlatform(expr, 5), runOnPlatform(expr, 6)]).toEqual([false, true]);
   });
 
@@ -286,8 +384,6 @@ describe("buildExecutorCallbacks", () => {
     expect(expr).toBe(`(${source})(${ARGS_EXPR})`);
     expect(warnings).toEqual([]);
   });
-
-  const READS_LIMIT = "({ total }) => total > LIMIT";
 
   test.each<[string, CallbackCase, { names: string[]; blockedBy: string[] }]>([
     [
@@ -430,6 +526,60 @@ describe("buildExecutorCallbacks", () => {
           ...expected,
         },
       },
+    ]);
+  });
+
+  test.each([
+    [
+      "a namespace import",
+      "export default createExecutor({ trigger: { condition: imported.isLarge } });",
+    ],
+    [
+      "a name that the file imports",
+      "export default createExecutor({ trigger: recordCreatedTrigger({ condition: isLarge }) });",
+    ],
+    ["an imported trigger", "export default createExecutor({ trigger });"],
+    [
+      "a spread of an imported trigger",
+      "export default createExecutor({ trigger: { condition: isLargeHere, ...trigger } });",
+    ],
+    [
+      "a computed key",
+      "export default createExecutor({ trigger: { condition: isLargeHere, [key]: isLarge } });",
+    ],
+    [
+      "a computed key of an object that the trigger spreads",
+      "const extra = { [key]: isLarge };\nexport default createExecutor({ trigger: { condition: isLargeHere, ...extra } });",
+    ],
+    [
+      "a call of an imported function",
+      "export default createExecutor({ trigger: { condition: either(isLargeHere) } });",
+    ],
+    [
+      "a call of a function of the file",
+      `const create = () => ${READS_LIMIT};\nexport default createExecutor({ trigger: { condition: create() } });`,
+    ],
+    [
+      "a variable that the file can change",
+      "let condition = isLargeHere;\ncondition = isLarge;\nexport default createExecutor({ trigger: { condition } });",
+    ],
+    ["a default export of another file", 'export { default } from "./conditions";'],
+  ])("leaves out this file's variable when the callback comes from %s", async (_, code) => {
+    const { expr, warnings } = await buildCondition({
+      callback: READS_LIMIT,
+      file: `import { createExecutor, recordCreatedTrigger } from "@tailor-platform/sdk";
+import * as imported from "./conditions";
+import { either, isLarge, trigger } from "./conditions";
+const LIMIT = 1;
+const key = "condition";
+export const isLargeHere = ${READS_LIMIT};
+${code}
+`,
+    });
+
+    expect(expr).toBe(`(${READS_LIMIT})(${ARGS_EXPR})`);
+    expect(warnings).toMatchObject([
+      { context: { reason: "unavailable", names: ["LIMIT"], blockedBy: ["LIMIT"] } },
     ]);
   });
 

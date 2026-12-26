@@ -9,6 +9,7 @@ import {
   collectSourceBindings,
   findOutsideNameOrigins,
   findUnavailableNames,
+  isWrittenAt,
   readTopLevelNames,
   resolveNeededBindings,
   type UnavailableNames,
@@ -55,6 +56,15 @@ interface CallbackScript {
   leftOut?: LeftOut;
 }
 
+const CALLBACK_PATHS: Record<ExecutorCallback, readonly string[]> = {
+  condition: ["trigger", "condition"],
+  "response.body": ["trigger", "response", "body"],
+  url: ["operation", "url"],
+  requestBody: ["operation", "requestBody"],
+  variables: ["operation", "variables"],
+  args: ["operation", "args"],
+};
+
 // oxlint-disable-next-line typescript/no-unsafe-function-type
 function callbacksOf(executor: Executor): Map<ExecutorCallback, Function> {
   const { trigger, operation } = executor;
@@ -86,7 +96,7 @@ function unavailable(names: string[], blockers: UnavailableNames): LeftOut {
       : `The deploy cannot include ${blockedBy.join(", ")}, so it includes none of them.`,
     remedy: [
       ...replacements,
-      "A callback written in the executor's file can use imports and the file's top-level `const`, `let`, `var`, and `function` declarations, when these use only globals that the platform has. Use only those, such as `(args) => isLarge(100)(args)` in place of `isLarge(100)`, or pass values through `env`",
+      "A callback can use imports and the top-level `const`, `let`, `var`, and `function` declarations of the executor's file, when these use only globals that the platform has. The callback must be written in that file, directly in the trigger or operation or as a top-level `const` or `function`, with no spread after it, and the file must create the executor and its trigger with functions that it imports from `@tailor-platform/sdk`: write `(args) => isLarge(100)(args)` in place of `isLarge(100)`. Otherwise, pass values through `env`",
     ].join("\n"),
   };
 }
@@ -110,10 +120,10 @@ function buildFailure(error: unknown): string {
 
 async function buildCallbackScript(
   source: string,
-  entryName: string,
+  callback: ExecutorCallback,
   params: BuildExecutorCallbacksParams,
 ): Promise<CallbackScript> {
-  const { file, argsExpr, config } = params;
+  const { executor, file, argsExpr, config } = params;
   const code = `(${source})`;
   const expr = `${code}(${argsExpr})`;
   // A bound function has no source to read names from.
@@ -135,15 +145,15 @@ async function buildCallbackScript(
   if (names.length === 0) return { expr };
 
   const bindings = collectSourceBindings(file);
-  const blockedBy = names.filter(
-    (name) => !origins || origins.enclosing.has(name) || !bindings.has(name),
-  );
+  const isOfFile = isWrittenAt(source, file, CALLBACK_PATHS[callback]);
+  const blockedBy = names.filter((name) => !isOfFile || !bindings.has(name));
   if (blockedBy.length > 0) {
     return { expr, leftOut: unavailable(names, { names: blockedBy, replacements: [] }) };
   }
 
   const { imports, declarations, unresolved } = resolveNeededBindings(new Set(names), bindings);
   const { baseDir, dateDefault, decimalDefault } = bundleSettingsOf(config);
+  const entryName = `executor-callback:${executor.name}:${callback}`;
   let chunk: rolldown.OutputChunk;
   try {
     chunk = await bundleScriptFunction({
@@ -226,8 +236,7 @@ export async function buildExecutorCallbacks(
   const exprs: ExecutorCallbackExprs = {};
   const warnings: ReportedWarning[] = [];
   for (const [callback, fn] of callbacksOf(params.executor)) {
-    const entryName = `executor-callback:${params.executor.name}:${callback}`;
-    const { expr, leftOut } = await buildCallbackScript(stringifyFunction(fn), entryName, params);
+    const { expr, leftOut } = await buildCallbackScript(stringifyFunction(fn), callback, params);
     exprs[callback] = { expr };
     if (leftOut) warnings.push(leftOutWarning(callback, leftOut, params));
   }

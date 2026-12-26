@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { parseSync } from "oxc-parser";
 import * as rolldown from "rolldown";
 import { transformSync } from "rolldown/utils";
+import { getModuleExportName, isTailorSdkSource } from "#/cli/services/workflow/ast-utils";
 import { PLATFORM_SCRIPT_GLOBALS } from "#/utils/es-builtins";
 import { getNodeBuiltinMessage, isNodeBuiltinImport } from "#/utils/node-builtins";
 import { syntaxKey } from "#/utils/script-expr";
@@ -15,7 +16,7 @@ import {
 } from "./platform-bundle-plugin";
 import { createTsconfigPathsPlugin } from "./tsconfig-paths-plugin";
 import { createVirtualEntry } from "./virtual-entry";
-import type { Program } from "@oxc-project/types";
+import type { ExpressionStatement, Node, Program } from "@oxc-project/types";
 
 /** Binding found in the source file: either an import or a top-level declaration */
 export type SourceBinding = {
@@ -227,6 +228,11 @@ function functionKey(node: unknown): string {
   return syntaxKey([params, body]);
 }
 
+function loadedFunctionKey(fnSource: string): string {
+  const [statement] = parseScript(`(${fnSource});`).body;
+  return functionKey((statement as ExpressionStatement).expression);
+}
+
 /**
  * Find a loaded function in a file by its syntax, and where the names it takes from outside come
  * from. The function may come from another file, whose names this one says nothing about.
@@ -240,10 +246,7 @@ export function findOutsideNameOrigins(
   sourceFilePath: string,
   names: ReadonlySet<string>,
 ): OutsideNameOrigins | undefined {
-  const [statement] = parseScript(`(${fnSource});`).body;
-  if (statement?.type !== "ExpressionStatement") return undefined;
-  const wanted = functionKey(statement.expression);
-
+  const wanted = loadedFunctionKey(fnSource);
   const code = transpileFile(sourceFilePath);
   const boundAround: ReadonlySet<string>[] = [];
   walkBindingAware(parseScript(code), names, (node, shadowedNames) => {
@@ -265,6 +268,93 @@ export function findOutsideNameOrigins(
   });
   const globals = [...names].filter((name) => unbound.has(name) && !enclosing.has(name));
   return { enclosing, globals: new Set(globals) };
+}
+
+interface FileValues {
+  /** Values of the file's `const` and function declarations, with the default export as `default` */
+  values: ReadonlyMap<string, Node>;
+  /** Names that the file imports from the SDK */
+  sdkImports: ReadonlySet<string>;
+}
+
+function readFileValues(program: Program): FileValues {
+  const values = new Map<string, Node>();
+  const sdkImports = new Set<string>();
+  for (const statement of program.body) {
+    if (statement.type === "ImportDeclaration" && isTailorSdkSource(statement.source.value)) {
+      for (const { local } of statement.specifiers) sdkImports.add(local.name);
+    }
+    if (statement.type === "ExportDefaultDeclaration") values.set("default", statement.declaration);
+    if (statement.type === "ExportNamedDeclaration" && !statement.source) {
+      for (const { local, exported } of statement.specifiers) {
+        if (getModuleExportName(exported) === "default") values.set("default", local);
+      }
+    }
+    const declaration =
+      statement.type === "ExportNamedDeclaration" ? statement.declaration : statement;
+    if (declaration?.type === "FunctionDeclaration" && declaration.id) {
+      values.set(declaration.id.name, declaration);
+    }
+    if (declaration?.type === "VariableDeclaration" && declaration.kind === "const") {
+      for (const { id, init } of declaration.declarations) {
+        if (id.type === "Identifier" && init) values.set(id.name, init);
+      }
+    }
+  }
+  return { values, sdkImports };
+}
+
+// Returns undefined for an object without the property, and the last node for one it cannot follow.
+function findValue(node: Node, path: readonly string[], file: FileValues): Node | undefined {
+  switch (node.type) {
+    case "Identifier": {
+      const value = file.values.get(node.name);
+      return value ? findValue(value, path, file) : node;
+    }
+    case "CallExpression": {
+      const { callee, arguments: args } = node;
+      const called = callee.type === "MemberExpression" ? callee.object : callee;
+      const isSdkCall = called.type === "Identifier" && file.sdkImports.has(called.name);
+      return isSdkCall && args[0] ? findValue(args[0], path, file) : node;
+    }
+    case "ObjectExpression": {
+      const [name, ...rest] = path;
+      for (const property of node.properties.toReversed()) {
+        if (property.type === "Property" && property.computed) return property;
+        const value =
+          property.type === "SpreadElement"
+            ? findValue(property.argument, path, file)
+            : getModuleExportName(property.key) === name
+              ? findValue(property.value, rest, file)
+              : undefined;
+        if (value) return value;
+      }
+      return undefined;
+    }
+    default:
+      return node;
+  }
+}
+
+/**
+ * Check whether a file writes a function of its default export itself, by following the file's syntax
+ * from the export to the function. A function that comes through anything else than an object, a
+ * `const`, a function declaration, or a call of the SDK may be one of another file, even when this
+ * file has a function with the same syntax. Later writes to a `const` object are not followed.
+ * @param fnSource - Source of the loaded function, as an expression
+ * @param sourceFilePath - File that has the default export
+ * @param path - Properties that lead from the default export to the function
+ * @returns Whether the file writes the function there
+ */
+export function isWrittenAt(
+  fnSource: string,
+  sourceFilePath: string,
+  path: readonly string[],
+): boolean {
+  const file = readFileValues(parseScript(transpileFile(sourceFilePath)));
+  const exported = file.values.get("default");
+  const value = exported && findValue(exported, path, file);
+  return value !== undefined && functionKey(value) === loadedFunctionKey(fnSource);
 }
 
 /** What a script takes from outside itself and the platform does not have. */

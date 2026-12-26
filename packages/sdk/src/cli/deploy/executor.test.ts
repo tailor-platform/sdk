@@ -631,7 +631,7 @@ describe("planExecutor", () => {
     const noJob = "the event creates no job, and nothing reports it";
     const jobFails = "the job fails";
     const include =
-      "A callback written in the executor's file can use imports and the file's top-level `const`, `let`, `var`, and `function` declarations, when these use only globals that the platform has. Use only those, such as `(args) => isLarge(100)(args)` in place of `isLarge(100)`, or pass values through `env`";
+      "A callback can use imports and the top-level `const`, `let`, `var`, and `function` declarations of the executor's file, when these use only globals that the platform has. The callback must be written in that file, directly in the trigger or operation or as a top-level `const` or `function`, with no spread after it, and the file must create the executor and its trigger with functions that it imports from `@tailor-platform/sdk`: write `(args) => isLarge(100)(args)` in place of `isLarge(100)`. Otherwise, pass values through `env`";
     const elsewhere = `${include}.`;
     const elsewhereOrBody = `${include}, or check an outside value in the operation's \`body\` instead.`;
 
