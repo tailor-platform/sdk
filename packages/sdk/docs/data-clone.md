@@ -31,7 +31,9 @@ The platform rejects a clone unless all of the following hold:
    tailor tailordb truncate --all -w <target-workspace-id>
    ```
 
-   `truncate` removes TailorDB records only. When you clone files or IdP users, remove those from the target separately.
+   `truncate` removes the records and their files. When you clone IdP users, remove those from the target separately.
+
+   `--all` leaves out the namespaces the config declares `external: true`. Empty those as described in [Applications that share a namespace](#applications-that-share-a-namespace).
 
 3. Start the clone:
 
@@ -39,9 +41,21 @@ The platform rejects a clone unless all of the following hold:
    tailor data clone --from <source-workspace-id> --to <target-workspace-id>
    ```
 
-   The application is the one named by `name` in `tailor.config.ts`, so run all three steps from that application's project. The command asks for confirmation unless `--yes` is given.
+   The application is the one named by `name` in `tailor.config.ts`, so run these steps from that application's project, except for emptying an external namespace. The command asks for confirmation unless `--yes` is given.
 
 With a [workspace config](./workspace.md#commands) (Beta), the application is the only one in `apps`, or the one `--name` names, which a workspace with several applications requires. Only the TailorDB namespaces that application lists are cloned, so in step 2 empty each of them with `tailor tailordb truncate --namespace <namespace> -w <target-workspace-id>` instead of `--all`, which also empties the namespaces of the other applications.
+
+### Applications that share a namespace
+
+Each clone copies every namespace of its application, including one that another application uses too. When you clone several applications that share a namespace, the first clone fills it in the target, and the next one is rejected because the namespace already contains data. Before each later clone, empty the shared namespace from the project whose config owns it, not from one that declares it `external: true`:
+
+```bash
+tailor tailordb truncate --namespace <namespace> -w <target-workspace-id>
+```
+
+Add `--config <path>` when the config that owns it is not the project's `tailor.config.ts`. `truncate` cannot empty a namespace that no Tailor config owns, such as one managed with Terraform.
+
+The next clone then copies the namespace again. Records written to it in the target since the previous clone are lost. If you need its files, pass `--copy-files` to the later clone too: `truncate` removes them, although they can stay readable for a few minutes.
 
 ## What is copied
 

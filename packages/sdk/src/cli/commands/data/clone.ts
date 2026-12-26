@@ -5,6 +5,7 @@ import { configArg, confirmationArgs, formatConfigArg, recoveryContextArgs } fro
 import { defineAppCommand } from "#/cli/args/command";
 import { assertWritable } from "#/cli/args/readonly-guard";
 import { configApplications, requireApplication } from "#/cli/config/config-applications";
+import { declaredNamespaces, ownedNamespaces } from "#/cli/config/config-file";
 import { loadConfigFile } from "#/cli/config/config-loader";
 import { CLIError, formatCommandHint, internalError } from "#/cli/errors/errors";
 import { loadAccessToken } from "#/cli/platform/context";
@@ -22,56 +23,68 @@ import {
   resumeHint,
 } from "./shared";
 
+interface TargetNamespaces {
+  /** `tailordb truncate` scopes that empty the application's namespaces this project owns. */
+  truncateScopes: string[];
+  /** Namespaces the config declares `external: true`. */
+  external: string[];
+}
+
 interface CloneOptions {
   sourceWorkspaceId: string;
   targetWorkspaceId: string;
   name: string;
   config?: string | undefined;
-  nameFromConfig?: boolean | undefined;
-  /** TailorDB namespaces the application exposes, when the config is a workspace config. */
-  tailordbNamespaces?: string[] | undefined;
+  /** TailorDB namespaces of the application, when the config names it. */
+  namespaces?: TargetNamespaces | undefined;
   copyFiles?: boolean | undefined;
   copyIdpUsers?: boolean | undefined;
   noWait?: boolean | undefined;
   profile?: string | undefined;
 }
 
-function truncateScopes(options: CloneOptions): string[] {
-  return options.tailordbNamespaces === undefined
-    ? ["--all"]
-    : options.tailordbNamespaces.map((namespace) => `--namespace=${namespace}`);
+function namespaceScope(namespace: string): string {
+  return `--namespace=${namespace}`;
 }
 
-const SEPARATE_REMOVAL_HINT =
-  "with --copy-idp-users or --copy-files, remove IdP users or files from the target separately.";
+const IDP_USER_REMOVAL_HINT = "with --copy-idp-users, remove IdP users from the target separately.";
 
 function emptyTargetHint(options: CloneOptions, configArgs: string[]): string {
-  if (!options.nameFromConfig) {
-    return `To empty the target's TailorDB records, run tailor tailordb truncate for the namespaces of this application (see tailor tailordb truncate --help). That does not remove IdP users or files: ${SEPARATE_REMOVAL_HINT}`;
+  const { namespaces } = options;
+  if (!namespaces) {
+    return `To empty the target's TailorDB namespaces, run tailor tailordb truncate for each namespace of this application, in the project that owns it (see tailor tailordb truncate --help). That does not remove IdP users: ${IDP_USER_REMOVAL_HINT}`;
   }
-  const scopes = truncateScopes(options);
-  if (scopes.length === 0) {
-    return `The application exposes no TailorDB namespace, so ${SEPARATE_REMOVAL_HINT}`;
+  const { truncateScopes, external } = namespaces;
+  if (truncateScopes.length === 0 && external.length === 0) {
+    return `The application exposes no TailorDB namespace, so ${IDP_USER_REMOVAL_HINT}`;
   }
-  const commands = scopes.map((scope) =>
+  const contextArgs = recoveryContextArgs({
+    workspaceId: options.targetWorkspaceId,
+    profile: options.profile,
+  });
+  const truncateHint = (scope: string, extraArgs: string[]) =>
     formatCommandHint({
       command: "tailor",
-      args: [
-        "tailordb",
-        "truncate",
-        scope,
-        ...recoveryContextArgs({
-          workspaceId: options.targetWorkspaceId,
-          profile: options.profile,
-        }),
-        ...configArgs,
-      ],
-    }),
-  );
-  return `To empty the target's TailorDB records, run ${commands.join(" and ")}. That does not remove IdP users or files: ${SEPARATE_REMOVAL_HINT}`;
+      args: ["tailordb", "truncate", scope, ...contextArgs, ...extraArgs],
+    });
+  const hints: string[] = [];
+  if (truncateScopes.length > 0) {
+    const commands = truncateScopes.map((scope) => truncateHint(scope, configArgs));
+    hints.push(
+      `To empty the application's TailorDB namespaces that this project owns, run ${commands.join(" and ")}.`,
+    );
+  }
+  if (external.length > 0) {
+    const commands = external.map((namespace) => truncateHint(namespaceScope(namespace), []));
+    hints.push(
+      `When the error says that an external namespace (${external.join(", ")}) already contains data, run ${commands.join(" or ")} in the project that owns it, adding --config when its config is not tailor.config.ts. The next clone copies that namespace again, its files only with --copy-files.`,
+    );
+  }
+  hints.push(`Truncating does not remove IdP users: ${IDP_USER_REMOVAL_HINT}`);
+  return hints.join(" ");
 }
 
-type CloneTarget = Pick<CloneOptions, "name" | "nameFromConfig" | "tailordbNamespaces">;
+type CloneTarget = Pick<CloneOptions, "name" | "namespaces">;
 
 interface CloneTargetParams {
   /** `--name`, when given. */
@@ -82,16 +95,21 @@ interface CloneTargetParams {
 
 async function cloneTarget(params: CloneTargetParams): Promise<CloneTarget> {
   const { name, configPath } = params;
-  if (name !== undefined) return { name, nameFromConfig: false };
+  if (name !== undefined) return { name };
+  const loaded = await loadConfigFile(configPath);
   const application = requireApplication({
-    config: configApplications(await loadConfigFile(configPath)),
+    config: configApplications(loaded),
     name: undefined,
     option: "--name <application>",
   });
+  const owned = ownedNamespaces(loaded);
   return {
     name: application.name,
-    nameFromConfig: true,
-    tailordbNamespaces: application.tailordbNamespaces,
+    namespaces: {
+      truncateScopes:
+        application.tailordbNamespaces?.map(namespaceScope) ?? (owned.length > 0 ? ["--all"] : []),
+      external: declaredNamespaces(loaded).filter((namespace) => !owned.includes(namespace)),
+    },
   };
 }
 
@@ -117,10 +135,10 @@ async function $clone(deps: CliDeps, options: CloneOptions & { yes?: boolean }) 
       throw CLIError({
         code: "DATA_CLONE_TARGET_APPLICATION_NOT_FOUND",
         message: `Application "${options.name}" was not found in the target workspace "${options.targetWorkspaceId}".`,
-        suggestion: options.nameFromConfig
+        suggestion: options.namespaces
           ? "Check --to and that you have access to the target workspace, and deploy the application to it first so it has the same namespaces and schema."
           : `Check --to and that you have access to the target workspace, and deploy the application "${options.name}" to it first so it has the same namespaces and schema.`,
-        ...(options.nameFromConfig
+        ...(options.namespaces
           ? {
               next: {
                 command: "tailor",
