@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import * as fs from "node:fs";
+import { literalFilePattern } from "@tailor-platform/shared/literal-file-pattern";
 import { parseSync } from "oxc-parser";
 import * as path from "pathe";
 import { walkBindingAware } from "#/cli/bundler/binding-aware-walk";
@@ -10,7 +11,6 @@ import {
 } from "#/cli/bundler/tsconfig-paths-plugin";
 import { locatedCLIError } from "#/cli/errors/errors";
 import { reportWarning } from "#/cli/errors/warnings";
-import { literalFilePattern } from "#/cli/services/file-loader";
 import {
   createModuleBindings,
   normalizeFilePath,

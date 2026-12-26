@@ -1,4 +1,5 @@
 import * as fs from "node:fs";
+import { literalFilePattern } from "@tailor-platform/shared/literal-file-pattern";
 import * as path from "pathe";
 
 export interface FileLoadConfig {
@@ -90,7 +91,10 @@ export function loadFilesWithBaseDir(
     return { files: [], baseDir };
   }
 
-  const resolved = resolveFiles(config, baseDir, report);
+  // Escape only when the config directory's own path holds pattern syntax, in which parentheses
+  // count only after `!`, `@`, or `+`. The fallback follows the same choice.
+  const asPattern = /[*?[{}]|[!@+]\(/.test(baseDir) ? literalFilePattern : (dir: string) => dir;
+  const resolved = resolveFiles(config, baseDir, asPattern(baseDir), report);
   const allPositivePatternsAbsolute = config.files
     .filter((pattern) => !pattern.startsWith("!"))
     .every((pattern) => path.isAbsolute(pattern));
@@ -115,7 +119,8 @@ export function loadFilesWithBaseDir(
     baseDir,
     patterns: config.files,
   });
-  return { files: resolveFiles(config, process.cwd(), report).files, baseDir: process.cwd() };
+  const cwd = process.cwd();
+  return { files: resolveFiles(config, cwd, asPattern(cwd), report).files, baseDir: cwd };
 }
 
 interface ResolvedFiles {
@@ -127,13 +132,14 @@ interface ResolvedFiles {
 function resolveFiles(
   config: FileLoadConfig,
   baseDir: string,
+  baseDirPattern: string,
   report: FileLoadWarningReporter,
 ): ResolvedFiles {
   const resolvedIgnorePatterns = (config.ignores ?? []).map((ignorePattern) =>
-    path.resolve(baseDir, ignorePattern),
+    path.resolve(baseDirPattern, ignorePattern),
   );
 
-  const rules = config.files.map((pattern) => parseFilePattern(pattern, baseDir));
+  const rules = config.files.map((pattern) => parseFilePattern(pattern, baseDirPattern));
   // Map insertion order keeps each file at the position its first match produced.
   const lastPositiveRuleIndex = new Map<string, number>();
   let matchedAnyPattern = false;
@@ -185,14 +191,14 @@ interface FilePatternRule {
   pattern: string;
   /** Whether the entry starts with `!` and excludes the files it matches. */
   negated: boolean;
-  /** The entry without its `!`, resolved against baseDir. */
+  /** The entry without its `!`, resolved against the base directory's pattern. */
   absolutePattern: string;
 }
 
-function parseFilePattern(pattern: string, baseDir: string): FilePatternRule {
+function parseFilePattern(pattern: string, baseDirPattern: string): FilePatternRule {
   const negated = pattern.startsWith("!");
   const glob = negated ? pattern.slice(1) : pattern;
-  return { pattern, negated, absolutePattern: path.resolve(baseDir, glob) };
+  return { pattern, negated, absolutePattern: path.resolve(baseDirPattern, glob) };
 }
 
 function hasTestFileSuffix(patternOrFile: string): boolean {

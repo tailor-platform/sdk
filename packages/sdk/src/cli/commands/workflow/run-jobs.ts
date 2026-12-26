@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import { pathToFileURL } from "node:url";
+import { literalFilePattern } from "@tailor-platform/shared/literal-file-pattern";
 import { parseSync } from "oxc-parser";
 import * as path from "pathe";
 import { bundleSettingsOf } from "#/cli/bundler/build-options";
@@ -8,7 +9,6 @@ import { CLIError } from "#/cli/errors/errors";
 import { assertUniqueDefinitionNames } from "#/cli/errors/validation-errors";
 import { functionEnv } from "#/cli/function/function-env";
 import { startContextAuth } from "#/cli/services/application";
-import { literalFilePattern } from "#/cli/services/file-loader";
 import { bundleWorkflowJobs } from "#/cli/services/workflow/bundler";
 import { findAllJobs } from "#/cli/services/workflow/job-detector";
 import { createWorkflowService, type CollectedJob } from "#/cli/services/workflow/service";

@@ -1,4 +1,5 @@
 import * as fs from "node:fs";
+import { literalFilePattern } from "@tailor-platform/shared/literal-file-pattern";
 import * as path from "pathe";
 import {
   arrayElements,
@@ -76,16 +77,17 @@ function hasOtherPlugins(root: SgNode): boolean {
 
 /** The files `files` patterns select, as the CLI does, and the patterns that match none. */
 function selectFiles(dir: string, patterns: string[]): { files: string[]; unmatched: string[] } {
+  const dirPattern = literalFilePattern(dir);
   const files = new Set<string>();
   const unmatched: string[] = [];
   for (const [index, pattern] of patterns.entries()) {
     if (pattern.startsWith("!")) continue;
     const excluded = patterns.slice(index + 1).filter((later) => later.startsWith("!"));
-    const matched = fs.globSync(path.resolve(dir, pattern));
+    const matched = fs.globSync(path.resolve(dirPattern, pattern));
     if (matched.length === 0) unmatched.push(pattern);
     for (const file of matched) {
       const isExcluded = excluded.some((later) =>
-        path.matchesGlob(file, path.resolve(dir, later.slice(1))),
+        path.matchesGlob(file, path.resolve(dirPattern, later.slice(1))),
       );
       if (!isExcluded) files.add(file);
     }

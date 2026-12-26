@@ -177,6 +177,23 @@ describe("v3/resolver-default-permission", () => {
     expect(result).toMatchObject({ config: source, findings: [], applied: [] });
   });
 
+  test.each(["app [old]", "x {a,b}"])(
+    "reads the files of a project directory named %s",
+    async (dir) => {
+      const source = config('{ files: ["./resolvers/*.ts", "!./resolvers/open.ts"] }');
+      const project = createProject({
+        [`${dir}/tailor.config.ts`]: source,
+        [`${dir}/resolvers/closed.ts`]: CLOSED,
+        [`${dir}/resolvers/open.ts`]: OPEN,
+      });
+
+      const { llmReviews } = await runOnProject([ID], project, dir);
+
+      expect(project.read(`${dir}/tailor.config.ts`)).toBe(source);
+      expect(llmReviews).toEqual([]);
+    },
+  );
+
   test.each<{ what: string; namespace?: string; files?: Record<string, string>; reason: string }>([
     {
       what: "`files` that are not string literals",

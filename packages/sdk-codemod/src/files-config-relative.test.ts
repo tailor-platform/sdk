@@ -43,31 +43,35 @@ describe("files patterns -> config-relative migration", () => {
     return { transformed, findings: findings.map((finding) => finding.message) };
   }
 
-  test("rebases `files`, `!` patterns, and `ignores` that match only from the project directory", async () => {
-    writeFiles("apps/a/tailordb/user.ts", "apps/a/executors/run.ts");
+  test.each(["app", "x {a,b}"])(
+    "rebases `files`, `!` patterns, and `ignores` that match only from a project directory named %s",
+    async (name) => {
+      root = path.join(root, name);
+      writeFiles("apps/a/tailordb/user.ts", "apps/a/executors/run.ts");
 
-    const { transformed, findings } = await migrate(
-      [
-        "export default defineConfig({",
-        '  db: { main: { files: ["apps/a/tailordb/*.ts", "!apps/a/tailordb/draft.ts"], ignores: ["apps/a/tailordb/*.spec.ts"] } },',
-        "  executor: { files: ['./apps/a/executors/*.ts', \"/elsewhere/*.ts\"] },",
-        "});",
-        "",
-      ].join("\n"),
-    );
-
-    expect(transformed).toBe(
-      IMPORT +
+      const { transformed, findings } = await migrate(
         [
           "export default defineConfig({",
-          '  db: { main: { files: ["tailordb/*.ts", "!tailordb/draft.ts"], ignores: ["tailordb/*.spec.ts"] } },',
-          "  executor: { files: ['./executors/*.ts', \"/elsewhere/*.ts\"] },",
+          '  db: { main: { files: ["apps/a/tailordb/*.ts", "!apps/a/tailordb/draft.ts"], ignores: ["apps/a/tailordb/*.spec.ts"] } },',
+          "  executor: { files: ['./apps/a/executors/*.ts', \"/elsewhere/*.ts\"] },",
           "});",
           "",
         ].join("\n"),
-    );
-    expect(findings).toEqual([]);
-  });
+      );
+
+      expect(transformed).toBe(
+        IMPORT +
+          [
+            "export default defineConfig({",
+            '  db: { main: { files: ["tailordb/*.ts", "!tailordb/draft.ts"], ignores: ["tailordb/*.spec.ts"] } },',
+            "  executor: { files: ['./executors/*.ts', \"/elsewhere/*.ts\"] },",
+            "});",
+            "",
+          ].join("\n"),
+      );
+      expect(findings).toEqual([]);
+    },
+  );
 
   test.each([
     ["apps/*/tailordb/*.ts", "../*/tailordb/*.ts"],
@@ -116,6 +120,49 @@ describe("files patterns -> config-relative migration", () => {
     );
 
     expect(transformed).toContain('const resolvers = { main: { files: ["resolvers/*.ts"] } };');
+    expect(findings).toEqual([]);
+  });
+
+  test.each(["app", "x {a,b}"])(
+    "leaves patterns that name a directory itself in a project directory named %s",
+    async (name) => {
+      root = path.join(root, name);
+      writeFiles("apps/a/tailordb/user.ts");
+
+      for (const pattern of [".", "./", ".."]) {
+        const { transformed, findings } = await migrate(
+          `export default defineConfig({ db: { main: { files: ["${pattern}"] } } });\n`,
+        );
+        expect(transformed).toBeNull();
+        expect(findings).toEqual([]);
+      }
+    },
+  );
+
+  test.each(["app (1)", "x {a,b}"])(
+    "rebases a pattern that matches only in the project directory itself, named %s",
+    async (name) => {
+      root = path.join(root, name);
+      writeFiles("user.type.ts", "shared/readme.md");
+
+      const { transformed, findings } = await migrate(
+        'export default defineConfig({ db: { main: { files: ["{.,shared}/*.type.ts"] } } });\n',
+      );
+
+      expect(transformed).toContain('files: ["../../{.,shared}/*.type.ts"]');
+      expect(findings).toEqual([]);
+    },
+  );
+
+  test("resolves `..` after `**` before it looks for matches", async () => {
+    root = path.join(root, "x {a,b}");
+    writeFiles("apps/a/tailordb/b/c/deep.ts", "apps/a/tailordb/b/nested.ts", "tailordb/user.ts");
+
+    const { transformed, findings } = await migrate(
+      'export default defineConfig({ db: { main: { files: ["tailordb/**/../*.ts"] } } });\n',
+    );
+
+    expect(transformed).toContain('files: ["../../tailordb/*.ts"]');
     expect(findings).toEqual([]);
   });
 
