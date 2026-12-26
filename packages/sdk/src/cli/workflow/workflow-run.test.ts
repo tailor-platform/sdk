@@ -65,6 +65,7 @@ const runId = createRunId(now, "aaaaaa");
 interface ClientOptions {
   status?: WorkflowExecution_Status;
   result?: string;
+  jobStatus?: WorkflowJobExecution_Status;
 }
 
 function createClient(options: ClientOptions = {}) {
@@ -80,6 +81,7 @@ function createClient(options: ClientOptions = {}) {
         jobExecutions: [
           {
             executionId: "fn-1",
+            status: options.jobStatus,
             kind: { case: "jobFunction", value: { name: "job" } },
             position: { depth: 0, parentWorkflowJobExecutionId: "" },
           },
@@ -794,6 +796,16 @@ describe("awaitWorkflowRun following a run", () => {
     const jobs = outcome.state === "finished" ? outcome.jobExecutions : [];
     expect(jobs).toHaveLength(1);
     expect(jobs[0]).not.toHaveProperty("result");
+  });
+
+  test("keeps the result of a succeeded job shaped like a suspended call record", async () => {
+    const result = '{"arg_hash":"x","call_index":1,"job_name":"y","total":3}';
+    const client = createClient({ jobStatus: WorkflowJobExecution_Status.SUCCESS, result });
+
+    const outcome = await awaitWorkflowRun(params(client));
+
+    const jobs = outcome.state === "finished" ? outcome.jobExecutions : [];
+    expect(jobs[0]).toMatchObject({ result });
   });
 
   test("rejects with the signal's reason when it aborts while the run is going", async () => {

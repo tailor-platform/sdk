@@ -16,7 +16,10 @@ import {
   FilterSchema,
   PageDirection,
 } from "@tailor-platform/tailor-proto/resource_pb";
-import { WorkflowExecution_Status } from "@tailor-platform/tailor-proto/workflow_resource_pb";
+import {
+  WorkflowExecution_Status,
+  WorkflowJobExecution_Status,
+} from "@tailor-platform/tailor-proto/workflow_resource_pb";
 import { recoveryContextArgs } from "#/cli/args/args";
 import { resourceTrn, sdkAppIdLabelKey, sdkNameLabelKey } from "#/cli/deploy/label";
 import { errorToJson } from "#/cli/errors/error-json";
@@ -425,7 +428,9 @@ export async function awaitWorkflowRun(
     const info = withJobName(started.jobNames, toWorkflowJobExecutionInfo(job));
     const output = outputs.get(job.executionId);
     if (!output) return info;
-    const returned = output.result !== "" && !isSuspendedCallRecord(output.result);
+    const returned =
+      output.result !== "" &&
+      (job.status === WorkflowJobExecution_Status.SUCCESS || !isSuspendedCallRecord(output.result));
     return { ...info, logs: output.logs, ...(returned ? { result: output.result } : {}) };
   });
   await teardownTemporaryWorkflow({
