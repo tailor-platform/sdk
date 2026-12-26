@@ -1,5 +1,15 @@
 # @tailor-platform/create-sdk
 
+## 2.59.0
+
+### Patch Changes
+
+- [#3790](https://github.com/tailor-platform/sdk/pull/3790) [`35076d5`](https://github.com/tailor-platform/sdk/commit/35076d5b2f3cc23c76d6f35093cfb63b5c6983f3) Thanks [@toiroakr](https://github.com/toiroakr)! - The resolver template's test now suppresses the deprecation lint on `attributeList`, which `TailorPrincipal` still requires until v3, so a project created from it passes `lint` after the SDK deprecates `attributeList`.
+
+- [#3734](https://github.com/tailor-platform/sdk/pull/3734) [`8c91541`](https://github.com/tailor-platform/sdk/commit/8c915414aa87ff336154d6a15b74f3cb3c73bb2f) Thanks [@toiroakr](https://github.com/toiroakr)! - Update `@politty/zod` to 0.10.2. An option given without a value (`--name`, `--limit`) or with an empty number value (`--limit=`) now fails with exit code 2 and a clear message before the command runs. Only number options were affected before: they were read as `1` or `0` by a coercing schema, while a string option already failed with exit code 2 and only its message changes. CLI plugins built on `defineCommand` from `@tailor-platform/sdk/cli` get the same check.
+
+- [#2980](https://github.com/tailor-platform/sdk/pull/2980) [`2e6047d`](https://github.com/tailor-platform/sdk/commit/2e6047d381f60430942ad72778b27f13eeec4063) Thanks [@renovate](https://github.com/apps/renovate)! - Update TypeScript to 7.1 and tsrs to 7.1.0. Projects created by `create-sdk` now use these versions.
+
 ## 2.58.0
 
 ### Patch Changes
