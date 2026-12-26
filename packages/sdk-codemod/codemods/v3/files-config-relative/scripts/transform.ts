@@ -66,7 +66,7 @@ function parsePattern(node: SgNode, source: string, negatable: boolean): Pattern
 }
 
 function matchesAny(glob: string, dir: string): boolean {
-  if (!/[*?[{}()]/.test(dir)) return fs.globSync(path.resolve(dir, glob)).length > 0;
+  if (!/[*?[{}]|[!@+]\(/.test(dir)) return fs.globSync(path.resolve(dir, glob)).length > 0;
   const relativeGlob = path.normalize(glob);
   // `fs.globSync` finds nothing for its `cwd` itself or the directory right above it.
   return /^\.\.?[\\/]?$/.test(relativeGlob) || fs.globSync(relativeGlob, { cwd: dir }).length > 0;

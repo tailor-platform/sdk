@@ -104,8 +104,7 @@ export function loadFilesWithBaseDir(
 
   // The config directory alone decides the form, also for the fallback: with `cwd`, `**` can enter
   // symlinked directories on Node 22 and 24.
-  const asPattern =
-    literalFilePattern(baseDir) === baseDir ? (dir: string) => dir : literalFilePattern;
+  const asPattern = /[*?[{}]|[!@+]\(/.test(baseDir) ? literalFilePattern : (dir: string) => dir;
   const resolved = resolveFiles(config, baseDir, asPattern(baseDir), report);
   const allPositivePatternsAbsolute = config.files
     .filter((pattern) => !pattern.startsWith("!"))

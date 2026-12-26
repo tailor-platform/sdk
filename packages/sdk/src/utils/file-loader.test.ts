@@ -27,12 +27,16 @@ describe("loadFilesWithIgnores and loadFilesWithBaseDir", () => {
     }
   }
 
-  test.each(["app", "[app] [old]", "x {a,b}", "{a}"])(
-    "applies files, ! patterns, and ignores in a config directory named %s",
+  test.each(["app", "[app] [old]", "x {a,b}", "{a}", "a*b", "a?b", "a@(b)", "a+(b)", "a!(b)"])(
+    "applies files, ! patterns, and ignores in a config directory named %s, not in one its name matches",
     (name) => {
       const warnSpy = vi.fn();
-      const baseDir = path.join(tempDirForTest("file-loader-dir-name-"), name);
+      const parentDir = tempDirForTest("file-loader-dir-name-");
+      const baseDir = path.join(parentDir, name);
       writeFiles(baseDir, ["src/a.ts", "src/ci-only.ts", "src/ignored.ts"]);
+      for (const sibling of ["ab", "axb", "x a"]) {
+        writeFiles(path.join(parentDir, sibling), ["src/other.ts"]);
+      }
 
       const files = loadFilesWithIgnores(
         { files: ["./src/**/*.ts", "!./src/ci-only.ts"], ignores: ["./src/ignored.ts"] },
@@ -46,6 +50,12 @@ describe("loadFilesWithIgnores and loadFilesWithBaseDir", () => {
 
   test.each([
     { name: "app", pattern: "{./src,./other}/**/*.ts", expected: ["src/a.ts", "src/b/c.ts"] },
+    { name: "app (1)", pattern: "{./src,./other}/**/*.ts", expected: ["src/a.ts", "src/b/c.ts"] },
+    {
+      name: "app (1)",
+      pattern: "{.,shared}/*.type.ts",
+      expected: ["shared/s.type.ts", "user.type.ts"],
+    },
     { name: "x {a,b}", pattern: "./src/**/*.ts", expected: ["src/a.ts", "src/b/c.ts"] },
     { name: "x {a,b}", pattern: "./src/**/../*.ts", expected: ["src/a.ts"] },
   ])(
@@ -53,6 +63,7 @@ describe("loadFilesWithIgnores and loadFilesWithBaseDir", () => {
     ({ name, pattern, expected }) => {
       const baseDir = path.join(tempDirForTest("file-loader-normalize-"), name);
       writeFiles(baseDir, ["src/a.ts", "src/b/c.ts", "src/b/d/not-typescript"]);
+      writeFiles(baseDir, ["shared/s.type.ts", "user.type.ts"]);
       const linkedDir = makeDirWithFile("file-loader-symlink-target-", "linked.ts");
       fs.symlinkSync(linkedDir, path.join(baseDir, "src", "link"));
 
@@ -61,7 +72,7 @@ describe("loadFilesWithIgnores and loadFilesWithBaseDir", () => {
     },
   );
 
-  test.each(["app", "(admin)", "x {a,b}"])(
+  test.each(["app", "x {a,b}"])(
     "returns the directory that `.` or `..` names in %s, so that loading it fails instead of finding no files",
     (name) => {
       const parentDir = tempDirForTest("file-loader-dot-");
@@ -280,6 +291,7 @@ describe("loadFilesWithIgnores and loadFilesWithBaseDir", () => {
 
   test.each([
     { name: "app", expected: ["src/a.ts", "src/b.ts"] },
+    { name: "app (1)", expected: ["src/a.ts", "src/b.ts"] },
     { name: "app [old]", expected: ["src/a.ts"] },
   ])(
     "loads $expected when a config in $name falls back to a process.cwd() named {a}",
