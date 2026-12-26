@@ -167,6 +167,12 @@ type WarningContexts = CheckedWarningContexts<{
   oauth2ClientsNotListed: { namespace: string };
   onAppLabelsDropped: { resourceType: string; name: string; applications: string[] };
   preMigrationSchemaNotRestored: MigrationContext & { error: WarningError };
+  profileWorkspaceConflict: {
+    profile: string;
+    profileWorkspaceId: string;
+    variableWorkspaceId: string;
+    envFile?: string | undefined;
+  };
   replicationDestinationNotWritable: {
     name: string;
     dataset: string;

@@ -699,41 +699,61 @@ describe("remove command", () => {
     });
   });
 
-  test("rejects a workspace config before reaching the Platform, pointing to deploy and workspace delete", async () => {
-    using tmp = tempDir("remove-workspace-");
-    const root = tmp.dir;
-    const configPath = path.join(root, "tailor.config.ts");
-    fs.writeFileSync(
-      configPath,
-      brandedDefault(
-        "workspace-config",
-        `{ db: { "main-db": { files: [] } }, apps: { shop: { db: ["main-db"] } } }`,
-      ),
-    );
-    const actual = await vi.importActual<typeof ConfigLoader>("#/cli/config/config-loader");
-    vi.mocked(loadConfigFile).mockImplementationOnce(actual.loadConfigFile);
-    const deps = fakeCliDeps();
-
-    const workspaceId = "33333333-3333-4333-8333-333333333333";
-    using _argv = tailorArgv(["remove", "-e", ".env"]);
-    const envFileArg = `--env-file=${path.resolve(".env")}`.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-    const result = await runCommand(
-      removeCommand,
-      ["--config", configPath, "--workspace-id", workspaceId, "--profile", "dev", "--yes"],
-      { deps },
-    );
-
-    expect(result.error).toMatchObject({
-      code: "CONFIG_KIND_UNSUPPORTED",
-      suggestion: expect.stringMatching(
-        new RegExp(
-          `\`tailor deploy ${envFileArg} --workspace-id=${workspaceId} --profile=dev --config=[^\`]+\`.*\`tailor workspace delete ${envFileArg} --workspace-id=${workspaceId}\``,
-          "s",
+  test.each([
+    {
+      name: "with --workspace-id",
+      selection: ["--workspace-id", "33333333-3333-4333-8333-333333333333"],
+      workspaceIdArg: "--workspace-id=33333333-3333-4333-8333-333333333333",
+    },
+    {
+      name: "with a profile for another workspace than TAILOR_PLATFORM_WORKSPACE_ID",
+      selection: [],
+      workspaceIdArg: "'--workspace-id=<workspace-id>'",
+    },
+  ])(
+    "rejects a workspace config before reaching the Platform, pointing to deploy and workspace delete, $name",
+    async ({ selection, workspaceIdArg }) => {
+      platformLoginForTest({
+        workspaceId: testWorkspaceId,
+        profiles: { dev: { workspaceId: "22222222-2222-4222-8222-222222222222" } },
+      });
+      using tmp = tempDir("remove-workspace-");
+      const root = tmp.dir;
+      const configPath = path.join(root, "tailor.config.ts");
+      fs.writeFileSync(
+        configPath,
+        brandedDefault(
+          "workspace-config",
+          `{ db: { "main-db": { files: [] } }, apps: { shop: { db: ["main-db"] } } }`,
         ),
-      ),
-    });
-    expect(deps.initOperatorClient).not.toHaveBeenCalled();
-    expect(defineApplication).not.toHaveBeenCalled();
-  });
+      );
+      const actual = await vi.importActual<typeof ConfigLoader>("#/cli/config/config-loader");
+      vi.mocked(loadConfigFile).mockImplementationOnce(actual.loadConfigFile);
+      const deps = fakeCliDeps();
+
+      using _argv = tailorArgv(["remove", "-e", ".env"]);
+      const envFileArg = `--env-file=${path.resolve(".env")}`.replace(
+        /[.*+?^${}()|[\]\\]/g,
+        "\\$&",
+      );
+
+      const result = await runCommand(
+        removeCommand,
+        ["--config", configPath, ...selection, "--profile", "dev", "--yes"],
+        { deps },
+      );
+
+      expect(result.error).toMatchObject({
+        code: "CONFIG_KIND_UNSUPPORTED",
+        suggestion: expect.stringMatching(
+          new RegExp(
+            `\`tailor deploy ${envFileArg} ${workspaceIdArg} --profile=dev --config=[^\`]+\`.*\`tailor workspace delete ${envFileArg} ${workspaceIdArg}\``,
+            "s",
+          ),
+        ),
+      });
+      expect(deps.initOperatorClient).not.toHaveBeenCalled();
+      expect(defineApplication).not.toHaveBeenCalled();
+    },
+  );
 });

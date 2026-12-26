@@ -251,6 +251,10 @@ export const cliWarningTypes = {
       "after a TailorDB migration phase failed, the schema from before the migration could not be written back. `context.namespace` and `context.migrationNumber` name the migration, and `context.error` holds the failure in the form `--json` prints an error.",
     beta: true,
   },
+  profileWorkspaceConflict: {
+    description:
+      "`tailor auth status` was given a profile for another workspace than `TAILOR_PLATFORM_WORKSPACE_ID` names, with which a command that uses a workspace stops with `PROFILE_WORKSPACE_CONFLICT`. `context.profile` names the profile, `context.profileWorkspaceId` its workspace, `context.variableWorkspaceId` the variable's, and `context.envFile` the env file that holds that value, if one was loaded.",
+  },
   replicationDestinationNotWritable: {
     description:
       "a TailorDB replication destination cannot write to its BigQuery dataset yet. `context.name` names the destination, `context.dataset` the dataset, `context.serviceAccountEmail` the account to grant access, and `context.reason` what the platform reported.",

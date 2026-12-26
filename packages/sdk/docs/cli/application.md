@@ -178,7 +178,9 @@ does not run deploy plugins, and references to static website URLs stay unresolv
 
 After validating the configuration file, `deploy` resolves a workspace before bundling the
 application. Explicit configuration takes precedence in this order: `--workspace-id`,
-`TAILOR_PLATFORM_WORKSPACE_ID`, and the selected profile. Otherwise, `deploy` reuses the workspace
+`TAILOR_PLATFORM_WORKSPACE_ID`, and the selected profile. A `--profile` for another workspace than the
+variable names stops the deploy unless `--workspace-id` is passed (see
+[Workspace ID Priority](../cli-reference.md#workspace-id-priority)). When none of the three names one, `deploy` reuses the workspace
 previously selected for that configuration from project-local state. Each config file keeps an
 independent selection, including when multiple configs share a directory. An explicit workspace also
 updates this selection. Saved selections are verified against the workspaces currently visible to
@@ -639,7 +641,7 @@ The request body is inferred from the target endpoint's request schema, and comm
   - Auth / UserProfile endpoints use `auth.name`.
   - IdP / TailorDB / Pipeline endpoints use the sole configured namespace when exactly one is defined.
 
-Values already present in `--body` are never overridden. If a value cannot be resolved (e.g. no config found), injection is silently skipped and the server-side validation error takes precedence.
+Values already present in `--body` are never overridden. If no workspace is selected, or no namespace can be resolved (e.g. no config found), the field is left out and the server-side validation error takes precedence. A workspace selection that cannot be used, such as a profile that does not exist, stops the command.
 
 Use `--field key=value` (repeatable) to set request body fields without writing JSON. Dotted keys (e.g. `application.name=foo`) build nested objects. `--field` overrides matching fields in `--body` and tab-completes from the endpoint's request schema.
 

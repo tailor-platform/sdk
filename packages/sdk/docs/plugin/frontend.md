@@ -147,7 +147,9 @@ Platform API. Pass `loadAccessToken` the `profile` the function receives, which 
 Without a profile it uses `TAILOR_PLATFORM_TOKEN`, then `TAILOR_PLATFORM_PROFILE`, then the
 logged-in user, as the `tailor` command does. To reach a workspace other than the deployed one, pass
 `workspaceId`, or `-w` to a `tailor` command: under `tailor deploy`, `TAILOR_PLATFORM_WORKSPACE_ID`
-holds the deployed workspace, and a profile does not override it. Importing it in `tailor.config.ts` is safe, and using it inside the
+holds the deployed workspace, and a profile for another workspace alone stops them with
+`PROFILE_WORKSPACE_CONFLICT`. When you pass the `profile` the function receives to a `tailor` command
+with `-p`, pass its `workspaceId` with `-w` too. Importing it in `tailor.config.ts` is safe, and using it inside the
 `build` function is what it is for. Code that runs on the Platform, such as a resolver or an
 auth hook, cannot use it, because it only works where `tailor deploy` runs. `tailor.config.ts` is
 bundled into an auth hook, but the plugins you register with `definePlugins` in its `plugins`

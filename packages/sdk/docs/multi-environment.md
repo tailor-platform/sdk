@@ -27,7 +27,9 @@ tailor profile create production -u you@example.com -w <production-workspace-id>
 tailor deploy -p staging
 ```
 
-Profiles are created with `write` permission by default. The production profile above opts into `--permission read`, which blocks write commands such as `deploy` while the profile is active — a guard against deploying to production by accident. To deploy to production deliberately, pass the workspace explicitly with `-w` without selecting the profile — the guard applies only while a profile is selected via `-p` or `TAILOR_PLATFORM_PROFILE` — or use a separate profile created with `write` permission.
+When `TAILOR_PLATFORM_WORKSPACE_ID` names another workspace than the profile passed with `-p`, the command stops with `PROFILE_WORKSPACE_CONFLICT` instead of choosing one. Pass `-w` as well to choose the workspace, or unset the variable to use the profile's.
+
+Profiles are created with `write` permission by default. The production profile above opts into `--permission read`, which blocks write commands such as `deploy` while the profile is active — a guard against deploying to production by accident. To deploy to production deliberately, pass the workspace explicitly with `-w` without selecting the profile — the guard applies only while a profile is selected via `-p` or `TAILOR_PLATFORM_PROFILE` — or use a separate profile created with `write` permission. In the same way, the guard does not stop a command that reaches the production workspace through `TAILOR_PLATFORM_WORKSPACE_ID` alone.
 
 If a profile targets a non-default Tailor Platform API, save that connection on the profile as well. User login tokens are stored per Platform URL, so you can log in once for each Platform and then switch with only the profile:
 
@@ -74,7 +76,7 @@ export default defineConfig({
 });
 ```
 
-Variables already set in your shell are not overwritten by env files, and later files override earlier ones — see [Environment File Loading](./cli-reference.md#environment-file-loading).
+Variables already set in your shell are not overwritten by env files, and later files override earlier ones — see [Environment File Loading](./cli-reference.md#environment-file-loading). So pass `-w` even when the env file sets `TAILOR_PLATFORM_WORKSPACE_ID`: a value in the shell would win over the file's.
 
 Nothing ties `-w` to the env file: `tailor deploy -w <production-workspace-id> --env-file .env.staging` deploys staging's values to production. To rule that out, choose the values by workspace.
 
