@@ -15,6 +15,7 @@ import {
   reportWarning,
 } from "#/cli/errors/warnings";
 import { getOrNull, isRequestFailure, type OperatorClient } from "#/cli/platform/client";
+import { withWorkspaceSelection } from "#/cli/platform/context";
 import { type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { type ConfigServices } from "#/cli/services/application";
 import { parseStaticWebsiteUrlPlaceholder } from "#/cli/services/static-website-urls";
@@ -1470,10 +1471,13 @@ export async function deploy(options: DeployOptions = {}): Promise<DeployResult>
     cache: options.cache ?? (noCache === undefined ? undefined : !noCache),
   };
   // oxlint-enable typescript/no-deprecated
-  return runDeploy(
-    defaultCliDeps,
-    runOptions,
-    { review: confirmationReview(yes ? () => true : confirm), confirmAppIdMove, onProgress },
-    { loadApplications: true },
+  const { workspaceId, profile } = options;
+  return withWorkspaceSelection({ workspaceId, profile }, () =>
+    runDeploy(
+      defaultCliDeps,
+      runOptions,
+      { review: confirmationReview(yes ? () => true : confirm), confirmAppIdMove, onProgress },
+      { loadApplications: true },
+    ),
   );
 }

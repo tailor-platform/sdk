@@ -20,9 +20,9 @@ export function selectionArgs(selection: WorkspaceSelection): string[] {
  * starts with the token of the startup user, the platform of the startup profile and its
  * workspace in `TAILOR_PLATFORM_TOKEN`, `TAILOR_PLATFORM_URL`,
  * `TAILOR_PLATFORM_OAUTH2_CLIENT_ID` and `TAILOR_PLATFORM_WORKSPACE_ID`. The CLI prefers that
- * token and workspace to `--profile`, and uses the platform for what the profile does not store,
- * so a command for another profile would run with the wrong user's credentials, platform or
- * workspace; the four are left out while a profile is selected. Without a profile, the token is
+ * token to `--profile`, uses the platform for what the profile does not store, and stops when that
+ * workspace is not the profile's, so a command for another profile would stop or use the wrong
+ * login or platform; the four are left out while a profile is selected. Without a profile, the token is
  * left out too when the CLI took it from the saved login of the startup user, which it shows by
  * also setting `TAILOR_PLATFORM_USER`: the command then uses the saved login and renews it, where
  * the injected token would expire and could not be replaced. A token the user set is kept.

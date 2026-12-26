@@ -108,7 +108,9 @@ does not run deploy plugins, and references to static website URLs stay unresolv
 
 After validating the configuration file, `deploy` resolves a workspace before bundling the
 application. Explicit configuration takes precedence in this order: `--workspace-id`,
-`TAILOR_PLATFORM_WORKSPACE_ID`, and the selected profile. Otherwise, `deploy` reuses the workspace
+`TAILOR_PLATFORM_WORKSPACE_ID`, and the selected profile. A `--profile` for another workspace than the
+variable names stops the deploy unless `--workspace-id` is passed (see
+[Workspace ID Priority](../cli-reference.md#workspace-id-priority)). When none of the three names one, `deploy` reuses the workspace
 previously selected for that configuration from project-local state. Each config file keeps an
 independent selection, including when multiple configs share a directory. An explicit workspace also
 updates this selection. Saved selections are verified against the workspaces currently visible to

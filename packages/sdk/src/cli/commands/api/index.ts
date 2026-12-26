@@ -7,7 +7,7 @@ import { assertWritable } from "#/cli/args/readonly-guard";
 import { loadConfigFile, type LoadedConfigFile } from "#/cli/config/config-loader";
 import { idpConfigList } from "#/cli/config/idp-config";
 import { CLIError } from "#/cli/errors/errors";
-import { loadWorkspaceId } from "#/cli/platform/context";
+import { tryLoadWorkspaceId } from "#/cli/platform/context";
 import { logger } from "#/cli/ui/logger";
 import { assertDefined } from "#/utils/assert";
 import { apiCall } from "./api-call";
@@ -207,7 +207,7 @@ The request body is inferred from the target endpoint's request schema, and comm
   - Auth / UserProfile endpoints use \`auth.name\`.
   - IdP / TailorDB / Pipeline endpoints use the sole configured namespace when exactly one is defined.
 
-Values already present in \`--body\` are never overridden. If a value cannot be resolved (e.g. no config found), injection is silently skipped and the server-side validation error takes precedence.
+Values already present in \`--body\` are never overridden. If no workspace is selected, or no namespace can be resolved (e.g. no config found), the field is left out and the server-side validation error takes precedence. A workspace selection that cannot be used, such as a profile that does not exist, stops the command.
 
 Use \`--field key=value\` (repeatable) to set request body fields without writing JSON. Dotted keys (e.g. \`application.name=foo\`) build nested objects. \`--field\` overrides matching fields in \`--body\` and tab-completes from the endpoint's request schema.`,
   examples: [
@@ -296,14 +296,13 @@ Use \`--field key=value\` (repeatable) to set request body fields without writin
       const fieldNames = method.input.fields.map((f) => f.localName);
 
       if (fieldNames.includes("workspaceId") && !Object.hasOwn(parsedBody, "workspaceId")) {
-        try {
-          parsedBody.workspaceId = await loadWorkspaceId({
-            workspaceId: args["workspace-id"],
-            profile: args.profile,
-          });
+        const workspaceId = await tryLoadWorkspaceId({
+          workspaceId: args["workspace-id"],
+          profile: args.profile,
+        });
+        if (workspaceId) {
+          parsedBody.workspaceId = workspaceId;
           mutated = true;
-        } catch {
-          // Cannot resolve workspace ID — skip
         }
       }
 

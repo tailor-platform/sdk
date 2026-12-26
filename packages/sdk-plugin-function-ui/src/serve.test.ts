@@ -108,7 +108,8 @@ describe("functionUiCommand", () => {
     );
   });
 
-  test("selects the profile it is given and nothing else", async () => {
+  test("selects the profile it is given and nothing else, whatever TAILOR_PLATFORM_WORKSPACE_ID names", async () => {
+    vi.stubEnv("TAILOR_PLATFORM_WORKSPACE_ID", "22222222-2222-4222-8222-222222222222");
     vi.mocked(startServer).mockRejectedValue(new Error("stop here"));
 
     await runCommand(functionUiCommand, ["--profile", "dev", "--port", "0"], { globalArgs });

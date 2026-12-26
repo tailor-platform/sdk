@@ -241,6 +241,8 @@ Workspace ID resolution follows this priority order:
 3. Profile specified via `--profile` option or `TAILOR_PLATFORM_PROFILE`
 4. For `deploy` only, the workspace last selected for the config (see Workspace Selection under [`deploy`](./cli/application.md#deploy))
 
+Without `--workspace-id`, a profile passed with `--profile` has to agree with `TAILOR_PLATFORM_WORKSPACE_ID`: when the two name different workspaces, a command that uses a workspace stops with `PROFILE_WORKSPACE_CONFLICT` before it reaches either. Pass `--workspace-id` to choose the workspace, or unset the variable to use the profile's. The variable takes precedence over a profile from `TAILOR_PLATFORM_PROFILE` without stopping.
+
 While the command runs, `TAILOR_PLATFORM_WORKSPACE_ID` holds the resolved ID, so `tailor.config.ts` can [choose values by workspace](./multi-environment.md#choosing-values-by-workspace).
 
 ## CLI Plugins (Beta)
@@ -326,7 +328,11 @@ The token, workspace ID, and user are best-effort: whatever the current context 
 and auth-free plugins still run when you are not logged in. The user is not injected when the token comes
 from `TAILOR_PLATFORM_TOKEN`, since that token does not belong to a logged-in user. When the plugin's arguments
 include `--env-file` or `--env-file-if-exists`, the CLI loads those files before resolving the context, so
-the values they set apply as they would to any other command. A long-running plugin (or one started on its
+the values they set apply as they would to any other command. When the arguments include a `--profile` for
+another workspace than `TAILOR_PLATFORM_WORKSPACE_ID` names, the plugin gets the variable's value; a plugin
+command defined with `defineAppCommand` from `@tailor-platform/sdk/cli` stops with
+`PROFILE_WORKSPACE_CONFLICT` when it calls `loadWorkspaceId`. A plugin that calls back into the CLI with
+another profile passes `--workspace-id` too. A long-running plugin (or one started on its
 own) can obtain a fresh token at any time with `tailor auth token`, which prints a valid access token to
 stdout, refreshing it first if it expires within five minutes.
 

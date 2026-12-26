@@ -2,9 +2,12 @@ import * as fs from "node:fs";
 import { runCommand } from "@politty/zod";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { isCLIError } from "#/cli/errors/errors";
+import { collectWarnings } from "#/cli/errors/warnings";
 import { loadAuthStatus, writePlatformConfig } from "#/cli/platform/context";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { tempPlatformConfigDirForTest } from "#/cli/test-helpers/platform-config-dir";
+import { silenceLogger } from "#/cli/test-helpers/silence-logger";
+import { logger } from "#/cli/ui/logger";
 import { statusCommand } from "./status";
 import type * as TokenStoreModule from "#/cli/platform/token-store";
 
@@ -84,10 +87,11 @@ describe("auth status", () => {
     writeConfig();
     vi.stubEnv("TAILOR_PLATFORM_TOKEN", "environment-secret");
 
-    await expect(loadAuthStatus({ profile: "missing" })).resolves.toMatchObject({
-      authenticated: true,
-      profile: "missing",
-      tokenStatus: "environment",
+    await expect(
+      collectWarnings(() => loadAuthStatus({ profile: "missing" })),
+    ).resolves.toMatchObject({
+      value: { authenticated: true, profile: "missing", tokenStatus: "environment" },
+      warnings: [],
     });
   });
 
@@ -114,11 +118,42 @@ describe("auth status", () => {
         workspaceId,
       });
       await expect(loadAuthStatus()).resolves.toMatchObject({ profile: null, workspaceId: null });
+    },
+  );
 
-      vi.stubEnv("TAILOR_PLATFORM_WORKSPACE_ID", "00000000-0000-4000-8000-000000000001");
-      await expect(loadAuthStatus({ profile: "staging" })).resolves.toMatchObject({
-        workspaceId: "00000000-0000-4000-8000-000000000001",
-      });
+  test.each([["environment-secret"], [undefined]])(
+    "reports TAILOR_PLATFORM_WORKSPACE_ID with a warning when a typed profile is for another workspace (TAILOR_PLATFORM_TOKEN=%s)",
+    async (token) => {
+      writeConfig();
+      using _logger = silenceLogger("warn", "log", "out");
+      const variableWorkspaceId = "00000000-0000-4000-8000-000000000001";
+      if (token) vi.stubEnv("TAILOR_PLATFORM_TOKEN", token);
+      vi.stubEnv("TAILOR_PLATFORM_WORKSPACE_ID", variableWorkspaceId);
+      const status = (argv: string[]) => collectWarnings(() => runCommand(statusCommand, argv));
+
+      const typed = await status(["--profile", "staging"]);
+
+      expect(logger.out).toHaveBeenLastCalledWith(
+        expect.objectContaining({ workspaceId: variableWorkspaceId }),
+      );
+      expect(typed.warnings).toMatchObject([
+        {
+          type: "profileWorkspaceConflict",
+          message: expect.stringContaining("PROFILE_WORKSPACE_CONFLICT"),
+          suggestion: expect.stringContaining("--workspace-id"),
+          context: {
+            profile: "staging",
+            profileWorkspaceId: workspaceId,
+            variableWorkspaceId,
+          },
+        },
+      ]);
+
+      vi.stubEnv("TAILOR_PLATFORM_PROFILE", "staging");
+      expect((await status([])).warnings).toEqual([]);
+      expect(logger.out).toHaveBeenLastCalledWith(
+        expect.objectContaining({ workspaceId: variableWorkspaceId }),
+      );
     },
   );
 

@@ -155,6 +155,44 @@ describe("truncate command", () => {
     });
   });
 
+  describe("a typed profile for another workspace than TAILOR_PLATFORM_WORKSPACE_ID", () => {
+    const stagingWorkspaceId = "22222222-2222-4222-8222-222222222222";
+
+    test.each([
+      { profile: "staging", code: "PROFILE_WORKSPACE_CONFLICT" },
+      { profile: "stagng", envToken: "env-token", code: "PROFILE_NOT_FOUND" },
+    ])("stops --profile $profile before any request", async ({ profile, envToken, code }) => {
+      platformLoginForTest({
+        workspaceId: testWorkspaceId,
+        profiles: { staging: { workspaceId: stagingWorkspaceId } },
+        envToken,
+      });
+      client.truncateTailorDBTypes.mockClear();
+
+      const result = await runCommand(truncateCommand, ["--all", "-yp", profile], { deps });
+
+      expect(result.error).toMatchObject({ code });
+      expect(client.truncateTailorDBTypes).not.toHaveBeenCalled();
+    });
+
+    test("truncates the workspace of -w bundled with another flag", async () => {
+      platformLoginForTest({
+        workspaceId: testWorkspaceId,
+        profiles: { staging: { workspaceId: stagingWorkspaceId } },
+      });
+      client.truncateTailorDBTypes.mockClear();
+
+      const argv = ["-n", "tailordb", "-yw", testWorkspaceId, "-p", "staging"];
+      const result = await runCommand(truncateCommand, argv, { deps });
+
+      expect(result.success).toBe(true);
+      expect(client.truncateTailorDBTypes).toHaveBeenCalledExactlyOnceWith({
+        workspaceId: testWorkspaceId,
+        namespaceName: "tailordb",
+      });
+    });
+  });
+
   describe("success lines through the command", () => {
     test.each<[string, string[], string[]]>([
       [
