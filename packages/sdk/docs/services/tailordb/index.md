@@ -726,7 +726,7 @@ With all four operations `false`, a table has no query or mutation of its own, a
 
 **Namespace-level default**
 
-Set a default for every table in a TailorDB namespace in `tailor.config.ts`. A table's own `.features({ gqlOperations })` always takes precedence over this default.
+Set a default for every table in a TailorDB namespace in `tailor.config.ts`. A table's own `.features({ gqlOperations })` always takes precedence over this default. It replaces the default as a whole, so repeat the operations that the default turns off.
 
 ```typescript
 // tailor.config.ts
@@ -789,7 +789,7 @@ import { createResolver, t } from "@tailor-platform/sdk";
 import { user } from "../tailordb/user";
 
 export default createResolver({
-  name: "createUser",
+  name: "registerUser",
   operation: "mutation",
   input: {
     // id/createdAt/updatedAt are optional (auto-generated), other fields are required

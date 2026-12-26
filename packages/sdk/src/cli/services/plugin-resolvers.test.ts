@@ -186,6 +186,46 @@ describe("plugin-generated resolvers", () => {
     expect(application.resolverServices[0]!.defaultPermission).toBe("allowAnonymous");
   });
 
+  test("refuses the name of an operation generated for a table, in generation and when loading", async () => {
+    fs.writeFileSync(
+      path.join(baseDir, "order.ts"),
+      `
+      import { db, unsafeAllowAllGqlPermission, unsafeAllowAllTypePermission } from "@tailor-platform/sdk";
+      export const order = db.table("Order", { name: db.string() })
+        .permission(unsafeAllowAllTypePermission).gqlPermission(unsafeAllowAllGqlPermission);
+    `,
+    );
+    const pluginManager = new PluginManager([
+      {
+        id: "greeting",
+        description: "Mutation",
+        onTailorDBNamespaceLoaded: () => ({
+          resolvers: [
+            { name: "createOrder", operation: "mutation", outputFields: {}, body: "return {};" },
+          ],
+        }),
+      },
+    ]);
+    const config = {
+      ...defineConfig({ name: "test-app", db: { main: { files: ["./order.ts"] } } }),
+      path: path.join(baseDir, "tailor.config.ts"),
+    };
+    const conflict = {
+      code: "RESOLVER_NAME_CONFLICT",
+      message: expect.stringMatching(
+        /"createOrder" in .*greeting-createOrder.*"Order" in .*order\.ts/,
+      ),
+    };
+
+    const generation = createGenerationManager({
+      configServices: defineApplication({ config, pluginManager }),
+      config,
+      pluginManager,
+    });
+    await expect(generation.generate()).rejects.toMatchObject(conflict);
+    await expect(loadApplication({ config, pluginManager })).rejects.toMatchObject(conflict);
+  });
+
   test("includes plugin-generated resolver namespaces, and plugin executors beside configured ones, in generation", async () => {
     const pluginManager = greetAndNotifyPluginManager();
     const config = {

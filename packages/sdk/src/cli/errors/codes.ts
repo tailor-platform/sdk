@@ -1412,6 +1412,10 @@ export const cliErrorCodes = {
     description:
       "the resolver file that `tailor function run` runs matches the `files` patterns of more than one resolver namespace in the config, and each namespace applies its own `defaultPermission`. `error.context.namespaces` lists them.",
   },
+  RESOLVER_NAME_CONFLICT: {
+    description:
+      "a query or mutation resolver has the name of an operation of the same kind that the Platform generates in the same application: one of a TailorDB table, or the query `me` of an Auth service with a `userProfile`. `error.context.conflicts` lists each resolver's `operation`, `name`, `namespace`, and `file`, and in `generatedFor` the table or Auth service.",
+  },
   RPC_ABORTED: {
     description:
       "a request to the Platform failed with status `aborted`, and no more specific code covers the failure. `error.message` starts with `[aborted]` and carries the Platform's message.",
