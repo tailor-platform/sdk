@@ -103,6 +103,29 @@ describe("bundleExecutors", () => {
     await expect(main(args)).resolves.toEqual({ cron: "0 12 * * *", env });
   });
 
+  test("rejects a Node built-in only when the executor uses it", async () => {
+    using tmp = tempCwd("sdk-bundler-executor-builtin-");
+    fs.writeFileSync(
+      path.join(tmp.dir, "dep.ts"),
+      `import * as fs from "node:fs";\nexport const read = () => fs.readFileSync("a");\nexport const id = (value: number) => value;\n`,
+    );
+    const bundleBody = (body: string) => {
+      fs.writeFileSync(
+        path.join(tmp.dir, "executor.ts"),
+        `import { id, read } from "./dep";\n` +
+          `export default {\n` +
+          `  name: "builtin",\n` +
+          `  trigger: { kind: "schedule", cron: "0 12 * * *" },\n` +
+          `  operation: { kind: "function", body: () => ${body} },\n` +
+          `};\n`,
+      );
+      return bundleExecutors({ config: { files: ["./executor.ts"] }, baseDir: tmp.dir });
+    };
+
+    expect((await bundleBody("id(1)")).get("builtin")).not.toContain("node:fs");
+    await expect(bundleBody("read()")).rejects.toThrow(/Could not resolve "node:fs"/);
+  });
+
   test("rejects an executor that references process.env", async () => {
     using tmp = tempCwd("sdk-bundler-executor-forbidden-global-");
     const executorDir = path.join(tmp.dir, "src/backend/nodeglobal/executor");

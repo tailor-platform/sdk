@@ -128,8 +128,8 @@ frontendPlugin({
 ```
 
 `node.fs` is Node.js's `fs/promises` module, and `node.path` is `pathe`, which works like `path` but uses `/` separators on every OS. `tailor.config.ts` is
-also bundled into functions that run on the Platform, such as auth hooks, so importing
-`node:` modules there fails the bundle. Use `node` instead.
+also bundled into functions that run on the Platform, such as auth hooks, and that bundle fails
+when code it keeps uses a `node:` module. Use `node` instead.
 
 `listCustomDomains` also returns domains that are not usable yet, such as one that is pending or being removed, so the example picks the first domain whose `status` is `CustomDomainStatus.ACTIVE`, which `@tailor-platform/sdk/cli` exports.
 

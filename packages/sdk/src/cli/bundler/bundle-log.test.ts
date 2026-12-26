@@ -124,6 +124,45 @@ describe("createBundleLog", () => {
     },
   );
 
+  describe("given the built chunk", () => {
+    async function buildFunction(source: string): Promise<void> {
+      using tmp = tempDir("bundle-log-chunk-");
+      const tsconfig = path.join(tmp.dir, "tsconfig.json");
+      const entry = path.join(tmp.dir, "entry.ts");
+      fs.writeFileSync(tsconfig, JSON.stringify({}));
+      fs.writeFileSync(
+        path.join(tmp.dir, "dep.js"),
+        'import * as fs from "node:fs";\nexport const read = () => fs.readFileSync("a");\n',
+      );
+      fs.writeFileSync(entry, source);
+      const bundleLog = createBundleLog({ tsconfig });
+      const { output } = await build(entry, tsconfig, {
+        treeshake: { moduleSideEffects: false },
+        ...bundleLog.options,
+      });
+      bundleLog.assertAllResolved(output[0]);
+    }
+
+    // karaburi-ignore: a built-in that the built function uses must stay an error
+    test.each([
+      ["a static import", 'import { read } from "./dep.js";\nexport const main = () => read();\n'],
+      ["a dynamic import", 'export const main = () => import("node:fs");\n'],
+      [
+        "a require() without the node: prefix",
+        'export const main = () => require("fs").readFileSync("a");\n',
+      ],
+    ])("fails on a Node built-in that %s keeps", async (_name, source) => {
+      await expect(buildFunction(source)).rejects.toThrow(/Could not resolve "(node:)?fs"/);
+    });
+
+    // karaburi-ignore: any other unresolved import must stay an error
+    test("fails on another unresolved import even when nothing uses it", async () => {
+      await expect(
+        buildFunction('import "@lib/missing";\nexport const main = () => 1;\n'),
+      ).rejects.toThrow(/Could not resolve "@lib\/missing"/);
+    });
+  });
+
   test("names the tsconfig the aliases were resolved against", async () => {
     const { entry, nestedTsconfig } = makeProject();
     const error = await buildWithBundleLog(entry, nestedTsconfig).then(

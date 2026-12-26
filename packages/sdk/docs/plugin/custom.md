@@ -387,8 +387,8 @@ works on the deploy's workspace too. The variable keeps the script's value there
 function called with another profile, can work on another workspace without stopping: pass `-w` or
 `workspaceId` to them. Pass `profile: ctx.profile` to a function so that it logs in as the deploy
 did. Use `ctx.exec` rather than importing `node:child_process` in the plugin: `tailor.config.ts` is
-also bundled into functions that run on the Tailor Platform, such as auth hooks, and a plugin module
-that imports Node.js-only modules makes that bundle fail.
+also bundled into functions that run on the Tailor Platform, such as auth hooks, and that bundle
+fails when code it keeps uses a Node.js-only module.
 
 A `tailor` command that a hook runs with `ctx.exec` uses the deploy's
 [deploy lock](../cli/workspace.md#deploy-lock). A command still running is stopped when a hook
@@ -596,7 +596,17 @@ function processSoftDelete(
       }),
       ...db.fields.timestamps(),
     })
-    .description(`Archive for deleted ${table.name} records`);
+    .description(`Archive for deleted ${table.name} records`)
+    // The executor runs as the user who deleted the record
+    .permission({
+      create: [[{ record: "deletedBy" }, "=", { user: "id" }]],
+      read: [[{ record: "deletedBy" }, "=", { user: "id" }]],
+      update: [],
+      delete: [],
+    })
+    .gqlPermission([
+      { conditions: [[{ user: "_loggedIn" }, "=", true]], actions: ["read"], permit: true },
+    ]);
 
   // Extend source table with deletedAt field
   const extendFields = {
@@ -699,7 +709,25 @@ export const customer = db
   .table("Customer", {
     name: db.string(),
     email: db.string(),
+    ownerId: db.uuid(),
   })
+  .permission({
+    create: [[{ record: "ownerId" }, "=", { user: "id" }]],
+    read: [[{ record: "ownerId" }, "=", { user: "id" }]],
+    update: [
+      {
+        conditions: [
+          [{ oldRecord: "ownerId" }, "=", { user: "id" }],
+          [{ newRecord: "ownerId" }, "=", { user: "id" }],
+        ],
+        permit: true,
+      },
+    ],
+    delete: [[{ record: "ownerId" }, "=", { user: "id" }]],
+  })
+  .gqlPermission([
+    { conditions: [[{ user: "_loggedIn" }, "=", true]], actions: "all", permit: true },
+  ])
   .plugin({
     "@example/soft-delete": {
       archiveReason: true,
