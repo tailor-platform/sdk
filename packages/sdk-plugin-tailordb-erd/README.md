@@ -56,6 +56,8 @@ export const plugins = definePlugins(
 
 Each site name must match a static website defined in `staticWebsites` in the same config.
 
+`deploy` takes the workspace's [deploy lock](https://github.com/tailor-platform/sdk/blob/main/packages/sdk/docs/cli/workspace.md#deploy-lock) while it uploads, and stops with `DEPLOY_LOCK_HELD` when another run holds it. Pass `--lock-wait-timeout 5m` to wait for that run instead.
+
 `export`, `serve`, and `deploy` do not support a `tailor.config.ts` defined with `defineWorkspace()` or `defineApp()` (Beta) yet: they stop with `CONFIG_KIND_UNSUPPORTED`, and the ERD tab of `tailor studio` shows that error's message in place of the ERD.
 
 Run `tailor tailordb erd <command> --help` for the full option reference.

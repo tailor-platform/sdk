@@ -382,10 +382,10 @@ that imports Node.js-only modules makes that bundle fail.
 
 A `tailor` command that a hook runs with `ctx.exec` uses the deploy's
 [deploy lock](../cli/workspace.md#deploy-lock). A command still running is stopped when a hook
-fails, when Ctrl-C or `SIGTERM` stops the deploy, or when the deploy loses that lock; when the
-hooks finish without a failure, the deploy waits for it. When a command that the hook does not
-await fails, the deploy still succeeds, so await every command whose result matters. Under
-`tailor deploy`, the programs that the command started are stopped with it, and the command has no
+fails, when Ctrl-C, `SIGTERM`, or closing the terminal stops the deploy, or when the deploy loses
+that lock; when the hooks finish without a failure, the deploy waits for it. When a command that
+the hook does not await fails, the deploy still succeeds, so await every command whose result
+matters. Under `tailor deploy`, the programs that the command started are stopped with it, and the command has no
 controlling terminal, so it cannot ask questions through `/dev/tty`. In a script that calls
 `deploy()`, only the shell that runs the command is stopped, so a program it started can go on.
 

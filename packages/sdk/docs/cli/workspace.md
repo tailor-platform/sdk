@@ -1,5 +1,5 @@
 ---
-description: "Create, inspect, and delete workspaces, manage workspace users, apps, and expiry, and manage CLI profiles that pair a user with a workspace."
+description: "Create, inspect, and delete workspaces, manage workspace users, apps, and expiry, see and release the deploy lock that commands take, and manage CLI profiles that pair a user with a workspace."
 ---
 
 # Workspace Commands
@@ -488,7 +488,7 @@ See [Global Options](../cli-reference.md#global-options) for options available t
 
 ## Deploy lock
 
-Commands that change what `tailor deploy` manages take the workspace's deploy lock, so that two of them never change one workspace at the same time, whoever runs them and wherever:
+These commands take the workspace's deploy lock, so that two of them never change one workspace at the same time, whoever runs them and wherever:
 
 - `tailor deploy`, except with `--dry-run` or `--build-only`, and `tailor remove`
 - `tailor tailordb migration sync`, `resolve`, and `rebaseline`, and `tailor tailordb migration test` in its target workspace (Beta)
