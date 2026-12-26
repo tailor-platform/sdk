@@ -18,6 +18,12 @@ consumer below; the guard named with it fails while one is missing.
   decision below (guard: required fields under `satisfies Record`); the key order is the order
   confirmations and duplicate-name errors list the types in, with duplicate BigQuery datasets after
   them.
+  - `trnPath` — the part of the Platform's TRN after the workspace ID, by which
+    `protected-resources.ts` finds the resources that the `sdk-keep` label protects; `false` when
+    the Platform gives the type no TRN. Take the path from the Platform, not from the type's id, and
+    add it to `managed-resources.test.ts`: no guard compares it with the Platform, and with a wrong
+    one deploy would delete a protected resource. Give `deletesWith` too when deleting an item
+    deletes a resource outside its own path.
   - `globalNames` — the names each config defines when the type's name is workspace-global (its
     TRN carries no namespace or application), so two configs cannot define one name. Give the
     type an entry in `deploy.ts`'s `FORCE_APPLY_SERVICE_KINDS` too (guard: `satisfies Record` over
@@ -75,7 +81,15 @@ consumer below; the guard named with it fails while one is missing.
   `skip?.has("<kind>") && previous` branch that returns `previous.<kind>`, so the conditional
   rebuild reuses the plan instead of re-planning it. No guard: a listed kind without the branch is
   re-planned.
-- The plan result carries `conflicts`, `unmanaged`, `takeovers`, and `resourceOwners`;
+- The plan result carries `conflicts`, `unmanaged`, `takeovers`, `kept`, and `resourceOwners`;
   `collectOwnerConflicts`, `collectUnmanagedResources`, `collectTakeovers`, and
-  `collectResourceOwners` (`managed-resources.ts`) read every plan through `Object.values`. A
-  plan that merges the results of several trackers carries each of these fields over.
+  `collectResourceOwners` (`managed-resources.ts`) and `keepProtectedResources`
+  (`protected-resources.ts`) read every plan through `Object.values`. A plan that merges the results
+  of several trackers carries each of these fields over.
+- `keepProtectedResources` removes protected resources from the planned deletes in place, after
+  `dropCrossDeploymentManagedDeletes` and `scheduleRenamedAppDeletes`, and stops the run when a config
+  declares one. Record every existing resource the config declares in the change set, an unchanged one
+  under `unchanged` with its namespace, or the run does not stop for it; leave out only one the run
+  never writes, such as an existing create-only secret (guard for the namespace: the types of
+  `MANAGED_RESOURCES` and `diffKeyed`). What a planner derives from `deletes` before that step misses
+  the resources kept there; read `PlannedDeployment.kept` for them.

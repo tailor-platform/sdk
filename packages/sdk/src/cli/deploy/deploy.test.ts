@@ -75,6 +75,7 @@ function plannedDeployment(
     envOverrides: { resolver: {}, auth: {} },
     applications: [{ name, subgraphs: [], authNamespace: undefined, settings: {} }],
     owner,
+    kept: [],
     ...results,
   } as unknown as PlannedDeployment;
 }
@@ -616,7 +617,7 @@ describe("dropCrossDeploymentManagedDeletes", () => {
     nextOwner.tailorDB.changeSet.gqlPermission.unchanged.push({
       name: "User",
       request: { namespaceName: "shared" },
-    } as never);
+    });
 
     dropCrossDeploymentManagedDeletes([
       plannedDeployment("previous", previousOwner),
@@ -1880,6 +1881,21 @@ describe("printDeploymentPlans for one config", () => {
 });
 
 describe("printDeploymentPlans", () => {
+  test("a plan of several configs lists what one of them keeps", () => {
+    using _logger = silenceLogger("out");
+    const kept = [{ resourceType: "secret.vault", name: "external" }] as const;
+
+    const plan = printDeploymentPlans(
+      pendingConfirmations([
+        { ...plannedDeployment("buyer", emptyPlanResults()), kept: [...kept] },
+        plannedDeployment("supplier", emptyPlanResults()),
+      ]),
+      { dryRun: true },
+    );
+
+    expect(plan.kept).toEqual(kept);
+  });
+
   test("returns one aggregate plan for a multi-config dry run", () => {
     using _logger = silenceLogger("out");
 

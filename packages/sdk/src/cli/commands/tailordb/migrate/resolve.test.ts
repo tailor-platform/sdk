@@ -92,6 +92,7 @@ function createClient() {
     updateTailorDBGQLPermission: {},
     deleteTailorDBGQLPermission: {},
     getMetadata: {},
+    listMetadata: { results: [], nextPageToken: "" },
     setMetadata: {},
   });
 }
@@ -225,11 +226,13 @@ describe("tailordb migration resolve", () => {
       const result = await runCommand(resolveCommand, ["--maintenance", "--yes"], { deps });
 
       expect(result.success).toBe(true);
-      expect(JSON.parse(stdout.output)).toMatchObject({
+      const output = JSON.parse(stdout.output);
+      expect(output).toMatchObject({
         resolution: "maintenance",
         checkpoint: 1,
         tables: { created: [], updated: ["User", "Post"], deleted: [] },
       });
+      expect(output).not.toHaveProperty("kept");
       expect(sentUpdates().slice(-2)).toEqual([
         { table: "User", restricted: false },
         { table: "Post", restricted: false },

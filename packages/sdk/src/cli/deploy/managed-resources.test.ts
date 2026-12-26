@@ -33,6 +33,46 @@ describe("MANAGED_RESOURCES", () => {
     expect(typesByPath.filter(([, count]) => count !== 1)).toEqual([]);
     expect(typesByList.size).toBe(Object.keys(MANAGED_RESOURCES).length);
   });
+
+  test("names each type by the path the Platform gives it in a TRN", () => {
+    const paths = Object.entries(MANAGED_RESOURCES).map(([resourceType, { trnPath }]) => [
+      resourceType,
+      trnPath && trnPath(resourceType === "secret.secret" ? "ns/item" : "item", "ns"),
+    ]);
+
+    expect(Object.fromEntries(paths)).toEqual({
+      aigateway: "aigateway:item",
+      application: "application:item",
+      "auth.connection": "auth_connection:item",
+      "auth.hook": "auth:ns:hook:before_login",
+      "auth.idp_config": "auth:ns:idp_config:item",
+      "auth.machine_user": "auth:ns:machine_user:item",
+      "auth.oauth2_client": "auth:ns:oauth2_client:item",
+      "auth.scim": "auth:ns:scim_config",
+      "auth.scim_resource": "auth:ns:scim_resource:item",
+      "auth.service": "auth:item",
+      "auth.user_profile_config": "auth:ns:user_profile",
+      executor: "executor:item",
+      function_registry: "function_registry:item",
+      "idp.client": "idp:ns:client:item",
+      "idp.service": "idp:item",
+      "pipeline.resolver": "pipeline:ns:resolver:item",
+      "pipeline.service": "pipeline:item",
+      "secret.secret": "vault:ns:secret:item",
+      "secret.vault": "vault:item",
+      staticwebsite: "staticwebsite:item",
+      "staticwebsite.custom_domain": "staticwebsite:ns:custom_domain:item",
+      "staticwebsite.custom_domain_transfer": false,
+      "tailordb.gql_permission": "tailordb:ns:type:item:gql_permission",
+      "tailordb.replication": "tailordb_replication:item",
+      "tailordb.replication_destination": "tailordb_replication_destination:item",
+      "tailordb.service": "tailordb:item",
+      "tailordb.type": "tailordb:ns:type:item",
+      workflow: "workflow:item",
+      workflow_job_function: "workflow_job_function:item",
+      workflow_job_function_execution_policy: "workflow_job_function_execution_policy:item",
+    });
+  });
 });
 
 describe("collectImportantResourceDeletions", () => {

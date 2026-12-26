@@ -77,6 +77,8 @@ type DeleteSecret = {
   vaultName: string;
 };
 
+type UnchangedSecret = { name: string; vaultName: string };
+
 /**
  * Build the CreateSecretManagerVault request for a planned vault create.
  * @param create - Planned vault create
@@ -190,9 +192,13 @@ export async function planSecretManager(context: PlanContext) {
   const vaultChangeSet = createChangeSet<CreateVault, ExistingVault, DeleteVault>(
     "Secret Manager vaults",
   );
-  const secretChangeSet = createChangeSet<CreateSecret, UpdateSecret, DeleteSecret>(
-    "Secret Manager secrets",
-  );
+  const secretChangeSet = createChangeSet<
+    CreateSecret,
+    UpdateSecret,
+    DeleteSecret,
+    never,
+    UnchangedSecret
+  >("Secret Manager secrets");
   const ownership = createOwnershipTracker(owner);
 
   // Fetch all existing vaults with metadata to track managed resources
@@ -291,7 +297,9 @@ export async function planSecretManager(context: PlanContext) {
             stored.hash === hashValue(secret.value) &&
             stored.updateTime !== undefined &&
             stored.updateTime === remoteUpdateTime;
-          if (forceApplyAll || !unchanged) {
+          if (unchanged && !forceApplyAll) {
+            secretChangeSet.unchanged.push({ name: `${vaultName}/${secret.name}`, vaultName });
+          } else {
             secretChangeSet.updates.push({
               name: `${vaultName}/${secret.name}`,
               secretName: secret.name,

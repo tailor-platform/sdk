@@ -117,6 +117,23 @@ describe("remoteDriftGuidance", () => {
     );
   });
 
+  test("tells how to keep another tool's table when remote has a table the history lacks", () => {
+    const extraTable: SchemaDrift = {
+      tableName: "External",
+      kind: "type_missing_local",
+      details: "Table 'External' exists in remote but not in snapshot",
+    };
+
+    expect(
+      remoteDriftGuidance({}, [
+        drifted([scriptsDifferDrift], "other"),
+        drifted([scriptsDifferDrift, extraTable]),
+      ])?.remedies,
+    ).toContain(
+      'If another tool manages a table that only remote has, put the label `sdk-keep: "true"` on it. The sync above deletes it otherwise.',
+    );
+  });
+
   test("adds the missing-hash remedy when every drift is a missing script hash", () => {
     expect(hasMissingHashHint(remoteDriftGuidance({}, [drifted([missingHashDrift])]))).toBe(true);
   });
@@ -293,11 +310,23 @@ describe("verifyRemoteSchema", () => {
   function remoteClient(
     metadata: MessageInitShape<typeof MetadataSchema>,
     remoteTypes: MessageInitShape<typeof TailorDBTypeSchema>[],
+    protectedPaths: string[] = [],
+    permittedTables: string[] = [],
   ) {
     return mockOperatorClient({
       getMetadata: { metadata },
+      listMetadata: {
+        results: protectedPaths.map((path) => ({ trn: `trn:v1:workspace:workspace:${path}` })),
+        nextPageToken: "",
+      },
       listTailorDBTypes: { tailordbTypes: remoteTypes, nextPageToken: "" },
-      listTailorDBGQLPermissions: { permissions: [], nextPageToken: "" },
+      listTailorDBGQLPermissions: {
+        permissions: permittedTables.map((typeName) => ({
+          typeName,
+          permission: { policies: [{ conditions: [], actions: [1], permit: 1 }] },
+        })),
+        nextPageToken: "",
+      },
     });
   }
 
@@ -324,6 +353,7 @@ describe("verifyRemoteSchema", () => {
         checkpointUnset: true,
       },
     ]);
+    expect(client.listMetadata).not.toHaveBeenCalled();
   });
 
   test("reports where a deployed namespace without a checkpoint differs from 0000", async () => {
@@ -337,8 +367,84 @@ describe("verifyRemoteSchema", () => {
     ]);
   });
 
-  test("skips a namespace that has metadata but no tables yet", async () => {
-    const client = remoteClient({ labels: {} }, []);
+  const external = remoteType("External", ["id", "name"]);
+  const externalPath = "tailordb:tailordb:type:External";
+
+  describe("a protected table the history does not define", () => {
+    test("is not drift, while an unprotected one and a protected one the history defines are compared", async () => {
+      const client = remoteClient(
+        { labels: { "sdk-migration": "m0000" } },
+        [remoteType("User", ["id", "name", "nickname"]), external, remoteType("Stray", ["id"])],
+        [externalPath, "tailordb:tailordb:type:User"],
+      );
+
+      const [result] = await verify(client, migrationsDirWithUser());
+
+      expect(result?.drifts).toEqual([
+        expect.objectContaining({ tableName: "Stray" }),
+        expect.objectContaining({ tableName: "User", fieldName: "nickname" }),
+      ]);
+    });
+
+    test.for([
+      { permission: "unlabelled", inHistory: false, labelled: false, hasDrift: true },
+      { permission: "labelled", inHistory: false, labelled: true, hasDrift: false },
+      { permission: "labelled and defined", inHistory: true, labelled: true, hasDrift: false },
+    ])(
+      "beside a table whose GraphQL permission is $permission gives drift: $hasDrift",
+      async ({ inHistory, labelled, hasDrift }) => {
+        const user: TailorDBSnapshotType = {
+          ...snapshotType("User"),
+          ...(inHistory && {
+            permissions: { gql: [{ conditions: [], actions: ["all"], permit: "allow" }] },
+          }),
+        };
+        const client = remoteClient(
+          { labels: { "sdk-migration": "m0000" } },
+          [remoteType("User", ["id", "name"]), ...(inHistory ? [external] : [])],
+          [externalPath, ...(labelled ? ["tailordb:tailordb:type:User:gql_permission"] : [])],
+          ["User"],
+        );
+
+        const [result] = await verify(client, migrationsDirWith({ User: user }));
+
+        expect(result?.hasDrift).toBe(hasDrift);
+      },
+    );
+
+    test("is not an unfinished deletion of the migration that removed it", async () => {
+      const dir = migrationsDirWith({
+        User: snapshotType("User"),
+        External: snapshotType("External"),
+      });
+      writeDiff(dir, 1, [
+        { kind: "table_removed", tableName: "External", before: snapshotType("External") },
+      ]);
+      const client = remoteClient(
+        { labels: { "sdk-migration": "m0001", "sdk-migration-cleanup": "m0001" } },
+        [remoteType("User", ["id", "name"]), external],
+        [externalPath],
+      );
+
+      const [result] = await verifyRemoteSchema(
+        client,
+        "workspace",
+        [{ namespace: "tailordb", migrationsDir: dir }],
+        {} as LoadedConfig,
+        [],
+        { acceptUnfinishedRemovals: true },
+      );
+
+      expect(result).toMatchObject({ hasDrift: false });
+      expect(result?.unfinishedRemovals ?? []).toEqual([]);
+    });
+  });
+
+  test.for([
+    { tables: "no tables", remoteTypes: [] },
+    { tables: "only protected tables of another tool", remoteTypes: [external] },
+  ])("skips a namespace that has metadata but $tables yet", async ({ remoteTypes }) => {
+    const client = remoteClient({ labels: {} }, remoteTypes, [externalPath]);
 
     await expect(verify(client, migrationsDirWithUser())).resolves.toEqual([
       {

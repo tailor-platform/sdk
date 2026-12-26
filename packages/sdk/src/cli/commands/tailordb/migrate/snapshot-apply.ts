@@ -1,4 +1,15 @@
 import { Code, ConnectError } from "@connectrpc/connect";
+import { partition } from "es-toolkit/array";
+import {
+  protectedResourceConflictError,
+  protectedResourceParentError,
+} from "#/cli/deploy/protected-resources";
+import {
+  fetchProtectedResources,
+  type KeptResource,
+  tailorDBGqlPermissionPath,
+  tailorDBTablePath,
+} from "#/cli/deploy/protection-label";
 import { CLIError, internalError } from "#/cli/errors/errors";
 import { fetchAll, fetchAllTolerant, type OperatorClient } from "#/cli/platform/client";
 import {
@@ -40,6 +51,8 @@ export type SnapshotApplyPlan = {
   gqlPermissionDeletes: RemoteGqlPermission[];
   remoteGqlPermissionTypes: ReadonlySet<string>;
   remoteTypes: ReadonlyMap<string, ProtoTailorDBType>;
+  /** Protected tables and GraphQL permissions the snapshot does not define, left in place. */
+  kept: KeptResource[];
 };
 
 export type PlanSnapshotApplyParams = SnapshotApplyTarget & {
@@ -98,7 +111,8 @@ async function fetchRemoteTypes(target: SnapshotApplyTarget): Promise<ProtoTailo
  * GQL permissions are reconciled alongside tables: upsert the ones defined
  * in the snapshot, delete remote ones with no snapshot counterpart
  * (including those of deleted tables — an orphaned permission can block
- * the table deletion).
+ * the table deletion). Protected ones without a counterpart stay in place, and
+ * the plan fails when the snapshot defines a protected one or the namespace itself is protected.
  * @param params - Remote namespace and the snapshot to reach
  * @param params.client - Operator client instance
  * @param params.workspaceId - Workspace ID
@@ -127,12 +141,55 @@ export async function planSnapshotApply(
     (p) => !desiredGqlPermissionTypes.has(p.typeName),
   );
 
+  const protection = await fetchProtectedResources(target.client, target.workspaceId);
+  const { namespace } = target;
+  const isTableProtected = (name: string) => protection.has(tailorDBTablePath(namespace, name));
+  const isPermissionProtected = (name: string) =>
+    protection.has(tailorDBGqlPermissionPath(namespace, name));
+  const conflicts: KeptResource[] = [
+    ...(protection.has(`tailordb:${namespace}`)
+      ? [{ resourceType: "tailordb.service" as const, name: namespace }]
+      : []),
+    ...updates
+      .filter(isTableProtected)
+      .map((name) => ({ resourceType: "tailordb.type" as const, name, namespace })),
+    ...desiredGqlPermissions
+      .filter((p) => remoteGqlPermissionTypes.has(p.typeName) && isPermissionProtected(p.typeName))
+      .map((p) => ({
+        resourceType: "tailordb.gql_permission" as const,
+        name: p.typeName,
+        namespace,
+      })),
+  ];
+  if (conflicts.length > 0) throw protectedResourceConflictError(conflicts);
+  const [keptTables, tableDeletes] = partition(deletes, (name) =>
+    protection.covers(tailorDBTablePath(namespace, name)),
+  );
+  const [keptPermissions, permissionDeletes] = partition(gqlPermissionDeletes, (p) =>
+    protection.covers(tailorDBGqlPermissionPath(namespace, p.typeName)),
+  );
+  const parents = tableDeletes.flatMap((name) => {
+    const contains = protection.within(tailorDBTablePath(namespace, name));
+    return contains.length > 0
+      ? [{ resourceType: "tailordb.type" as const, name, namespace, contains }]
+      : [];
+  });
+  if (parents.length > 0) throw protectedResourceParentError(parents);
+
   return {
     creates,
     updates,
-    deletes,
+    deletes: tableDeletes,
     desiredGqlPermissions,
-    gqlPermissionDeletes,
+    gqlPermissionDeletes: permissionDeletes,
+    kept: [
+      ...keptTables.map((name) => ({ resourceType: "tailordb.type" as const, name, namespace })),
+      ...keptPermissions.map((p) => ({
+        resourceType: "tailordb.gql_permission" as const,
+        name: p.typeName,
+        namespace,
+      })),
+    ],
     remoteGqlPermissionTypes,
     remoteTypes: new Map(remoteTypes.map((type) => [type.name, type])),
   };

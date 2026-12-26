@@ -9,6 +9,12 @@
 
 import * as fs from "node:fs";
 import { resourceTrn } from "#/cli/deploy/label";
+import {
+  fetchProtectedResources,
+  sdkKeepLabelKey,
+  tailorDBGqlPermissionPath,
+  tailorDBTablePath,
+} from "#/cli/deploy/protection-label";
 import { formatCommandHint } from "#/cli/errors/errors";
 import { fetchAllTolerant, type OperatorClient } from "#/cli/platform/client";
 import { logger } from "#/cli/ui/logger";
@@ -529,6 +535,42 @@ function findUnfinishedRemovals(
     .toSorted();
 }
 
+type ProtectedExtrasParams = {
+  client: OperatorClient;
+  workspaceId: string;
+  namespace: string;
+  remote: RemoteSchema;
+  snapshot: SchemaSnapshot;
+};
+
+/**
+ * Leave out the protected tables and GraphQL permissions that the migration history does not define.
+ * @param params - Remote schema and the schema the history defines
+ * @returns The remote schema to verify against the history
+ */
+async function withoutProtectedExtras(params: ProtectedExtrasParams): Promise<RemoteSchema> {
+  const { client, workspaceId, namespace, remote, snapshot } = params;
+  const definesTable = (name: string) => Object.hasOwn(snapshot.tables, name);
+  const definesPermission = (name: string) => snapshot.tables[name]?.permissions?.gql !== undefined;
+  if (
+    remote.types.every(({ name }) => definesTable(name)) &&
+    remote.gqlPermissions.every(({ typeName }) => definesPermission(typeName))
+  ) {
+    return remote;
+  }
+  const protection = await fetchProtectedResources(client, workspaceId);
+  return {
+    types: remote.types.filter(
+      ({ name }) => definesTable(name) || !protection.covers(tailorDBTablePath(namespace, name)),
+    ),
+    gqlPermissions: remote.gqlPermissions.filter(
+      ({ typeName }) =>
+        definesPermission(typeName) ||
+        !protection.covers(tailorDBGqlPermissionPath(namespace, typeName)),
+    ),
+  };
+}
+
 type InterruptedMigrationCheck = {
   remote: RemoteSchema;
   namespace: string;
@@ -713,7 +755,15 @@ export async function verifyRemoteSchema(
       continue;
     }
 
-    const remote = await fetchRemoteSchema(client, workspaceId, namespace);
+    const fetched = await fetchRemoteSchema(client, workspaceId, namespace);
+    const expected = expectedFor(fetched.types);
+    const remote = await withoutProtectedExtras({
+      client,
+      workspaceId,
+      namespace,
+      remote: fetched,
+      snapshot: expected.snapshot,
+    });
     if (checkpointUnset && remote.types.length === 0) {
       results.push(notDeployedResult(namespace));
       continue;
@@ -740,7 +790,6 @@ export async function verifyRemoteSchema(
         inProgress !== undefined || leftInMaintenanceMode ? MIGRATION_RESTRICTION_SETTINGS : [],
         leftInMaintenanceMode ? "maintenance-mode" : "all",
       );
-    const expected = expectedFor(remote.types);
     let drifts = compareWith(expected.snapshot);
     if (drifts.length > 0 && expected.postPhase) {
       const postPhaseDriftTables = new Set(
@@ -862,6 +911,11 @@ export function remoteDriftGuidance(
       `If remote is correct, update local tables and run ${formatMigrationGenerateHint(context.configPath)}.`,
       `If local migration history is correct, run ${syncCommand} to overwrite remote.`,
       `If remote already matches another migration, run ${syncCommand} with that migration to move only the checkpoint.`,
+      ...(drifted.some(({ drifts }) => drifts.some(({ kind }) => kind === "type_missing_local"))
+        ? [
+            `If another tool manages a table that only remote has, put the label \`${sdkKeepLabelKey}: "true"\` on it. The sync above deletes it otherwise.`,
+          ]
+        : []),
       ...(isLikelyPreV2ScriptHashDrift(driftResults)
         ? [
             `Every listed drift is '${MISSING_REMOTE_SCRIPT_HASH_SUFFIX}'. Run the sync command above to add the missing hashes.`,

@@ -1,5 +1,6 @@
 import { errorToJson } from "#/cli/errors/error-json";
 import { reportWarning } from "#/cli/errors/warnings";
+import { type NamespacedNames, namespacedNames } from "#/cli/tailordb/publish-events";
 import { withSpan } from "#/cli/telemetry/index";
 import { applyAIGateway, type planAIGateway } from "./aigateway";
 import {
@@ -44,6 +45,7 @@ import {
 import type { OperatorClient } from "#/cli/platform/client";
 import type { ConfigServices, EnvOverrides } from "#/cli/services/application";
 import type { DeployApplication } from "./deploy-application";
+import type { KeptResource } from "./protection-label";
 import type { MaintenanceReport } from "./tailordb/migration-timing";
 
 /** How long one config's TailorDB migrations kept tables in maintenance mode. */
@@ -73,6 +75,8 @@ export type PlannedDeployment = {
    * the user already confirmed.
    */
   readonly forceApplyAll: boolean;
+  /** The protected resources the deployment leaves in place although its config omits them. */
+  readonly kept: ReadonlyArray<KeptResource>;
   readonly functionRegistry: Awaited<ReturnType<typeof planFunctionRegistry>>;
   readonly tailorDB: Awaited<ReturnType<typeof planTailorDB>>;
   readonly staticWebsite: Awaited<ReturnType<typeof planStaticWebsite>>;
@@ -92,8 +96,16 @@ export type PlannedDeployment = {
 
 export type PlanResults = Omit<
   PlannedDeployment,
-  "source" | "application" | "envOverrides" | "applications" | "owner" | "forceApplyAll"
+  "source" | "application" | "envOverrides" | "applications" | "owner" | "forceApplyAll" | "kept"
 >;
+
+function keptTables(kept: ReadonlyArray<KeptResource>): NamespacedNames {
+  return namespacedNames(
+    kept.flatMap(({ resourceType, name, namespace }) =>
+      resourceType === "tailordb.type" && namespace !== undefined ? [{ namespace, name }] : [],
+    ),
+  );
+}
 
 /**
  * Resource kinds whose plan cannot change between a deploy's first plan and
@@ -123,6 +135,7 @@ export function deploymentPlanResults(deployment: PlannedDeployment): PlanResult
     applications: _applications,
     owner: _owner,
     forceApplyAll: _forceApplyAll,
+    kept: _kept,
     ...results
   } = deployment;
   return results;
@@ -347,6 +360,7 @@ async function applyRemainingResourcesHoldingMaintenanceMode(
           );
           await step("apply.tailorDB.createUpdate", async (d) => {
             const report = await applyTailorDB(applyClient, d.tailorDB, "create-update", {
+              keptTables: keptTables(d.kept),
               holdMaintenanceMode: (release) => held.push({ deployment: d, release }),
               previousFunctions: previousFunctions?.startTables(d),
             });

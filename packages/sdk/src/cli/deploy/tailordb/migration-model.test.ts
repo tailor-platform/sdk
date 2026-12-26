@@ -4,6 +4,7 @@ import {
   reconstructSnapshotFromMigrations,
 } from "#/cli/tailordb/migrate/snapshot";
 import { compareSnapshots } from "#/cli/tailordb/migrate/snapshot-comparison";
+import { namespacedNames } from "#/cli/tailordb/publish-events";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { assertDefined } from "#/utils/assert";
 import * as migrationModule from "./migration";
@@ -52,6 +53,7 @@ vi.mock("#/cli/tailordb/migrate/snapshot", async (importOriginal) => ({
 const NAMESPACE = "test-ns";
 const WORKSPACE_ID = "test-workspace";
 const APP_NAME = "test-app";
+const PROTECTED_TABLE = "Protected";
 const stepLabel = (step: ModelState["step"]) =>
   step.tag === "Script" || step.tag === "Commit" ? `${step.tag} ${step.value}` : step.tag;
 
@@ -113,6 +115,12 @@ async function replay(trace: ModelTrace): Promise<string[]> {
   const lastNumber = history.length - 1;
   const start = assertDefined(trace.states[0], "every trace has a Start state");
   const fake = createFakeNamespace(NAMESPACE, start);
+  const protectedType = { name: PROTECTED_TABLE, schema: {} };
+  fake.tables.set(PROTECTED_TABLE, {
+    type: protectedType,
+    permission: undefined,
+    records: { tag: "Empty" },
+  });
   const visited: string[] = [];
   let writesBeforeLastCommit: number | undefined;
   const observe = (step: ModelState["step"]) => {
@@ -126,7 +134,11 @@ async function replay(trace: ModelTrace): Promise<string[]> {
       failures.push(`${label}: the model has no such step`);
       return;
     }
-    for (const line of compareTables(observeTables(fake.tables), expected)) {
+    const { [PROTECTED_TABLE]: protectedTable, ...tables } = Object.fromEntries(fake.tables);
+    if (protectedTable?.type !== protectedType) {
+      failures.push(`${label}: wrote or deleted the protected table`);
+    }
+    for (const line of compareTables(observeTables(new Map(Object.entries(tables))), expected)) {
       failures.push(`${label}: ${line}`);
     }
   };
@@ -181,9 +193,12 @@ async function replay(trace: ModelTrace): Promise<string[]> {
       noSchemaCheck: true,
       migrationTestSnapshots: new Map([[NAMESPACE, snapshotAt(tablesByVersion, lastNumber)]]),
     });
+    const { deletes } = planResult.changeSet.type;
+    deletes.splice(0, deletes.length, ...deletes.filter(({ name }) => name !== PROTECTED_TABLE));
     const releases: MaintenanceModeRelease[] = [];
     await applyTailorDB(client, planResult, "create-update", {
       holdMaintenanceMode: (release) => releases.push(release),
+      keptTables: namespacedNames([{ namespace: NAMESPACE, name: PROTECTED_TABLE }]),
     });
     if (releases.length > 0) {
       observe({ tag: "Held" });

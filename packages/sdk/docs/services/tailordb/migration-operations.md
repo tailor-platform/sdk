@@ -194,6 +194,8 @@ If `sync` stops partway for another reason, run the same command again.
 
 This check, in `sync` and in `tailor tailordb migration resolve`, does not cover a required member inside a `db.object()` field when the deployed table lacks that member. The command succeeds, and a GraphQL query that selects the member then returns an error, with `null` for the object, for each record whose object has no value for it. Run `sync` with a migration that does not have the member to make the object readable again. Nor does it cover a field the deployed table already has as required: run `sync` with a migration that does not have the field first.
 
+`sync` leaves a table with the `sdk-keep` label in place when snapshot `N` does not have it, and lists it under `Protected resources`. When snapshot `N` has a table with the label, or the namespace itself has the label, `sync` stops with `PROTECTED_RESOURCE_CONFLICT` before changing any table. See [Handing a table over to another tool](#handing-a-table-over-to-another-tool).
+
 `sync` refuses to run when the namespace records another migration history ID, or one that cannot be read, before it reads or changes any table, unless the namespace has neither a checkpoint nor a history ID yet. Run it from a checkout of the migration history deployed to the workspace. To write the local history over another one on purpose, for example after `migration rebaseline` re-baselined the local history but could not update the workspace, pass `--force`: it overwrites the tables with those of the local history and replaces the history ID with the local one, or removes it when the local history has none, and still asks for confirmation unless you pass `--yes`.
 
 Because syncing backward causes already-applied scripts to re-execute on the next deploy, **write `migrate.ts` scripts to be idempotent** (see [Performance and Large Tables](#performance-and-large-tables) for resumable `where` clauses).
@@ -349,6 +351,17 @@ The migration script runs in a single transaction. For tables with many rows:
 
 Migration scripts run as workflow jobs, so the 60-second limit of synchronous script execution does not apply, but a workflow job has its own execution-time limit. When a migration's work does not fit one job, split it into [steps](./migration.md#splitting-a-migration-into-steps): each step runs as its own job and transaction.
 
+## Handing a Table Over to Another Tool
+
+To stop managing a table with the SDK while keeping it and its records, label it before you remove it from the config:
+
+1. Put the label `sdk-keep: "true"` on the table (see Resources Managed Outside the Config under [deploy](../../cli/application.md#deploy)). If a deploy was interrupted, deploy again before you do: a table that the interrupted deploy left in [maintenance mode](#maintenance-mode) stays in it once it has the label. Until the next step is deployed, a deploy stops with `PROTECTED_RESOURCE_CONFLICT`, because the config still declares the table. Do not let the other tool change the table's schema before then, or the deploy stops with `MIGRATION_REMOTE_DRIFT`.
+2. Delete the table from the config, run `tailor tailordb migration generate`, and deploy. The migration removes the table from the migration history, and the deploy leaves the table and its GraphQL permission as they are. The migration's changes to other tables apply as usual.
+
+The table does not enter maintenance mode while migrations run. A pending migration that adds the table or changes anything about it, including its permissions, stops the deploy with `PROTECTED_RESOURCE_CONFLICT`. One that renames the table creates the table under the new name and leaves the labelled one in place.
+
+`tailor tailordb migration sync` and `resolve` stop with the same error when the migration whose schema they apply still has the table. Remove the label, run the command, and add the label again.
+
 ## Environment-Specific Strategies
 
 A migration script is a function — branching on environment (e.g., to skip a backfill in dev) is just normal TypeScript. For environment awareness, use the `env` values defined in `defineConfig({ env })`, exposed via the optional second argument `{ env }: MigrationContext` (see [Migration Script Anatomy](./migration.md#migration-script-anatomy)). These are resolved at deploy time and inlined into the bundle. Do not read `process.env` inside `migrate.ts` — Node-side environment access is unavailable at runtime; only the injected `env` (and the data itself) reflect the target environment.
@@ -371,9 +384,10 @@ For genuinely different schemas across environments, prefer separate workspaces 
 
 1. `tailor tailordb migration status` to see local vs remote.
 2. Compare with teammates — has someone applied different migrations?
-3. If remote was changed manually, decide whether to update the local tables to match and run `migration generate`, or to return the remote to a snapshot as in the next step.
-4. To force the remote schema back to a known snapshot, use `migration sync <N>` (see [`migration sync` Semantics](#migration-sync-semantics)). If the drift follows a failed deploy that warned it could not restore a table's schema, see [Failure Recovery](#failure-recovery) instead.
-5. As a last resort in non-production environments, `--no-schema-check` skips both checks. Do not use this as a routine workaround. It does not skip the checkpoint check described next.
+3. If another tool created a table that the config does not have, put the label `sdk-keep: "true"` on it (see Resources Managed Outside the Config under [deploy](../../cli/application.md#deploy)). A labelled table that the migration history does not have is not drift. Step 5 would delete an unlabelled one.
+4. If remote was changed manually, decide whether to update the local tables to match and run `migration generate`, or to return the remote to a snapshot as in the next step.
+5. To force the remote schema back to a known snapshot, use `migration sync <N>` (see [`migration sync` Semantics](#migration-sync-semantics)). If the drift follows a failed deploy that warned it could not restore a table's schema, see [Failure Recovery](#failure-recovery) instead.
+6. As a last resort in non-production environments, `--no-schema-check` skips both checks. Do not use this as a routine workaround. It does not skip the checkpoint check described next.
 
 ### "Remote migration checkpoint is not in the local migration history" error
 

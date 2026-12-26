@@ -310,6 +310,7 @@ describe("buildMetaRequest", () => {
       "sdk-managed": "workspace",
       "sdk-on-app-shop": "",
       "sdk-version": "v1-0-0",
+      "sdk-keep": "true",
       team: "billing",
     });
 
@@ -324,6 +325,7 @@ describe("buildMetaRequest", () => {
     expect(written).toMatchObject({
       "sdk-name": "my-app",
       "sdk-app-id": "app-id-1",
+      "sdk-keep": "true",
       team: "billing",
     });
   });
@@ -337,6 +339,7 @@ describe("buildMetaRequest", () => {
       "sdk-job-depended-by-app-11111111-1111-4111-8111-111111111111": "publish-events",
       "sdk-on-app-old": "",
       "sdk-migration": "m0003",
+      "sdk-keep": "true",
       team: "billing",
     });
 
@@ -349,6 +352,7 @@ describe("buildMetaRequest", () => {
       "sdk-managed": "workspace",
       "sdk-version": expect.any(String),
       "sdk-migration": "m0003",
+      "sdk-keep": "true",
       team: "billing",
     });
   });

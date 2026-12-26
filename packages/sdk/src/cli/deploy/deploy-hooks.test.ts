@@ -84,6 +84,7 @@ const client = mockOperatorClient({
   getAIGateway: {},
   listAuthOAuth2Clients: {},
   getMetadata: {},
+  listMetadata: { results: [], nextPageToken: "" },
   setMetadata: {},
   listWorkflowExecutions: async () => ({ executions: [] }),
   getWorkflowExecution: {},
@@ -248,6 +249,7 @@ beforeEach(() => {
     nextPageToken: "",
   });
   client.getMetadata.mockReset().mockResolvedValue({ metadata: { labels: {} } });
+  client.listMetadata.mockReset().mockResolvedValue({ results: [], nextPageToken: "" });
   client.setMetadata.mockReset().mockResolvedValue({});
 });
 function register(hook: NonNullable<Plugin["onDeployed"]>) {
@@ -656,6 +658,113 @@ test("asks again only about what the URL rebuild's plan adds, and reports the wa
     mocks.prerequisite.mock.invocationCallOrder[0]!,
   );
   expect(mocks.apply).toHaveBeenCalledOnce();
+});
+
+describe("a protected resource", () => {
+  const externalSecret = {
+    name: "api-keys/external",
+    secretName: "external",
+    workspaceId: "ws",
+    vaultName: "api-keys",
+  };
+  const kept = [
+    { resourceType: "secret.secret", name: "api-keys/external", namespace: "api-keys" },
+  ];
+
+  beforeEach(() => {
+    client.listMetadata.mockResolvedValue({
+      results: [{ trn: "trn:v1:workspace:ws:vault:api-keys:secret:external" }],
+      nextPageToken: "",
+    });
+  });
+
+  test("is left out of the deletions without asking, and reported once after the URL rebuild reuses its plan", async () => {
+    using _logger = silenceLogger("info", "warn", "success", "out", "log", "newline");
+    const keptWhilePlanning = [
+      { resourceType: "auth.machine_user", name: "external", namespace: "auth" },
+      { resourceType: "auth.oauth2_client", name: "external", namespace: "auth" },
+      { resourceType: "auth.oauth2_client", name: "external", namespace: "staff" },
+    ] as const;
+    mocks.results.auth.kept.push(...keptWhilePlanning);
+    mocks.results.secretManager.secretChangeSet.deletes.push(externalSecret);
+    referenceWebsiteUrlFromEnv();
+
+    const result = await deploy({ validate: false });
+
+    expect(result).toMatchObject({
+      status: "applied",
+      changes: [],
+      kept: [...keptWhilePlanning, ...kept],
+    });
+    const [, applied] = mocks.apply.mock.calls[0]!;
+    expect(applied[0]!.secretManager.secretChangeSet.deletes).toEqual([]);
+    expect(applied[0]!.kept).toEqual([...keptWhilePlanning, ...kept]);
+  });
+
+  test("does not stop a deploy that is already applying when the label is added", async () => {
+    using _logger = silenceLogger("info", "warn", "success", "out", "log", "newline");
+    client.listMetadata.mockResolvedValueOnce({ results: [], nextPageToken: "" });
+    mocks.results.secretManager.secretChangeSet.updates.push({ ...externalSecret, value: "value" });
+    referenceWebsiteUrlFromEnv();
+
+    await expect(deploy({ confirm: () => true, validate: false })).resolves.toMatchObject({
+      status: "applied",
+    });
+  });
+
+  test("is listed in the text plan", async () => {
+    using _logger = silenceLogger("info", "warn", "success", "out", "log", "newline");
+    mocks.results.secretManager.secretChangeSet.deletes.push(externalSecret);
+
+    await runDeployCommand({ dryRun: true, validate: false });
+    const text = vi.mocked(logger.out).mock.calls.flat().join("\n");
+    expect(text).toContain('Secret Manager secret "api-keys/external"');
+  });
+
+  test("is listed in the JSON plan", async () => {
+    using _logger = silenceLogger("info", "warn", "success", "out", "log", "newline");
+    using _json = jsonMode();
+    mocks.results.secretManager.secretChangeSet.deletes.push(externalSecret);
+
+    await runDeployCommand({ dryRun: true, validate: false });
+    expect(logger.out).toHaveBeenCalledWith(
+      expect.objectContaining({
+        summary: expect.objectContaining({ delete: 0 }),
+        confirmations: [],
+        kept,
+      }),
+    );
+  });
+
+  test.for([{ dryRun: true }, { yes: true }])(
+    "stops a deploy with %o whose config declares it, before anything is applied",
+    async (options) => {
+      using _logger = silenceLogger("info", "warn", "success", "out", "log", "newline");
+      mocks.results.secretManager.secretChangeSet.updates.push({
+        ...externalSecret,
+        value: "value",
+      });
+
+      await expect(
+        deployFromCLI(fakeCliDeps({ client }), { validate: false, ...options }, {}),
+      ).rejects.toMatchObject({
+        code: "PROTECTED_RESOURCE_CONFLICT",
+        context: { resources: kept },
+      });
+      expect(mocks.prerequisite).not.toHaveBeenCalled();
+      expect(mocks.apply).not.toHaveBeenCalled();
+    },
+  );
+
+  test("stops the deploy when the labels cannot be read", async () => {
+    using _logger = silenceLogger("info", "warn", "success", "out", "log", "newline");
+    client.listMetadata.mockRejectedValue(new Error("labels unavailable"));
+
+    await expect(deploy({ confirm: () => true, validate: false })).rejects.toThrow(
+      "labels unavailable",
+    );
+    expect(mocks.apply).not.toHaveBeenCalled();
+  });
 });
 
 const confirmMovedApp = () => true;

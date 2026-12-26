@@ -18,6 +18,7 @@ describe("createOwnershipTracker", () => {
         conflicts: [],
         unmanaged: [],
         takeovers: [],
+        kept: [],
         resourceOwners: new Set(),
       });
     });
@@ -36,6 +37,7 @@ describe("createOwnershipTracker", () => {
         ],
         unmanaged: [],
         takeovers: [],
+        kept: [],
         resourceOwners: new Set(),
       });
     });
@@ -50,6 +52,7 @@ describe("createOwnershipTracker", () => {
         conflicts: [],
         unmanaged: [recorded, recorded, { ...recorded, managedBy: "workspace" }],
         takeovers: [],
+        kept: [],
         resourceOwners: new Set(),
       });
     });
@@ -76,6 +79,7 @@ describe("createOwnershipTracker", () => {
           { ...recorded, action: "update", currentOwner: "shop", currentAppId: "id-1" },
           { ...recorded, action: "update", currentOwner: "legacy" },
         ],
+        kept: [],
         resourceOwners: new Set(),
       });
     });
@@ -104,6 +108,7 @@ describe("createOwnershipTracker", () => {
         conflicts: [],
         unmanaged: [],
         takeovers: [],
+        kept: [],
         resourceOwners: new Set(["other-app", "my-app"]),
       });
     });
@@ -118,11 +123,12 @@ describe("createOwnershipTracker", () => {
         conflicts: [],
         unmanaged: [],
         takeovers: [],
+        kept: [],
         resourceOwners: new Set(),
       });
     });
 
-    test("for the workspace, deletes a marked resource and one an application deployed with an id", () => {
+    test("for the workspace, deletes a marked resource and one an application deployed with an id, but no protected one", () => {
       const ownership = createOwnershipTracker(workspaceOwner);
 
       expect(ownership.ownsRemaining({ "sdk-managed": "workspace" }, resource)).toBe(true);
@@ -131,10 +137,17 @@ describe("createOwnershipTracker", () => {
       ).toBe(true);
       expect(ownership.ownsRemaining({ "sdk-name": "legacy" }, resource)).toBe(false);
       expect(ownership.ownsRemaining(undefined, resource)).toBe(false);
+      expect(
+        ownership.ownsRemaining(
+          { "sdk-name": "shop", "sdk-app-id": "app-id-1", "sdk-keep": "true" },
+          { ...resource, namespace: "ns" },
+        ),
+      ).toBe(false);
       expect(ownership.result).toEqual({
         conflicts: [],
         unmanaged: [],
         takeovers: [{ ...recorded, action: "delete", currentOwner: "shop", currentAppId: "id-1" }],
+        kept: [{ resourceType: "pipeline.service", name: "my-service", namespace: "ns" }],
         resourceOwners: new Set(),
       });
     });

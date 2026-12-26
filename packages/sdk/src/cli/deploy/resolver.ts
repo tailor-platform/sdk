@@ -186,6 +186,7 @@ export async function planPipeline(
     conflicts,
     unmanaged,
     takeovers,
+    kept,
     resourceOwners,
     existingServices,
   } = await planServices(
@@ -229,6 +230,7 @@ export async function planPipeline(
     conflicts,
     unmanaged,
     takeovers,
+    kept,
     resourceOwners,
     existingServices,
     existingResolvers: existingResolversByNamespace,
@@ -341,6 +343,7 @@ type UpdateResolver = {
  */
 type UnchangedResolver = {
   name: string;
+  request: { namespaceName: string };
   metaRequest?: MetadataLabelWrite | undefined;
 };
 
@@ -523,7 +526,7 @@ async function planResolvers(
       create: ({ name, request, metaRequest }) => ({ name, request, metaRequest }),
       update: ({ name, request, metaRequest }) => ({ name, request, metaRequest }),
       // The definition matches, but the records may not, so the labels still go.
-      unchanged: ({ name, metaRequest }) => ({ name, metaRequest }),
+      unchanged: ({ name, metaRequest }) => ({ name, request: { namespaceName }, metaRequest }),
       delete: (resolverName) => ({
         name: resolverName,
         request: { workspaceId, namespaceName, resolverName },

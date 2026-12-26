@@ -41,6 +41,7 @@ import {
 import type { OperatorClient } from "#/cli/platform/client";
 import type { HeldDeployLock } from "#/cli/platform/deploy-lock";
 import type { PendingMigration } from "#/cli/tailordb/migrate/types";
+import type { NamespacedNames } from "#/cli/tailordb/publish-events";
 import type { MaintenanceReport } from "./migration-timing";
 import type { TableDeletion } from "./table-deletions";
 
@@ -200,6 +201,7 @@ interface RestrictionHistory {
   touched: ReadonlySet<string>;
   /** Whether an earlier deploy left this namespace's migration in progress or in its Pre-phase, so its captured settings are already restricted. */
   resumed: boolean;
+  keptTables: NamespacedNames;
 }
 
 function restrictionHistoryOf(
@@ -210,6 +212,7 @@ function restrictionHistoryOf(
   return {
     maintenanceMode: flow.phaseSettings.restricted,
     captured: flow.settingsBeforeMaintenanceMode,
+    keptTables: flow.keptTables,
     resumed: migrationWithEarlierPrePhase(flow.validation, namespace) !== undefined,
     touched: new Set(
       runLog.touchedTables.flatMap((entry) =>
@@ -227,6 +230,7 @@ function restrictedByDeploy(
   if (!history.maintenanceMode) return [];
   return [...new Set(tableNames)]
     .filter((tableName) => {
+      if (history.keptTables.has(namespaceName, tableName)) return false;
       const captured = history.captured.get(namespaceName)?.get(tableName);
       return history.resumed || !isMigrationRestricted(captured) || history.touched.has(tableName);
     })
@@ -579,6 +583,17 @@ async function skipNamespacesChangedElsewhere(
     else leaveRestricted(namespace);
   }
 }
+function withoutKeptTables(
+  settings: MigrationRestrictionState,
+  keptTables: NamespacedNames,
+): MigrationRestrictionState {
+  return new Map(
+    [...settings].map(([namespaceName, tables]) => [
+      namespaceName,
+      new Map([...tables].filter(([tableName]) => !keptTables.has(namespaceName, tableName))),
+    ]),
+  );
+}
 
 async function restoreTables(
   flow: MigrationFlow,
@@ -590,7 +605,7 @@ async function restoreTables(
   await restoreMigrationRestrictions(
     restoreClient,
     restoration.snapshots,
-    restoration.settings,
+    withoutKeptTables(restoration.settings, flow.keptTables),
     migrationContext.tailorDBInputs,
     migrationContext.executorUsedTables,
     migrationContext.workspaceId,

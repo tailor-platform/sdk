@@ -131,6 +131,7 @@ function deployment(name: string): PlannedDeployment {
       application: { name },
     },
     application: { name },
+    kept: [],
     ...Object.fromEntries(
       Object.entries(PLAN_MARKERS).map(([kind, marker]) => [kind, { marker: `${name}-${marker}` }]),
     ),
@@ -308,6 +309,28 @@ describe("applyDeploymentPlans", () => {
       "idp:supplier-idp:create-update",
       "auth:supplier-auth:create-update-prerequisites",
     ]);
+  });
+
+  test("applyRemainingResources tells the TailorDB apply which tables the plan leaves in place", async () => {
+    const external = { name: "External", namespace: "main" };
+
+    await applyRemainingResources(mockOperatorClient({}), [
+      {
+        ...deployment("supplier"),
+        kept: [
+          { resourceType: "tailordb.type", ...external },
+          { resourceType: "pipeline.resolver", name: "report", namespace: "main" },
+          { resourceType: "tailordb.service", name: "legacy" },
+        ],
+      },
+    ]);
+
+    expect(mocks.applyTailorDB).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ marker: "supplier-tailordb" }),
+      "create-update",
+      expect.objectContaining({ keptTables: expect.objectContaining({ entries: [external] }) }),
+    );
   });
 
   test("applyRemainingResources returns how long each application's migrations kept tables in maintenance mode", async () => {
@@ -657,7 +680,7 @@ describe("applyRemainingResources with a held maintenance mode", () => {
       expect.anything(),
       expect.objectContaining({ marker: "supplier-tailordb" }),
       "create-update",
-      { holdMaintenanceMode: expect.any(Function) },
+      expect.objectContaining({ holdMaintenanceMode: expect.any(Function) }),
     );
   });
 

@@ -110,6 +110,14 @@ function fakePlatform() {
       ),
       nextPageToken: "",
     }),
+    deleteTailorDBType: async ({ namespaceName, tailordbTypeName }) => {
+      namespaceStore(tables, namespaceName).delete(tailordbTypeName ?? "");
+      return {};
+    },
+    deleteTailorDBGQLPermission: async ({ namespaceName, typeName }) => {
+      namespaceStore(gqlPermissions, namespaceName).delete(typeName ?? "");
+      return {};
+    },
     createTailorDBGQLPermission: putGqlPermission,
     updateTailorDBGQLPermission: putGqlPermission,
     getMetadata: async ({ trn }) => {
@@ -117,6 +125,14 @@ function fakePlatform() {
       if (!current) throw new ConnectError("metadata not found", Code.NotFound);
       return { metadata: { trn, labels: current } };
     },
+    listMetadata: async ({ labels: wanted }) => ({
+      results: [...labels]
+        .filter(([, current]) =>
+          Object.entries(wanted ?? {}).every(([key, value]) => current[key] === value),
+        )
+        .map(([trn, current]) => ({ trn, metadata: { trn, labels: current } })),
+      nextPageToken: "",
+    }),
     setMetadata: async (request) => {
       labels.set(request.trn ?? "", { ...request.labels });
       return {};
@@ -126,7 +142,7 @@ function fakePlatform() {
     deleteWorkflowJobFunction: notFound,
     deleteFunctionRegistry: notFound,
   });
-  return { client, tables, labels };
+  return { client, tables, gqlPermissions, labels };
 }
 
 async function notFound(): Promise<never> {
@@ -283,6 +299,129 @@ describe("tailordb migration commands with a workspace config", () => {
 
     expect(entryFields()).toEqual(["title"]);
     expect(remote.labels.get(LEDGER_TRN)).toEqual({ "sdk-migration": "m0000" });
+  });
+
+  describe("a protected table the migration history does not define", () => {
+    const externalTrn = `${LEDGER_TRN}:type:External`;
+    const keptExternal = [
+      { resourceType: "tailordb.type", name: "External", namespace: LEDGER },
+      { resourceType: "tailordb.gql_permission", name: "External", namespace: LEDGER },
+    ];
+
+    async function addTable(name: string, { permission = true } = {}): Promise<void> {
+      await remote.client.createTailorDBType({ namespaceName: LEDGER, tailordbType: { name } });
+      if (!permission) return;
+      await remote.client.createTailorDBGQLPermission({
+        namespaceName: LEDGER,
+        typeName: name,
+        permission: {},
+      });
+    }
+    const expectListedAsKept = () =>
+      expect(logger.log).toHaveBeenCalledWith(expect.stringContaining('TailorDB table "External"'));
+    const remoteNames = () => ({
+      tables: [...assertDefined(remote.tables.get(LEDGER), "tables").keys()].toSorted(),
+      permissions: [
+        ...assertDefined(remote.gqlPermissions.get(LEDGER), "permissions").keys(),
+      ].toSorted(),
+    });
+
+    test("stays through a sync", async () => {
+      await deployLedger(0, { "sdk-migration": "m0000" });
+      await addTable("External");
+      remote.labels.set(externalTrn, { "sdk-keep": "true" });
+
+      await expect(runJson(syncCommand, ["1", "--yes"])).resolves.toMatchObject({
+        tables: { deleted: [] },
+        gqlPermissions: { deleted: [] },
+        kept: keptExternal,
+      });
+
+      expect(remoteNames()).toEqual({
+        tables: ["Entry", "External"],
+        permissions: ["Entry", "External"],
+      });
+      expectListedAsKept();
+    });
+
+    test("stays through a rollback, which deletes an unprotected one beside it", async () => {
+      await deployLedger(1, { "sdk-migration": "m0000", "sdk-migration-in-progress": "m0001" });
+      await addTable("External", { permission: false });
+      await addTable("Stray");
+      remote.labels.set(externalTrn, { "sdk-keep": "true" });
+
+      await expect(runJson(resolveCommand, ["--rollback", "--yes"])).resolves.toMatchObject({
+        tables: { deleted: ["Stray"] },
+        kept: [keptExternal[0]],
+      });
+
+      expect(remoteNames().tables).toEqual(["Entry", "External"]);
+      expectListedAsKept();
+    });
+
+    test("stays when the namespace leaves maintenance mode", async () => {
+      await deployLedger(1, { "sdk-migration": "m0001", "sdk-maintenance-mode": "m0001" });
+      await addTable("External", { permission: false });
+      remote.labels.set(externalTrn, { "sdk-keep": "true" });
+
+      await expect(runJson(resolveCommand, ["--maintenance", "--yes"])).resolves.toMatchObject({
+        tables: { deleted: [] },
+        kept: [keptExternal[0]],
+      });
+
+      expect(remoteNames().tables).toEqual(["Entry", "External"]);
+      expectListedAsKept();
+    });
+
+    test("does not stop a sync that sets a GraphQL permission whose label outlived it", async () => {
+      await deployLedger(0, { "sdk-migration": "m0000" });
+      await remote.client.deleteTailorDBGQLPermission({ namespaceName: LEDGER, typeName: "Entry" });
+      remote.labels.set(`${LEDGER_TRN}:type:Entry:gql_permission`, { "sdk-keep": "true" });
+
+      const result = await runJson(syncCommand, ["1", "--yes"]);
+
+      expect(result).not.toHaveProperty("kept");
+      expect(remoteNames().permissions).toEqual(["Entry"]);
+    });
+
+    test.for([
+      { resource: { resourceType: "tailordb.service", name: LEDGER }, trn: LEDGER_TRN },
+      {
+        resource: { resourceType: "tailordb.type", name: "Entry", namespace: LEDGER },
+        trn: `${LEDGER_TRN}:type:Entry`,
+      },
+      {
+        resource: { resourceType: "tailordb.gql_permission", name: "Entry", namespace: LEDGER },
+        trn: `${LEDGER_TRN}:type:Entry:gql_permission`,
+      },
+    ])(
+      "stops a sync that would write the protected $resource.resourceType",
+      async ({ resource, trn }) => {
+        await deployLedger(0, { "sdk-migration": "m0000" });
+        remote.labels.set(trn, { ...remote.labels.get(trn), "sdk-keep": "true" });
+
+        await expect(run(syncCommand, ["1", "--yes"])).rejects.toMatchObject({
+          code: "PROTECTED_RESOURCE_CONFLICT",
+          suggestion: expect.stringMatching(/^To let the SDK manage/),
+          context: { resources: [resource] },
+        });
+        expect(entryFields()).toEqual(["title"]);
+      },
+    );
+
+    test("stops a sync that would delete the table holding a protected GraphQL permission", async () => {
+      await deployLedger(0, { "sdk-migration": "m0000" });
+      await addTable("External");
+      remote.labels.set(`${externalTrn}:gql_permission`, { "sdk-keep": "true" });
+
+      await expect(run(syncCommand, ["1", "--yes"])).rejects.toMatchObject({
+        code: "PROTECTED_RESOURCE_PARENT_DELETED",
+        context: {
+          resources: [{ resourceType: "tailordb.type", name: "External", namespace: LEDGER }],
+        },
+      });
+      expect(remoteNames().tables).toEqual(["Entry", "External"]);
+    });
   });
 
   test("rebaseline collapses the migrations of a namespace no application lists", async () => {

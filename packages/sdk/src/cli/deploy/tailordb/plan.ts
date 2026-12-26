@@ -32,13 +32,14 @@ import {
 } from "#/cli/tailordb/migrate/snapshot-manifest";
 import {
   assertNoPublishEventsConflict,
+  type NamespacedName,
   namespacedNames,
   type NamespacedNames,
   publishEventsConflict,
   subscribesToEvents,
 } from "#/cli/tailordb/publish-events";
 import { namesSharedAcrossNamespaces } from "#/utils/tailordb-type-names";
-import { createChangeSet } from "../change-set";
+import { createChangeSet, type UnchangedInNamespace } from "../change-set";
 import { defineRequestComparison, isRequestUnchanged } from "../compare";
 import { applicationsListing } from "../deploy-application";
 import { localTailorDBTriggerNamespace } from "../executor";
@@ -62,7 +63,7 @@ import {
   type ValidateAndDetectResult,
   validateAndDetectMigrations,
 } from "./migration-validation";
-import type { InProgressMigration } from "#/cli/tailordb/migrate/types";
+import type { InProgressMigration, PendingMigration } from "#/cli/tailordb/migrate/types";
 import type { ListingApplication } from "../deploy-application";
 import type { PlanContext } from "../types";
 
@@ -141,6 +142,16 @@ export function recreatedTablesOf(
     if (kept.length > 0) recreatedTables.set(namespace, new Set(kept));
   }
   return recreatedTables;
+}
+
+function tablesWrittenBy(migrations: ReadonlyArray<PendingMigration>): NamespacedName[] {
+  const written = migrations.flatMap(({ namespace, diff }) => {
+    const deleted = getTablesDeletedAfterCheckpoint(diff);
+    return diff.changes
+      .filter(({ tableName }) => !deleted.has(tableName))
+      .map(({ tableName }) => ({ namespace, name: tableName }));
+  });
+  return [...namespacedNames(written).entries];
 }
 
 /**
@@ -265,6 +276,7 @@ export async function planTailorDB(context: PlanContext) {
     conflicts,
     unmanaged,
     takeovers,
+    kept,
     resourceOwners,
   } = await planServices(client, workspaceId, context.owner, context.applications, tailordbs);
   const deletedServices = serviceChangeSet.deletes.map((del) => del.name);
@@ -309,6 +321,7 @@ export async function planTailorDB(context: PlanContext) {
     conflicts,
     unmanaged,
     takeovers,
+    kept,
     resourceOwners,
     context: {
       workspaceId,
@@ -330,6 +343,7 @@ export async function planTailorDB(context: PlanContext) {
       migrationFileState,
       checkpointRepairs,
       pendingMigrations: pendingMigrations.map(({ namespace, number }) => ({ namespace, number })),
+      tablesWrittenByMigrations: tablesWrittenBy(pendingMigrations),
       checkpoints: detected?.checkpoints ?? new Map(),
       inProgressMigrations: detected?.inProgressMigrations ?? {},
     },
@@ -645,9 +659,13 @@ async function planGqlPermissions(
   forceApplyAll = false,
   recreatedTables: ReadonlyMap<string, ReadonlySet<string>> = new Map(),
 ) {
-  const changeSet = createChangeSet<CreateGqlPermission, UpdateGqlPermission, DeleteGqlPermission>(
-    "TailorDB gqlPermissions",
-  );
+  const changeSet = createChangeSet<
+    CreateGqlPermission,
+    UpdateGqlPermission,
+    DeleteGqlPermission,
+    never,
+    UnchangedInNamespace
+  >("TailorDB gqlPermissions");
 
   const fetchGqlPermissions = (namespaceName: string) => {
     return fetchAllTolerant(async (pageToken, maxPageSize) => {
@@ -697,7 +715,7 @@ async function planGqlPermissions(
         request,
         previousPermission: existing.permission,
       }),
-      unchanged: ({ name }) => ({ name }),
+      unchanged: ({ name }) => ({ name, request: { namespaceName } }),
       delete: (typeName) => ({ name: typeName, request: { workspaceId, namespaceName, typeName } }),
     });
     for (const entry of remoteGqlPermissions) {

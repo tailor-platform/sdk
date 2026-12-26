@@ -350,6 +350,10 @@ type MockClientOptions = {
     publishSessionEvents: boolean;
     label?: string;
   }>;
+  /** Connections that the application under test owns */
+  ownedConnections?: string[];
+  /** Labels on every owned resource besides the SDK's own */
+  extraLabels?: Record<string, string>;
   authIdPConfigs?: Array<MessageInitShape<typeof AuthIDPConfigSchema>>;
   machineUsers?: Array<{
     name: string;
@@ -385,6 +389,7 @@ type MockClientOptions = {
 
 function createMockClient(opts?: MockClientOptions): OperatorClient {
   const authServices = opts?.authServices ?? [];
+  const ownedConnections = opts?.ownedConnections ?? [];
   const authIdPConfigs = opts?.authIdPConfigs ?? [];
   const machineUsers = opts?.machineUsers ?? [];
   const oauth2Clients = opts?.oauth2Clients ?? [];
@@ -400,9 +405,11 @@ function createMockClient(opts?: MockClientOptions): OperatorClient {
     },
     getMetadata: (request) => {
       const name = request.trn?.split(":").pop();
-      const service = authServices.find((entry) => entry.name === name);
-      const labels: Record<string, string> = service?.label
-        ? { "sdk-name": service.label, "sdk-version": sdkVersion }
+      const owner =
+        authServices.find((entry) => entry.name === name)?.label ??
+        (ownedConnections.includes(name ?? "") ? appName : undefined);
+      const labels: Record<string, string> = owner
+        ? { "sdk-name": owner, "sdk-version": sdkVersion, ...opts?.extraLabels }
         : {};
       return { metadata: { labels } };
     },
@@ -427,7 +434,10 @@ function createMockClient(opts?: MockClientOptions): OperatorClient {
     },
     getAuthSCIMConfig: opts?.scimConfig ? { scimConfig: opts.scimConfig } : notFound,
     getAuthSCIMResources: { scimResources: opts?.scimResources ?? [] },
-    listAuthConnections: { connections: [], nextPageToken: "" },
+    listAuthConnections: {
+      connections: ownedConnections.map((name) => ({ name })),
+      nextPageToken: "",
+    },
     getStaticWebsite: notFound,
   });
 }
@@ -500,6 +510,22 @@ describe("planAuth", () => {
     expect(result.changeSet.service.updates).toHaveLength(0);
     expect(result.changeSet.machineUser.updates).toHaveLength(0);
     expect(result.changeSet.oauth2Client.updates).toHaveLength(0);
+  });
+
+  test("records the protected Auth service and connection it leaves in place", async () => {
+    const client = createMockClient({
+      authServices: [{ name: "old-auth", publishSessionEvents: false, label: appName }],
+      ownedConnections: ["old-connection"],
+      extraLabels: { "sdk-keep": "true" },
+    });
+
+    const { changeSet, kept } = await planAuth(createContext(client));
+
+    expect(kept).toEqual([
+      { resourceType: "auth.service", name: "old-auth" },
+      { resourceType: "auth.connection", name: "old-connection" },
+    ]);
+    expect([...changeSet.service.deletes, ...changeSet.connection.deletes]).toEqual([]);
   });
 
   test("labels a workspace Auth service with the applications that use it", async () => {
