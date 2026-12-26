@@ -375,7 +375,10 @@ To run a shell command such as a build, await `ctx.exec(command, { workingDir, e
 It rejects when the command exits with a non-zero code. By default the command's
 stdout and stderr both go to stderr so `tailor deploy --json` stdout stays parseable;
 pass `output: "capture"` to receive them as `stdout` and `stderr` instead, or
-`output: "ignore"` to discard them. Use `ctx.exec` rather than importing
+`output: "ignore"` to discard them. Under `tailor deploy`, `TAILOR_PLATFORM_WORKSPACE_ID` holds
+the ID of the deployed workspace, so the `tailor` commands and the `@tailor-platform/sdk/cli`
+functions that a hook runs work on it. To reach another workspace, pass `-w` or `workspaceId`: a
+profile does not override the variable. Use `ctx.exec` rather than importing
 `node:child_process` in the plugin: `tailor.config.ts` is also bundled into
 functions that run on the Tailor Platform, such as auth hooks, and a plugin module
 that imports Node.js-only modules makes that bundle fail.

@@ -147,6 +147,7 @@ import type { MigrationTestPlanInputs, PlanContext, TailorDBPlanInputs } from ".
 import type { Span } from "@opentelemetry/api";
 
 export interface DeployOptions {
+  /** A config that reads `TAILOR_PLATFORM_WORKSPACE_ID` does not see this: set the variable too. */
   workspaceId?: string | undefined;
   profile?: string | undefined;
   /**
@@ -268,6 +269,8 @@ export interface DeployAdapter {
   /** Whether each command an `onDeployed` hook runs gets a process group of its own. */
   ownCommandGroups?: boolean | undefined;
   onProgress?: ((event: DeployProgressEvent) => void) | undefined;
+  /** Receives the resolved workspace, and returns whether to load the configs again for it. */
+  onWorkspaceResolved?: ((workspaceId: string) => boolean) | undefined;
 }
 
 interface DeployInternalContext {
@@ -1039,16 +1042,17 @@ async function deployInternal(
     const configPaths = parseDeployConfigPaths(options.configPath);
     const dryRun = options.dryRun ?? false;
     const buildOnly = options.buildOnly ?? readBooleanEnv("TAILOR_DEPLOY_BUILD_ONLY");
-    const preflightConfigs = buildOnly
-      ? []
-      : await withSpan("config.preflight", () =>
-          loadDeployConfigs({
-            configPaths,
-            dryRun,
-            buildOnly,
-            confirmAppIdMove: adapter.confirmAppIdMove,
-          }),
-        );
+    const loadConfigs = (appIdsFrom?: readonly LoadedConfigFile[]) =>
+      withSpan("config.preflight", () =>
+        loadDeployConfigs({
+          configPaths,
+          dryRun,
+          buildOnly,
+          confirmAppIdMove: adapter.confirmAppIdMove,
+          appIdsFrom,
+        }),
+      );
+    let preflightConfigs = buildOnly ? [] : await loadConfigs();
     const resolvedConfigPaths = preflightConfigs.map((entry) => loadedSettings(entry).path);
     const workspaceContextTargets = preflightConfigs.map((entry) =>
       entry.kind === "config"
@@ -1077,6 +1081,11 @@ async function deployInternal(
           workspaceCommandJson: adapter.workspaceCommandJson,
           prompts: adapter.workspacePrompts,
         });
+    if (workspace && adapter.onWorkspaceResolved?.(workspace.workspaceId)) {
+      beginUserModuleRun();
+      beginWaitPointScope();
+      preflightConfigs = await loadConfigs(preflightConfigs);
+    }
     const run: ResolvedDeployRun = {
       options,
       adapter,
