@@ -432,7 +432,7 @@ test.each(
     },
   ]),
 )(
-  "returns the result of a migration $entry deploy in $mode mode without running hooks, loading the deployed applications, or printing it",
+  "returns the result of a migration $entry deploy in $mode mode without saving the workspace, running hooks, loading the deployed applications, or printing it",
   async ({ json, planned, run }) => {
     using _logger = silenceLogger("info", "warn", "success", "out", "log");
     using _json = jsonMode(json);
@@ -445,6 +445,10 @@ test.each(
       changes: [],
     });
     expect(mocks.planTailorDB).toHaveBeenCalledWith(expect.objectContaining(planned));
+    expect(mocks.resolveDeployWorkspace).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ keepSavedSelection: true }),
+    );
     expect(hook).not.toHaveBeenCalled();
     expect(client.getApplication).not.toHaveBeenCalled();
     expect(logger.out).not.toHaveBeenCalled();
@@ -738,7 +742,7 @@ test.each([
     asks: false,
   },
 ])(
-  "$entry asks about a moved app directory and the workspace",
+  "$entry asks about a moved app directory and the workspace, and does not resolve it as a migration test",
   async ({ interactive, run, asks }) => {
     using _logger = silenceLogger("info", "warn", "success", "out", "log", "newline");
     mocks.canPrompt.mockReturnValue(interactive);
@@ -751,7 +755,10 @@ test.each([
     );
     expect(mocks.resolveDeployWorkspace).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ prompts: asks === true ? deployWorkspacePrompts : undefined }),
+      expect.objectContaining({
+        keepSavedSelection: false,
+        prompts: asks === true ? deployWorkspacePrompts : undefined,
+      }),
     );
   },
 );
