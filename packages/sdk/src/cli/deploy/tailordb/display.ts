@@ -19,15 +19,15 @@ function collectTailorDBDisplayEntries(
   const gqlPermissionsByKey = new Map(gqlPermissionItems.map((item) => [itemKey(item), item]));
   const typeEntries = typeItems.map((item): TailorDBDisplayEntry => {
     const gqlPermission = gqlPermissionsByKey.get(itemKey(item));
-    const forcedBySdkVersion =
-      item.forcedBySdkVersion && (!gqlPermission || gqlPermission.forcedBySdkVersion);
+    const permissionUnchanged = !gqlPermission || gqlPermission.forcedBySdkVersion;
     return {
       action,
       symbol: ACTION_SYMBOLS[action],
       name: item.name,
       labels: gqlPermission ? ["table", "gqlPermission"] : ["table"],
       namespace: item.request?.namespaceName,
-      ...(forcedBySdkVersion && { forcedBySdkVersion: true }),
+      ...(permissionUnchanged && item.forcedBySdkVersion && { forcedBySdkVersion: true }),
+      ...(permissionUnchanged && item.leavesMaintenanceMode && { leavesMaintenanceMode: true }),
     };
   });
   const gqlPermissionOnlyEntries = gqlPermissionItems

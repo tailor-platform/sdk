@@ -50,6 +50,7 @@ import {
   collectVisibleTailorDBTypeNamespaces,
 } from "./visible-resources";
 import type { PlannedDeployment } from "./apply-phases";
+import type { UpdateAnnotation } from "./change-set";
 import type { GroupedDisplayEntry, NamespaceAction } from "./grouped-display";
 import type { DeployOwner } from "./label";
 import type { ManagedResourceType } from "./managed-resource-type";
@@ -1789,36 +1790,72 @@ describe("printDeploymentPlans for one config", () => {
     expect(gatewayChange).not.toHaveProperty("forcedBySdkVersion");
   });
 
-  test.each([
+  test.each<{
+    name: string;
+    table: UpdateAnnotation;
+    permission?: UpdateAnnotation;
+    expected: UpdateAnnotation;
+  }>([
     {
-      name: "a table and gqlPermission merged into one line are forced only when both are",
-      typeForced: true,
-      permissionForced: false,
-      expected: false,
+      name: "a forced table with a changed gqlPermission",
+      table: { forcedBySdkVersion: true },
+      permission: {},
+      expected: {},
     },
     {
-      name: "a merged table and gqlPermission both forced are forced",
-      typeForced: true,
-      permissionForced: true,
-      expected: true,
+      name: "a forced table with a forced gqlPermission",
+      table: { forcedBySdkVersion: true },
+      permission: { forcedBySdkVersion: true },
+      expected: { forcedBySdkVersion: true },
     },
-  ])("$name", ({ typeForced, permissionForced, expected }) => {
+    { name: "a changed table", table: {}, expected: {} },
+    {
+      name: "a table that leaves maintenance mode",
+      table: { leavesMaintenanceMode: true },
+      expected: { leavesMaintenanceMode: true },
+    },
+    {
+      name: "a table that leaves maintenance mode with a changed gqlPermission",
+      table: { leavesMaintenanceMode: true },
+      permission: {},
+      expected: {},
+    },
+    {
+      name: "a table that leaves maintenance mode with a forced gqlPermission",
+      table: { leavesMaintenanceMode: true },
+      permission: { forcedBySdkVersion: true },
+      expected: { leavesMaintenanceMode: true },
+    },
+  ])("prints $name as one entry marked $expected", ({ table, permission, expected }) => {
     const results = emptyPlanResults();
-    results.tailorDB.changeSet.type.updates.push({
-      name: "Customer",
-      request: { namespaceName: "tailordb" },
-      ...(typeForced && { forcedBySdkVersion: true }),
-    } as never);
-    results.tailorDB.changeSet.gqlPermission.updates.push({
-      name: "Customer",
-      request: { namespaceName: "tailordb" },
-      ...(permissionForced && { forcedBySdkVersion: true }),
-    } as never);
+    const customer = { name: "Customer", request: { namespaceName: "tailordb" } };
+    results.tailorDB.changeSet.type.updates.push({ ...customer, ...table } as never);
+    if (permission) {
+      results.tailorDB.changeSet.gqlPermission.updates.push({
+        ...customer,
+        ...permission,
+      } as never);
+    }
 
-    const payload = printPlan(results, { dryRun: true });
-    expect(payload.changes).toHaveLength(1);
-    expect(payload.changes[0]?.forcedBySdkVersion).toBe(expected ? true : undefined);
-    expect(payload.summary).toMatchObject({ update: 1, forcedBySdkVersion: expected ? 1 : 0 });
+    const { changes, summary } = printPlan(results, { dryRun: true });
+
+    expect(changes).toEqual([
+      {
+        action: "update",
+        name: "Customer",
+        labels: permission ? ["table", "gqlPermission"] : ["table"],
+        namespace: "tailordb",
+        ...expected,
+      },
+    ]);
+    expect(summary).toMatchObject({
+      update: 1,
+      forcedBySdkVersion: expected.forcedBySdkVersion ? 1 : 0,
+    });
+    const lines = String(outSpy.mock.calls[0]?.[0]).split("\n");
+    expect(
+      lines.find((line) => line.includes("Customer"))?.includes("[leaves maintenance mode]"),
+    ).toBe(expected.leavesMaintenanceMode ?? false);
   });
 
   test("keeps a gqlPermission-only update's forced marker", () => {
