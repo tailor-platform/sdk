@@ -1986,6 +1986,11 @@ describe("v3/config-to-workspace", () => {
     ],
     ["in parentheses", 'export default (createResolver({ name: "getUser" }));', DUPLICATE_RESOLVER],
     [
+      "in a resolver that an export list exports",
+      'const getUser = createResolver({ name: "getUser" }); export { getUser as default };',
+      DUPLICATE_RESOLVER,
+    ],
+    [
       "in an object without createResolver()",
       'export default { name: "getUser", operation: "query", body: () => 1 };',
       DUPLICATE_RESOLVER,
@@ -1993,6 +1998,16 @@ describe("v3/config-to-workspace", () => {
     [
       "in options held in a variable of another file that exports the resolver",
       'export default getUser; import { getUser } from "../shared";',
+      DUPLICATE_RESOLVER,
+    ],
+    [
+      "beside a re-export whose name ends in `default`",
+      'export { $default } from "../shared"; export default createResolver({ name: "getUser" });',
+      DUPLICATE_RESOLVER,
+    ],
+    [
+      "in another file that exports the resolver, beside a type of that name",
+      'export default getUser; import { getUser } from "../shared"; type getUser = typeof getUser;',
       DUPLICATE_RESOLVER,
     ],
     [
@@ -2037,7 +2052,17 @@ describe("v3/config-to-workspace", () => {
     ],
     ["in a factory", 'export default createQuery("getUser");', UNREAD_RESOLVER],
     ["on a condition", "export default isAdmin ? adminUser : getUser;", UNREAD_RESOLVER],
+    [
+      "in a variable that is not a constant, beside a function",
+      'export default getUser; let getUser = createResolver({ name: "getUser" }); function load() {}',
+      UNREAD_RESOLVER,
+    ],
     ["in another file", 'export { default } from "../shared";', UNREAD_RESOLVER],
+    [
+      "in another file, beside a function of that name",
+      'export { getUser as default } from "../shared"; function getUser() {}',
+      UNREAD_RESOLVER,
+    ],
   ])(
     "reports a resolver name that another namespace may define, written %s",
     async (_, resolver, message) => {
@@ -2118,10 +2143,37 @@ describe("v3/config-to-workspace", () => {
         "a/resolver/limits.ts": 'export default { name: "limits", max: 10 };\n',
         "b/resolver/limits.ts": 'export default { name: "limits", max: 10 };\n',
         "b/resolver/names.ts": 'export const NAME = "getUser";\n',
+        "b/resolver/named.ts":
+          'const getUser = createResolver({ name: "getUser" });\nexport { getUser };\n',
+        "b/resolver/load.ts": "export const load = loader.default;\n",
       },
     ],
   ])("reports no resolver name when %s", async (_, files) => {
     expect(await nameFindings("resolver", files)).toEqual([]);
+  });
+
+  test.each([
+    ["a function", "function format(id: string) { return id.trim(); } export default format;"],
+    ["a class", "class Formatter {} export default Formatter;"],
+    ["a class expression", "const Formatter = class {}; export default Formatter;"],
+    ["an array", 'const ROLES = ["admin", "user"] as const; export default ROLES;'],
+    ["a string", 'export default "admin";'],
+    ["a template string", "export default `role-${id}`;"],
+    ["a number", "export default 10;"],
+    ["an enum", "enum Role { Admin } export default Role;"],
+    ["an interface declared in the export", "export default interface Input { id: string }"],
+    ["an imported function", 'import { format } from "../format"; export default format;'],
+    ["a function in an export list", "const format = () => 1; export { format as default };"],
+  ])("reports no resolver name for a file whose default export is %s", async (_, helper) => {
+    const findings = await nameFindings("resolver", {
+      ...SUBSCRIBER,
+      "a/resolver/getUser.ts": 'export default createResolver({ name: "getUser" });\n',
+      "b/resolver/getPost.ts": 'export default createResolver({ name: "getPost" });\n',
+      "b/resolver/helper.ts": `${helper}\n`,
+      "b/format.ts": "export function format(id: string) {\n  return id.trim();\n}\n",
+    });
+
+    expect(findings).toEqual([]);
   });
 
   const typeNameFindings = (table: string) =>

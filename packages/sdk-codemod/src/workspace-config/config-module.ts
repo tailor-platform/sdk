@@ -135,13 +135,31 @@ function entriesOf(object: SgNode): ConfigEntry[] {
   }));
 }
 
+/** What a name stands for at the top level of a file: the value of a `const`, or the function, class, or enum it declares. */
+function topLevelDefinition(root: SgNode, name: string): SgNode | null {
+  const declarations = root
+    .children()
+    .flatMap((statement) =>
+      statement.kind() === "export_statement" ? statement.children() : [statement],
+    );
+  return (
+    topLevelConst(root, name) ??
+    declarations.find(
+      (declaration) =>
+        /function|class|enum/u.test(String(declaration.kind())) &&
+        declaration.field("name")?.text() === name,
+    ) ??
+    null
+  );
+}
+
 /**
- * The value an identifier is initialized with, at the top level of its module or of the module
- * it is imported from.
+ * The value an identifier is initialized with, or the declaration it names, at the top level of its
+ * module or of the module it is imported from.
  * @param cache - Module cache
  * @param module - Module the identifier appears in
  * @param identifier - Identifier
- * @returns The initializer and its module, or null
+ * @returns The initializer or declaration and its module, or null
  */
 function resolveBinding(
   cache: ModuleCache,
@@ -150,7 +168,7 @@ function resolveBinding(
 ): { value: SgNode; module: SourceModule } | null {
   if (isShadowed(identifier)) return null;
   const name = identifier.text();
-  const local = topLevelConst(module.root, name);
+  const local = topLevelDefinition(module.root, name);
   if (local) return { value: local, module };
   for (const statement of findImportStatements(module.root)) {
     for (const binding of importBindings(statement)) {
@@ -158,7 +176,7 @@ function resolveBinding(
       const target = cache.resolve(module.path, binding.source);
       const imported = target === null ? null : cache.get(target);
       if (!imported) return null;
-      const value = topLevelConst(imported.root, binding.importedName);
+      const value = topLevelDefinition(imported.root, binding.importedName);
       return value ? { value, module: imported } : null;
     }
   }
@@ -167,11 +185,12 @@ function resolveBinding(
 
 /**
  * Read the expression a node evaluates to: the node itself, or what a `const` is initialized with,
- * without the `as` and `satisfies` written around it.
+ * without the `as` and `satisfies` written around it, or the declaration of a function, class, or
+ * enum.
  * @param cache - Module cache
  * @param module - Module the node appears in
  * @param node - Node to read
- * @returns The expression and its module, or null
+ * @returns The expression or declaration and its module, or null
  */
 export function resolveExpression(
   cache: ModuleCache,

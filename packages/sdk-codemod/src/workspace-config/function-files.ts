@@ -507,20 +507,22 @@ function resolverCall({ value, module }: { value: SgNode; module: SourceModule }
   return calls.length === 1 ? calls[0]! : null;
 }
 
+const NOT_A_RESOLVER = /function|class|_declaration|array|string|number/u;
+
 /**
  * The name of the resolver a file exports as its default, the only export the CLI reads: of a
  * `createResolver()` call, also in a function of the file, or of an object.
  */
 function resolverNames(cache: ModuleCache, module: SourceModule): DefinedName[] {
-  const exported = defaultExportOf(module.root)?.value;
-  if (!exported) {
-    const specifier = module.root.find({
-      rule: { kind: "export_specifier", regex: "\\bdefault['\"]?$" },
-    });
-    return specifier ? [{ name: null, node: specifier }] : [];
-  }
+  const value = defaultExportOf(module.root)?.value;
+  const specifier = value
+    ? null
+    : module.root.find({ rule: { kind: "export_specifier", regex: "\\bdefault['\"]?$" } });
+  if (specifier?.parent()?.parent()?.field("source")) return [{ name: null, node: specifier }];
+  const exported = value ?? specifier?.field("name");
+  if (!exported) return [];
   const resolver = resolveExpression(cache, module, unwrapExpression(exported));
-  if (resolver && /function/u.test(String(resolver.value.kind()))) return [];
+  if (resolver && NOT_A_RESOLVER.test(String(resolver.value.kind()))) return [];
   const isObject = resolver?.value.kind() === "object";
   const call = resolver && resolverCall(resolver);
   const options = isObject
