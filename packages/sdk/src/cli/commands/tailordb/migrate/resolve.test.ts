@@ -1,5 +1,10 @@
+import { create } from "@bufbuild/protobuf";
 import { runCommand } from "@politty/zod";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
+import {
+  TailorDBType_IndexSchema,
+  TailorDBTypeSchema,
+} from "@tailor-platform/tailor-proto/tailordb_resource_pb";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { loadConfigFile } from "#/cli/config/config-loader";
@@ -517,6 +522,43 @@ describe("tailordb migration resolve", () => {
     expect(client.setMetadata).toHaveBeenCalledWith(
       expect.objectContaining({ labels: { "sdk-migration": "m0001", "sdk-name": "my-app" } }),
     );
+  });
+
+  test.each([
+    { flag: "--rollback", order: ["name", "id"] },
+    { flag: "--complete", order: ["id", "name"] },
+    { flag: "--maintenance", order: ["id", "name"] },
+  ])("$flag leaves an index the code reorders over $order", async ({ flag, order }) => {
+    const withIndex = <T extends object>(table: T, ...fields: string[]) => ({
+      ...table,
+      indexes: { byFields: { fields } },
+    });
+    writeInitialSchema(state.migrationsDir, {
+      User: withIndex(snapshotType("User"), "name", "id"),
+    });
+    state.localTypes["User"] = withIndex(parsedType("User"), "id", "name");
+    const [user, post] = ["User", "Post"].map((name) =>
+      create(TailorDBTypeSchema, restrictedRemoteType(name, ["id", "name"])),
+    );
+    user!.schema!.indexes.byFields = create(TailorDBType_IndexSchema, {
+      fieldNames: ["name", "id"],
+    });
+    client.listTailorDBTypes.mockResolvedValue({
+      tailordbTypes: [user!, post!],
+      nextPageToken: "",
+    });
+    if (flag === "--maintenance") {
+      remoteLabels({ "sdk-migration": "m0001", "sdk-maintenance-mode": "m0001" });
+    }
+
+    const result = await runCommand(resolveCommand, [flag, "--yes"], { deps });
+
+    expect(result.success).toBe(true);
+    expect(
+      client.updateTailorDBType.mock.calls.flatMap(([{ tailordbType }]) =>
+        tailordbType?.name === "User" ? [tailordbType.schema?.indexes?.byFields?.fieldNames] : [],
+      ),
+    ).toEqual([order, order]);
   });
 
   test("--complete sends the schema of the in-progress migration", async () => {

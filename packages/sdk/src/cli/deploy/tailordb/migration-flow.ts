@@ -122,6 +122,8 @@ export interface MigrationFlow extends MigrationFlowInput {
 export interface RestorationState {
   snapshots: Map<string, SchemaSnapshot>;
   settings: MigrationRestrictionState;
+  /** Tables whose index field order the restore keeps, or `undefined` for the order of the code. */
+  liveTables: MigrationRestrictionState | undefined;
   /** Checkpoint a namespace must still be at for its next migration to start and its tables to be restored. */
   checkpoints: Map<string, ExpectedMigrationCheckpoint>;
   skipped: Set<string>;

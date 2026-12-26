@@ -7,6 +7,7 @@ import {
   protoGqlPermission,
   type GenerateAllManifestsOptions,
 } from "#/cli/tailordb/migrate/snapshot-manifest";
+import { applyDeployedIndexOrder } from "#/cli/tailordb/migrate/snapshot-order";
 import { isMigrationRestricted } from "#/cli/tailordb/migrate/snapshot-remote";
 import type { SchemaSnapshot } from "#/cli/tailordb/migrate/snapshot-types";
 import type { MessageInitShape } from "@bufbuild/protobuf";
@@ -50,6 +51,8 @@ export type ApplySnapshotPlanParams = SnapshotApplyTarget & {
   snapshot: SchemaSnapshot;
   manifestOptions: GenerateAllManifestsOptions;
   plan: SnapshotApplyPlan;
+  /** Whether an index keeps the field order it has in the workspace. */
+  keepsRemoteIndexOrder: boolean;
 };
 
 async function fetchRemoteGqlPermissions(
@@ -175,9 +178,11 @@ function withMissingRequiredFieldsOptional(
  * @param params.snapshot - Snapshot the manifests are generated from
  * @param params.manifestOptions - Manifest generation options deploy would use
  * @param params.plan - What {@link planSnapshotApply} returned
+ * @param params.keepsRemoteIndexOrder - Whether the remote indexes keep their field order
  */
 export async function applySnapshotPlan(params: ApplySnapshotPlanParams): Promise<void> {
-  const { client, workspaceId, namespace, snapshot, manifestOptions, plan } = params;
+  const { client, workspaceId, namespace, snapshot, manifestOptions, plan, keepsRemoteIndexOrder } =
+    params;
   const { creates, updates, deletes, desiredGqlPermissions, gqlPermissionDeletes } = plan;
   const manifests = generateAllTypeManifestsFromSnapshot(snapshot, manifestOptions);
   const restrictedManifests = generateAllTypeManifestsFromSnapshot(snapshot, {
@@ -196,6 +201,7 @@ export async function applySnapshotPlan(params: ApplySnapshotPlanParams): Promis
         `Internal error: no manifest generated for table "${tableName}". No changes were applied.`,
       );
     }
+    if (keepsRemoteIndexOrder) applyDeployedIndexOrder(manifest, plan.remoteTypes.get(tableName));
     return manifest;
   };
   const isRestricted = (tableName: string) =>

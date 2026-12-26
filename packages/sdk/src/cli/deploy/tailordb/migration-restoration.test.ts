@@ -36,6 +36,7 @@ describe("releaseHeldMaintenanceMode", () => {
         namespaces.map((namespace) => [namespace, snapshotAt({ 1: { Order: order } })]),
       ),
       settings: new Map(),
+      liveTables: undefined,
       checkpoints: new Map(
         namespaces.map((namespace) => [namespace, { number: 1, historyId: null }]),
       ),
