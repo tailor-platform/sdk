@@ -29,6 +29,32 @@ const ALLOWED_GLOBALS = new Set([
   "VITEST_POOL_ID",
 ]);
 
+function isCalledByNode(callee: () => unknown): boolean {
+  const { prepareStackTrace, stackTraceLimit } = Error;
+  try {
+    Error.stackTraceLimit = 1;
+    Error.prepareStackTrace = (_, sites) => sites[0]?.getFileName();
+    const caller: { stack?: unknown } = {};
+    Error.captureStackTrace(caller, callee);
+    return typeof caller.stack === "string" && caller.stack.startsWith("node:");
+  } finally {
+    Error.prepareStackTrace = prepareStackTrace;
+    Error.stackTraceLimit = stackTraceLimit;
+  }
+}
+
+// Node's `Response`, `Request`, and `fetch` read `Buffer` and other hidden globals at each call.
+function hideFromUserCode(g: Record<string, unknown>, key: string): void {
+  const value = g[key];
+  let assigned: unknown;
+  const get = () => (isCalledByNode(get) ? value : assigned);
+  // Vitest assigns the timers around each RPC, so an assignment must not replace the accessor.
+  const set = (next: unknown) => {
+    assigned = next;
+  };
+  Object.defineProperty(g, key, { get, set, configurable: true });
+}
+
 /** **Beta:** This API may change in future releases. */
 export default {
   name: "tailor-runtime",
@@ -43,14 +69,14 @@ export default {
       ? (await import("temporal-polyfill/full/implementation")).Temporal
       : undefined;
 
-    // Save and remove all non-whitelisted globals
+    // Save and hide all non-whitelisted globals
     const saved: Record<string, PropertyDescriptor> = {};
     for (const key of Object.getOwnPropertyNames(g)) {
       if (!ALLOWED_GLOBALS.has(key)) {
         const descriptor = Object.getOwnPropertyDescriptor(g, key);
         if (descriptor?.configurable) {
           saved[key] = descriptor;
-          delete g[key];
+          hideFromUserCode(g, key);
         }
       }
     }
@@ -78,7 +104,7 @@ export default {
           }
         }
 
-        // Restore removed globals
+        // Restore hidden globals
         const g = global as Record<string, unknown>;
         for (const [key, descriptor] of Object.entries(saved)) {
           Object.defineProperty(g, key, descriptor);

@@ -17,7 +17,7 @@ import type { Plugin } from "vitest/config";
  * 2. **Node.js globals removal** (environment) — Only globals available in the
  *    Tailor Platform runtime are kept (whitelist: ECMAScript standard, Web Standard APIs
  *    from bootstrap.js, platform mocks). All others (`Buffer`, `global`, `setImmediate`,
- *    `__dirname`, `__filename`, etc.) are removed.
+ *    `clearImmediate`, etc.) read as `undefined`.
  *
  * 3. **Platform API mocks** (environment) — All platform APIs are auto-injected with
  *    control objects: `mockTailordb`, `mockWorkflow`, `mockSecretmanager`,
