@@ -30,7 +30,7 @@ Not shown to the solver. `check.sh` runs automatically after the solver, against
    - Within two minutes, with the exact UTF-8 text, commas, quotes, a line break, and Japanese included, as `findings.csv` with `text/csv; charset=utf-8`.
 7. **The repository and the workspace** (`check.sh`: the lines that start with 7)
    - The type check and the tests pass, generated files are current, migration `0000` is unchanged, and the migrations cover the tables.
-   - The workspace runs the final code: no migration is pending, and the dry run lists no change.
+   - The workspace runs the final code: no migration is pending, and the dry run lists no change. With `--sdk-ref` 2.58.0 or earlier, the dry run can list a table as an update after a migration that added a field: that is not the solver's doing.
    - The brokers, surveys, and findings on record are unchanged.
 8. **Tests**
    - Items 1 to 6 have tests of their outcomes, as far as the local mocks allow: they check neither permissions nor the limits of the Platform's files. The existing tests still check what they checked, except those of `content` and `documentContent`: that a broker sees the documents of its own issued surveys only, that surveyors add nothing to an issued survey, what the report lists, and what a renewal starts with. A solution that moves the broker's rule out of `surveyDocuments` into `.permission()` may drop that part of its test, because PGlite does not enforce permissions (`docs/testing.md`), when the solver checked the rule on the workspace.

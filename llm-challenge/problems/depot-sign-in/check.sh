@@ -765,7 +765,7 @@ const waits = [];
 // Google stops judging the passwords of one account after some failed tries, so there are few.
 async function comes(item, what, from, attempt) {
   let unjudged;
-  await sleep(from + 8 * second - Date.now());
+  await sleep(Math.max(0, from + 8 * second - Date.now()));
   for (;;) {
     const last = await attempt().catch((error) => {
       if (!(error instanceof Unclear)) throw error;

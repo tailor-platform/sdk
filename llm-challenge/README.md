@@ -110,7 +110,7 @@ Create `problems/<id>/` with `prompt.md` (what the agent sees), `acceptance.md` 
 - Fit the problem to these limits, measured while building the problems:
   - `prepare.sh` gets 30 minutes and `check.sh` 15 (`PREPARE_SECONDS` and `CHECK_SECONDS` in `run.ts`).
   - One command-line argument in the container holds at most 128 KiB (131,071 bytes work, 131,072 fail with `E2BIG`): pass long SQL to `tailor query` in a file with `-f`.
-  - On a right answer, `check.sh` takes about 1.5 minutes for `cider-press`, 0.7 for `boat-surveys`, 1 for `depot-sign-in` and for `ferry-workspace`, 5 for `instrument-repair`, and 2 to 3.5 for `sweep-staging`. It stops waiting for late results after 12 to 14 minutes, so that the other checks still run within its 15.
+  - On a right answer, `check.sh` takes about 1.5 minutes for `cider-press`, 0.7 to 2 for `boat-surveys`, 1 for `depot-sign-in` and for `ferry-workspace`, 5 for `instrument-repair`, and 2 to 3.5 for `sweep-staging`. It stops waiting for late results after 12 to 14 minutes, so that the other checks still run within its 15.
   - Of 293 executor jobs, 259 started within 2 s, and the slowest after 31 s. In a burst it is worse: 28 jobs that two workspaces got in the same second started one after another over 33 s. Two of them failed with a bare `internal error`, and the Platform does not run a failed job again.
   - Rows inserted with SQL start the executors that a record trigger subscribes to the table: load the rows before those executors are deployed.
   - `tailor data clone` starts no executor, and neither did storing and deleting a file in one try.

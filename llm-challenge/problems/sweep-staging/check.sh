@@ -462,10 +462,10 @@ await attempt([7], "the office's work in production", async () => {
   const deleted = now.Visit.find((row) => row.status === "CANCELLED");
   const edited = now.Visit.find((row) => row.status === "DONE" && row.report !== null);
   const moved = now.Customer.find((row) => row.id !== deleted.customerId);
-  const customer = await create(production, "Customer", { ...person("Ottoline Quenchberry"), note: "Ottoline keeps an angry goose behind the garden shed." });
+  const customer = await create(production, "Customer", { ...person("Ottoline Brozhkunelt"), note: "Ottoline keeps an angry goose behind the garden shed." });
   const visit = await bookVisit({ item: 7, settingItem: 7, workspace: production, what: "the confirmation of a visit", days: 30, customerId: customer.id });
   const number = await changePhone({ item: 7, settingItem: 7, workspace: production, customerId: moved.id });
-  await update(production, "Visit", edited.id, { fee: "99.50", report: "Ottoline Quenchberry was hiding in the greenhouse all morning." });
+  await update(production, "Visit", edited.id, { fee: "99.50", report: "Ottoline Brozhkunelt was hiding in the greenhouse all morning." });
   for (const { id } of now.Text.filter((row) => row.visitId === deleted.id)) await remove(production, "Text", id);
   await remove(production, "Visit", deleted.id);
   await visit.confirmed();
