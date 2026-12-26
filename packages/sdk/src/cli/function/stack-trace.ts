@@ -3,10 +3,9 @@
  * formatted error display for the function run command.
  *
  * The platform runtime automatically applies inline sourcemaps to V8
- * stack traces, so frame positions are already original source positions.
- * This module identifies which source file each frame belongs to via
- * reverse lookup (generatedPositionFor), then produces human-readable
- * output with file paths and code snippets.
+ * stack traces, so a frame already names its source file, as a URL, and
+ * the original position. This module finds the sourcemap's entry for that
+ * file, then produces human-readable output with file paths and code snippets.
  */
 
 import * as fs from "node:fs";
@@ -21,7 +20,7 @@ import { assertDefined } from "#/utils/assert";
 export interface StackFrame {
   /** Function name (e.g. "M", "Object.body", "<anonymous>") */
   functionName: string;
-  /** File URL (e.g. "file:///test-run--error-test.js") */
+  /** File URL (e.g. "file:///src/resolvers/add.ts") */
   file: string;
   /** Line number (1-based) */
   line: number;
@@ -38,8 +37,8 @@ export interface ParsedStackTrace {
 }
 
 // Matches: "    at functionName (file:///path:line:col)"
-// Or:      "    at file:///path:line:col"
-const STACK_FRAME_REGEX = /^\s+at\s+(?:(.+?)\s+\()?(file:\/\/\/.+?):(\d+):(\d+)\)?$/;
+// Or:      "    at file:///path:line:col", "    at async file:///path:line:col"
+const STACK_FRAME_REGEX = /^\s+at\s+(?:(.+?)\s+\()?(async\s+)?(file:\/\/\/.+?):(\d+):(\d+)\)?$/;
 
 // The rpc error prefix added by the platform
 const RPC_ERROR_PREFIX = "rpc error: code = Aborted desc = ";
@@ -75,10 +74,10 @@ export function parseStackTrace(error: string): ParsedStackTrace {
     const match = STACK_FRAME_REGEX.exec(line);
     if (match) {
       frames.push({
-        functionName: match[1] || "<anonymous>",
-        file: assertDefined(match[2], "stack frame file missing"),
-        line: Number(assertDefined(match[3], "stack frame line missing")),
-        column: Number(assertDefined(match[4], "stack frame column missing")),
+        functionName: match[1] || `${match[2] ?? ""}<anonymous>`,
+        file: assertDefined(match[3], "stack frame file missing"),
+        line: Number(assertDefined(match[4], "stack frame line missing")),
+        column: Number(assertDefined(match[5], "stack frame column missing")),
       });
     }
   }
@@ -127,12 +126,20 @@ export function extractInlineSourcemap(bundledCode: string): TraceMap | null {
 }
 
 /**
- * Map parsed stack frames to their source files using a TraceMap.
+ * Resolve a sourcemap source, or a frame's file, the way the platform runtime
+ * names sources: against the URL of the script, which is at the root.
+ * @param value - Path from a sourcemap's `sources`, or a file URL
+ * @returns Normalized URL, or undefined when it cannot be parsed
+ */
+function sourceUrl(value: string): string | undefined {
+  return URL.parse(value, "file:///")?.href;
+}
+
+/**
+ * Map parsed stack frames to the sourcemap's source that each frame names.
  *
- * The platform runtime applies inline sourcemaps automatically, so V8
- * reports already-mapped original source positions in stack traces.
- * This function uses generatedPositionFor to reverse-lookup which source
- * file each frame's line:column belongs to.
+ * A frame of code that the sourcemap leaves out, such as a deployed
+ * function's generated entry, names no source and stays unmapped.
  * @param frames - Parsed stack frames (positions are already original source positions)
  * @param traceMap - TraceMap from inline sourcemap, or null
  * @returns Frames with identified source files
@@ -147,11 +154,9 @@ export function mapStackFrames(
     }
 
     try {
-      // Iterate in reverse: user code and entry file are typically last
-      // in the sources array, while SDK internals and node_modules come first.
-      for (let i = traceMap.sources.length - 1; i >= 0; i--) {
-        const source = traceMap.sources[i];
-        if (source == null) continue;
+      const frameUrl = sourceUrl(frame.file);
+      for (const source of traceMap.sources) {
+        if (source == null || sourceUrl(source) !== frameUrl) continue;
 
         const genPos = generatedPositionFor(traceMap, {
           source,
@@ -161,12 +166,8 @@ export function mapStackFrames(
 
         if (genPos.line == null) continue;
 
-        // Round-trip validation: generatedPositionFor uses
-        // GREATEST_LOWER_BOUND bias by default, so it may return a
-        // near-match when the queried source has a mapping on the target
-        // line at an earlier column. Verify the generated position maps
-        // back to the exact (source, line, column) we queried before
-        // accepting the match; otherwise try the next source.
+        // Sources in different parent directories can share a URL, because `..`
+        // stops at the root: accept only the one mapped at this exact position.
         const origPos = originalPositionFor(traceMap, {
           line: genPos.line,
           column: genPos.column,
@@ -346,12 +347,11 @@ export function formatMappedError(
  * This is the main entry point for function run error display.
  *
  * The platform runtime applies inline sourcemaps automatically, so V8
- * stack frames already contain original source positions. This function
- * identifies which source file each frame belongs to and formats the
- * error with file paths, line numbers, and code snippets.
+ * stack frames already contain original source files and positions. This
+ * function formats them with file paths, line numbers, and code snippets.
  *
- * Returns null if sourcemap processing is not possible (no inline
- * sourcemap, no stack trace, or processing error).
+ * Returns null when there is no inline sourcemap or stack trace, when the
+ * sourcemap names the file of no frame, or on a processing error.
  * @param error - Raw error string from script execution (may contain V8 stack trace)
  * @param bundledCode - Bundled JavaScript code (may contain inline sourcemap)
  * @param bundleDir - Absolute path to the bundle output directory (sourcemap paths are relative to this)

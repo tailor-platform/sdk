@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import { stripVTControlCharacters } from "node:util";
-import { TraceMap } from "@jridgewell/trace-mapping";
+import { TraceMap, type DecodedSourceMap } from "@jridgewell/trace-mapping";
 import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { describe, test, expect } from "vitest";
@@ -178,55 +178,24 @@ describe("extractInlineSourcemap", () => {
   });
 });
 
-// output (1,0) -> source 0, line 4 (0-based: 3), col 2, name "throwError"
-function makeTestSourcemap(): object {
+// A sourcemap in which every source has a mapping at every position.
+function overlappingSourcemap(
+  sources: string[],
+  positions: [line: number, column: number][],
+): DecodedSourceMap {
+  const targets = positions.flatMap(([line, column]) =>
+    sources.map((_, source) => ({ source, line: line - 1, column: column - 1 })),
+  );
   return {
     version: 3,
-    sources: ["resolvers/error-test.ts"],
-    sourcesContent: [
-      [
-        'import { createResolver } from "@tailor-platform/sdk";',
-        "",
-        "function throwError() {",
-        '  throw new Error("intentional error");',
-        "}",
-        "",
-        "export default createResolver({",
-        "  body: async (context) => {",
-        "    throwError();",
-        "  },",
-        "});",
-      ].join("\n"),
-    ],
-    names: ["throwError"],
-    // output line 1 col 0 -> source 0 line 4 (0-based: 3) col 2, name "throwError"
-    mappings: "AAGEA",
+    file: "bundle.js",
+    sources,
+    names: [],
+    mappings: [targets.map(({ source, line, column }, index) => [index, source, line, column])],
   };
 }
 
 describe("mapStackFrames", () => {
-  test("identifies source file for V8-mapped frame positions via reverse lookup", () => {
-    const sourcemap = makeTestSourcemap();
-    const bundledCode = makeInlineSourcemapBundle(sourcemap);
-    const traceMap = extractInlineSourcemap(bundledCode)!;
-
-    // V8 already applied the sourcemap, so line:column are original source positions
-    const frames: StackFrame[] = [
-      { functionName: "throwError", file: "file:///bundle.js", line: 4, column: 3 },
-    ];
-
-    const result = mapStackFrames(frames, traceMap);
-
-    expect(result).toHaveLength(1);
-    expect(result[0]!.original).toEqual(frames[0]);
-    expect(result[0]!.mapped).toEqual({
-      source: "resolvers/error-test.ts",
-      line: 4,
-      column: 3,
-      name: null,
-    });
-  });
-
   test("returns mapped: null when traceMap is null", () => {
     const frames: StackFrame[] = [
       { functionName: "fn", file: "file:///bundle.js", line: 1, column: 100 },
@@ -250,7 +219,7 @@ describe("mapStackFrames", () => {
     const traceMap = extractInlineSourcemap(bundledCode)!;
 
     const frames: StackFrame[] = [
-      { functionName: "fn", file: "file:///bundle.js", line: 1, column: 999 },
+      { functionName: "fn", file: "file:///original.ts", line: 1, column: 999 },
     ];
 
     const result = mapStackFrames(frames, traceMap);
@@ -259,87 +228,60 @@ describe("mapStackFrames", () => {
     expect(result[0]!.mapped).toBeNull();
   });
 
-  test("identifies correct source in multi-source bundles via round-trip validation", () => {
-    // generatedPositionFor uses GREATEST_LOWER_BOUND bias by default, so it
-    // returns a match whenever the queried source has any mapping on the
-    // target line at an earlier column. Here utils/common.ts has an
-    // unrelated mapping on line 10 at column 0, and reverse iteration would
-    // hit it first for a frame at (line 10, column 4). Without round-trip
-    // validation, the frame is incorrectly attributed to utils/common.ts
-    // even though the actual throw site is resolvers/add.ts line 10 col 4.
-    const traceMap = new TraceMap({
-      version: 3,
-      file: "bundle.js",
-      sources: ["resolvers/add.ts", "utils/common.ts"],
-      sourcesContent: [
-        ["", "", "", "", "", "", "", "", "", '   throw new Error("bug");'].join("\n"),
-        "export const y = 2;",
-      ],
-      names: [],
-      // Generated line 1:
-      //   col 0  ← resolvers/add.ts line 10 col 3 (actual throw)
-      //   col 14 ← utils/common.ts  line 10 col 0 (unrelated same-line mapping)
-      mappings: [
-        [
-          [0, 0, 9, 3],
-          [14, 1, 9, 0],
-        ],
-      ],
-    });
+  test.each([
+    {
+      name: "a path outside the config's directory",
+      source: "../../shared/rates.ts",
+      file: "file:///shared/rates.ts",
+    },
+    {
+      name: "a path with Windows separators",
+      source: "..\\src\\rates.ts",
+      file: "file:///src/rates.ts",
+    },
+    {
+      name: "a name with characters that a URL encodes",
+      source: "../src/請求 明細.ts",
+      file: "file:///src/請求 明細.ts",
+    },
+    {
+      name: "the entry of `function run`",
+      source: ".tailor/test-run/test-run--rates.entry.js",
+      file: "file:///.tailor/test-run/test-run--rates.entry.js",
+    },
+  ])("maps a frame to the source it names: $name", ({ source, file }) => {
+    const traceMap = new TraceMap(overlappingSourcemap([source, "../src/later.ts"], [[4, 37]]));
 
-    const frames: StackFrame[] = [
-      { functionName: "add", file: "file:///bundle.js", line: 10, column: 4 },
-    ];
+    const [frame] = mapStackFrames(
+      [{ functionName: "rateOf", file, line: 4, column: 37 }],
+      traceMap,
+    );
 
-    const result = mapStackFrames(frames, traceMap);
-
-    expect(result).toHaveLength(1);
-    expect(result[0]!.mapped).not.toBeNull();
-    expect(result[0]!.mapped?.source).toBe("resolvers/add.ts");
-    expect(result[0]!.mapped?.line).toBe(10);
-    expect(result[0]!.mapped?.column).toBe(4);
+    expect(frame?.mapped).toEqual({ source, line: 4, column: 37, name: null });
   });
 
-  test("identifies correct source when true source is in middle of sources array", () => {
-    // Exercises round-trip validation with a 3-source bundle where the
-    // true user code sits in the middle of the sources array. Both the
-    // entry wrapper (last, tried first in reverse iteration) and SDK
-    // internals (first) have same-line mappings at different columns
-    // that would false-positive without round-trip validation.
+  // karaburi-ignore: two files with one URL must stay apart
+  test("tells two sources with the same URL apart by the position", () => {
     const traceMap = new TraceMap({
       version: 3,
       file: "bundle.js",
-      sources: ["sdk/internal.ts", "resolvers/target.ts", "entry-wrapper.ts"],
-      sourcesContent: [
-        "export const internal = 1;",
-        ["", "", "", "", "          throw new Error('bug');"].join("\n"),
-        "export const wrapper = 3;",
-      ],
+      sources: ["../../src/index.ts", "../src/index.ts"],
       names: [],
-      // Generated line 1:
-      //   col 0  ← entry-wrapper.ts   line 5 col 0  (false positive, tried first)
-      //   col 10 ← resolvers/target.ts line 5 col 10 (actual throw, middle)
-      //   col 20 ← sdk/internal.ts    line 5 col 0  (false positive, tried last)
+      // The first source has a mapping on the frame's line too, at an earlier column.
       mappings: [
         [
-          [0, 2, 4, 0],
-          [10, 1, 4, 10],
-          [20, 0, 4, 0],
+          [0, 0, 9, 0],
+          [14, 1, 9, 3],
         ],
       ],
     });
 
-    const frames: StackFrame[] = [
-      { functionName: "run", file: "file:///bundle.js", line: 5, column: 11 },
-    ];
+    const [frame] = mapStackFrames(
+      [{ functionName: "add", file: "file:///src/index.ts", line: 10, column: 4 }],
+      traceMap,
+    );
 
-    const result = mapStackFrames(frames, traceMap);
-
-    expect(result).toHaveLength(1);
-    expect(result[0]!.mapped).not.toBeNull();
-    expect(result[0]!.mapped?.source).toBe("resolvers/target.ts");
-    expect(result[0]!.mapped?.line).toBe(5);
-    expect(result[0]!.mapped?.column).toBe(11);
+    expect(frame?.mapped?.source).toBe("../src/index.ts");
   });
 
   test("returns mapped.name as null even when sourcemap contains an original name", () => {
@@ -358,7 +300,7 @@ describe("mapStackFrames", () => {
     });
 
     const frames: StackFrame[] = [
-      { functionName: "M", file: "file:///bundle.js", line: 1, column: 1 },
+      { functionName: "M", file: "file:///resolvers/target.ts", line: 1, column: 1 },
     ];
 
     const result = mapStackFrames(frames, traceMap);
@@ -533,7 +475,7 @@ describe("formatErrorWithSourcemap", () => {
     // V8 already applied the sourcemap, so the frame reports original source positions
     const error = [
       "rpc error: code = Aborted desc = Error: intentional error",
-      "    at throwError (file:///test-run--error-test.js:4:3)",
+      "    at throwError (file:///resolvers/error-test.ts:4:3)",
     ].join("\n");
 
     const result = formatErrorWithSourcemap(error, bundledCode, "/output");
@@ -543,6 +485,62 @@ describe("formatErrorWithSourcemap", () => {
     expect(plain).toContain("Error: intentional error");
     expect(plain).toContain("resolvers/error-test.ts:4:3");
     expect(plain).toContain('throw new Error("intentional error")');
+  });
+
+  test("prints every frame of a failed query at the file it names", () => {
+    const kysely = "node_modules/kysely/dist";
+    const error = [
+      "Error: could not obtain the lock",
+      "    at Client.queryObject (ext:tailor/tailordb.js:296:19)",
+      `    at async file:///${kysely}/kysely.js:1232:24`,
+      `    at async SingleConnectionProvider.#n (file:///${kysely}/driver/single-connection-provider.js:24:16)`,
+      "    at async lockItem (file:///src/failures.ts:21:10)",
+      "    at async file:///src/failures.ts:38:7",
+      "    at async Object.body (file:///src/resolvers/fail.ts:10:5)",
+      "    at async $tailor_resolver_body (file:///app.fail.body.js:13:2)",
+      "    at async <eval>:17:32",
+    ].join("\n");
+    const bundledCode = makeInlineSourcemapBundle(
+      overlappingSourcemap(
+        [
+          `../${kysely}/kysely.js`,
+          `../${kysely}/driver/single-connection-provider.js`,
+          "../src/failures.ts",
+          "../src/resolvers/fail.ts",
+        ],
+        [
+          [1232, 24],
+          [24, 16],
+          [21, 10],
+          [38, 7],
+          [10, 5],
+          [13, 2],
+        ],
+      ),
+    );
+
+    const result = formatErrorWithSourcemap(error, bundledCode, path.join(process.cwd(), "dist"));
+
+    const frames = stripVTControlCharacters(result ?? "")
+      .split("\n")
+      .filter((line) => line.startsWith("  at "));
+    expect(frames).toEqual([
+      `  at async <anonymous> (./${kysely}/kysely.js:1232:24)`,
+      `  at async SingleConnectionProvider.#n (./${kysely}/driver/single-connection-provider.js:24:16)`,
+      "  at async lockItem (./src/failures.ts:21:10)",
+      "  at async <anonymous> (./src/failures.ts:38:7)",
+      "  at async Object.body (./src/resolvers/fail.ts:10:5)",
+      "  at async $tailor_resolver_body (app.fail.body.js:13:2)",
+    ]);
+  });
+
+  test("returns null when the sourcemap names the file of no frame", () => {
+    const bundledCode = makeInlineSourcemapBundle(
+      overlappingSourcemap(["../src/resolvers/fail.ts"], [[13, 2]]),
+    );
+    const error = "Error: test\n    at $tailor_resolver_body (file:///app.fail.body.js:13:2)";
+
+    expect(formatErrorWithSourcemap(error, bundledCode, "/output")).toBeNull();
   });
 
   test("returns null when bundled code has no inline sourcemap", () => {
