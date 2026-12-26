@@ -875,7 +875,7 @@ describe("v3/config-to-workspace", () => {
         file: "b/tailor.config.ts",
         line: 2,
         message:
-          "The configs set env key API_URL differently (a/tailor.config.ts, b/tailor.config.ts), so they were not merged. A workspace config has one root value per key, which a resolver namespace, the executors, the workflows, or an Auth service can override.",
+          "The configs set env key API_URL differently (a/tailor.config.ts, b/tailor.config.ts), so they were not merged. A workspace config has one root value per key, and an override on `executor` or `workflow` applies to every executor or workflow of the workspace. To settle it, undo the changes of this run, rename the key in one of the configs and in the functions that read it, then run `tailor upgrade` again with the same `--from`.",
         excerpt: "API_URL",
       },
     ]);
@@ -1904,79 +1904,358 @@ describe("v3/config-to-workspace", () => {
     );
   });
 
-  test("reports a TailorDB type name two merged namespaces define", async () => {
+  const nameFindings = async (
+    service: "db" | "resolver",
+    files: Record<string, string>,
+    optionsOf = (name: string) => `${service}: { ${name}: { files: ["./${service}/*.ts"] } }`,
+  ) => {
+    const config = (name: string) =>
+      lines(
+        SDK_IMPORT,
+        `export default defineConfig({ name: "${name}", ${optionsOf(name)}, executor: { files: ["./executors/*.ts"] } });`,
+      );
     const project = createProject({
       "package.json": deployedTogether("a/tailor.config.ts", "b/tailor.config.ts"),
-      "a/tailor.config.ts": lines(
-        SDK_IMPORT,
-        'export default defineConfig({ name: "a", db: { a: { files: ["./db/*.ts"] } } });',
+      "a/tailor.config.ts": config("a"),
+      "b/tailor.config.ts": config("b"),
+      ...files,
+    });
+    return findingsOf(await runOnProject(CODEMODS, project))
+      .filter(({ message }) => /both define|cannot read the `name`/u.test(message))
+      .map(({ file, line, message }) => ({ file, line, message }));
+  };
+
+  const SUBSCRIBER = {
+    "a/executors/on-get-user.ts": lines(
+      "export default createExecutor({",
+      "  trigger: resolverExecutedTrigger({ resolver }),",
+      '  operation: { kind: "function", body: () => {} },',
+      "});",
+    ),
+  };
+  const DUPLICATE_RESOLVER =
+    "Namespaces a and b both define getUser, so a resolverExecutedTrigger() that names getUser without `namespace` subscribes to the first of them. Add `namespace` to it.";
+  const UNREAD_RESOLVER =
+    "The codemod cannot read the `name` of this resolver. If another namespace defines a resolver of the same name, a resolverExecutedTrigger() that names it without `namespace` subscribes to the first of them. Add `namespace` to it.";
+
+  test.each([
+    [
+      "after a nested object",
+      'export default createResolver({ input: { id: t.string() }, name: "getUser" });',
+      DUPLICATE_RESOLVER,
+    ],
+    [
+      "as a shorthand",
+      'export default createResolver({ name }); const name = "getUser";',
+      DUPLICATE_RESOLVER,
+    ],
+    [
+      "as an imported constant",
+      'export default createResolver({ name: NAME }); import { NAME } from "../names";',
+      DUPLICATE_RESOLVER,
+    ],
+    [
+      "in options and a resolver held in variables",
+      'export default resolver; const options = { name: "getUser" }; const resolver = createResolver(options); export const other = createResolver({ name: "other" });',
+      DUPLICATE_RESOLVER,
+    ],
+    [
+      "after a spread",
+      'export default createResolver({ ...base, name: "getUser" });',
+      DUPLICATE_RESOLVER,
+    ],
+    [
+      "beside another resolver",
+      'export const other = createResolver({ name: "other" }); export default createResolver({ name: "getUser" });',
+      DUPLICATE_RESOLVER,
+    ],
+    [
+      "in options of another file",
+      'export default createResolver(OPTIONS); import { OPTIONS } from "../names";',
+      DUPLICATE_RESOLVER,
+    ],
+    [
+      "in a function of the file that creates the resolver",
+      'export default create(); function create() { return createResolver({ name: "getUser", body: () => load() }); }',
+      DUPLICATE_RESOLVER,
+    ],
+    [
+      "in an arrow function of the file that creates the resolver, beside another resolver",
+      'export default create(); const create = () => createResolver({ name: "getUser" }); export const other = createResolver({ name: "other" });',
+      DUPLICATE_RESOLVER,
+    ],
+    ["in parentheses", 'export default (createResolver({ name: "getUser" }));', DUPLICATE_RESOLVER],
+    [
+      "in a resolver that an export list exports",
+      'const getUser = createResolver({ name: "getUser" }); export { getUser as default };',
+      DUPLICATE_RESOLVER,
+    ],
+    [
+      "in an object without createResolver()",
+      'export default { name: "getUser", operation: "query", body: () => 1 };',
+      DUPLICATE_RESOLVER,
+    ],
+    [
+      "in options held in a variable of another file that exports the resolver",
+      'export default getUser; import { getUser } from "../shared";',
+      DUPLICATE_RESOLVER,
+    ],
+    [
+      "beside a re-export whose name ends in `default`",
+      'export { $default } from "../shared"; export default createResolver({ name: "getUser" });',
+      DUPLICATE_RESOLVER,
+    ],
+    [
+      "in another file that exports the resolver, beside a type of that name",
+      'export default getUser; import { getUser } from "../shared"; type getUser = typeof getUser;',
+      DUPLICATE_RESOLVER,
+    ],
+    [
+      "in a function of another file that exports the resolver",
+      'export default created; import { created } from "../shared"; const create = () => createResolver({ name: "other" });',
+      DUPLICATE_RESOLVER,
+    ],
+    [
+      "in a resolver that an object spreads",
+      'export default { ...createResolver({ name: "getUser" }), description: "A user" };',
+      UNREAD_RESOLVER,
+    ],
+    [
+      "in a factory of another file, beside another resolver",
+      'export default createQuery("getUser"); export const other = createResolver({ name: "other" });',
+      UNREAD_RESOLVER,
+    ],
+    [
+      "in a method, beside a function of that name",
+      'export default lib.create(); const create = () => createResolver({ name: "other" });',
+      UNREAD_RESOLVER,
+    ],
+    [
+      "in a function of another file, beside a local one of that name",
+      'export default create("getUser"); import { create } from "../lib"; const load = () => { const create = () => createResolver({ name: "other" }); };',
+      UNREAD_RESOLVER,
+    ],
+    [
+      "in a function of the file that creates one of two resolvers",
+      'export default create(); function create() { return isAdmin ? createResolver({ name: "a" }) : createResolver({ name: "b" }); }',
+      UNREAD_RESOLVER,
+    ],
+    [
+      "in a function of the file that takes the name",
+      'export default create("getUser"); function create(name: string) { return createResolver({ name }); }',
+      UNREAD_RESOLVER,
+    ],
+    [
+      "before a spread",
+      'export default createResolver({ name: "other", ...base });',
+      UNREAD_RESOLVER,
+    ],
+    ["in a factory", 'export default createQuery("getUser");', UNREAD_RESOLVER],
+    ["on a condition", "export default isAdmin ? adminUser : getUser;", UNREAD_RESOLVER],
+    [
+      "in a variable that is not a constant, beside a function",
+      'export default getUser; let getUser = createResolver({ name: "getUser" }); function load() {}',
+      UNREAD_RESOLVER,
+    ],
+    ["in another file", 'export { default } from "../shared";', UNREAD_RESOLVER],
+    [
+      "in another file, beside a function of that name",
+      'export { getUser as default } from "../shared"; function getUser() {}',
+      UNREAD_RESOLVER,
+    ],
+  ])(
+    "reports a resolver name that another namespace may define, written %s",
+    async (_, resolver, message) => {
+      const findings = await nameFindings("resolver", {
+        ...SUBSCRIBER,
+        "a/resolver/getUser.ts": 'export default createResolver({ name: "getUser" });\n',
+        "b/names.ts": 'export const NAME = "getUser";\nexport const OPTIONS = { name: NAME };\n',
+        "b/shared.ts":
+          'const options = { name: "getUser" };\nexport const getUser = createResolver(options);\nconst create = () => createResolver({ name: "getUser" });\nexport const created = create();\n',
+        "b/resolver/getUser.ts": `${resolver}\n`,
+      });
+
+      expect(findings).toEqual([{ file: "b/resolver/getUser.ts", line: 1, message }]);
+    },
+  );
+
+  test("reports a repeated resolver name at the line of its `name`", async () => {
+    const findings = await nameFindings("resolver", {
+      ...SUBSCRIBER,
+      "a/resolver/getUser.ts": 'export default createResolver({ name: "getUser" });\n',
+      "b/resolver/getUser.ts": lines(
+        "export default createResolver({",
+        '  operation: "query",',
+        '  name: "getUser",',
+        "});",
       ),
-      "b/tailor.config.ts": lines(
+    });
+
+    expect(findings).toEqual([
+      { file: "b/resolver/getUser.ts", line: 3, message: DUPLICATE_RESOLVER },
+    ]);
+  });
+
+  test("reports a resolver name that three namespaces define against the first of them", async () => {
+    const getUser = 'export default createResolver({ name: "getUser" });\n';
+    const findings = await nameFindings(
+      "resolver",
+      {
+        ...SUBSCRIBER,
+        "a/resolver/getUser.ts": getUser,
+        "b/resolver/getUser.ts": getUser,
+        "b/admin/getUser.ts": getUser,
+      },
+      (name) =>
+        `resolver: { ${name}: { files: ["./resolver/*.ts"] }, ${name}Admin: { files: ["./admin/*.ts"] } }`,
+    );
+
+    expect(findings).toEqual([
+      {
+        file: "b/admin/getUser.ts",
+        line: 1,
+        message: DUPLICATE_RESOLVER.replace("a and b", "a and bAdmin"),
+      },
+      { file: "b/resolver/getUser.ts", line: 1, message: DUPLICATE_RESOLVER },
+    ]);
+  });
+
+  test("reports a resolver file that two namespaces select once when it cannot read the name", async () => {
+    const findings = await nameFindings(
+      "resolver",
+      { ...SUBSCRIBER, "shared/getUser.ts": 'export default createQuery("getUser");\n' },
+      (name) => `resolver: { ${name}: { files: ["../shared/*.ts"] } }`,
+    );
+
+    expect(findings).toEqual([{ file: "shared/getUser.ts", line: 1, message: UNREAD_RESOLVER }]);
+  });
+
+  test("reports a repeated name apart from the reason when a setting keeps it from merging the configs", async () => {
+    const config = (name: string) =>
+      lines(
         SDK_IMPORT,
-        'export default defineConfig({ name: "b", db: { b: { files: ["./db/*.ts"] } } });',
-      ),
+        `export default defineConfig({ name: "${name}", db: { ${name}: { files: ["./db/*.ts"] } }, buildOptions: { minify: ${name === "a"} } });`,
+      );
+    const project = createProject({
+      "package.json": deployedTogether("a/tailor.config.ts", "b/tailor.config.ts"),
+      "a/tailor.config.ts": config("a"),
+      "b/tailor.config.ts": config("b"),
       "a/db/user.ts": 'export const user = db.table("User", {});\n',
       "b/db/user.ts": 'export const user = db.table("User", {});\n',
     });
 
     const result = await runOnProject(CODEMODS, project);
 
-    expect(
-      findingsOf(result).map(({ file, line, message }) => ({ file, line, message })),
-    ).toContainEqual({
-      file: "b/db/user.ts",
-      line: 1,
-      message:
-        "Namespaces a and b both define User, so a record trigger or `userProfile` that names User without `namespace` fails, and seedPlugin names its data files a.User.jsonl and b.User.jsonl. Add `namespace` where they name User, and move any seed data to those files.",
-    });
+    expect(findingsOf(result).map(({ file, message }) => ({ file, message }))).toEqual([
+      {
+        file: "a/tailor.config.ts",
+        message: expect.stringContaining("The configs set `buildOptions` differently"),
+      },
+      {
+        file: "b/db/user.ts",
+        message: expect.stringMatching(
+          /^Once the configs are merged: Namespaces a and b both define User, /u,
+        ),
+      },
+    ]);
+    expect(result.warnings).toContainEqual(
+      expect.stringContaining("The findings on a/tailor.config.ts say why."),
+    );
+  });
+
+  test.each<[string, Record<string, string>]>([
+    [
+      "no executor subscribes to resolvers",
+      {
+        "a/resolver/getUser.ts": 'export default createResolver({ name: "getUser" });\n',
+        "b/resolver/getUser.ts": 'export default createResolver({ name: "getUser" });\n',
+      },
+    ],
+    [
+      "only one namespace has resolvers",
+      {
+        ...SUBSCRIBER,
+        "b/resolver/getUser.ts": 'export default createQuery("getUser");\n',
+        "b/resolver/getPost.ts": 'export default createResolver({ name: "getPost" });\n',
+        "b/resolver/getPostCopy.ts": 'export default createResolver({ name: "getPost" });\n',
+      },
+    ],
+    [
+      "no file exports a resolver as its default",
+      {
+        ...SUBSCRIBER,
+        "a/resolver/getUser.ts": 'export default createResolver({ name: "getUser" });\n',
+        "b/resolver/format.ts": "export default (id: string) => id.trim();\n",
+        "a/resolver/limits.ts": 'export default { name: "limits", max: 10 };\n',
+        "b/resolver/limits.ts": 'export default { name: "limits", max: 10 };\n',
+        "b/resolver/names.ts": 'export const NAME = "getUser";\n',
+        "b/resolver/named.ts":
+          'const getUser = createResolver({ name: "getUser" });\nexport { getUser };\n',
+        "b/resolver/load.ts": "export const load = loader.default;\n",
+      },
+    ],
+  ])("reports no resolver name when %s", async (_, files) => {
+    expect(await nameFindings("resolver", files)).toEqual([]);
   });
 
   test.each([
-    ["no executor subscribes to resolvers", {}, []],
-    [
-      "an executor uses resolverExecutedTrigger()",
-      {
-        "a/executors/on-get-user.ts": lines(
-          'import resolver from "../resolvers/getUser";',
-          "export default createExecutor({",
-          "  trigger: resolverExecutedTrigger({ resolver }),",
-          '  operation: { kind: "function", body: () => {} },',
-          "});",
-        ),
-      },
-      [
-        {
-          file: "b/resolvers/getUser.ts",
-          line: 1,
-          message:
-            "Namespaces a and b both define getUser, so a resolverExecutedTrigger() that names getUser without `namespace` subscribes to the first of them. Add `namespace` to it.",
-        },
-      ],
-    ],
-  ])("reports a resolver name two merged namespaces define when %s", async (_, extra, expected) => {
-    const config = (name: string) =>
-      lines(
-        SDK_IMPORT,
-        `export default defineConfig({ name: "${name}", resolver: { ${name}: { files: ["./resolvers/*.ts"] } }, executor: { files: ["./executors/*.ts"] } });`,
-      );
-    const resolver =
-      'export default createResolver({ name: "getUser", operation: "query", body: () => 1 });\n';
-    const project = createProject({
-      "package.json": deployedTogether("a/tailor.config.ts", "b/tailor.config.ts"),
-      "a/tailor.config.ts": config("a"),
-      "b/tailor.config.ts": config("b"),
-      "a/resolvers/getUser.ts": resolver,
-      "b/resolvers/getUser.ts": resolver,
-      ...extra,
+    ["a function", "function format(id: string) { return id.trim(); } export default format;"],
+    ["a class", "class Formatter {} export default Formatter;"],
+    ["a class expression", "const Formatter = class {}; export default Formatter;"],
+    ["an array", 'const ROLES = ["admin", "user"] as const; export default ROLES;'],
+    ["a string", 'export default "admin";'],
+    ["a template string", "export default `role-${id}`;"],
+    ["a number", "export default 10;"],
+    ["an enum", "enum Role { Admin } export default Role;"],
+    ["an interface declared in the export", "export default interface Input { id: string }"],
+    ["an imported function", 'import { format } from "../format"; export default format;'],
+    ["a function in an export list", "const format = () => 1; export { format as default };"],
+  ])("reports no resolver name for a file whose default export is %s", async (_, helper) => {
+    const findings = await nameFindings("resolver", {
+      ...SUBSCRIBER,
+      "a/resolver/getUser.ts": 'export default createResolver({ name: "getUser" });\n',
+      "b/resolver/getPost.ts": 'export default createResolver({ name: "getPost" });\n',
+      "b/resolver/helper.ts": `${helper}\n`,
+      "b/format.ts": "export function format(id: string) {\n  return id.trim();\n}\n",
     });
 
-    const result = await runOnProject(CODEMODS, project);
+    expect(findings).toEqual([]);
+  });
 
-    expect(
-      findingsOf(result)
-        .filter(({ message }) => message.includes("both define"))
-        .map(({ file, line, message }) => ({ file, line, message })),
-    ).toEqual(expected);
+  const typeNameFindings = (table: string) =>
+    nameFindings("db", {
+      "a/db/user.ts": 'export const user = db.table("User", {});\n',
+      "b/db/user.ts": `${table}\n`,
+    });
+
+  test.each([
+    ["a string", '\nexport const user = db.table("User", {});'],
+    ["a constant", 'const NAME = "User";\nexport const user = db.table(NAME, {});'],
+    ["a name and its plural", '\nexport const user = db.table(["User", "Users"], {});'],
+    ["a type argument", '\nexport const user = db.table<Fields>("User", {});'],
+    ["db.type()", '\nexport const user = db.type("User", {});'],
+    ["a namespace import", '\nexport const user = sdk.db.table("User", {});'],
+  ])(
+    "reports a TailorDB type name that two namespaces define, written with %s",
+    async (_, table) => {
+      expect(await typeNameFindings(table)).toEqual([
+        {
+          file: "b/db/user.ts",
+          line: 2,
+          message:
+            "Namespaces a and b both define User, so a record trigger or `userProfile` that names User without `namespace` fails, and seedPlugin names its data files a.User.jsonl and b.User.jsonl. Add `namespace` where they name User, and move any seed data to those files.",
+        },
+      ]);
+    },
+  );
+
+  test.each([
+    ["a description", 'export const post = db.table("Post", {}).description("User");'],
+    ["the value of an enum", 'export const role = db.enum("User");'],
+    ["a name the codemod cannot read", 'export const user = db.table(nameOf("User"), {});'],
+    ["a call without arguments", "export const user = db.table();"],
+  ])("reports no TailorDB type name for %s", async (_, table) => {
+    expect(await typeNameFindings(table)).toEqual([]);
   });
 
   test("warns that deploying a config left as defineConfig() to the workspace of one converted to defineApp() hands its resources back", async () => {
@@ -2041,6 +2320,24 @@ describe("v3/config-to-workspace", () => {
     );
     expect(findingsOf(result).map((finding) => finding.message)).toContain(
       "tailor.config.ts already exists in the upgraded directory, so the configs deployed together with this one were not merged into it.",
+    );
+  });
+
+  test("merges configs whose name is a constant written with `as`", async () => {
+    const project = createProject({
+      "package.json": deployedTogether("a/tailor.config.ts", "b/tailor.config.ts"),
+      "a/tailor.config.ts": lines(
+        SDK_IMPORT,
+        'const NAME = "a";',
+        "export default defineConfig({ name: NAME as string, db: { a: { files: [] } } });",
+      ),
+      "b/tailor.config.ts": dbConfig("b"),
+    });
+
+    await runOnProject(CODEMODS, project);
+
+    expect(project.read("tailor.config.ts")).toContain(
+      '    a: { db: ["a"] },\n    b: { db: ["b"] },\n',
     );
   });
 

@@ -90,6 +90,8 @@ function movedReport(
 }
 
 class Conversion {
+  /** Repeated names of configs left unmerged, apart from the findings that say why they are. */
+  private readonly namesOfUnmerged: Report[] = [];
   readonly changes: Required<Omit<ProjectChanges, "findings">> & { findings: Report[] } = {
     writes: {},
     deletes: [],
@@ -199,6 +201,7 @@ class Conversion {
     }
     if (stops.length > 0) {
       this.changes.findings.push(...stops);
+      this.namesOfUnmerged.push(...reportDuplicateNames(this.cache, composed.members));
       return;
     }
 
@@ -314,7 +317,11 @@ class Conversion {
         `${this.invalidLock} is not a JSON object, so the conversion left it as it is. Record each converted config under \`workspaces\` and remove its \`appIds\` entry by hand.`,
       );
     }
-    return { ...this.changes, findings: this.changes.findings.map(toFinding) };
+    const names = this.namesOfUnmerged.map((report) => ({
+      ...report,
+      message: `Once the configs are merged: ${report.message}`,
+    }));
+    return { ...this.changes, findings: [...this.changes.findings, ...names].map(toFinding) };
   }
 }
 

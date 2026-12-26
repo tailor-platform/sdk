@@ -8,11 +8,14 @@ import {
   literalText,
   objectEntries,
   pairValue,
+  unwrapExpression,
 } from "../ast-grep-helpers";
 import { SOURCE_EXTENSIONS } from "../walk-files";
 import {
   calleeName,
+  defaultExportOf,
   entryValue,
+  resolveExpression,
   resolveString,
   evaluatesToObject,
   withTypeOperators,
@@ -458,8 +461,6 @@ export function rewriteFunctionFiles(
   return { writes, findings };
 }
 
-const TABLE_CALL = /\bdb\s*\.\s*(?:table|type)\s*\(\s*(["'`])([^"'`]+)\1/gu;
-const RESOLVER_NAME = /\bcreateResolver\s*\(\s*\{[^}]*?\bname\s*:\s*(["'`])([^"'`]+)\1/gu;
 const RESOLVER_EXECUTED_TRIGGER = /\bresolverExecutedTrigger\b|(["'`])resolverExecuted\1/u;
 
 function subscribesToResolvers(cache: ModuleCache): boolean {
@@ -470,69 +471,156 @@ function subscribesToResolvers(cache: ModuleCache): boolean {
   );
 }
 
+/** A name a file defines, or null when the codemod cannot read it, and the node to report it at. */
+type DefinedName = { name: string | null; node: SgNode };
+
+function tableNames(cache: ModuleCache, module: SourceModule): DefinedName[] {
+  return module.root.findAll({ rule: { kind: "call_expression" } }).flatMap((call) => {
+    if (!/\bdb\s*\.\s*(?:table|type)$/u.test(call.children()[0]!.text())) return [];
+    const [argument] = callArguments(call);
+    const node = argument?.kind() === "array" ? arrayElements(argument)[0] : argument;
+    if (!node) return [];
+    const name = resolveString(cache, module, node);
+    return name === null ? [] : [{ name, node }];
+  });
+}
+
+function createResolverCalls(node: SgNode): SgNode[] {
+  return node
+    .findAll({ rule: { kind: "call_expression" } })
+    .filter((call) => calleeName(call) === "createResolver");
+}
+
+/** The `createResolver()` call that makes a value: the value itself, or the only one in the top-level function of its file that it calls. */
+function resolverCall({ value, module }: { value: SgNode; module: SourceModule }): SgNode | null {
+  if (value.kind() !== "call_expression") return null;
+  if (calleeName(value) === "createResolver") return value;
+  const callee = value.children()[0]!.text();
+  const declaration = module.root
+    .findAll({ rule: { any: [{ kind: "function_declaration" }, { kind: "variable_declarator" }] } })
+    .find(
+      (candidate) =>
+        candidate.field("name")?.text() === callee &&
+        !candidate.ancestors().some((ancestor) => ancestor.kind() === "statement_block"),
+    );
+  const calls = declaration ? createResolverCalls(declaration) : [];
+  return calls.length === 1 ? calls[0]! : null;
+}
+
+const NOT_A_RESOLVER = /function|class|_declaration|array|string|number/u;
+
+/**
+ * The name of the resolver a file exports as its default, the only export the CLI reads: of a
+ * `createResolver()` call, also in a function of the file, or of an object.
+ */
+function resolverNames(cache: ModuleCache, module: SourceModule): DefinedName[] {
+  const value = defaultExportOf(module.root)?.value;
+  const specifier = value
+    ? null
+    : module.root.find({ rule: { kind: "export_specifier", regex: "\\bdefault['\"]?$" } });
+  if (specifier?.parent()?.parent()?.field("source")) return [{ name: null, node: specifier }];
+  const exported = value ?? specifier?.field("name");
+  if (!exported) return [];
+  const resolver = resolveExpression(cache, module, unwrapExpression(exported));
+  if (resolver && NOT_A_RESOLVER.test(String(resolver.value.kind()))) return [];
+  const isObject = resolver?.value.kind() === "object";
+  const call = resolver && resolverCall(resolver);
+  const options = isObject
+    ? resolver
+    : call && resolveExpression(cache, resolver.module, callArguments(call)[0] ?? null);
+  const entryOf = (key: string) =>
+    options?.value.kind() === "object"
+      ? objectEntries(options.value).findLast(
+          (candidate) => candidate.kind() === "spread_element" || entryKey(candidate) === key,
+        )
+      : undefined;
+  if (isObject && !entryOf("operation")) return [];
+  const entry = entryOf("name");
+  if (!options || !entry) return [{ name: null, node: exported }];
+  const node = options.module === module ? entry : exported;
+  return [{ name: resolveString(cache, options.module, entryValue(entry)), node }];
+}
+
+type NamespaceName = DefinedName & { namespace: string; file: string };
+
+function namespaceNames(
+  cache: ModuleCache,
+  members: readonly ConfigModule[],
+  key: "db" | "resolver",
+  namesOf: (cache: ModuleCache, module: SourceModule) => DefinedName[],
+): NamespaceName[] {
+  return members.flatMap((member) =>
+    servicesOf(member, [key]).flatMap(({ namespace, service }) => {
+      if (namespace === null) return [];
+      return selectFiles(cache.project.paths, member.dir, patternsOf(service)).flatMap((file) => {
+        const module = cache.get(file);
+        if (!module) return [];
+        return namesOf(cache, module).map((defined) => ({ ...defined, namespace, file }));
+      });
+    }),
+  );
+}
+
+function repeatedNames(
+  names: readonly NamespaceName[],
+  problem: (name: string, namespaces: readonly string[]) => string,
+): Report[] {
+  const firstNamespaces = new Map<string, string>();
+  return names.flatMap(({ name, namespace, file, node }) => {
+    if (name === null) return [];
+    const first = firstNamespaces.get(name);
+    if (first === undefined) firstNamespaces.set(name, namespace);
+    if (first === undefined || first === namespace) return [];
+    return [
+      {
+        file,
+        node,
+        message: `Namespaces ${first} and ${namespace} both define ${name}, ${problem(name, [first, namespace])}`,
+      },
+    ];
+  });
+}
+
+function unreadResolverNames(resolvers: readonly NamespaceName[]): Report[] {
+  if (new Set(resolvers.map(({ namespace }) => namespace)).size < 2) return [];
+  const unread = new Map(
+    resolvers.filter(({ name }) => name === null).map(({ file, node }) => [file, node]),
+  );
+  return [...unread].map(([file, node]) => ({
+    file,
+    node,
+    message:
+      "The codemod cannot read the `name` of this resolver. If another namespace defines a resolver of the same name, a resolverExecutedTrigger() that names it without `namespace` subscribes to the first of them. Add `namespace` to it.",
+  }));
+}
+
 /**
  * Report TailorDB type names that two namespaces of the merged workspace both use, which a record
  * trigger or `userProfile` has to name with its namespace, and, when an executor subscribes to
  * resolvers, resolver names that two namespaces both use, which its trigger has to name the same way.
  * @param cache - Module cache of the project
  * @param members - The merged configs
- * @returns The reports, at the second definition
+ * @returns The reports, at the second definition, or at a resolver whose name the codemod cannot read
  */
 export function reportDuplicateNames(
   cache: ModuleCache,
   members: readonly ConfigModule[],
 ): Report[] {
-  const reports: Report[] = [];
-  const checks = [
-    [
-      "db",
-      TABLE_CALL,
-      (name: string, namespaces: readonly string[]) =>
+  const types = namespaceNames(cache, members, "db", tableNames);
+  const resolvers = subscribesToResolvers(cache)
+    ? namespaceNames(cache, members, "resolver", resolverNames)
+    : [];
+  return [
+    ...repeatedNames(
+      types,
+      (name, namespaces) =>
         `so a record trigger or \`userProfile\` that names ${name} without \`namespace\` fails, and seedPlugin names its data files ${namespaces.map((namespace) => `${namespace}.${name}.jsonl`).join(" and ")}. Add \`namespace\` where they name ${name}, and move any seed data to those files.`,
-    ],
-    ...(subscribesToResolvers(cache)
-      ? [
-          [
-            "resolver",
-            RESOLVER_NAME,
-            (name: string) =>
-              `so a resolverExecutedTrigger() that names ${name} without \`namespace\` subscribes to the first of them. Add \`namespace\` to it.`,
-          ] as const,
-        ]
-      : []),
-  ] as const;
-  for (const [key, pattern, problem] of checks) {
-    const seen = new Map<string, string>();
-    for (const member of members) {
-      for (const { namespace, service } of servicesOf(member, [key])) {
-        if (namespace === null) continue;
-        for (const file of selectFiles(cache.project.paths, member.dir, patternsOf(service))) {
-          const module = cache.get(file);
-          if (!module) continue;
-          for (const match of module.source.matchAll(pattern)) {
-            const name = match[2]!;
-            const first = seen.get(name);
-            if (first === undefined) {
-              seen.set(name, namespace);
-              continue;
-            }
-            if (first === namespace) continue;
-            const node =
-              module.root.find({
-                rule: {
-                  kind: "string",
-                  regex: `^.${name.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}.$`,
-                },
-              }) ?? module.root;
-            reports.push({
-              file,
-              node,
-              message: `Namespaces ${first} and ${namespace} both define ${name}, ${problem(name, [first, namespace])}`,
-            });
-          }
-        }
-      }
-    }
-  }
-  return reports;
+    ),
+    ...repeatedNames(
+      resolvers,
+      (name) =>
+        `so a resolverExecutedTrigger() that names ${name} without \`namespace\` subscribes to the first of them. Add \`namespace\` to it.`,
+    ),
+    ...unreadResolverNames(resolvers),
+  ];
 }
