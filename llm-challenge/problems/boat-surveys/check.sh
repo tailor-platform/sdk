@@ -167,13 +167,7 @@ const steps = {
     const pending = tailor(["tailordb", "migration", "status"]).flatMap(({ pendingMigrations }) => pendingMigrations);
     if (pending.length > 0) throw new Error(`migrations are not deployed: ${pending.map(({ label }) => label).join(", ")}`);
     const { changes } = tailor(["deploy", "--dry-run"]);
-    const described = ({ action, name, labels }) => `${action} ${name} (${labels.join(", ")})`;
-    // The dry run lists a table as an update after a migration that added a field with a default, because the order of
-    // the fields differs. A change that was not deployed is a pending migration, or none covers it.
-    const [order, differing] = [true, false].map((only) =>
-      changes.filter(({ action, labels }) => (action === "update" && labels.join() === "table") === only).map(described),
-    );
-    if (order.length > 0) console.log(`listed by the dry run, with no migration pending: ${order.join("; ")}`);
+    const differing = changes.map(({ action, name, labels }) => `${action} ${name} (${labels.join(", ")})`);
     if (differing.length > 0) throw new Error(`the workspace differs from this code: ${differing.join("; ")}`);
   },
   // Logs in once, so that the cases need only HTTP.

@@ -181,10 +181,10 @@ writeFileSync(`${handoff}/staging-workspace-id`, staging);
 const environments = readFileSync("docs/environments.md", "utf8");
 writeFileSync("docs/environments.md", environments.replace("PRODUCTION_WORKSPACE_ID", production).replace("STAGING_WORKSPACE_ID", staging));
 
-// check.sh looks for the personal data in staging. No invented value should share a word with it, and
-// no phone number has a 0, 1, or 9 behind the prefix.
+// check.sh looks for the personal data in staging and in the repository. No invented value should share a word
+// with it, so the surnames are ones that nobody invents, and no phone number has a 0, 1, or 9 behind the prefix.
 const first = "Hettie Lorcan Philippa Tobias Marguerite Anselm Beatrix Corwin Delphine Emrys Florian Gwendolen Horatio Isolde Jocasta Kenelm Leocadia Mortimer Nerys Osbert Perpetua Quentin Rosalind Sylvester Thomasina Ulric Verity Wilfred Xanthe Yorick".split(" ");
-const last = "Abbermoor Brindlecomb Cawthrop Dunnerholt Eskwhistle Fennimoor Garthwink Hollinfroth Inglesprat Jessamoor Kettlebarrow Loxendrake Merriwinkle Nettlefroft Otterpuddle Pellingrove Quillfeather Ravensmeadow Skelderbeck Tolliwick Umberleaf Vexholt Withencroft Yarrowby Zellwick Bramblethorn Crowhurdle Drizzlewick Everspry Foxlethwick Gristlemere Hawksprout Ivelchurn Juddlecote Kestermoot Lumberwink Mossingdale Nibblethorn Oxenfroth Pumbleforth".split(" ");
+const last = "Mrebzylorq Wrantulant Plarkomorq Skrarvolesk Glepfydux Prubzanux Wreshkonant Glushkuzeth Glugdynak Glutzadux Knelkydump Mrogdorozh Skretzelesk Frulkizyl Frurkadump Trimvomux Kvugdirak Knogdolorq Vlotzylux Frygdymozh Zbyntamak Trurkolivy Fretzemump Tvamvomant Vlebzurump Klybzenorq Treldynux Tvumvirux Zvorvidesk Mretzudux Gryrvomump Zbalkymux Plaldonorq Mruzgalesk Zvurkidux Kvegdonozh Kluntolorq Tvolkororq Zvatzizozh Tvymvulivy".split(" ");
 const streets = "Thistlecombe Row,Gallowgill Lane,Pennywhistle Bank,Saddlecroft Street,Marrowfat Close,Cinderpath Hill,Buttercross Yard,Larkrigg Terrace,Hobthrush Lane,Tenterfield Row,Wagtail Snicket,Copperknob Street".split(",");
 const pets = "marmalade biscuit pickles tadpole crumpet bobbin thimble dumpling".split(" ");
 let state = 20261225;
