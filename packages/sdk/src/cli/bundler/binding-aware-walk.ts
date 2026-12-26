@@ -118,7 +118,10 @@ function collectScopeBindings(node: ASTNode, parentNode?: ASTNode): Set<string> 
   const names = new Set<string>();
 
   if (isFunctionNode(node)) {
-    collectBindingNames(node.id as ASTNode | undefined, names);
+    // The scope around a declaration binds its name.
+    if (node.type !== "FunctionDeclaration") {
+      collectBindingNames(node.id as ASTNode | undefined, names);
+    }
     for (const parameter of node.params as ASTNode[]) {
       collectBindingNames(parameter, names);
     }

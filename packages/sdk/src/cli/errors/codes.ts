@@ -1641,7 +1641,7 @@ export const cliErrorCodes = {
   },
   TAILORDB_HOOK_UNRESOLVED_REFERENCE: {
     description:
-      "a hook or validator of a TailorDB table uses a variable that cannot be resolved from the imports and top-level declarations of the file that defines the table, such as a local variable of an enclosing function. `error.context` names the `tableName`, the `kind` of hook or validator, and the variable `names`.",
+      "a hook or validator of a TailorDB table uses a variable that cannot be resolved from the imports and top-level declarations of the file that defines the table, such as a local variable of an enclosing function, also when the file has a top-level variable of the same name. `error.context` names the `tableName`, the `kind` of hook or validator, and the variable `names`.",
   },
   TAILORDB_NAMESPACE_EXTERNAL: {
     description:

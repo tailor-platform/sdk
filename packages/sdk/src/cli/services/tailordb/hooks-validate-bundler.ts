@@ -4,10 +4,11 @@ import {
   buildMinimalEntryFromResolved,
   bundleScriptFunction,
   collectSourceBindings,
-  findOutsideNameOrigins,
+  findEnclosingNames,
   findUnavailableNames,
   readTopLevelNames,
   resolveNeededBindings,
+  type LoadedFunction,
   type SourceBinding,
   type TopLevelNames,
   type UnavailableNames,
@@ -110,9 +111,58 @@ function buildPrecompiledExpr(bundleCode: string, argsObject: string): string {
   );
 }
 
+interface LoadedScript extends LoadedFunction {
+  /** Script for a function that takes nothing from its file */
+  inlineExpr: string;
+}
+
+function loadScript(fn: ScriptFunction, kind: ScriptExprKind, tableName: string): LoadedScript {
+  const context = `${kind} in table "${tableName}"`;
+  if ((kind === "typeValidate" || kind === "validate") && fn.constructor.name === "AsyncFunction") {
+    throw CLIError({
+      code: "TAILORDB_VALIDATOR_ASYNC_UNSUPPORTED",
+      message: `${context} must be synchronous.`,
+      details:
+        "The generated validator runs synchronously, so issues reported after an await are silently lost.",
+      suggestion: "Remove the async keyword.",
+      context: { tableName, kind },
+    });
+  }
+  const source = stringifyFunction(fn);
+  const inlineExpr = assertParsableExpression(`(${source})(${buildHookCallArgs(kind)})`, context);
+  const outsideNames = findUndefinedReferences(`const __fn = ${source};`, {
+    includeGuardedReferences: true,
+    builtins: new Set(),
+  });
+  return { source, outsideNames, inlineExpr };
+}
+
+function suggestResolvableNames(
+  kind: ScriptExprKind,
+  enclosingNames: readonly string[],
+  unresolved: readonly string[],
+): string {
+  const general =
+    "Reference only variables that can be resolved from the source file in hooks and validators.";
+  if (enclosingNames.length === 0) return general;
+  const [call, replaced] =
+    kind === "typeValidate"
+      ? ["(args, issues) => check(10)(args, issues)", "check(10)"]
+      : ["(args) => atMost(10)(args)", "atMost(10)"];
+  return [
+    `A function around this code sets ${enclosingNames.join(", ")}, and the script cannot include the value.`,
+    `If that function creates only the hook or validator, call it inside one: \`${call}\` in place of \`${replaced}\`.`,
+    "If it creates the field or the table, pass it the whole hook or validator in place of the value.",
+    "If neither is the case, another function of the file creates one with the same code: rename the variable there.",
+    ...(unresolved.length > enclosingNames.length ? [general] : []),
+  ].join(" ");
+}
+
 type BundleScriptTargetArgs = {
-  fn: ScriptFunction;
   kind: ScriptExprKind;
+  loaded: LoadedScript;
+  /** Outside names that a scope around the function binds, or undefined when its file does not define it */
+  enclosing: ReadonlySet<string> | undefined;
   sourceFilePath: string;
   sourceBindings: Map<string, SourceBinding>;
   topLevelNames: TopLevelNames;
@@ -129,8 +179,9 @@ interface BundledScript {
 
 async function bundleScriptTarget(args: BundleScriptTargetArgs): Promise<BundledScript> {
   const {
-    fn,
     kind,
+    loaded: { source: fnSource, outsideNames, inlineExpr },
+    enclosing,
     sourceFilePath,
     sourceBindings,
     topLevelNames: { declared, hiding },
@@ -140,55 +191,37 @@ async function bundleScriptTarget(args: BundleScriptTargetArgs): Promise<Bundled
     dateDefault,
   } = args;
   const context = `${kind} in table "${tableName}"`;
-  const fnSource = stringifyFunction(fn);
-  if ((kind === "typeValidate" || kind === "validate") && fn.constructor.name === "AsyncFunction") {
-    throw CLIError({
-      code: "TAILORDB_VALIDATOR_ASYNC_UNSUPPORTED",
-      message: `${context} must be synchronous.`,
-      details:
-        "The generated validator runs synchronously, so issues reported after an await are silently lost.",
-      suggestion: "Remove the async keyword.",
-      context: { tableName, kind },
-    });
-  }
-  const inlineExpr = assertParsableExpression(`(${fnSource})(${buildHookCallArgs(kind)})`, context);
-
-  // Check if the function has free variables that need bundling
   const fnCode = `const __fn = ${fnSource};`;
-  const isOfFile =
-    !ES_BUILTINS.isDisjointFrom(hiding) &&
-    findOutsideNameOrigins(fnSource, sourceFilePath, new Set()) !== undefined;
-  const builtins = isOfFile ? ES_BUILTINS.difference(hiding) : ES_BUILTINS;
-  const freeVars = findUndefinedReferences(fnCode, { includeGuardedReferences: true, builtins });
-  const inline = (): BundledScript => ({
-    expr: inlineExpr,
-    unavailable: {
-      names: [...findUndefinedReferences(fnCode, { builtins: PLATFORM_SCRIPT_GLOBALS })],
-      replacements: [],
-    },
-  });
-  if (freeVars.size === 0) {
-    // No external dependencies - use inline expression without bundling
-    return inline();
-  }
-
+  const builtins = enclosing ? ES_BUILTINS.difference(hiding) : ES_BUILTINS;
+  const freeVars = outsideNames.difference(builtins);
+  const enclosingNames = [...(enclosing ?? [])];
   const {
     imports,
     declarations,
     unresolved: unresolvedVars,
   } = resolveNeededBindings(freeVars, sourceBindings);
   const unguardedFreeVars = findUndefinedReferences(fnCode, { builtins });
-  const unresolved = unresolvedVars.filter((name) => unguardedFreeVars.has(name));
+  const unresolved = [
+    ...new Set([
+      ...enclosingNames,
+      ...unresolvedVars.filter((name) => unguardedFreeVars.has(name)),
+    ]),
+  ];
   if (imports.length === 0 && declarations.length === 0 && unresolved.length === 0) {
-    return inline();
+    return {
+      expr: inlineExpr,
+      unavailable: {
+        names: [...findUndefinedReferences(fnCode, { builtins: PLATFORM_SCRIPT_GLOBALS })],
+        replacements: [],
+      },
+    };
   }
   if (unresolved.length > 0) {
     throw CLIError({
       code: "TAILORDB_HOOK_UNRESOLVED_REFERENCE",
       message: `${context} captures unresolvable variables (${unresolved.join(", ")}).`,
       details: `${kind}: ${fnSource}`,
-      suggestion:
-        "Reference only variables that can be resolved from the source file in hooks and validators.",
+      suggestion: suggestResolvableNames(kind, enclosingNames, unresolved),
       context: { tableName, kind, names: unresolved },
     });
   }
@@ -255,12 +288,15 @@ export async function precompileTailorDBTypeScripts(
   // Collect source bindings once for all targets in this file
   const sourceBindings = collectSourceBindings(sourceFilePath);
   const topLevelNames = readTopLevelNames(sourceFilePath);
+  const loaded = targets.map(({ fn, kind }) => loadScript(fn, kind, type.name));
+  const enclosing = findEnclosingNames(loaded, sourceFilePath);
 
   const results = await Promise.allSettled(
     targets.map((target, index) =>
       bundleScriptTarget({
-        fn: target.fn,
         kind: target.kind,
+        loaded: assertDefined(loaded[index], `loaded function at index ${index} missing`),
+        enclosing: enclosing[index],
         sourceFilePath,
         sourceBindings,
         topLevelNames,

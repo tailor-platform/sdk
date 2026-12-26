@@ -278,21 +278,34 @@ describe("precompileTailorDBTypeScripts", () => {
     expect(getPrecompiledScriptExpr(createHook, "hooks.create")).toContain("configured");
   });
 
-  const loadHook = async (file: string, hook: string, loaded = hook) => {
+  interface TableMetadata {
+    /** Metadata of the field `value` */
+    value?: object;
+    /** Metadata of the table */
+    metadata?: object;
+  }
+
+  const loadTable = async (file: string, table: TableMetadata) => {
     using tmp = tempDir("tailordb-script-global-name-");
     const sourceFile = join(tmp.dir, "type.ts");
-    writeFileSync(sourceFile, `${file}\nexport const hooks = { create: ${hook} };\n`);
+    writeFileSync(sourceFile, file);
     writeFileSync(
       join(tmp.dir, "event.ts"),
       'export const Event = { Paid: 7 };\nexport { Event as Temporal };\nexport const sizeOf = () => new Map([["limit", 5]]).size;\n',
     );
-    const createHook = vm.runInThisContext(`(${loaded})`) as () => unknown;
     const type = {
       name: "Order",
-      fields: { value: { type: "string", metadata: { hooks: { create: createHook } } } },
-      metadata: {},
+      fields: { value: { type: "string", metadata: table.value ?? {} } },
+      metadata: table.metadata ?? {},
     } as unknown as TailorDBTypeRaw;
     await precompileTailorDBTypeScripts(type, sourceFile, undefined);
+  };
+
+  const loadHook = async (file: string, hook: string, loaded = hook) => {
+    const createHook = vm.runInThisContext(`(${loaded})`) as () => unknown;
+    await loadTable(`${file}\nexport const hooks = { create: ${hook} };\n`, {
+      value: { hooks: { create: createHook } },
+    });
     return assertDefined(getPrecompiledScriptExpr(createHook, "hooks.create"), "hook expr");
   };
 
@@ -378,13 +391,146 @@ describe("precompileTailorDBTypeScripts", () => {
     },
   );
 
-  test("names a class that a hook uses in place of the global of that name", async () => {
-    await expect(
-      loadHook("class Event { static paid = 7; }", "() => String(Event.paid)"),
-    ).rejects.toMatchObject({
+  test.each([
+    [
+      "a class of the file named like a global",
+      "class Event { static paid = 7; }",
+      "() => String(Event.paid)",
+      undefined,
+      ["Event"],
+    ],
+    [
+      "a parameter of the function that creates it, when the file has a variable of that name",
+      'const limit = "top-level"; const make = (limit: string) => () => limit;',
+      'make("from-factory")',
+      '((limit) => () => limit)("from-factory")',
+      ["limit"],
+    ],
+    [
+      "the name of the function expression that creates it, when the file has a variable of that name",
+      'const make = "top-level"; const create = function make() { return () => make.name; };',
+      "create()",
+      "(function make() { return () => make.name; })()",
+      ["make"],
+    ],
+    [
+      "a parameter of the function that creates it, named like a global",
+      "const make = (Event: { Paid: number }) => () => String(Event.Paid);",
+      "make({ Paid: 7 })",
+      "((Event) => () => String(Event.Paid))({ Paid: 7 })",
+      ["Event"],
+    ],
+    [
+      "a parameter of the function that creates it, behind a typeof check",
+      'const make = (limit?: string) => () => (typeof limit === "string" ? limit : "none");',
+      'make("from-factory")',
+      '((limit) => () => (typeof limit === "string" ? limit : "none"))("from-factory")',
+      ["limit"],
+    ],
+    [
+      "a variable of the file, when another function creates one with the same code",
+      'const limit = "top-level"; export const make = (limit: string) => () => limit;',
+      "() => limit",
+      undefined,
+      ["limit"],
+    ],
+    [
+      "a parameter of the function that creates it and a class of the file",
+      "class Rule { static max = 5; } const make = (limit: number) => () => limit + Rule.max;",
+      "make(1)",
+      "((limit) => () => limit + Rule.max)(1)",
+      ["limit", "Rule"],
+    ],
+  ])("stops when a hook uses %s", async (_, file, hook, loaded, names) => {
+    await expect(loadHook(file, hook, loaded)).rejects.toMatchObject({
       code: "TAILORDB_HOOK_UNRESOLVED_REFERENCE",
-      context: { names: ["Event"] },
+      context: { names },
     });
+  });
+
+  test.each([
+    [
+      "how to pass a value to a hook that a function creates",
+      "const make = (limit: number) => () => limit;",
+      "make(1)",
+      "((limit) => () => limit)(1)",
+      /^A function around this code sets limit, .*`\(args\) => atMost\(10\)\(args\)` in place of `atMost\(10\)`.* rename the variable there\.$/,
+    ],
+    [
+      "which variables a hook can use when no function creates it",
+      "class Limits { static max = 5; }",
+      "() => Limits.max",
+      undefined,
+      /^Reference only variables that can be resolved from the source file/,
+    ],
+    [
+      "both when a hook uses both",
+      "class Rule { static max = 5; } const make = (limit: number) => () => limit + Rule.max;",
+      "make(1)",
+      "((limit) => () => limit + Rule.max)(1)",
+      /^A function around this code sets limit, .* rename the variable there\. Reference only variables/,
+    ],
+  ])("says %s", async (_, file, hook, loaded, suggestion) => {
+    await expect(loadHook(file, hook, loaded)).rejects.toMatchObject({
+      suggestion: expect.stringMatching(suggestion),
+    });
+  });
+
+  test("says how to call a function that creates a table validator, which takes two arguments", async () => {
+    const check =
+      "(limit) => (args, issues) => { if (args.newRecord.total > limit) issues('total', 'large'); }";
+
+    await expect(
+      loadTable(`const check = ${check};\nexport const validate = check(10);`, {
+        metadata: { typeValidate: vm.runInThisContext(`(${check})(10)`) },
+      }),
+    ).rejects.toMatchObject({
+      suggestion: expect.stringContaining(
+        "`(args, issues) => check(10)(args, issues)` in place of `check(10)`",
+      ),
+    });
+  });
+
+  test("keeps apart what the hooks of a table take from outside", async () => {
+    const create = vm.runInThisContext('() => make("from-factory")()') as () => unknown;
+    const update = vm.runInThisContext("({ make }) => make") as () => unknown;
+
+    await loadTable(
+      'const limit = "top-level"; const make = (limit: string) => () => limit;\nexport const hooks = { create: () => make("from-factory")(), update: ({ make }) => make };',
+      { value: { hooks: { create, update } } },
+    );
+
+    const expr = assertDefined(getPrecompiledScriptExpr(create, "hooks.create"), "hook expr");
+    expect(vm.runInNewContext(expr, { _value: null, _principal: null, _now: null })).toBe(
+      "from-factory",
+    );
+    expect(getPrecompiledScriptExpr(update, "hooks.update")).toContain("({ make }) => make");
+  });
+
+  test("bundles a function that calls itself in a function with the same code", async () => {
+    const expr = await loadHook(
+      "function depth(value: unknown): number { return Array.isArray(value) ? 1 + Math.max(...value.map((v) => depth(v))) : 0; }",
+      "(v) => depth(v)",
+    );
+
+    expect(vm.runInNewContext(expr, { _value: null, _principal: null, _now: null })).toBe(0);
+  });
+
+  test.each([
+    [
+      "is a bound function",
+      (value: number) => value > 5,
+      'validate in table "Order" script is not valid',
+    ],
+    [
+      "is a bound async function",
+      async () => true,
+      'validate in table "Order" must be synchronous',
+    ],
+  ])("names the table when a validator %s", async (_, validator, message) => {
+    const bound = (validator as (value: number) => unknown).bind(null, 10);
+
+    await expect(loadTable("", { value: { validate: [bound] } })).rejects.toThrow(message);
   });
 
   test("bundles a source constant that the script reads behind a typeof ternary guard", async () => {
