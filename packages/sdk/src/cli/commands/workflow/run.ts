@@ -94,7 +94,7 @@ When the wait stops (\`--timeout\` elapsed), the run keeps going and its tempora
       watch: false,
       command: "workflow run",
     });
-    assertWorkflowArg(functionArg?.value);
+    const jobArg = assertWorkflowArg(functionArg?.value);
 
     let onInterrupt: (() => void) | undefined;
     const report = (event: WorkflowJobRunProgressEvent) => {
@@ -120,7 +120,7 @@ When the wait stops (\`--timeout\` elapsed), the run keeps going and its tempora
       executeWorkflowJobRun(cliDeps(args), {
         file: args.file,
         job: args.job,
-        arg: functionArg,
+        arg: jobArg,
         machineUser: args["machine-user"],
         machineUserSource: resolveMachineUserInputSource(args["machine-user"]),
         configPath: args.config,
@@ -133,13 +133,16 @@ When the wait stops (\`--timeout\` elapsed), the run keeps going and its tempora
     ).finally(() => {
       if (onInterrupt) process.off("SIGINT", onInterrupt);
     });
-    const { result, started, prepared, source } = value;
+    const { result, started, workspaceId, jobExecutions, prepared, source } = value;
 
     if (logger.jsonMode) {
       logger.out({
         ...executionRecord(prepared, result),
         runId: started.runId,
         executionId: started.executionId,
+        workspaceId,
+        jobName: source.mainJobName,
+        jobExecutions,
         ...(warnings.length > 0 ? { warnings } : {}),
       });
     } else {

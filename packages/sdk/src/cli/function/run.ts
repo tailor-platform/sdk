@@ -215,7 +215,7 @@ type ResolveRunMachineUserOptions = {
 };
 
 /** A machine user a function or workflow runs as, with its Auth service. */
-export interface RunMachineUser {
+interface RunMachineUser {
   authNamespace: string;
   machineUser: ResolvedMachineUser;
 }
@@ -232,7 +232,7 @@ function defaultMachineUser(loaded: LoadedConfigFile): string | undefined {
  * @param options - Machine user sources and the loaded config
  * @returns The machine user with its Auth service
  */
-export async function resolveRunMachineUser(
+async function resolveRunMachineUser(
   options: ResolveRunMachineUserOptions,
 ): Promise<RunMachineUser> {
   const { client, workspaceId, loaded, cliMachineUser, cliMachineUserSource, profile } = options;

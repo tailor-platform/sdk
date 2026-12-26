@@ -103,7 +103,7 @@ interface StartWorkflowRunBaseParams {
   invoker: ScriptInvoker;
   arg: Jsonifiable | undefined;
   /** Keeps the workflow from being started when it aborts before the start request is sent */
-  signal?: AbortSignal | undefined;
+  signal: AbortSignal | undefined;
 }
 
 /** A workflow job together with the jobs it starts. */
@@ -232,7 +232,6 @@ export async function startWorkflowRun(
         created,
       ),
     );
-    params.signal?.throwIfAborted();
     startSent = true;
     const { executionId } = await withCallSignal(params.signal, (call) =>
       call.bind(client).startWorkflow(
@@ -273,7 +272,31 @@ export async function startWorkflowRun(
   }
 }
 
-type FinishedJobExecution = WorkflowJobExecutionInfo & Partial<JobOutput>;
+export type WorkflowJobRunExecution = WorkflowJobExecutionInfo & {
+  /** Name of the workflow job it ran; absent for a wait */
+  jobName?: string | undefined;
+  /** What it logged; absent for a wait and for a job that could not be read */
+  logs?: string | undefined;
+  /**
+   * What it returned, as JSON text; absent for a wait, for a job that could not be read, and for a
+   * job that returned nothing
+   */
+  result?: string | undefined;
+};
+
+/**
+ * Name the workflow job a job execution ran.
+ * @param jobNames - Workflow job each function of the run runs, by function name
+ * @param job - Job execution of the run
+ * @returns The execution, with `jobName` when it ran a job of the run
+ */
+export function withJobName(
+  jobNames: Record<string, string>,
+  job: WorkflowJobExecutionInfo,
+): WorkflowJobRunExecution {
+  const jobName = job.kind.type === "jobFunction" ? jobNames[job.kind.name] : undefined;
+  return { ...job, ...(jobName === undefined ? {} : { jobName }) };
+}
 
 export interface AwaitWorkflowRunParams {
   client: OperatorClient;
@@ -287,16 +310,19 @@ export interface AwaitWorkflowRunParams {
   timeoutMs: number;
   /** Called with each poll that finds the run still going */
   onActive?: ((jobExecutions: WorkflowJobExecutionInfo[]) => void) | undefined;
-  /** Called with the job executions of a finished run, their logs, and their results */
-  onFinished?: ((jobExecutions: FinishedJobExecution[]) => void) | undefined;
   /** Stops waiting when it aborts, rejecting with its reason; the run keeps going */
-  signal?: AbortSignal | undefined;
+  signal: AbortSignal | undefined;
   /** Longest time in milliseconds to spend reading the result of a finished run */
   outcomeTimeoutMs?: number | undefined;
 }
 
 export type WorkflowRunOutcome =
-  | { state: "finished"; result: ScriptWorkflowOutcome }
+  | {
+      state: "finished";
+      result: ScriptWorkflowOutcome;
+      /** Empty when the workflow was removed while waiting */
+      jobExecutions: WorkflowJobRunExecution[];
+    }
   | { state: "timedOut" }
   /** The run ended, but its result could not be read; the resources are kept */
   | {
@@ -395,12 +421,13 @@ export async function awaitWorkflowRun(
       workflowRemoved: false,
     };
   }
-  params.onFinished?.(
-    execution.jobExecutions.map((job) => ({
-      ...toWorkflowJobExecutionInfo(job),
-      ...outputs.get(job.executionId),
-    })),
-  );
+  const jobExecutions = execution.jobExecutions.map((job) => {
+    const info = withJobName(started.jobNames, toWorkflowJobExecutionInfo(job));
+    const output = outputs.get(job.executionId);
+    if (!output) return info;
+    const returned = output.result !== "" && !isSuspendedCallRecord(output.result);
+    return { ...info, logs: output.logs, ...(returned ? { result: output.result } : {}) };
+  });
   await teardownTemporaryWorkflow({
     client,
     workspaceId,
@@ -411,7 +438,7 @@ export async function awaitWorkflowRun(
     subject: SUBJECT,
     leftoverNote: runLeftoverNote({ workspaceId, profile }),
   });
-  return { state: "finished", result };
+  return { state: "finished", result, jobExecutions };
 }
 
 interface OutcomeAfterRemovalParams {
@@ -469,7 +496,7 @@ async function outcomeAfterWorkflowRemoved(
             "the job was suspended while it waited for a job it started, and its result was not read before the workflow was removed",
           );
         }
-        return { state: "finished", result: { success: true, logs, result } };
+        return { state: "finished", result: { success: true, logs, result }, jobExecutions: [] };
       }
       if (
         job.status === FunctionExecution_Status.FAILED ||
@@ -482,7 +509,11 @@ async function outcomeAfterWorkflowRemoved(
           (canceled
             ? "Script execution was canceled"
             : "Script execution failed with unknown error");
-        return { state: "finished", result: { success: false, logs, result, error } };
+        return {
+          state: "finished",
+          result: { success: false, logs, result, error },
+          jobExecutions: [],
+        };
       }
       return undefined;
     },

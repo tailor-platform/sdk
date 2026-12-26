@@ -99,6 +99,7 @@ function startInStaging(client: ReturnType<typeof createClient>) {
   return startWorkflowRun({
     client,
     workspaceId: "ws",
+    signal: undefined,
     profile: "staging",
     runId,
     mainJobName: "main",
@@ -115,6 +116,7 @@ describe("startWorkflowRun", () => {
     const started = await startWorkflowRun({
       client,
       workspaceId: "ws",
+      signal: undefined,
       profile: undefined,
       runId,
       mainJobName: "main",
@@ -140,6 +142,7 @@ describe("startWorkflowRun", () => {
     await startWorkflowRun({
       client,
       workspaceId: "ws",
+      signal: undefined,
       profile: undefined,
       runId,
       mainJobName: "main",
@@ -165,6 +168,7 @@ describe("startWorkflowRun", () => {
       startWorkflowRun({
         client,
         workspaceId: "ws",
+        signal: undefined,
         profile: undefined,
         runId,
         mainJobName: "process-order",
@@ -238,6 +242,7 @@ describe("startWorkflowRun", () => {
       const outcome = await awaitWorkflowRun({
         client,
         workspaceId: "ws",
+        signal: undefined,
         profile: undefined,
         started,
         pollInterval: 1,
@@ -254,6 +259,7 @@ describe("startWorkflowRun", () => {
       await awaitWorkflowRun({
         client,
         workspaceId: "ws",
+        signal: undefined,
         profile: undefined,
         started,
         pollInterval: 1,
@@ -273,6 +279,7 @@ describe("startWorkflowRun", () => {
       startWorkflowRun({
         client,
         workspaceId: "ws",
+        signal: undefined,
         profile: undefined,
         runId,
         mainJobName: "main",
@@ -343,6 +350,7 @@ describe("startWorkflowRun with a machine user that does not exist", () => {
       startWorkflowRun({
         client,
         workspaceId: "ws",
+        signal: undefined,
         profile: undefined,
         runId,
         mainJobName: "main",
@@ -362,6 +370,7 @@ describe("startWorkflowRun when a later name is already taken", () => {
     startWorkflowRun({
       client,
       workspaceId: "ws",
+      signal: undefined,
       profile: undefined,
       runId,
       mainJobName: "process-order",
@@ -418,6 +427,7 @@ describe("startWorkflowRun with two jobs that get the same name", () => {
       startWorkflowRun({
         client,
         workspaceId: "ws",
+        signal: undefined,
         profile: undefined,
         runId,
         mainJobName: longName,
@@ -448,6 +458,7 @@ describe("startWorkflowRun when the run name is already taken", () => {
       startWorkflowRun({
         client,
         workspaceId: "ws",
+        signal: undefined,
         profile: undefined,
         runId,
         mainJobName: "main",
@@ -479,6 +490,7 @@ describe("awaitWorkflowRun", () => {
     const outcome = await awaitWorkflowRun({
       client,
       workspaceId: "ws",
+      signal: undefined,
       profile: undefined,
       started,
       pollInterval: 1,
@@ -488,6 +500,7 @@ describe("awaitWorkflowRun", () => {
     expect(outcome).toEqual({
       state: "finished",
       result: { success: true, logs: "hello", result: '{"ok":true}', jobFunctionName: "job" },
+      jobExecutions: expect.any(Array),
     });
     expect(client.deleteWorkflow).toHaveBeenCalledOnce();
     expect(client.deleteFunctionRegistry).toHaveBeenCalledOnce();
@@ -498,6 +511,7 @@ describe("awaitWorkflowRun", () => {
     const outcome = await awaitWorkflowRun({
       client,
       workspaceId: "ws",
+      signal: undefined,
       profile: undefined,
       started,
       pollInterval: 1,
@@ -624,6 +638,30 @@ describe("startWorkflowRun with a signal that aborts around the start request", 
     );
   });
 
+  test("does not send the start when it aborts while the workflow is created", async () => {
+    const client = createClient();
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    client.createWorkflow.mockImplementationOnce(async () => {
+      controller.abort(reason);
+      return { workflow: { id: "wf-1" } };
+    });
+    vi.mocked(logger.warn).mockClear();
+
+    await expect(start(client, controller.signal)).rejects.toBe(reason);
+
+    expect(client.startWorkflow).not.toHaveBeenCalled();
+    expect(logger.warn).not.toHaveBeenCalled();
+    expect(client.deleteWorkflow).toHaveBeenCalledWith(
+      expect.objectContaining({ workspaceId: "ws" }),
+      expect.anything(),
+    );
+    expect(client.deleteFunctionRegistry).toHaveBeenCalledWith(
+      expect.objectContaining({ workspaceId: "ws" }),
+      expect.anything(),
+    );
+  });
+
   test("leaves a function whose upload was not sent out of the rollback", async () => {
     const client = createClient();
     const controller = new AbortController();
@@ -674,6 +712,7 @@ describe("awaitWorkflowRun following a run", () => {
   const params = (client: ReturnType<typeof createClient>) => ({
     client,
     workspaceId: "ws",
+    signal: undefined,
     profile: undefined,
     started,
     pollInterval: 1,
@@ -704,17 +743,57 @@ describe("awaitWorkflowRun following a run", () => {
     ]);
   });
 
-  test("hands over each job execution with its logs and result before removing the resources", async () => {
+  test("returns each job execution with its logs and result", async () => {
     const client = createClient();
-    const onFinished = vi.fn(() => {
-      expect(client.deleteWorkflow).not.toHaveBeenCalled();
+
+    const outcome = await awaitWorkflowRun(params(client));
+
+    expect(outcome).toMatchObject({
+      jobExecutions: [{ logs: "hello", result: '{"ok":true}' }],
+    });
+  });
+
+  test("names the job each execution of a finished run ran", async () => {
+    const client = createClient();
+    client.getWorkflowExecution.mockResolvedValue({
+      execution: {
+        status: WorkflowExecution_Status.SUCCESS,
+        jobExecutions: [
+          {
+            id: "job-1",
+            executionId: "fn-1",
+            kind: { case: "jobFunction" as const, value: { name: "job" } },
+          },
+        ],
+      },
     });
 
-    await awaitWorkflowRun({ ...params(client), onFinished });
+    const outcome = await awaitWorkflowRun({
+      ...params(client),
+      started: { ...started, jobNames: { job: "greet" } },
+    });
 
-    expect(onFinished).toHaveBeenCalledExactlyOnceWith([
-      expect.objectContaining({ logs: "hello", result: '{"ok":true}' }),
-    ]);
+    expect(outcome).toMatchObject({ jobExecutions: [{ jobName: "greet" }] });
+  });
+
+  test.each([
+    { kind: "a job that returned nothing", result: "" },
+    {
+      kind: "a job suspended for a job it started",
+      result: '{"arg":{},"arg_hash":"h","call_index":0,"job_name":"child"}',
+    },
+  ])("leaves out the result of $kind", async ({ result }) => {
+    const client = createClient();
+    client.getFunctionExecution.mockResolvedValue({
+      execution: { status: FunctionExecution_Status.SUCCESS, logEntries: [], result },
+    });
+
+    const outcome = await awaitWorkflowRun(params(client));
+
+    expect(outcome).toMatchObject({ state: "finished" });
+    const jobs = outcome.state === "finished" ? outcome.jobExecutions : [];
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0]).not.toHaveProperty("result");
   });
 
   test("rejects with the signal's reason when it aborts while the run is going", async () => {
@@ -729,21 +808,6 @@ describe("awaitWorkflowRun following a run", () => {
         onActive: () => controller.abort(reason),
       }),
     ).rejects.toBe(reason);
-    expect(client.deleteWorkflow).not.toHaveBeenCalled();
-  });
-
-  test("rejects with the signal's reason when it aborts while the result is read", async () => {
-    const client = createClient();
-    const controller = new AbortController();
-    const reason = new Error("stop");
-    client.getFunctionExecution.mockImplementation(async () => {
-      controller.abort(reason);
-      throw reason;
-    });
-
-    await expect(awaitWorkflowRun({ ...params(client), signal: controller.signal })).rejects.toBe(
-      reason,
-    );
     expect(client.deleteWorkflow).not.toHaveBeenCalled();
   });
 
@@ -783,15 +847,14 @@ describe("awaitWorkflowRun following a run", () => {
         execution: { status: FunctionExecution_Status.SUCCESS, logEntries: [], result: "1" },
       };
     });
-    const onFinished = vi.fn();
     vi.mocked(logger.warn).mockClear();
 
-    await awaitWorkflowRun({ ...params(client), onFinished });
+    const outcome = await awaitWorkflowRun(params(client));
 
     expect(logger.warn).toHaveBeenCalledWith(
       expect.stringContaining("Could not fetch logs for function execution 'fn-child'"),
     );
-    const [jobs] = onFinished.mock.calls[0] as [Array<Record<string, unknown>>];
+    const jobs = outcome.state === "finished" ? outcome.jobExecutions : [];
     expect(jobs.map((job) => [job.logs, job.result])).toEqual([
       ["", "1"],
       [undefined, undefined],
@@ -819,13 +882,12 @@ describe("awaitWorkflowRun following a run", () => {
         execution: { status: FunctionExecution_Status.SUCCESS, logEntries: [], result: "1" },
       };
     });
-    const onFinished = vi.fn();
     vi.mocked(logger.warn).mockClear();
 
-    await awaitWorkflowRun({ ...params(client), onFinished });
+    const outcome = await awaitWorkflowRun(params(client));
 
     expect(logger.warn).not.toHaveBeenCalled();
-    const [jobs] = onFinished.mock.calls[0] as [Array<Record<string, unknown>>];
+    const jobs = outcome.state === "finished" ? outcome.jobExecutions : [];
     expect(jobs.map((job) => [job.logs, job.result])).toEqual([
       ["", "1"],
       [undefined, undefined],
@@ -960,6 +1022,7 @@ describe("awaitWorkflowRun when removing the resources is slow", () => {
       awaitWorkflowRun({
         client,
         workspaceId: "ws",
+        signal: undefined,
         started,
         pollInterval: 1,
         timeoutMs: 60_000,
@@ -1043,6 +1106,7 @@ describe("awaitWorkflowRun when the result of a finished run cannot be read", ()
     const outcome = await awaitWorkflowRun({
       client,
       workspaceId: "ws",
+      signal: undefined,
       profile: undefined,
       started,
       pollInterval: 5,
@@ -1075,6 +1139,7 @@ describe("awaitWorkflowRun when the result of a finished run cannot be read", ()
     const outcome = await awaitWorkflowRun({
       client,
       workspaceId: "ws",
+      signal: undefined,
       profile: undefined,
       started,
       pollInterval: 5,
@@ -1097,6 +1162,7 @@ describe("awaitWorkflowRun when the result of a finished run cannot be read", ()
     const outcome = await awaitWorkflowRun({
       client,
       workspaceId: "ws",
+      signal: undefined,
       profile: undefined,
       started,
       pollInterval: 1,
@@ -1117,6 +1183,7 @@ describe("awaitWorkflowRun when a succeeded run has no readable job result", () 
     const outcome = await awaitWorkflowRun({
       client,
       workspaceId: "ws",
+      signal: undefined,
       profile: undefined,
       started,
       pollInterval: 1,
@@ -1137,6 +1204,7 @@ describe("awaitWorkflowRun when a succeeded run has no readable job result", () 
     const outcome = await awaitWorkflowRun({
       client,
       workspaceId: "ws",
+      signal: undefined,
       profile: undefined,
       started,
       pollInterval: 1,
@@ -1153,6 +1221,7 @@ describe("awaitWorkflowRun when a succeeded run has no readable job result", () 
     const outcome = await awaitWorkflowRun({
       client,
       workspaceId: "ws",
+      signal: undefined,
       profile: undefined,
       started,
       pollInterval: 1,
@@ -1193,6 +1262,7 @@ describe("awaitWorkflowRun when a sweep removes the workflow while it waits", ()
     const outcome = await awaitWorkflowRun({
       client,
       workspaceId: "ws",
+      signal: undefined,
       profile: undefined,
       started,
       pollInterval: 1,
@@ -1202,6 +1272,7 @@ describe("awaitWorkflowRun when a sweep removes the workflow while it waits", ()
     expect(outcome).toEqual({
       state: "finished",
       result: { success: true, logs: "hello", result: '{"ok":true}' },
+      jobExecutions: expect.any(Array),
     });
   });
 
@@ -1240,6 +1311,7 @@ describe("awaitWorkflowRun when a sweep removes the workflow while it waits", ()
     const outcome = await awaitWorkflowRun({
       client,
       workspaceId: "ws",
+      signal: undefined,
       profile: undefined,
       started,
       pollInterval: 1,
@@ -1249,6 +1321,7 @@ describe("awaitWorkflowRun when a sweep removes the workflow while it waits", ()
     expect(outcome).toEqual({
       state: "finished",
       result: { success: true, logs: "", result: '"main"' },
+      jobExecutions: expect.any(Array),
     });
   });
 
@@ -1277,6 +1350,7 @@ describe("awaitWorkflowRun when a sweep removes the workflow while it waits", ()
       const outcome = await awaitWorkflowRun({
         client,
         workspaceId: "ws",
+        signal: undefined,
         profile: undefined,
         started,
         pollInterval: 1,
@@ -1303,6 +1377,7 @@ describe("awaitWorkflowRun when a sweep removes the workflow while it waits", ()
       const outcome = await awaitWorkflowRun({
         client,
         workspaceId: "ws",
+        signal: undefined,
         profile: undefined,
         started,
         pollInterval: 1,
@@ -1328,6 +1403,7 @@ describe("awaitWorkflowRun when a sweep removes the workflow while it waits", ()
     const outcome = await awaitWorkflowRun({
       client,
       workspaceId: "ws",
+      signal: undefined,
       profile: undefined,
       started,
       pollInterval: 1,
@@ -1337,6 +1413,7 @@ describe("awaitWorkflowRun when a sweep removes the workflow while it waits", ()
     expect(outcome).toEqual({
       state: "finished",
       result: { success: false, logs: "", result: "", error: "boom" },
+      jobExecutions: expect.any(Array),
     });
   });
 
@@ -1347,6 +1424,7 @@ describe("awaitWorkflowRun when a sweep removes the workflow while it waits", ()
     const outcome = await awaitWorkflowRun({
       client,
       workspaceId: "ws",
+      signal: undefined,
       profile: undefined,
       started,
       pollInterval: 1,
@@ -1374,6 +1452,7 @@ describe("awaitWorkflowRun when a sweep removes the workflow while it waits", ()
     const outcome = await awaitWorkflowRun({
       client,
       workspaceId: "ws",
+      signal: undefined,
       profile: undefined,
       started,
       pollInterval: 1,
@@ -1383,6 +1462,7 @@ describe("awaitWorkflowRun when a sweep removes the workflow while it waits", ()
     expect(outcome).toEqual({
       state: "finished",
       result: { success: true, logs: "done", result: '{"ok":true}' },
+      jobExecutions: expect.any(Array),
     });
   });
 
@@ -1397,6 +1477,7 @@ describe("awaitWorkflowRun when a sweep removes the workflow while it waits", ()
     const outcome = await awaitWorkflowRun({
       client,
       workspaceId: "ws",
+      signal: undefined,
       profile: undefined,
       started,
       pollInterval: 5,
@@ -1420,6 +1501,7 @@ describe("awaitWorkflowRun when a sweep removes the workflow while it waits", ()
     const outcome = await awaitWorkflowRun({
       client,
       workspaceId: "ws",
+      signal: undefined,
       profile: undefined,
       started,
       pollInterval: 1,
@@ -1438,6 +1520,7 @@ describe("awaitWorkflowRun deadline", () => {
     const outcome = await awaitWorkflowRun({
       client,
       workspaceId: "ws",
+      signal: undefined,
       profile: undefined,
       started,
       pollInterval: 5,
@@ -1458,6 +1541,7 @@ describe("awaitWorkflowRun deadline", () => {
     const outcome = await awaitWorkflowRun({
       client,
       workspaceId: "ws",
+      signal: undefined,
       profile: undefined,
       started,
       pollInterval: 5,
@@ -1475,6 +1559,7 @@ describe("awaitWorkflowRun deadline", () => {
     const outcome = await awaitWorkflowRun({
       client,
       workspaceId: "ws",
+      signal: undefined,
       profile: undefined,
       started,
       pollInterval: 60_000,

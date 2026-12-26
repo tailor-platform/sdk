@@ -42,7 +42,11 @@ const started = {
   workflowId: "wf-1",
   executionId: "exec-1",
 };
-const finished = { state: "finished" as const, result: { success: true, logs: "hi", result: "1" } };
+const finished = {
+  state: "finished" as const,
+  result: { success: true, logs: "hi", result: "1" },
+  jobExecutions: [],
+};
 
 describe("runWorkflowJobAsTemporaryWorkflow", () => {
   let file: string;
@@ -92,6 +96,7 @@ describe("runWorkflowJobAsTemporaryWorkflow", () => {
     expect(run).toEqual({
       runId: started.runId,
       executionId: started.executionId,
+      workspaceId: WORKSPACE_ID,
       jobName: "greet",
       success: true,
       logs: "hi",
@@ -105,6 +110,7 @@ describe("runWorkflowJobAsTemporaryWorkflow", () => {
     vi.mocked(awaitWorkflowRun).mockResolvedValue({
       state: "finished",
       result: { success: false, logs: "", result: "", error: "boom" },
+      jobExecutions: [],
     });
 
     const run = await runWorkflowJobAsTemporaryWorkflowWith(deps, options());
@@ -112,7 +118,7 @@ describe("runWorkflowJobAsTemporaryWorkflow", () => {
     expect(run).toMatchObject({ success: false, error: "boom" });
   });
 
-  test("returns each job execution with its job name and logs", async () => {
+  test("returns the job executions of the finished run", async () => {
     const jobExecution = {
       id: "job-1",
       kind: { type: "jobFunction" as const, name: "tmp-run-r00abc-xyz" },
@@ -121,21 +127,18 @@ describe("runWorkflowJobAsTemporaryWorkflow", () => {
       executionId: "fe-1",
       startedAt: null,
       finishedAt: null,
+      jobName: "greet",
+      logs: "hi",
+      result: "1",
     };
-    vi.mocked(startWorkflowRun).mockResolvedValue({
-      ...started,
-      jobNames: { "tmp-run-r00abc-xyz": "greet" },
-    });
-    vi.mocked(awaitWorkflowRun).mockImplementation(async (params) => {
-      params.onFinished?.([{ ...jobExecution, logs: "hi", result: "1" }]);
-      return finished;
+    vi.mocked(awaitWorkflowRun).mockResolvedValue({
+      ...finished,
+      jobExecutions: [jobExecution],
     });
 
     const run = await runWorkflowJobAsTemporaryWorkflowWith(deps, options());
 
-    expect(run.jobExecutions).toEqual([
-      { ...jobExecution, jobName: "greet", logs: "hi", result: "1" },
-    ]);
+    expect(run.jobExecutions).toEqual([jobExecution]);
   });
 
   test("reports bundling, the start with the ids, and the job executions of each poll", async () => {
@@ -241,20 +244,6 @@ describe("runWorkflowJobAsTemporaryWorkflow", () => {
     expect(startWorkflowRun).not.toHaveBeenCalled();
   });
 
-  test("starts nothing when the signal aborts while the jobs are bundled", async () => {
-    const controller = new AbortController();
-    const reason = new Error("stop");
-
-    await expect(
-      runWorkflowJobAsTemporaryWorkflowWith(deps, {
-        ...options(),
-        signal: controller.signal,
-        onProgress: () => controller.abort(reason),
-      }),
-    ).rejects.toBe(reason);
-    expect(startWorkflowRun).not.toHaveBeenCalled();
-  });
-
   test.each([
     { waiting: "the config is loaded", step: loadConfigFile },
     { waiting: "the job is detected", step: detectFunctionType },
@@ -335,6 +324,16 @@ describe("runWorkflowJobAsTemporaryWorkflow", () => {
       }),
     ).rejects.toMatchObject({ code: "WORKFLOW_RUN_ARG_NOT_OBJECT" });
     expect(startWorkflowRun).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    { invalid: { timeoutMs: 1.5 }, option: "`timeoutMs`" },
+    { invalid: { timeoutMs: 0 }, option: "`timeoutMs`" },
+    { invalid: { pollIntervalMs: 0 }, option: "`pollIntervalMs`" },
+  ])("names the option in the refusal of $invalid", async ({ invalid, option }) => {
+    await expect(
+      runWorkflowJobAsTemporaryWorkflowWith(deps, { ...options(), ...invalid }),
+    ).rejects.toThrow(option);
   });
 
   test("starts the run with the argument as it was when the call was made", async () => {

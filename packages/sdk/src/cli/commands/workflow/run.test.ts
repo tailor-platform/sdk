@@ -123,6 +123,7 @@ describe("workflow run", () => {
       .mockResolvedValue({
         state: "finished",
         result: { success: true, logs: "", result: '{"ok":true}' },
+        jobExecutions: [],
       });
     vi.mocked(reclaimFinishedWorkflowRuns)
       .mockReset()
@@ -180,6 +181,9 @@ describe("workflow run", () => {
       success: true,
       runId: started.runId,
       executionId: started.executionId,
+      workspaceId: WORKSPACE_ID,
+      jobName: "greet",
+      jobExecutions: [],
     });
     expect(exit).not.toHaveBeenCalled();
   });
@@ -271,6 +275,7 @@ describe("workflow run", () => {
     vi.mocked(awaitWorkflowRun).mockResolvedValue({
       state: "finished",
       result: { success: false, logs: "about to fail", result: "", error: "boom" },
+      jobExecutions: [],
     });
     using stdout = captureStdout();
     using _stderr = captureStderr();
@@ -304,7 +309,11 @@ describe("workflow run", () => {
     const listeners = process.listenerCount("SIGINT");
     vi.mocked(awaitWorkflowRun).mockImplementation(async () => {
       process.emit("SIGINT");
-      return { state: "finished", result: { success: true, logs: "", result: "" } };
+      return {
+        state: "finished",
+        result: { success: true, logs: "", result: "" },
+        jobExecutions: [],
+      };
     });
     using _stdout = captureStdout();
     using stderr = captureStderr();
