@@ -365,6 +365,7 @@ export async function awaitWorkflowRun(
       },
     });
   } catch (error) {
+    params.signal?.throwIfAborted();
     if (isCLIError(error) && error.code === POLL_DEADLINE_EXCEEDED) return { state: "timedOut" };
     // A sweep may remove the workflow of a finished run before this waiter looks again. The job's
     // own execution outlives it, so the result is still there if its id was seen while waiting.

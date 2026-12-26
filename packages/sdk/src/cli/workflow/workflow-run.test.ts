@@ -7,6 +7,7 @@ import {
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { writeMetadataLabelsDirect } from "#/cli/deploy/label";
+import { CLIError } from "#/cli/errors/errors";
 import { type CollectedWarnings, collectWarnings } from "#/cli/errors/warnings";
 import { markGated, sendGate } from "#/cli/platform/call-signal";
 import { createConcurrencyProbe } from "#/cli/test-helpers/concurrency-probe";
@@ -821,6 +822,20 @@ describe("awaitWorkflowRun following a run", () => {
       }),
     ).rejects.toBe(reason);
     expect(client.deleteWorkflow).not.toHaveBeenCalled();
+  });
+
+  test("rejects with a reason that carries the wait timeout code instead of timing out", async () => {
+    const client = createClient({ status: WorkflowExecution_Status.RUNNING });
+    const controller = new AbortController();
+    const reason = CLIError({ code: "WORKFLOW_POLL_DEADLINE_EXCEEDED", message: "stop" });
+
+    await expect(
+      awaitWorkflowRun({
+        ...params(client),
+        signal: controller.signal,
+        onActive: () => controller.abort(reason),
+      }),
+    ).rejects.toBe(reason);
   });
 
   test("cuts off a read of the result that never answers when it aborts", async () => {
