@@ -231,7 +231,12 @@ describe("tailordb migration commands with a workspace config", () => {
       snapshot,
     };
     const plan = await planSnapshotApply(target);
-    await applySnapshotPlan({ ...target, manifestOptions: {}, plan });
+    await applySnapshotPlan({
+      ...target,
+      manifestOptions: {},
+      plan,
+      keepsRemoteIndexOrder: false,
+    });
     remote.labels.set(LEDGER_TRN, labels);
   }
 

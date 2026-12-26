@@ -1,7 +1,12 @@
 import * as fs from "node:fs";
+import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { runCommand } from "@politty/zod";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
+import {
+  TailorDBType_IndexSchema,
+  TailorDBTypeSchema,
+} from "@tailor-platform/tailor-proto/tailordb_resource_pb";
 import * as path from "pathe";
 import { aroundEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { loadConfigFile } from "#/cli/config/config-loader";
@@ -259,7 +264,7 @@ describe("tailordb migration sync", () => {
     expect(client.updateTailorDBType).toHaveBeenCalledTimes(1);
   });
 
-  test("sends the table scripts in the field order of the local definitions", async () => {
+  test("sends the table scripts and indexes in the field order of the local definitions", async () => {
     const { id, name } = parsedType("User").fields;
     const field = (fieldName: string) => ({
       name: fieldName,
@@ -272,12 +277,22 @@ describe("tailordb migration sync", () => {
       User: {
         ...user,
         fields: { ...user.fields, b: snapshotDefault("b"), a: snapshotDefault("a") },
+        indexes: { byFields: { fields: ["b", "a"] } },
       },
     });
     state.localTypes = {
-      User: { ...parsedType("User"), fields: { id, name, a: field("a"), b: field("b") } },
+      User: {
+        ...parsedType("User"),
+        fields: { id, name, a: field("a"), b: field("b") },
+        indexes: { byFields: { fields: ["a", "b"] } },
+      },
       Post: parsedType("Post"),
     };
+    const remoteUser = create(TailorDBTypeSchema, remoteType("User", ["id", "name", "b", "a"]));
+    remoteUser.schema!.indexes.byFields = create(TailorDBType_IndexSchema, {
+      fieldNames: ["b", "a"],
+    });
+    client.listTailorDBTypes.mockResolvedValue({ tailordbTypes: [remoteUser], nextPageToken: "" });
 
     const result = await runCommand(syncCommand, ["1", "--yes"], { deps });
 
@@ -285,6 +300,7 @@ describe("tailordb migration sync", () => {
     const written = client.updateTailorDBType.mock.calls.at(-1)?.[0].tailordbType;
     const script = written?.schema?.typeHook?.create?.expr ?? "";
     expect(script).toMatch(/"a"[^]*"b"/);
+    expect(written?.schema?.indexes?.byFields?.fieldNames).toEqual(["a", "b"]);
   });
 
   test("sends a required member of an object field once, as the snapshot has it", async () => {

@@ -3,6 +3,10 @@ import {
   type SnapshotFieldConfig,
   type TailorDBSnapshotType,
 } from "./snapshot-types";
+import type { MessageInitShape } from "@bufbuild/protobuf";
+import type { TailorDBTypeSchema } from "@tailor-platform/tailor-proto/tailordb_resource_pb";
+
+type TableManifest = MessageInitShape<typeof TailorDBTypeSchema>;
 
 function inLocalOrder<T>(
   recorded: readonly T[],
@@ -68,4 +72,25 @@ export function withLocalOrder(
       ),
     }),
   };
+}
+
+/**
+ * Give the indexes of a manifest the field order they have in the deployed table, in place. The
+ * Platform names an index after its fields in order, so writing the same index in another order
+ * rebuilds it. An index that differs from the deployed one in more than order stays as it is.
+ * @param manifest - Manifest to write to the table
+ * @param deployed - The table as the workspace has it, when it does
+ */
+export function applyDeployedIndexOrder(
+  manifest: TableManifest,
+  deployed: TableManifest | undefined,
+): void {
+  for (const [name, index] of Object.entries(manifest.schema?.indexes ?? {})) {
+    const { fieldNames = [], unique } = deployed?.schema?.indexes?.[name] ?? {};
+    const differences = indexDifferences(
+      { fields: index.fieldNames ?? [], unique: index.unique },
+      { fields: fieldNames, unique },
+    );
+    if (differences.length === 0) index.fieldNames = [...fieldNames];
+  }
 }

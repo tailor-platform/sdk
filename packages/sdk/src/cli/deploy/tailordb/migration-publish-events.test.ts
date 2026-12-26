@@ -2144,10 +2144,31 @@ describe("migration flow: publishing a table that several namespaces define", ()
       tailorDBInputs: [deployInput("shop-db"), deployInput("crm-db")],
       executorUsedTables,
       restricted: false,
+      liveTables: undefined,
     });
 
     expect(manifest.schema?.settings?.publishRecordEvents).toBe(expected);
   });
+
+  test.each([true, false])(
+    "a migration phase keeps a read operation the namespace turns off, with maintenance mode %s",
+    (restricted) => {
+      const input = deployInput("shop-db");
+      const manifest = generateMigrationPhaseManifest(customer, "shop-db", {
+        tailorDBInputs: [{ ...input, config: { ...input.config, gqlOperations: { read: false } } }],
+        executorUsedTables,
+        restricted,
+        liveTables: undefined,
+      });
+
+      expect(manifest.schema?.settings?.disableGqlOperations).toEqual({
+        create: restricted,
+        update: restricted,
+        delete: restricted,
+        read: true,
+      });
+    },
+  );
 
   test.each([
     ["shop-db", false],

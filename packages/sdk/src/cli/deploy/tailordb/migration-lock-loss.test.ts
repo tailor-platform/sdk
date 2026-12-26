@@ -25,6 +25,7 @@ import {
   typeEntry,
 } from "./test-helpers/migration-apply";
 import { applyTailorDB, type MaintenanceModeRelease } from "./index";
+import type { TailorDBSnapshotType } from "#/cli/tailordb/migrate/snapshot-types";
 import type { MigrationInProgress, PendingMigration } from "#/cli/tailordb/migrate/types";
 import type { DeployProgressEvent } from "../progress-events";
 
@@ -65,12 +66,15 @@ type DeployOptions = {
   maintenanceMode?: "migration" | "deploy" | false;
   migrations?: PendingMigration[];
   inProgress?: MigrationInProgress;
+  local?: TailorDBSnapshotType[];
   /** Runs between the deploy's TailorDB changes and the end of a held maintenance mode. */
   beforeRelease?: () => Promise<void>;
 };
 
-const isRestricted = (write: ReturnType<typeof tailordbTypeWrites>[number] | undefined) =>
-  write?.tailordbType.schema?.settings?.disableGqlOperations?.create === true;
+type TableWrite = Partial<Pick<ReturnType<typeof tailordbTypeWrites>[number], "tailordbType">>;
+
+const isRestricted = (write: TableWrite | undefined) =>
+  write?.tailordbType?.schema?.settings?.disableGqlOperations?.create === true;
 
 describe("losing the deploy lock", () => {
   let checkpoint: RemoteCheckpoint;
@@ -118,6 +122,7 @@ describe("losing the deploy lock", () => {
     maintenanceMode = "migration",
     migrations = [addField(1, "nickname"), addField(2, "email")],
     inProgress,
+    local = userTables.slice(-1),
     beforeRelease = async () => {},
   }: DeployOptions = {}) {
     using _logger = silenceLogger("info", "warn", "success", "log");
@@ -126,7 +131,7 @@ describe("losing the deploy lock", () => {
     const namespaces = namespacesWithMigrations.map(({ namespace }) => namespace);
     const planResult = createPlanResult({
       type: { updates: namespaces.map((namespace) => typeEntry("User", { namespace })) },
-      local: userTables.slice(-1),
+      local,
       context: {
         config: { ...mockConfig, maintenanceMode },
         namespacesWithMigrations,
@@ -601,5 +606,60 @@ describe("losing the deploy lock", () => {
     expect(checkpoint.state.maintenanceMode).toBeNull();
     expect(client.acquireDeployLock).toHaveBeenCalledTimes(2);
     expect(warnings).toEqual([]);
+  });
+
+  test.each<{ lost: string; arrange: () => DeployOptions }>([
+    {
+      lost: "before a table leaves maintenance mode",
+      arrange: () => {
+        const update = client.updateTailorDBType.getMockImplementation();
+        assert(update);
+        let lost = false;
+        client.updateTailorDBType.mockImplementation(async (...args) => {
+          if (!lost && !isRestricted(args[0])) {
+            lost = true;
+            await loseLock();
+          }
+          return await update(...args);
+        });
+        return {};
+      },
+    },
+    {
+      lost: "before a held maintenance mode ends",
+      arrange: () => ({ maintenanceMode: "deploy", beforeRelease: loseLock }),
+    },
+  ])("leaves an index in the code's field order when it loses the lock $lost", async (lockLoss) => {
+    const withIndex = (table: TailorDBSnapshotType, ...fields: string[]) => ({
+      ...table,
+      indexes: { byFields: { fields } },
+    });
+    const recorded = userTables.map((table) => withIndex(table, "nickname", "name"));
+    vi.mocked(reconstructSnapshotFromMigrations).mockImplementation((_dir, maxVersion) =>
+      snapshotAt(
+        Object.fromEntries(recorded.map((table, number) => [number, { User: table }])),
+        maxVersion,
+      ),
+    );
+    client.listTailorDBTypes.mockResolvedValue({
+      tailordbTypes: [
+        {
+          name: "User",
+          schema: { indexes: { byFields: { fieldNames: ["nickname", "name"], unique: false } } },
+        },
+      ],
+    });
+
+    await deployWithLock({
+      ...lockLoss.arrange(),
+      local: userTables.slice(-1).map((table) => withIndex(table, "name", "nickname")),
+    });
+
+    expect(client.acquireDeployLock).toHaveBeenCalledTimes(2);
+    expect(isRestricted(written.at(-1))).toBe(false);
+    expect(written.at(-1)?.tailordbType.schema?.indexes?.byFields?.fieldNames).toEqual([
+      "name",
+      "nickname",
+    ]);
   });
 });

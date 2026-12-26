@@ -472,6 +472,7 @@ async function applyCreateUpdate(
     tailorDBInputs: migrationContext.tailorDBInputs,
     executorUsedTables: migrationContext.executorUsedTables,
     restricted: maintenanceMode !== false,
+    liveTables: undefined,
   };
 
   // Plan-time validation makes dry runs fail fast. Repeat the full validation
@@ -615,6 +616,7 @@ async function applyWithMigrations(
   const preMigrationSnapshots = loadPreMigrationSnapshots(pending.firstByNamespace);
   const flow: MigrationFlow = {
     ...flowInput,
+    phaseSettings: { ...phaseSettings, liveTables: restrictionState },
     validation,
     migratingNamespaces,
     pending,
@@ -642,6 +644,7 @@ async function applyWithMigrations(
   const restoration: RestorationState = {
     snapshots: new Map(flow.preMigrationSnapshots),
     settings: settingsAtCheckpoint(flow),
+    liveTables: restrictionState,
     checkpoints: new Map(
       [...pending.firstByNamespace.keys()].map((namespaceName) => [
         namespaceName,
@@ -670,6 +673,7 @@ async function applyWithMigrations(
   const { restorationFailures } = verified;
   const failure = verified.failure ?? (await applyLocalDefinitions(flow, restoration));
   keepPartialMigrationsRestricted(flow, restoration, runLog);
+  if (!failure) restoration.liveTables = undefined;
 
   const held = failure ? undefined : holdMaintenanceMode;
   let unrestored: readonly RestrictedTables[] = [];

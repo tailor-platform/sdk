@@ -372,6 +372,7 @@ async function syncLocked(params: LockedSync): Promise<SyncResult> {
       snapshot,
       manifestOptions,
       plan,
+      keepsRemoteIndexOrder: false,
     });
   } catch (error) {
     handlePreconditionViolation(error, {
