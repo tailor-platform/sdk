@@ -39,6 +39,8 @@ minimumReleaseAgeExclude:
   - cross-spawn@7.1.0 || 7.1.1
   # Renovate security update: semver@7.8.6
   - semver@7.8.6
+  # Renovate security update: es-toolkit@1.53.1
+  - es-toolkit@1.53.1
 
 blockExoticSubdeps: true
 trustPolicy: no-downgrade
@@ -71,7 +73,6 @@ allowBuilds:
 overrides:
   esbuild@>=0.17.0 <0.28.1: 0.28.1
   glob@>=13.0.5 <=14.0.5: ^14.0.6
-  minimatch@>=7.0.0 <11.0.1: ^11.0.1
   minimatch@>=7.4.0 <=11.0.7: ^11.0.8
   tinypool@<2.1.2: ^2.1.2
 
