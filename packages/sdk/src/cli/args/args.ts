@@ -160,6 +160,17 @@ export function resolveMachineUserInputSource(
 // Env File Helpers
 // ============================================================================
 
+const envFileOfWorkspaceId = new Map<string, string>();
+
+/**
+ * Find the env file that holds a value of `TAILOR_PLATFORM_WORKSPACE_ID`.
+ * @param workspaceId - The variable's value
+ * @returns Absolute path of the loaded env file with that value, or undefined when none has it
+ */
+export function findWorkspaceIdEnvFile(workspaceId: string): string | undefined {
+  return envFileOfWorkspaceId.get(workspaceId);
+}
+
 /** An env file path, or several, as `loadEnvFiles()` takes them. */
 export type EnvFileArg = string | string[] | undefined;
 
@@ -194,6 +205,8 @@ export function loadEnvFiles(envFiles: EnvFileArg, envFilesIfExists: EnvFileArg)
       }
       const content = fs.readFileSync(envPath, "utf-8");
       const parsed = parseEnv(content);
+      const { TAILOR_PLATFORM_WORKSPACE_ID: workspaceId } = parsed;
+      if (workspaceId) envFileOfWorkspaceId.set(workspaceId, envPath);
       for (const [key, value] of Object.entries(parsed)) {
         // Skip if the variable was originally set in the environment
         if (originalEnvKeys.has(key)) {

@@ -12,6 +12,7 @@ import {
   test,
   vi,
 } from "vitest";
+import { loadEnvFiles } from "#/cli/args/args";
 import { getErrorDiagnostics } from "#/cli/errors/error-diagnostics";
 import { errorToJson } from "#/cli/errors/error-json";
 import { isCLIError } from "#/cli/errors/errors";
@@ -234,19 +235,106 @@ describe("loadWorkspaceId", () => {
       );
     });
 
-    test("env takes precedence over profile", async () => {
-      process.env.TAILOR_PLATFORM_WORKSPACE_ID = validUUID;
-      writePlatformConfig({
-        version: 3,
-        min_sdk_version: "2.0.0",
-        users: {},
-        profiles: {
-          myprofile: { user: "test", workspace_id: otherUUID },
-        },
-        current_user: null,
+    describe("with a profile for another workspace", () => {
+      beforeEach(() => {
+        process.env.TAILOR_PLATFORM_WORKSPACE_ID = validUUID;
+        writePlatformConfig({
+          version: 3,
+          min_sdk_version: "2.0.0",
+          users: {},
+          profiles: { myprofile: { user: "test", workspace_id: otherUUID } },
+          current_user: null,
+        });
       });
-      const result = await loadWorkspaceId({ profile: "myprofile" });
-      expect(result).toBe(validUUID);
+
+      const conflict = {
+        code: "PROFILE_WORKSPACE_CONFLICT",
+        message: `Profile "myprofile" is for workspace ${otherUUID}, but TAILOR_PLATFORM_WORKSPACE_ID names workspace ${validUUID}.`,
+        context: {
+          profile: "myprofile",
+          profileWorkspaceId: otherUUID,
+          variableWorkspaceId: validUUID,
+        },
+      };
+
+      test.each([undefined, "myprofile"])(
+        "throws for a given profile (TAILOR_PLATFORM_PROFILE=%s)",
+        async (envProfile) => {
+          if (envProfile) process.env.TAILOR_PLATFORM_PROFILE = envProfile;
+
+          await expect(loadWorkspaceId({ profile: "myprofile" })).rejects.toMatchObject({
+            ...conflict,
+            details: expect.stringContaining("shell"),
+            suggestion: expect.stringContaining("unset TAILOR_PLATFORM_WORKSPACE_ID"),
+          });
+        },
+      );
+
+      test("names the env file that set the variable", async () => {
+        delete process.env.TAILOR_PLATFORM_WORKSPACE_ID;
+        const envFile = path.join(configDir, ".env.other");
+        const variableWorkspaceId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+        fs.writeFileSync(envFile, `TAILOR_PLATFORM_WORKSPACE_ID=${variableWorkspaceId}\n`);
+        // The CLI loads the files before it parses the arguments, and again while it does.
+        loadEnvFiles(envFile, undefined);
+        loadEnvFiles(envFile, undefined);
+
+        await expect(loadWorkspaceId({ profile: "myprofile" })).rejects.toMatchObject({
+          code: "PROFILE_WORKSPACE_CONFLICT",
+          details: expect.stringContaining(envFile),
+          suggestion: expect.stringContaining(`from ${envFile}`),
+          context: { ...conflict.context, variableWorkspaceId, envFile },
+        });
+      });
+
+      test.each([
+        {
+          name: "the given workspace ID",
+          options: { profile: "myprofile", workspaceId: otherUUID },
+          expected: otherUUID,
+        },
+        {
+          name: "env for a profile from TAILOR_PLATFORM_PROFILE",
+          envProfile: "myprofile",
+          options: {},
+          expected: validUUID,
+        },
+        {
+          name: "the workspace both name, whatever the case of its ID",
+          envWorkspaceId: otherUUID.toUpperCase(),
+          options: { profile: "myprofile" },
+          expected: otherUUID.toUpperCase(),
+        },
+        {
+          name: "the profile's workspace when env is empty",
+          envWorkspaceId: "",
+          options: { profile: "myprofile" },
+          expected: otherUUID,
+        },
+      ])("returns $name", async ({ envWorkspaceId, envProfile, options, expected }) => {
+        if (envWorkspaceId !== undefined) {
+          process.env.TAILOR_PLATFORM_WORKSPACE_ID = envWorkspaceId;
+        }
+        if (envProfile) process.env.TAILOR_PLATFORM_PROFILE = envProfile;
+
+        expect(await loadWorkspaceId(options)).toBe(expected);
+      });
+
+      test("throws for a given profile that does not exist, also with a token set", async () => {
+        process.env.TAILOR_PLATFORM_TOKEN = "env-token";
+
+        await expect(loadWorkspaceId({ profile: "nonexistent" })).rejects.toMatchObject(
+          unknownProfileError,
+        );
+      });
+
+      test("throws for a given profile whose config cannot be read", async () => {
+        writeFuturePlatformConfig();
+
+        await expect(loadWorkspaceId({ profile: "myprofile" })).rejects.toMatchObject({
+          code: "PLATFORM_CONFIG_VERSION_UNSUPPORTED",
+        });
+      });
     });
 
     test("env workspace ID takes precedence over an unreadable env profile config", async () => {

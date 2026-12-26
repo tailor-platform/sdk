@@ -16,7 +16,11 @@ import {
   withOperatorClientMocks,
   withSendGate,
 } from "#/cli/test-helpers/operator-client";
-import { platformLoginForTest, testProfileToken } from "#/cli/test-helpers/platform-login";
+import {
+  platformLoginForTest,
+  testProfileToken,
+  testWorkspaceId,
+} from "#/cli/test-helpers/platform-login";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { logger } from "#/cli/ui/logger";
 import { prompt } from "#/cli/ui/prompt";
@@ -176,6 +180,7 @@ vi.mock(import("./secret-manager"), async (original) => ({
 import { errorToJson } from "#/cli/errors/error-json";
 import { CLIError } from "#/cli/errors/errors";
 import { reportWarning } from "#/cli/errors/warnings";
+import { loadWorkspaceId } from "#/cli/platform/context";
 import { promptAppIdMove } from "./app-id-move-prompt";
 import {
   deployFromCLI,
@@ -284,6 +289,20 @@ test("lets a hook see the profile the deploy ran with", async () => {
   register(hook);
   await deploy({ confirm: () => true, validate: false, profile: "ci" });
   expect(hook).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ profile: "ci" }));
+});
+test("gives a hook that passes on the profile it receives the workspace deploy() was given", async () => {
+  using _logger = silenceLogger("info", "warn", "success", "out", "log");
+  const workspaceId = "33333333-3333-4333-8333-333333333333";
+  platformLoginForTest({
+    workspaceId: testWorkspaceId,
+    profiles: { ci: { workspaceId: "22222222-2222-4222-8222-222222222222" } },
+  });
+  let loaded: string | undefined;
+  register(async ({ profile }) => {
+    loaded = await loadWorkspaceId({ profile });
+  });
+  await deploy({ confirm: () => true, validate: false, workspaceId, profile: "ci" });
+  expect(loaded).toBe(workspaceId);
 });
 test("checks resources in use after the plan drops claimed deletes and schedules renamed applications' deletes", async () => {
   using _logger = silenceLogger("info", "warn", "success", "out", "log");

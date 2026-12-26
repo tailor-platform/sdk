@@ -1,0 +1,13 @@
+---
+"@tailor-platform/sdk": minor
+"@tailor-platform/sdk-plugin-function-ui": patch
+"@tailor-platform/sdk-plugin-seed": patch
+"@tailor-platform/sdk-plugin-studio": patch
+---
+
+**Breaking change**: `-p` / `--profile` without `-w` / `--workspace-id` now stops a command with `PROFILE_WORKSPACE_CONFLICT` when `TAILOR_PLATFORM_WORKSPACE_ID` names another workspace than the profile's. Until now the variable won without a word: with production in the variable, `tailor tailordb truncate --all -p staging` truncated production. The same goes for the functions of `@tailor-platform/sdk/cli` that get a `profile` without a `workspaceId`, and for the `onDeployed` hooks and frontend `build` functions that call them or run `tailor` with `-p`. The error names both workspaces, and the env file when a loaded one holds the variable's value. To choose the workspace, pass `-w` (`workspaceId`); to use the profile's, unset the variable. A profile from `TAILOR_PLATFORM_PROFILE` does not stop a command: the variable keeps its precedence over it.
+
+- A profile passed with `-p` (`profile`) that does not exist now fails with `PROFILE_NOT_FOUND` also when the variable and `TAILOR_PLATFORM_TOKEN` are set.
+- `tailor api` stops when the selected workspace cannot be used, instead of sending the request without a workspace ID.
+- `tailor auth status` still reports the workspace of the variable, and now warns (`profileWorkspaceConflict`) when other commands would stop.
+- An empty `TAILOR_PLATFORM_WORKSPACE_ID` counts as unset for `--workspace-id` too, so `-p` works with it.

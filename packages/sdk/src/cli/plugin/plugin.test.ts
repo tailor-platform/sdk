@@ -402,6 +402,24 @@ describe("dispatchPlugin", () => {
     expect(env.TAILOR_PLATFORM_WORKSPACE_ID).toBe(testWorkspaceId);
   });
 
+  test("leaves TAILOR_PLATFORM_WORKSPACE_ID to the plugin when --profile is for another workspace", async () => {
+    platformLoginForTest({
+      workspaceId: otherWorkspaceId,
+      profiles: { staging: { workspaceId: testWorkspaceId } },
+    });
+    const project = path.join(tempDir, "project");
+    writeCapturePlugin(path.join(project, "node_modules", ".bin"), `${CLI}-hello`, outFile);
+    process.chdir(project);
+    process.env.PATH = "";
+
+    const args = ["deploy", "--profile", "staging"];
+    expect(await dispatchPlugin({ name: "hello", args, cliName: CLI })).toBe(0);
+
+    const { env } = readCapture();
+    expect(env.TAILOR_PLATFORM_TOKEN).toBe(testProfileToken("staging"));
+    expect(env.TAILOR_PLATFORM_WORKSPACE_ID).toBe(otherWorkspaceId);
+  });
+
   test("injects platform context alongside a forwarded env file, resolved after loading it", async () => {
     platformLoginForTest();
     const project = path.join(tempDir, "project");

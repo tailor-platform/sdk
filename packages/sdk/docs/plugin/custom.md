@@ -378,7 +378,10 @@ pass `output: "capture"` to receive them as `stdout` and `stderr` instead, or
 `output: "ignore"` to discard them. Under `tailor deploy`, `TAILOR_PLATFORM_WORKSPACE_ID` holds
 the ID of the deployed workspace, so the `tailor` commands and the `@tailor-platform/sdk/cli`
 functions that a hook runs work on it. To reach another workspace, pass `-w` or `workspaceId`: a
-profile does not override the variable. Use `ctx.exec` rather than importing
+profile for another workspace alone stops them with `PROFILE_WORKSPACE_CONFLICT`. A function called
+with the deploy's own `profile` works on the deployed workspace, but a command stops also for that
+profile when it is for another workspace than the deployed one, so when `ctx.profile` is set, pass
+both to a command: `-p ${ctx.profile} -w ${ctx.workspaceId}`. Use `ctx.exec` rather than importing
 `node:child_process` in the plugin: `tailor.config.ts` is also bundled into
 functions that run on the Tailor Platform, such as auth hooks, and a plugin module
 that imports Node.js-only modules makes that bundle fail.

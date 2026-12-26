@@ -3,6 +3,7 @@ import { runCommand } from "@politty/zod";
 import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { brandedDefault } from "#/cli/test-helpers/workspace-config";
 import { apiCommand } from "./index";
 
@@ -56,5 +57,37 @@ describe("api with a workspace config", () => {
     expect(result.success).toBe(true);
     const [{ body }] = apiCallMock.mock.calls[0] as [{ body: string }];
     expect(JSON.parse(body).namespaceName).toBe(ns);
+  });
+});
+
+describe("the workspace api calls an endpoint for", () => {
+  beforeEach(() => {
+    apiCallMock.mockReset().mockResolvedValue({ status: 200, data: {} });
+  });
+
+  test.each([
+    { profile: "staging", code: "PROFILE_WORKSPACE_CONFLICT" },
+    { profile: "stagng", code: "PROFILE_NOT_FOUND" },
+  ])("sends no request with --profile $profile: $code", async ({ profile, code }) => {
+    platformLoginForTest({
+      workspaceId: testWorkspaceId,
+      profiles: { staging: { workspaceId: "22222222-2222-4222-8222-222222222222" } },
+    });
+
+    const result = await runCommand(apiCommand, ["DeleteWorkspace", "-p", profile]);
+
+    expect(result.error).toMatchObject({ code });
+    expect(apiCallMock).not.toHaveBeenCalled();
+  });
+
+  test("leaves workspaceId out of the body when nothing names a workspace", async () => {
+    platformLoginForTest();
+    using _stdout = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+
+    await runCommand(apiCommand, ["GetApplication", "-f", "applicationName=shop"]);
+
+    expect(apiCallMock).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ body: '{"applicationName":"shop"}' }),
+    );
   });
 });

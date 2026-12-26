@@ -1,8 +1,10 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import * as fs from "node:fs";
 import { parseYAML, stringifyYAML, YAMLException } from "confbox/yaml";
 import { lt as semverLt } from "semver";
 import { z } from "zod";
 import {
+  findWorkspaceIdEnvFile,
   globalArgsApplied,
   type MachineUserInputSource,
   profileUpdateArgs,
@@ -13,11 +15,12 @@ import { errorToJson } from "#/cli/errors/error-json";
 import {
   CLIError,
   formatCommandHint,
+  isCLIError,
   locatedCLIError,
   profileNotFoundError,
   toError,
 } from "#/cli/errors/errors";
-import { reportWarning } from "#/cli/errors/warnings";
+import { type CLIWarning, reportWarning } from "#/cli/errors/warnings";
 import { readPackageJson } from "#/cli/process/package-json";
 import { logger } from "#/cli/ui/logger";
 import { assertDefined } from "#/utils/assert";
@@ -720,10 +723,60 @@ function validateUUID(value: string, source: string): string {
   return result.data;
 }
 
+interface RunningWorkspaceSelection {
+  options: LoadWorkspaceIdOptions;
+  given: LoadWorkspaceIdOptions;
+}
+
+const runningSelection = new AsyncLocalStorage<RunningWorkspaceSelection>();
+
+function givenSelection(options: LoadWorkspaceIdOptions): LoadWorkspaceIdOptions {
+  const running = runningSelection.getStore();
+  const isRunning =
+    running !== undefined &&
+    options.profile === running.options.profile &&
+    (options.workspaceId === undefined || options.workspaceId === running.options.workspaceId);
+  return isRunning ? running.given : options;
+}
+
+/**
+ * Run a task that selects its workspace with these options. A load in the task with the same options,
+ * or with their profile alone, goes by the given ones.
+ * @param options - Workspace and profile options of the task
+ * @param task - Task to run
+ * @param given - The options that did not come from an environment variable
+ * @returns The task's result
+ */
+export function withWorkspaceSelection<T>(
+  options: LoadWorkspaceIdOptions,
+  task: () => T,
+  given: LoadWorkspaceIdOptions = givenSelection(options),
+): T {
+  return runningSelection.run({ options, given }, task);
+}
+
+function profileWorkspaceConflictError(
+  profile: string,
+  profileWorkspaceId: string,
+  variableWorkspaceId: string,
+): CLIError {
+  const envFile = findWorkspaceIdEnvFile(variableWorkspaceId);
+  return CLIError({
+    code: "PROFILE_WORKSPACE_CONFLICT",
+    message: `Profile "${profile}" is for workspace ${profileWorkspaceId}, but TAILOR_PLATFORM_WORKSPACE_ID names workspace ${variableWorkspaceId}.`,
+    details: envFile
+      ? `The variable is set in ${envFile}.`
+      : "The variable was set by the shell, or by the `tailor` command this runs in.",
+    suggestion: `Pass \`workspaceId\` / \`--workspace-id\` to choose the workspace, or ${envFile ? `remove TAILOR_PLATFORM_WORKSPACE_ID from ${envFile}, and unset it if the shell sets it too,` : "unset TAILOR_PLATFORM_WORKSPACE_ID"} to use the profile's.`,
+    context: { profile, profileWorkspaceId, variableWorkspaceId, envFile },
+  });
+}
+
 /**
  * Load workspace ID from command options, environment variables, or platform config.
  * In CLI context, env fallback is also handled by politty's arg env option.
  * Priority: opts/workspaceId > env/workspaceId > opts/profile > error
+ * A profile passed without `workspaceId` that is for another workspace than `TAILOR_PLATFORM_WORKSPACE_ID` throws a CLIError with code `PROFILE_WORKSPACE_CONFLICT`.
  * @param opts - Workspace and profile options
  * @returns Resolved workspace ID
  */
@@ -740,35 +793,37 @@ export async function loadWorkspaceId(opts?: LoadWorkspaceIdOptions): Promise<st
 }
 
 /**
- * Load a workspace ID when one is explicitly configured.
+ * Load a workspace ID when one is explicitly configured, by the rules of {@link loadWorkspaceId}.
  * @param opts - Workspace and profile options
  * @returns Resolved workspace ID, or undefined when no source is configured
  */
 export async function tryLoadWorkspaceId(
   opts?: LoadWorkspaceIdOptions,
 ): Promise<string | undefined> {
-  const profile = resolveProfileName(opts?.profile);
-
-  if (opts?.workspaceId !== undefined) {
-    return validateUUID(opts.workspaceId, "`workspaceId` / `--workspace-id`");
+  const given = givenSelection(opts ?? {});
+  if (given.workspaceId !== undefined) {
+    return validateUUID(given.workspaceId, "`workspaceId` / `--workspace-id`");
   }
 
   const envWorkspaceId = readStringEnv("TAILOR_PLATFORM_WORKSPACE_ID");
   if (envWorkspaceId) {
-    return validateUUID(envWorkspaceId, "TAILOR_PLATFORM_WORKSPACE_ID environment variable");
+    validateUUID(envWorkspaceId, "TAILOR_PLATFORM_WORKSPACE_ID environment variable");
+    if (!given.profile) return envWorkspaceId;
   }
 
-  if (profile) {
-    const pfConfig = await readPlatformConfig();
-    const profileEntry = pfConfig.profiles[profile];
-    const wsId = profileEntry?.workspace_id;
-    if (!wsId) {
-      throw profileNotFoundError(profile);
-    }
-    return validateUUID(wsId, `profile "${profile}"`);
-  }
+  const profile = resolveProfileName(opts?.profile);
+  if (!profile) return undefined;
 
-  return undefined;
+  const pfConfig = await readPlatformConfig();
+  const wsId = pfConfig.profiles[profile]?.workspace_id;
+  if (!wsId) {
+    throw profileNotFoundError(profile);
+  }
+  validateUUID(wsId, `profile "${profile}"`);
+  if (envWorkspaceId && envWorkspaceId.toLowerCase() !== wsId.toLowerCase()) {
+    throw profileWorkspaceConflictError(profile, wsId, envWorkspaceId);
+  }
+  return envWorkspaceId ?? wsId;
 }
 
 /**
@@ -911,12 +966,27 @@ export async function loadAccessToken(opts?: LoadAccessTokenOptions) {
   return token.accessToken;
 }
 
+async function warnOfProfileWorkspaceConflict(profile: string | undefined): Promise<void> {
+  try {
+    await tryLoadWorkspaceId({ profile });
+  } catch (error) {
+    if (!isCLIError(error) || error.code !== "PROFILE_WORKSPACE_CONFLICT") return;
+    reportWarning({
+      type: "profileWorkspaceConflict",
+      message: `${error.message} Commands that use a workspace stop with PROFILE_WORKSPACE_CONFLICT.`,
+      suggestion: `To run those commands: ${error.suggestion}`,
+      context: error.context as CLIWarning<"profileWorkspaceConflict">["context"],
+    });
+  }
+}
+
 /**
  * Resolve authentication metadata without returning token values.
  * @param opts - Profile options
  * @returns Authentication status for the active environment and profile
  */
 export async function loadAuthStatus(opts?: ProfileSelectionOptions): Promise<AuthStatus> {
+  await warnOfProfileWorkspaceConflict(opts?.profile);
   const profile = resolveProfileName(opts?.profile);
   const envToken = readEnvironmentToken();
   if (envToken) {
