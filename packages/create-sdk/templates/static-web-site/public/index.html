@@ -9,7 +9,7 @@
   <body>
     <div class="container">
       <h1>Tailor Platform Login</h1>
-      <p>Click the button below to sign in with your account.</p>
+      <p id="intro">Click the button below to sign in with your account.</p>
       <button id="login-btn">Sign In</button>
       <div id="user-info" class="hidden">
         <h2>Welcome!</h2>
@@ -17,38 +17,28 @@
         <button id="logout-btn">Sign Out</button>
       </div>
     </div>
-    <script>
-      // Replace with your actual OAuth2 configuration after deployment
-      const CONFIG = {
-        authorizationEndpoint: "/oauth2/authorize",
-        clientId: "web-client",
-        redirectUri: window.location.origin + "/callback.html",
-        scope: "openid profile email",
-      };
+    <script type="module">
+      import { query, signIn, signOut } from "./auth.js";
+      import { appUrl, clientId } from "./config.js";
 
-      document.getElementById("login-btn").addEventListener("click", () => {
-        const params = new URLSearchParams({
-          response_type: "code",
-          client_id: CONFIG.clientId,
-          redirect_uri: CONFIG.redirectUri,
-          scope: CONFIG.scope,
-        });
-        window.location.href = CONFIG.authorizationEndpoint + "?" + params.toString();
+      const element = (id) => document.getElementById(id);
+
+      element("login-btn").addEventListener("click", signIn);
+      element("logout-btn").addEventListener("click", async () => {
+        await signOut();
+        location.reload();
       });
 
-      document.getElementById("logout-btn").addEventListener("click", () => {
-        localStorage.removeItem("access_token");
-        document.getElementById("user-info").classList.add("hidden");
-        document.getElementById("login-btn").classList.remove("hidden");
-      });
-
-      // Check if user is already logged in
-      const token = localStorage.getItem("access_token");
-      if (token) {
-        document.getElementById("login-btn").classList.add("hidden");
-        document.getElementById("user-info").classList.remove("hidden");
-        document.getElementById("user-data").textContent =
-          "Logged in with token: " + token.substring(0, 20) + "...";
+      if (!appUrl || !clientId) {
+        element("login-btn").classList.add("hidden");
+        element("intro").textContent = "Fill in config.js and upload the pages again to sign in.";
+      } else {
+        const { data } = await query("{ me { name email role } }");
+        if (data?.me) {
+          element("user-data").textContent = JSON.stringify(data.me, null, 2);
+          element("login-btn").classList.add("hidden");
+          element("user-info").classList.remove("hidden");
+        }
       }
     </script>
   </body>

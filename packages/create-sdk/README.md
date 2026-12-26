@@ -127,8 +127,8 @@ Static website configuration with authentication and identity provider integrati
 **Includes:**
 
 - Static website definition (`defineStaticWebSite`)
-- Identity provider and auth setup with machine users and OAuth2 clients
-- Simple HTML login page with OAuth2 callback handler
+- Identity provider and auth setup with machine users and a browser OAuth2 client
+- Login page in plain HTML and JavaScript that signs a person in with PKCE
 
 ### generators
 
