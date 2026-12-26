@@ -471,7 +471,7 @@ For a [workspace config](../workspace.md#deploying) (Beta), `warnings` lists the
 
 {{politty:command:remove}}
 
-With `--json`, stdout gets whether anything was removed (`changed`), the `workspaceId`, the `application`, whether the removal is `complete`, and the `removed` resources, each with its `resourceType`, `name`, and, for a resource inside a namespace such as a TailorDB table, `namespace`. When there are any, it also gets the resources left in place because of their `sdk-keep` label (`kept`, in the same form as `removed`; see Resources Managed Outside the Config under [deploy](#deploy)), which do not make `complete` false, and the `warnings` the command reported.
+With `--json`, stdout gets whether anything was removed (`changed`), the `workspaceId`, the `application`, whether the removal is `complete`, and the `removed` resources, each with its `resourceType`, `name`, and, for a resource inside a namespace such as a TailorDB table, `namespace`. When there are any, it also gets the resources left in place because of their `sdk-keep` label (`kept`, in the same form as `removed`; see Resources Managed Outside the Config under [deploy](./application.md#deploy)), which do not make `complete` false, and the `warnings` the command reported.
 
 A [workspace config](../workspace.md#commands) (Beta) is rejected with `CONFIG_KIND_UNSUPPORTED`. To remove an application or service, remove it from the config and run `tailor deploy`; to remove everything, run `tailor workspace delete`.
 
