@@ -1,0 +1,981 @@
+{
+  "version": 8,
+  "namespace": "wardrobe",
+  "createdAt": "2026-12-26T08:41:47.773Z",
+  "tables": {
+    "Agreement": {
+      "name": "Agreement",
+      "pluralForm": "Agreements",
+      "fields": {
+        "id": {
+          "type": "uuid",
+          "required": true
+        },
+        "customer": {
+          "type": "string",
+          "required": true,
+          "index": true,
+          "unique": true
+        },
+        "discount": {
+          "type": "integer",
+          "required": true,
+          "description": "Percent off the day rate"
+        },
+        "createdAt": {
+          "type": "datetime",
+          "required": true,
+          "description": "Record creation timestamp",
+          "default": "now"
+        },
+        "updatedAt": {
+          "type": "datetime",
+          "required": true,
+          "description": "Record update timestamp",
+          "hooks": {
+            "update": {
+              "expr": "(({ input, now }) => input ?? now)({ input: _value, oldValue: _oldValue, invoker: _principal, now: _now })"
+            }
+          },
+          "default": "now"
+        }
+      },
+      "settings": {},
+      "permissions": {
+        "record": {
+          "create": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OPERATIONS"
+                ]
+              ],
+              "permit": "allow"
+            },
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OFFICE"
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "read": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OPERATIONS"
+                ]
+              ],
+              "permit": "allow"
+            },
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OFFICE"
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "update": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OPERATIONS"
+                ]
+              ],
+              "permit": "allow"
+            },
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OFFICE"
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "delete": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OPERATIONS"
+                ]
+              ],
+              "permit": "allow"
+            },
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OFFICE"
+                ]
+              ],
+              "permit": "allow"
+            }
+          ]
+        },
+        "gql": [
+          {
+            "conditions": [
+              [
+                {
+                  "user": "role"
+                },
+                "eq",
+                "OPERATIONS"
+              ]
+            ],
+            "actions": ["all"],
+            "permit": "allow"
+          },
+          {
+            "conditions": [
+              [
+                {
+                  "user": "role"
+                },
+                "eq",
+                "OFFICE"
+              ]
+            ],
+            "actions": ["all"],
+            "permit": "allow"
+          },
+          {
+            "conditions": [
+              [
+                {
+                  "user": "role"
+                },
+                "eq",
+                "BRANCH"
+              ]
+            ],
+            "actions": ["all"],
+            "permit": "allow"
+          }
+        ]
+      }
+    },
+    "Branch": {
+      "name": "Branch",
+      "pluralForm": "Branches",
+      "fields": {
+        "id": {
+          "type": "uuid",
+          "required": true
+        },
+        "name": {
+          "type": "string",
+          "required": true
+        },
+        "createdAt": {
+          "type": "datetime",
+          "required": true,
+          "description": "Record creation timestamp",
+          "default": "now"
+        },
+        "updatedAt": {
+          "type": "datetime",
+          "required": true,
+          "description": "Record update timestamp",
+          "hooks": {
+            "update": {
+              "expr": "(({ input, now }) => input ?? now)({ input: _value, oldValue: _oldValue, invoker: _principal, now: _now })"
+            }
+          },
+          "default": "now"
+        }
+      },
+      "settings": {},
+      "backwardRelationships": {
+        "costumes": {
+          "targetType": "Costume",
+          "targetField": "branchId",
+          "sourceField": "id",
+          "isArray": true,
+          "description": ""
+        },
+        "hires": {
+          "targetType": "Hire",
+          "targetField": "branchId",
+          "sourceField": "id",
+          "isArray": true,
+          "description": ""
+        }
+      },
+      "permissions": {
+        "record": {
+          "create": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OPERATIONS"
+                ]
+              ],
+              "permit": "allow"
+            },
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OFFICE"
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "read": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OPERATIONS"
+                ]
+              ],
+              "permit": "allow"
+            },
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OFFICE"
+                ]
+              ],
+              "permit": "allow"
+            },
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "BRANCH"
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "update": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OPERATIONS"
+                ]
+              ],
+              "permit": "allow"
+            },
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OFFICE"
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "delete": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OPERATIONS"
+                ]
+              ],
+              "permit": "allow"
+            },
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OFFICE"
+                ]
+              ],
+              "permit": "allow"
+            }
+          ]
+        },
+        "gql": [
+          {
+            "conditions": [
+              [
+                {
+                  "user": "role"
+                },
+                "eq",
+                "OPERATIONS"
+              ]
+            ],
+            "actions": ["all"],
+            "permit": "allow"
+          },
+          {
+            "conditions": [
+              [
+                {
+                  "user": "role"
+                },
+                "eq",
+                "OFFICE"
+              ]
+            ],
+            "actions": ["all"],
+            "permit": "allow"
+          },
+          {
+            "conditions": [
+              [
+                {
+                  "user": "role"
+                },
+                "eq",
+                "BRANCH"
+              ]
+            ],
+            "actions": ["all"],
+            "permit": "allow"
+          }
+        ]
+      }
+    },
+    "Costume": {
+      "name": "Costume",
+      "pluralForm": "Costumes",
+      "fields": {
+        "id": {
+          "type": "uuid",
+          "required": true
+        },
+        "code": {
+          "type": "string",
+          "required": true,
+          "index": true,
+          "unique": true
+        },
+        "title": {
+          "type": "string",
+          "required": true
+        },
+        "branchId": {
+          "type": "uuid",
+          "required": true,
+          "index": true,
+          "foreignKey": true,
+          "foreignKeyType": "Branch",
+          "foreignKeyField": "id"
+        },
+        "dayRate": {
+          "type": "decimal",
+          "required": true,
+          "scale": 2
+        },
+        "condition": {
+          "type": "enum",
+          "required": true,
+          "allowedValues": [
+            {
+              "value": "READY"
+            },
+            {
+              "value": "CLEANING"
+            },
+            {
+              "value": "REPAIR"
+            }
+          ],
+          "default": "READY"
+        },
+        "note": {
+          "type": "string",
+          "required": false
+        },
+        "createdAt": {
+          "type": "datetime",
+          "required": true,
+          "description": "Record creation timestamp",
+          "default": "now"
+        },
+        "updatedAt": {
+          "type": "datetime",
+          "required": true,
+          "description": "Record update timestamp",
+          "hooks": {
+            "update": {
+              "expr": "(({ input, now }) => input ?? now)({ input: _value, oldValue: _oldValue, invoker: _principal, now: _now })"
+            }
+          },
+          "default": "now"
+        }
+      },
+      "settings": {},
+      "forwardRelationships": {
+        "branch": {
+          "targetType": "Branch",
+          "targetField": "branchId",
+          "sourceField": "id",
+          "isArray": false,
+          "description": ""
+        }
+      },
+      "backwardRelationships": {
+        "hires": {
+          "targetType": "Hire",
+          "targetField": "costumeId",
+          "sourceField": "id",
+          "isArray": true,
+          "description": ""
+        }
+      },
+      "permissions": {
+        "record": {
+          "create": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OPERATIONS"
+                ]
+              ],
+              "permit": "allow"
+            },
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OFFICE"
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "read": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OPERATIONS"
+                ]
+              ],
+              "permit": "allow"
+            },
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OFFICE"
+                ]
+              ],
+              "permit": "allow"
+            },
+            {
+              "conditions": [
+                [
+                  {
+                    "record": "branchId"
+                  },
+                  "eq",
+                  {
+                    "user": "branchId"
+                  }
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "update": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OPERATIONS"
+                ]
+              ],
+              "permit": "allow"
+            },
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OFFICE"
+                ]
+              ],
+              "permit": "allow"
+            },
+            {
+              "conditions": [
+                [
+                  {
+                    "oldRecord": "branchId"
+                  },
+                  "eq",
+                  {
+                    "user": "branchId"
+                  }
+                ],
+                [
+                  {
+                    "newRecord": "branchId"
+                  },
+                  "eq",
+                  {
+                    "user": "branchId"
+                  }
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "delete": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OPERATIONS"
+                ]
+              ],
+              "permit": "allow"
+            },
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OFFICE"
+                ]
+              ],
+              "permit": "allow"
+            }
+          ]
+        },
+        "gql": [
+          {
+            "conditions": [
+              [
+                {
+                  "user": "role"
+                },
+                "eq",
+                "OPERATIONS"
+              ]
+            ],
+            "actions": ["all"],
+            "permit": "allow"
+          },
+          {
+            "conditions": [
+              [
+                {
+                  "user": "role"
+                },
+                "eq",
+                "OFFICE"
+              ]
+            ],
+            "actions": ["all"],
+            "permit": "allow"
+          },
+          {
+            "conditions": [
+              [
+                {
+                  "user": "role"
+                },
+                "eq",
+                "BRANCH"
+              ]
+            ],
+            "actions": ["all"],
+            "permit": "allow"
+          }
+        ]
+      }
+    },
+    "Hire": {
+      "name": "Hire",
+      "pluralForm": "Hires",
+      "fields": {
+        "id": {
+          "type": "uuid",
+          "required": true
+        },
+        "costumeId": {
+          "type": "uuid",
+          "required": true,
+          "index": true,
+          "foreignKey": true,
+          "foreignKeyType": "Costume",
+          "foreignKeyField": "id"
+        },
+        "branchId": {
+          "type": "uuid",
+          "required": true,
+          "index": true,
+          "foreignKey": true,
+          "foreignKeyType": "Branch",
+          "foreignKeyField": "id"
+        },
+        "customer": {
+          "type": "string",
+          "required": true
+        },
+        "fromDate": {
+          "type": "date",
+          "required": true
+        },
+        "toDate": {
+          "type": "date",
+          "required": true
+        },
+        "status": {
+          "type": "enum",
+          "required": true,
+          "allowedValues": [
+            {
+              "value": "BOOKED"
+            },
+            {
+              "value": "OUT"
+            },
+            {
+              "value": "BACK"
+            }
+          ],
+          "default": "BOOKED"
+        },
+        "createdAt": {
+          "type": "datetime",
+          "required": true,
+          "description": "Record creation timestamp",
+          "default": "now"
+        },
+        "updatedAt": {
+          "type": "datetime",
+          "required": true,
+          "description": "Record update timestamp",
+          "hooks": {
+            "update": {
+              "expr": "(({ input, now }) => input ?? now)({ input: _value, oldValue: _oldValue, invoker: _principal, now: _now })"
+            }
+          },
+          "default": "now"
+        }
+      },
+      "settings": {},
+      "forwardRelationships": {
+        "costume": {
+          "targetType": "Costume",
+          "targetField": "costumeId",
+          "sourceField": "id",
+          "isArray": false,
+          "description": ""
+        },
+        "branch": {
+          "targetType": "Branch",
+          "targetField": "branchId",
+          "sourceField": "id",
+          "isArray": false,
+          "description": ""
+        }
+      },
+      "permissions": {
+        "record": {
+          "create": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OPERATIONS"
+                ]
+              ],
+              "permit": "allow"
+            },
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OFFICE"
+                ]
+              ],
+              "permit": "allow"
+            },
+            {
+              "conditions": [
+                [
+                  {
+                    "record": "branchId"
+                  },
+                  "eq",
+                  {
+                    "user": "branchId"
+                  }
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "read": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OPERATIONS"
+                ]
+              ],
+              "permit": "allow"
+            },
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OFFICE"
+                ]
+              ],
+              "permit": "allow"
+            },
+            {
+              "conditions": [
+                [
+                  {
+                    "record": "branchId"
+                  },
+                  "eq",
+                  {
+                    "user": "branchId"
+                  }
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "update": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OPERATIONS"
+                ]
+              ],
+              "permit": "allow"
+            },
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OFFICE"
+                ]
+              ],
+              "permit": "allow"
+            },
+            {
+              "conditions": [
+                [
+                  {
+                    "oldRecord": "branchId"
+                  },
+                  "eq",
+                  {
+                    "user": "branchId"
+                  }
+                ],
+                [
+                  {
+                    "newRecord": "branchId"
+                  },
+                  "eq",
+                  {
+                    "user": "branchId"
+                  }
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "delete": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OPERATIONS"
+                ]
+              ],
+              "permit": "allow"
+            },
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OFFICE"
+                ]
+              ],
+              "permit": "allow"
+            },
+            {
+              "conditions": [
+                [
+                  {
+                    "record": "branchId"
+                  },
+                  "eq",
+                  {
+                    "user": "branchId"
+                  }
+                ]
+              ],
+              "permit": "allow"
+            }
+          ]
+        },
+        "gql": [
+          {
+            "conditions": [
+              [
+                {
+                  "user": "role"
+                },
+                "eq",
+                "OPERATIONS"
+              ]
+            ],
+            "actions": ["all"],
+            "permit": "allow"
+          },
+          {
+            "conditions": [
+              [
+                {
+                  "user": "role"
+                },
+                "eq",
+                "OFFICE"
+              ]
+            ],
+            "actions": ["all"],
+            "permit": "allow"
+          },
+          {
+            "conditions": [
+              [
+                {
+                  "user": "role"
+                },
+                "eq",
+                "BRANCH"
+              ]
+            ],
+            "actions": ["all"],
+            "permit": "allow"
+          }
+        ]
+      }
+    }
+  }
+}
