@@ -3,6 +3,10 @@ import {
   AuthOAuth2Client_ClientType,
   AuthOAuth2Client_GrantType,
 } from "@tailor-platform/tailor-proto/auth_resource_pb";
+import {
+  ExecutorTargetType,
+  ExecutorTriggerType,
+} from "@tailor-platform/tailor-proto/executor_resource_pb";
 import { TailorDBGQLPermission_Permit } from "@tailor-platform/tailor-proto/tailordb_resource_pb";
 import { describe, expect, test, vi } from "vitest";
 import { logger, plainRedacted } from "#/cli/ui/logger";
@@ -27,6 +31,53 @@ function invalidTableName(input: PlanResults): void {
       tailordbType: { name: "invalidLowercaseName" },
     },
   } as never);
+}
+
+function hookAndCondition(expr: string): Mutator {
+  return (input) => {
+    input.tailorDB.changeSet.type.creates.push({
+      name: "Order",
+      request: {
+        workspaceId: WS_ID,
+        namespaceName: "main",
+        tailordbType: { name: "Order", schema: { typeHook: { create: { expr } } } },
+      },
+    } as never);
+    input.executor.changeSet.updates.push({
+      name: "order-created",
+      request: {
+        workspaceId: WS_ID,
+        executor: {
+          name: "order-created",
+          triggerType: ExecutorTriggerType.EVENT,
+          triggerConfig: {
+            config: {
+              case: "event",
+              value: {
+                typedConfig: {
+                  case: "tailordb",
+                  value: {
+                    eventTypes: ["tailordb.type_record.created"],
+                    namespaceName: "main",
+                    typeName: "Order",
+                    condition: { expr },
+                  },
+                },
+              },
+            },
+          },
+          targetType: ExecutorTargetType.FUNCTION,
+          targetConfig: {
+            config: {
+              case: "function",
+              value: { name: "operation", scriptRef: "executor--order-created" },
+            },
+          },
+        },
+      },
+      metaRequest: METADATA,
+    });
+  };
 }
 
 const INVALID_CONNECTION = {
@@ -120,6 +171,11 @@ const validCases: Case<undefined>[] = [
         },
       } as never);
     },
+    expected: undefined,
+  },
+  {
+    name: "(s) scripts of 10,000 characters pass, counted by code point",
+    mutate: hookAndCondition("𠮷".repeat(10_000)),
     expected: undefined,
   },
   {
@@ -684,6 +740,38 @@ describe("validatePlans", () => {
     await expect(validatePlans([{ application: "my-app", results: input }])).rejects.toThrow(
       expected,
     );
+  });
+
+  test("names each script over the 10,000 characters the Platform accepts", async () => {
+    using _errorSpy = vi.spyOn(logger, "error").mockImplementation(() => {});
+    using _logSpy = vi.spyOn(logger, "log").mockImplementation(() => {});
+    const input = emptyPlanResults();
+    hookAndCondition("x".repeat(10_001))(input);
+
+    const error = await validatePlans([{ application: "my-app", results: input }]).catch(
+      (e: unknown) => e,
+    );
+
+    const message = "must be at most 10000 characters";
+    expect(error).toMatchObject({
+      code: "DEPLOY_VALIDATION_FAILED",
+      context: {
+        issues: [
+          {
+            resourceType: "tailordb.type",
+            name: "Order",
+            fieldPath: "tailordb_type.schema.type_hook.create.expr",
+            message,
+          },
+          {
+            resourceType: "executor",
+            name: "order-created",
+            fieldPath: "executor.trigger_config.event.tailordb.condition.expr",
+            message,
+          },
+        ],
+      },
+    });
   });
 
   test("names the IdP services that leave allowedEmailDomains empty and how each is applied", async () => {

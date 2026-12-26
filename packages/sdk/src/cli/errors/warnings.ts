@@ -4,6 +4,7 @@ import { logger } from "#/cli/ui/logger";
 import { getErrorDiagnostics, withErrorDiagnostics } from "./error-diagnostics";
 import { plainRedactedCopy, type ErrorEnvelope } from "./error-json";
 import { isCLIError } from "./errors";
+import type { ScriptExprKind } from "#/parser/service/tailordb/types";
 import type { CLIWarningType } from "./warning-types";
 import type { Jsonifiable } from "type-fest";
 
@@ -82,6 +83,14 @@ type WarningContexts = CheckedWarningContexts<{
   envStaticWebsiteUrlPending: StaticWebsiteUrlContext & { envKey: string };
   envStaticWebsiteUrlUnresolved: StaticWebsiteUrlContext & { envKey: string };
   envValueLooksLikeCredential: { path: string; configPath: string };
+  executorCallbackNamesUnavailable: {
+    executor: string;
+    file: string;
+    callback: "condition" | "response.body" | "url" | "requestBody" | "variables" | "args";
+    names: string[];
+    reason: "unavailable" | "tooLong" | "buildFailed";
+    blockedBy?: string[] | undefined;
+  };
   executorTriggerNamespaceAmbiguous: {
     executor: string;
     resourceType: string;
@@ -194,6 +203,12 @@ type WarningContexts = CheckedWarningContexts<{
   staticWebsiteUrlNotAssigned: StaticWebsiteUrlContext;
   tailordbNamespacesNotFound: Record<string, never>;
   tailordbPermitOmitted: { namespace: string; table: string; rules: string[] };
+  tailordbScriptNamesUnavailable: {
+    table: string;
+    file: string;
+    script: ScriptExprKind;
+    names: string[];
+  };
   temporaryResourcesRemain: {
     subject: string;
     resources?: { kind: string; name: string }[] | undefined;

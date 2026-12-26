@@ -4,11 +4,10 @@ import { ES_BUILTINS } from "#/utils/es-builtins";
 // dependency-free of vitest.
 import { RUNTIME_FLAG_KEY, cleanupPlatformGlobals, installPlatformGlobals } from "./globals";
 
-// Globals allowed in the Tailor Platform runtime.
-// ES_BUILTINS is the free-variable allowlist the deploy-time check uses, so
-// the emulated runtime exposes exactly the same identifiers as the production
-// platform (ECMAScript builtins + shared Node/browser runtime globals like
-// console, fetch, setTimeout).
+// Globals allowed in the emulated runtime.
+// ES_BUILTINS holds the ECMAScript builtins + shared Node/browser runtime
+// globals like console, fetch, setTimeout. The production platform lacks a few
+// of them (see es-builtins.ts).
 // Platform API mocks (tailor, tailordb, etc.) are not listed here — the base
 // surface is injected by installPlatformGlobals() after the whitelist cleanup,
 // and per-namespace mocks are layered on at `using xMock()` acquisition time.

@@ -2,9 +2,10 @@ import * as vm from "node:vm";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { ExecutorExecutorSchema } from "@tailor-platform/tailor-proto/executor_resource_pb";
+import * as path from "pathe";
 import { describe, test, expect, vi } from "vitest";
 import { getErrorDiagnostics } from "#/cli/errors/error-diagnostics";
-import { collectWarnings } from "#/cli/errors/warnings";
+import { collectWarnings, resetPrintedWarnings } from "#/cli/errors/warnings";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { logger, symbols } from "#/cli/ui/logger";
 import { deployApplicationOf } from "./deploy-application";
@@ -593,6 +594,211 @@ describe("planExecutor", () => {
           currentOwner: "other-app",
         },
       ]);
+    });
+  });
+
+  describe("callbacks deployed without names they take from outside themselves", () => {
+    const outside = { limit: 1 };
+
+    type Parts = Partial<Pick<Executor, "trigger" | "operation">>;
+    type Callback = (...args: never[]) => unknown;
+
+    async function warningsOf(parts: Parts) {
+      const application = createMockApplication(
+        [{ ...createMockExecutor("order-created"), ...parts }],
+        { tailorDBTypes: { Order: "tailordb" }, resolverNames: { placeOrder: "resolvers" } },
+      );
+      return (await collectWarnings(() => planExecutor(buildPlanContext(application)))).warnings;
+    }
+
+    function recordCondition(condition: Callback): Parts {
+      return {
+        trigger: {
+          kind: "tailordb",
+          events: ["tailordb.type_record.created"],
+          tableName: "Order",
+          condition,
+        },
+      };
+    }
+
+    async function unavailableNames(condition: Callback): Promise<string[]> {
+      return (await warningsOf(recordCondition(condition))).flatMap((warning) =>
+        warning.type === "executorCallbackNamesUnavailable" ? warning.context.names : [],
+      );
+    }
+
+    const noJob = "the event creates no job, and nothing reports it";
+    const jobFails = "the job fails";
+    const include =
+      "A callback can use imports and the top-level `const`, `let`, `var`, and `function` declarations of the executor's file, when these use only globals that the platform has. The callback must be written in that file, directly in the trigger or operation or as a top-level `const` or `function`, with no spread after it, and the file must create the executor and its trigger with functions that it imports from `@tailor-platform/sdk`: write `(args) => isLarge(100)(args)` in place of `isLarge(100)`. Otherwise, pass values through `env`";
+    const elsewhere = `${include}.`;
+    const elsewhereOrBody = `${include}, or check an outside value in the operation's \`body\` instead.`;
+
+    test.each<{
+      callback: string;
+      site: string;
+      outcome: string;
+      suggestion: string;
+      parts: Parts;
+    }>([
+      {
+        callback: "condition",
+        site: "a record trigger",
+        outcome: noJob,
+        suggestion: elsewhereOrBody,
+        parts: recordCondition(() => outside.limit > 0),
+      },
+      {
+        callback: "condition",
+        site: "a resolver trigger with a jobFunction operation",
+        outcome: noJob,
+        suggestion: elsewhereOrBody,
+        parts: {
+          trigger: {
+            kind: "resolverExecuted",
+            resolverName: "placeOrder",
+            condition: () => outside.limit > 0,
+          },
+          operation: { kind: "jobFunction", body: () => {} },
+        },
+      },
+      {
+        callback: "condition",
+        site: "a workflow trigger with an operation without a body",
+        outcome: noJob,
+        suggestion: elsewhere,
+        parts: {
+          trigger: {
+            kind: "workflowExecution",
+            events: ["workflow.workflow_execution.completed"],
+            workflowName: "ship",
+            condition: () => outside.limit > 0,
+          },
+          operation: { kind: "workflow", workflowName: "ship" },
+        },
+      },
+      {
+        callback: "response.body",
+        site: "an incoming webhook trigger",
+        outcome: "the webhook request fails",
+        suggestion: elsewhere,
+        parts: { trigger: { kind: "incomingWebhook", response: { body: () => outside.limit } } },
+      },
+      {
+        callback: "url",
+        site: "a webhook operation",
+        outcome: jobFails,
+        suggestion: elsewhere,
+        parts: {
+          operation: { kind: "webhook", url: () => `https://example.com/${outside.limit}` },
+        },
+      },
+      {
+        callback: "requestBody",
+        site: "a webhook operation",
+        outcome: jobFails,
+        suggestion: elsewhere,
+        parts: {
+          operation: {
+            kind: "webhook",
+            url: () => "https://example.com",
+            requestBody: () => ({ limit: outside.limit }),
+          },
+        },
+      },
+      {
+        callback: "variables",
+        site: "a graphql operation",
+        outcome: jobFails,
+        suggestion: elsewhere,
+        parts: {
+          operation: {
+            kind: "graphql",
+            query: "query { orders { id } }",
+            variables: () => ({ limit: outside.limit }),
+          },
+        },
+      },
+      {
+        callback: "args",
+        site: "a workflow operation",
+        outcome: jobFails,
+        suggestion: elsewhere,
+        parts: {
+          operation: {
+            kind: "workflow",
+            workflowName: "ship",
+            args: () => ({ limit: outside.limit }),
+          },
+        },
+      },
+    ])("warns about the $callback of $site", async ({ callback, outcome, suggestion, parts }) => {
+      const file = executorFile("order-created");
+
+      expect(await warningsOf(parts)).toEqual([
+        {
+          type: "executorCallbackNamesUnavailable",
+          message: `The \`${callback}\` of executor "order-created" (${path.relative(process.cwd(), file)}) is deployed without names it takes from outside itself: outside. The deploy cannot include them. If reading one of these names throws, ${outcome}.`,
+          suggestion,
+          context: {
+            executor: "order-created",
+            file,
+            callback,
+            names: ["outside"],
+            reason: "unavailable",
+            blockedBy: ["outside"],
+          },
+        },
+      ]);
+    });
+
+    test("lists the standard globals that the Platform's runtime lacks, and its empty `Deno`", async () => {
+      expect(
+        await unavailableNames(() => [
+          BroadcastChannel,
+          CloseEvent,
+          CustomEvent,
+          // @ts-expect-error -- Node.js has no `Deno`.
+          Deno,
+          ErrorEvent,
+          localStorage,
+          MessageEvent,
+          Navigator,
+          performance,
+          PerformanceObserver,
+          PerformanceObserverEntryList,
+          PerformanceResourceTiming,
+          QuotaExceededError,
+          sessionStorage,
+          Storage,
+          WebAssembly,
+          WebSocket,
+        ]),
+      ).toHaveLength(17);
+    });
+
+    test.each<[string, Callback]>([
+      ["built-ins", () => [Date, Math, JSON, Intl, crypto, fetch, URL, structuredClone, Temporal]],
+      [
+        "globals of the Platform's runtime that Node.js lacks",
+        () => [EventSource, FileReader, ImageData, self],
+      ],
+    ])("does not warn about %s", async (_, condition) => {
+      expect(await warningsOf(recordCondition(condition))).toEqual([]);
+    });
+
+    test("prints the warning once when the same executor is planned again", async () => {
+      resetPrintedWarnings();
+      const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+      const parts = recordCondition(() => outside.limit > 0);
+
+      await warningsOf(parts);
+      await warningsOf(parts);
+      expect(warn).toHaveBeenCalledTimes(1);
+
+      await warningsOf(recordCondition(() => outside.limit > 0 && noJob));
+      expect(warn).toHaveBeenCalledTimes(2);
     });
   });
 

@@ -1435,6 +1435,12 @@ export default make("made-workflow");
         rewritten: 'tailor.workflow.startWorkflow("sync-workflow", { id: 1 })',
         failure: { importedName: "syncWorkflow", kind: "workflow", targetName: "sync-workflow" },
       },
+      {
+        name: "a parameter default beside a `var` of the import's name",
+        source: `import { sub } from "./workflows/sub";\nexport const run = (started = sub.start({ id: 1 })) => { var sub = started; return sub; };`,
+        rewritten: 'tailor.workflow.execJobFunction("sub-job", { id: 1 })',
+        failure: { callee: "sub.start", importSource: "./workflows/sub", targetName: "sub-job" },
+      },
     ];
 
     test.for(reachPaths)(
@@ -1739,6 +1745,15 @@ export async function run(syncWorkflow: { start(input: unknown): Promise<string>
     Runner.result = syncWorkflow.start({ id: 1 });
   }
 }`,
+      ],
+      [
+        "a function expression, by a `var` of an inner block",
+        `export const run = function (kind: string) {
+  if (kind === "local") {
+    var syncWorkflow = { start: (input: unknown) => input };
+  }
+  return syncWorkflow.start({ id: 1 });
+};`,
       ],
     ])("does not throw when the undetectable import is shadowed in %s", (_, body) => {
       const source = `import { syncWorkflow } from "../workflow/sync";\n\n${body}\n`;

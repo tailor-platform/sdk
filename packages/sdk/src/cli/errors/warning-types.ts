@@ -89,6 +89,10 @@ export const cliWarningTypes = {
     description:
       "an `env` value of the config looks like a randomly generated credential. `context.path` names the entry, and `context.configPath` the config.",
   },
+  executorCallbackNamesUnavailable: {
+    description:
+      "an executor callback that runs apart from its file, such as a trigger's `condition`, is deployed without the imports, variables, or globals it takes from outside itself. `context.executor` and `context.file` name the executor, `context.callback` the callback (`condition`, `response.body`, `url`, `requestBody`, `variables`, or `args`), and `context.names` the names it is deployed without. `context.reason` is `unavailable` when `context.blockedBy` lists what the deploy cannot include, such as each name of a callback that a function call returns or another file defines, or a global that these callbacks do not have (`performance`, `process`, or `tailor`); `tooLong` when the script with the names is over the 10,000 characters that the platform accepts; and `buildFailed` when building it failed.",
+  },
   executorTriggerNamespaceAmbiguous: {
     description:
       "an executor trigger names no namespace for a resolver that several namespaces define, and the deploy subscribed to the first. `context.executor` names the executor, `context.resourceType` and `context.resource` the resolver, `context.namespaces` the namespaces that define it, and `context.namespace` the one it subscribed to.",
@@ -302,6 +306,10 @@ export const cliWarningTypes = {
   tailordbPermitOmitted: {
     description:
       "a TailorDB table has a permission rule in object form without `permit`, so the rule denies what it matches. `context.namespace` and `context.table` name the table and `context.rules` the rules.",
+  },
+  tailordbScriptNamesUnavailable: {
+    description:
+      "a TailorDB hook or validator uses names it does not have on the platform, such as the global `performance`, a Node.js module, or a destructured variable that a declaration it uses reads. `context.table` and `context.file` name the table, `context.script` the hook or validator (`hooks.create`, `hooks.update`, or `validate` of a field, or `typeHook.create`, `typeHook.update`, or `typeValidate` of the table), and `context.names` the names.",
   },
   temporaryResourcesRemain: {
     description:

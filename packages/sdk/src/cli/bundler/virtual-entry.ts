@@ -32,7 +32,6 @@ export function createVirtualEntry(
         if (
           importer !== resolvedId ||
           !resolutionBasis ||
-          source.startsWith(".") ||
           path.isAbsolute(source) ||
           source.startsWith("\0")
         ) {

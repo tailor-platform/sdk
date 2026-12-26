@@ -449,7 +449,8 @@ function idpEmailDomainViolations(results: PlanResults): ViolationEntry[] {
 
 /**
  * Validate the requests that a deployment's plan sends against the buf.validate rules embedded
- * in the generated proto descriptors, and the SDK's own IdP email-domain rule.
+ * in the generated proto descriptors, the script length that `requestValidator()` adds to them,
+ * and the SDK's own IdP email-domain rule.
  * @param application - Application the plan belongs to, or undefined for a workspace config
  * @param results - Plan results of one deployment
  * @returns Violations found in the deployment's requests
