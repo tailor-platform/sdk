@@ -86,7 +86,17 @@ recordUpdatedTrigger({
 });
 ```
 
-`condition` receives the args of the operation's `body`, except `invoker`. It runs apart from its file, so it can use its args and JavaScript built-ins such as `Date`, but not imports or other variables of the file. `deploy` does not report a condition that uses one: the executor then never runs, and `tailor executor jobs` lists no failed job. Write the value inline, pass it through [`env`](../configuration.md#environment-variables), or check it in `body` instead.
+`condition` receives the args of the operation's `body`, except `invoker`. It runs apart from the rest of its file, with JavaScript built-ins such as `Date`. `deploy` includes the imports and the file's top-level `const`, `let`, `var`, and `function` declarations that it uses. The included code runs again for each event. Other code of the file that changes one of them, such as `LIMITS.max = 5;`, is left out without a warning: write the final value in the declaration, or move both to a file that you import.
+
+`deploy` cannot include these:
+
+- anything used by a condition that a function call returns or another file defines. Write the condition in the executor's file, directly in the trigger or as a top-level `const` or `function`, with no spread after it in the trigger or in `createExecutor()`: `condition: (args) => isLarge(100)(args)` in place of `condition: isLarge(100)`
+- anything a condition uses when the executor or its trigger is created by a function that the file does not import from `@tailor-platform/sdk`, such as your own function that calls `createExecutor()`: import `createExecutor` and the trigger function, such as `recordCreatedTrigger`, from there, and call them in the executor's file
+- a destructured variable, a class, or an `enum` of the file, though a condition can use a member of the `enum` directly (`Status.Paid`)
+- a global missing there, such as `performance`, `process`, and `tailor`, or a Node.js module, also when an import uses it
+- code that makes the condition longer than 10,000 characters
+
+`deploy`, also with `--dry-run`, then warns (`executorCallbackNamesUnavailable`) and sends the condition without anything from outside it. When a name left out this way is also one that the platform has, such as `args`, `user`, or the built-in `Event`, reading it does not throw: it gives the platform's variable of that name. For a condition that another file defines, `deploy` does not warn about a variable named like a JavaScript built-in. A condition that itself reads an import such as `crypto` from `node:crypto` also gets the platform's `crypto`, without a warning, so calling a function that only Node.js has, such as `crypto.createHash()`, throws. An event whose condition throws because it reads such a name runs nothing, and `tailor executor jobs` lists no failed job. When the operation is `function` or `jobFunction`, a [Node-only global](../configuration.md#node-only-globals) or a Node.js module stops `deploy` instead, with `FORBIDDEN_RUNTIME_GLOBAL` or `UNRESOLVED_IMPORT`. Pass the value through [`env`](../configuration.md#environment-variables), or check it in `body` instead.
 
 A trigger subscribes to the table in the TailorDB namespace that defines it. When several namespaces define a table with the same name, which namespaces of different applications in a [`defineWorkspace()` config](../workspace.md#services-and-applications) (Beta) can, name the namespace with `namespace`; without it, `deploy` stops with `DEPLOY_RESOURCE_NAMESPACE_AMBIGUOUS`. A table that another config defines is reached only through a namespace the config declares [`external`](../configuration.md#external-resources). `recordTrigger()` takes `namespace` too:
 
@@ -321,7 +331,7 @@ createExecutor({
 });
 ```
 
-Executor callbacks receive the trigger args, including `env` from `defineConfig({ env })`. `function` and `jobFunction` `body` args also include an `invoker` field: the principal running this function, or the machine user configured through the operation `invoker` option; `null` for anonymous calls. Other operation kinds (`graphql`, `webhook`, `workflow`) receive `env` through their callback args but do not pass `invoker` into those callbacks. The `url`, `requestBody`, `variables`, `args`, and incoming webhook `response` callbacks run apart from their file, so one that uses imports or other variables of the file fails its job or webhook request.
+Executor callbacks receive the trigger args, including `env` from `defineConfig({ env })`. `function` and `jobFunction` `body` args also include an `invoker` field: the principal running this function, or the machine user configured through the operation `invoker` option; `null` for anonymous calls. Other operation kinds (`graphql`, `webhook`, `workflow`) receive `env` through their callback args but do not pass `invoker` into those callbacks. The `url`, `requestBody`, `variables`, `args`, and incoming webhook `response` callbacks run apart from the rest of their file too: `deploy` includes what they use, with the limits of a trigger's [`condition`](#record-triggers), and warns in the same way. One that throws because it reads a name that `deploy` could not include fails its job or webhook request.
 
 ### Job Function Operation
 

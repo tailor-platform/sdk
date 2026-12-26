@@ -1,10 +1,18 @@
 import { parseSync } from "oxc-parser";
 import { internalError } from "#/cli/errors/errors";
 import { ES_BUILTINS } from "#/utils/es-builtins";
-import type { BindingPattern, Node, ParamPattern } from "@oxc-project/types";
+import type {
+  ArrowFunctionExpression,
+  BindingPattern,
+  BindingRestElement,
+  FormalParameterRest,
+  Function as FunctionType,
+  Node,
+  ParamPattern,
+} from "@oxc-project/types";
 
 /** Fields that contain TypeScript type annotations (not runtime references). */
-export const TS_TYPE_FIELDS = new Set([
+const TS_TYPE_FIELDS = new Set([
   "typeAnnotation",
   "typeParameters",
   "returnType",
@@ -12,59 +20,60 @@ export const TS_TYPE_FIELDS = new Set([
   "typeArguments",
 ]);
 
+type BoundPattern = BindingPattern | BindingRestElement | FormalParameterRest;
+
 /**
  * Recursively extract binding names from a destructuring pattern node.
  * @param pattern - The binding pattern AST node.
  * @param bindings - Set to collect binding names into.
  */
-function collectBindingsFromPattern(pattern: BindingPattern, bindings: Set<string>): void {
+function collectBindingsFromPattern(pattern: BoundPattern, bindings: Set<string>): void {
   switch (pattern.type) {
     case "Identifier":
       bindings.add(pattern.name);
       break;
     case "ObjectPattern":
       for (const prop of pattern.properties) {
-        if (prop.type === "RestElement") {
-          collectBindingsFromPattern(prop.argument, bindings);
-        } else {
-          collectBindingsFromPattern(prop.value, bindings);
-        }
+        collectBindingsFromPattern(prop.type === "Property" ? prop.value : prop, bindings);
       }
       break;
     case "ArrayPattern":
       for (const elem of pattern.elements) {
-        if (elem) {
-          if (elem.type === "RestElement") {
-            collectBindingsFromPattern(elem.argument, bindings);
-          } else {
-            collectBindingsFromPattern(elem, bindings);
-          }
-        }
+        if (elem) collectBindingsFromPattern(elem, bindings);
       }
       break;
     case "AssignmentPattern":
       collectBindingsFromPattern(pattern.left, bindings);
       break;
+    case "RestElement":
+      collectBindingsFromPattern(pattern.argument, bindings);
+      break;
   }
 }
 
-function isBindingPattern(param: ParamPattern): param is BindingPattern {
+type FunctionNode = FunctionType | ArrowFunctionExpression;
+
+function isBoundPattern(param: ParamPattern): param is BindingPattern | FormalParameterRest {
   return param.type !== "TSParameterProperty";
 }
 
 /**
- * A function-scope boundary (function declaration/expression, arrow
- * function, or the module root). Declarations resolve within the scope they
- * are collected into; references are checked against this chain at the end,
- * once every scope's bindings have been fully collected. Block-level
- * scoping (`let`/`const`/`catch` shadowing within an `if`/`for`/`{}`) is not
- * modeled — such bindings are attached to their nearest enclosing function
- * scope, which is safe for detecting a forbidden global reachable from
- * outside the block but does not detect one shadowed only within it.
+ * Declarations resolve within the scope they are collected into; references
+ * are checked against this chain at the end, once every scope's bindings have
+ * been fully collected. A function declared in a block binds to the enclosing
+ * function, as it does in the sloppy-mode code of some installed packages.
  */
 interface Scope {
   bindings: Set<string>;
   parent: Scope | null;
+  /** Whether `var` and function declarations inside it bind here: a function's body, a class static block, or the module root. */
+  holdsVars: boolean;
+}
+
+function varScopeOf(scope: Scope): Scope {
+  let found = scope;
+  while (!found.holdsVars && found.parent) found = found.parent;
+  return found;
 }
 
 function isBoundInScope(scope: Scope, name: string): boolean {
@@ -221,13 +230,15 @@ function alwaysExits(statement: Node): boolean {
 interface FindUndefinedReferencesOptions {
   /** Include references protected by typeof checks, even though they cannot throw. */
   includeGuardedReferences?: boolean | undefined;
+  /** Names to leave out in place of `ES_BUILTINS`. */
+  builtins?: ReadonlySet<string> | undefined;
 }
 
 /**
  * Parse a code string with oxc-parser and return identifiers that are referenced
  * but never bound anywhere in the snippet (free variables), excluding ES builtins.
  * @param code - Valid JavaScript code to analyze.
- * @param options - Whether guarded references should also be returned.
+ * @param options - Whether guarded references should also be returned, and which builtins to exclude.
  * @returns Set of undefined variable names.
  */
 export function findUndefinedReferences(
@@ -242,7 +253,7 @@ export function findUndefinedReferences(
     );
   }
   const references: { name: string; scope: Scope }[] = [];
-  const rootScope: Scope = { bindings: new Set(), parent: null };
+  const rootScope: Scope = { bindings: new Set(), parent: null, holdsVars: true };
   let currentScope: Scope = rootScope;
   let guardedNames = NO_GUARDED_NAMES;
 
@@ -262,6 +273,27 @@ export function findUndefinedReferences(
   const walkGuarded = (node: Node | null | undefined, names: string[]) =>
     walkWithGuardedNames(node, guardedNamesWith(names));
 
+  const walkInScope = (scope: Omit<Scope, "parent">, walkChildren: () => void) => {
+    const outerScope = currentScope;
+    currentScope = { ...scope, parent: outerScope };
+    walkChildren();
+    currentScope = outerScope;
+  };
+
+  const walkInBlock = (walkChildren: () => void) =>
+    walkInScope({ bindings: new Set(), holdsVars: false }, walkChildren);
+
+  const walkFunction = (node: FunctionNode, bindings: Set<string>) => {
+    const params = node.params.filter(isBoundPattern);
+    for (const param of params) collectBindingsFromPattern(param, bindings);
+    walkInScope({ bindings, holdsVars: false }, () => {
+      for (const param of params) walkWithGuardedNames(param, NO_GUARDED_NAMES);
+      walkInScope({ bindings: new Set(), holdsVars: true }, () =>
+        walkWithGuardedNames(node.body, NO_GUARDED_NAMES),
+      );
+    });
+  };
+
   const walkStatements = (statements: Node[]) => {
     const outerGuardedNames = guardedNames;
     for (const statement of statements) {
@@ -277,10 +309,15 @@ export function findUndefinedReferences(
     if (!node) return;
 
     switch (node.type) {
-      case "VariableDeclarator":
-        collectBindingsFromPattern(node.id, currentScope.bindings);
-        walk(node.init);
+      case "VariableDeclaration": {
+        const { bindings } = node.kind === "var" ? varScopeOf(currentScope) : currentScope;
+        for (const { id, init } of node.declarations) {
+          collectBindingsFromPattern(id, bindings);
+          walk(id);
+          walk(init);
+        }
         return;
+      }
 
       case "ImportDeclaration":
         for (const specifier of node.specifiers) {
@@ -288,57 +325,60 @@ export function findUndefinedReferences(
         }
         return;
 
-      case "FunctionDeclaration":
-      case "FunctionExpression": {
-        if (node.type === "FunctionDeclaration" && node.id) {
-          currentScope.bindings.add(node.id.name);
-        }
-        const functionScope: Scope = { bindings: new Set(), parent: currentScope };
-        if (node.type === "FunctionExpression" && node.id) {
-          functionScope.bindings.add(node.id.name);
-        }
-        for (const param of node.params) {
-          if (isBindingPattern(param)) {
-            collectBindingsFromPattern(param, functionScope.bindings);
-          }
-        }
-        const outerScope = currentScope;
-        currentScope = functionScope;
-        for (const param of node.params) {
-          if (isBindingPattern(param)) walkWithGuardedNames(param, NO_GUARDED_NAMES);
-        }
-        walkWithGuardedNames(node.body, NO_GUARDED_NAMES);
-        currentScope = outerScope;
+      case "ExportNamedDeclaration":
+        walk(node.declaration);
+        if (!node.source) for (const specifier of node.specifiers) walk(specifier.local);
         return;
-      }
 
-      case "ArrowFunctionExpression": {
-        const functionScope: Scope = { bindings: new Set(), parent: currentScope };
-        for (const param of node.params) {
-          if (isBindingPattern(param)) {
-            collectBindingsFromPattern(param, functionScope.bindings);
-          }
-        }
-        const outerScope = currentScope;
-        currentScope = functionScope;
-        for (const param of node.params) {
-          if (isBindingPattern(param)) walkWithGuardedNames(param, NO_GUARDED_NAMES);
-        }
-        walkWithGuardedNames(node.body, NO_GUARDED_NAMES);
-        currentScope = outerScope;
+      case "ExportAllDeclaration":
         return;
-      }
+
+      case "FunctionDeclaration":
+        if (node.id) varScopeOf(currentScope).bindings.add(node.id.name);
+        walkFunction(node, new Set(["arguments"]));
+        return;
+
+      case "FunctionExpression":
+        walkFunction(node, new Set(node.id ? ["arguments", node.id.name] : ["arguments"]));
+        return;
+
+      case "ArrowFunctionExpression":
+        walkFunction(node, new Set());
+        return;
 
       case "ClassDeclaration":
-      case "ClassExpression":
         if (node.id) currentScope.bindings.add(node.id.name);
         walk(node.superClass);
         walkWithGuardedNames(node.body, NO_GUARDED_NAMES);
         return;
 
+      case "ClassExpression":
+        walkInBlock(() => {
+          if (node.id) currentScope.bindings.add(node.id.name);
+          walk(node.superClass);
+          walkWithGuardedNames(node.body, NO_GUARDED_NAMES);
+        });
+        return;
+
       case "CatchClause":
-        if (node.param) collectBindingsFromPattern(node.param, currentScope.bindings);
-        walk(node.body);
+        walkInBlock(() => {
+          if (node.param) collectBindingsFromPattern(node.param, currentScope.bindings);
+          walk(node.param);
+          walk(node.body);
+        });
+        return;
+
+      case "ForStatement":
+      case "ForInStatement":
+      case "ForOfStatement":
+        walkInBlock(() => walkChildNodes(node));
+        return;
+
+      case "SwitchStatement":
+        walk(node.discriminant);
+        walkInBlock(() => {
+          for (const switchCase of node.cases) walk(switchCase);
+        });
         return;
 
       case "MemberExpression":
@@ -381,9 +421,15 @@ export function findUndefinedReferences(
       }
 
       case "Program":
-      case "BlockStatement":
-      case "StaticBlock":
         walkStatements(node.body);
+        return;
+
+      case "BlockStatement":
+        walkInBlock(() => walkStatements(node.body));
+        return;
+
+      case "StaticBlock":
+        walkInScope({ bindings: new Set(), holdsVars: true }, () => walkStatements(node.body));
         return;
 
       case "SwitchCase":
@@ -411,6 +457,14 @@ export function findUndefinedReferences(
         walk(node.body);
         return;
 
+      case "BreakStatement":
+      case "ContinueStatement":
+        return;
+
+      case "MetaProperty":
+        if (node.meta.name === "new") return;
+        break;
+
       case "Identifier":
         if (guardedNames.has(node.name)) return;
         references.push({ name: node.name, scope: currentScope });
@@ -420,7 +474,11 @@ export function findUndefinedReferences(
         break;
     }
 
-    // Generic child walk for all other node types, skipping TS type-annotation fields
+    walkChildNodes(node);
+  };
+
+  // Generic child walk, skipping TS type-annotation fields
+  const walkChildNodes = (node: Node): void => {
     const rec = node as unknown as Record<string, unknown>;
     for (const [key, value] of Object.entries(rec)) {
       if (key === "type" || TS_TYPE_FIELDS.has(key)) continue;
@@ -435,9 +493,10 @@ export function findUndefinedReferences(
   walk(program);
 
   // Free variables = references not bound in their own or any enclosing scope, minus builtins
+  const builtins = options?.builtins ?? ES_BUILTINS;
   const freeVars = new Set<string>();
   for (const { name, scope } of references) {
-    if (!isBoundInScope(scope, name) && !ES_BUILTINS.has(name)) {
+    if (!isBoundInScope(scope, name) && !builtins.has(name)) {
       freeVars.add(name);
     }
   }

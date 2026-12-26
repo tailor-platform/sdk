@@ -13,18 +13,18 @@ import {
   type ExecutorTriggerEventConfigSchema,
   ExecutorTriggerType,
 } from "@tailor-platform/tailor-proto/executor_resource_pb";
+import { withBundleConcurrency } from "#/cli/bundler/bundle-concurrency";
 import { buildExecutorArgsExpr } from "#/cli/bundler/runtime-exprs";
 import { type CLIError, internalError, locatedCLIError } from "#/cli/errors/errors";
 import { reportWarning } from "#/cli/errors/warnings";
 import { type OperatorClient } from "#/cli/platform/client";
-import { type ApplicationEnv } from "#/cli/services/static-website-urls";
 import { tailorDBNamespacesDefining } from "#/cli/services/tailordb/service";
-import { stringifyFunction } from "#/parser/service/tailordb/index";
 import { assertDefined } from "#/utils/assert";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { createChangeSet, type ChangeSet } from "./change-set";
 import { defineRequestComparison, isRequestUnchanged } from "./compare";
 import { configAuthNamespaces } from "./deploy-application";
+import { buildExecutorCallbacks, type ExecutorCallbackExprs } from "./executor-callbacks";
 import { executorFunctionName } from "./function-registry";
 import {
   formatChangeEntriesWithFunctionRegistry,
@@ -203,19 +203,28 @@ export async function planExecutor(
         ),
     ),
   );
+  const env = { ...application.env, ...context.envOverrides?.executor };
+  const executorScripts = await withBundleConcurrency(
+    Object.entries(executors),
+    async ([file, executor]) => {
+      const argsExpr = buildExecutorArgsExpr(executor.trigger.kind, env);
+      const callbacks = await buildExecutorCallbacks({
+        executor,
+        file,
+        argsExpr,
+        config: context.config,
+      });
+      return { file, executor, argsExpr, ...callbacks };
+    },
+  );
   const desired: DesiredExecutor[] = [];
-  for (const [file, executor] of Object.entries(executors)) {
+  for (const { file, executor, argsExpr, exprs, warnings } of executorScripts) {
+    for (const { warning, onceKey } of warnings) reportWarning(warning, { onceKey });
     desired.push({
       name: executor.name,
       request: {
         workspaceId,
-        executor: protoExecutor(
-          context,
-          executor,
-          file,
-          { ...application.env, ...context.envOverrides?.executor },
-          invokerScope,
-        ),
+        executor: protoExecutor(context, executor, file, argsExpr, exprs, invokerScope),
       },
       metaRequest: await buildMetaRequest({
         trn: resourceTrn(workspaceId, "executor", executor.name),
@@ -702,7 +711,8 @@ function protoExecutor(
   context: PlanContext,
   executor: Executor,
   file: string,
-  env: ApplicationEnv,
+  argsExpr: string,
+  callbacks: ExecutorCallbackExprs,
   invokerScope: InvokerScope,
 ): MessageInitShape<typeof ExecutorExecutorSchema> {
   const { application } = context;
@@ -710,8 +720,6 @@ function protoExecutor(
   const trigger = executor.trigger;
   let triggerType: ExecutorTriggerType;
   let triggerConfig: MessageInitShape<typeof ExecutorTriggerConfigSchema>;
-
-  const argsExpr = buildExecutorArgsExpr(trigger.kind, env);
 
   function typedEventTrigger(
     typedConfig: MessageInitShape<typeof ExecutorTriggerEventConfigSchema>["typedConfig"],
@@ -745,9 +753,7 @@ function protoExecutor(
             context.tailorDBTypeNamespaces,
           ),
           typeName: trigger.tableName,
-          ...(trigger.condition
-            ? { condition: { expr: `(${stringifyFunction(trigger.condition)})(${argsExpr})` } }
-            : {}),
+          ...(callbacks.condition ? { condition: callbacks.condition } : {}),
         },
       });
       break;
@@ -764,9 +770,7 @@ function protoExecutor(
             context.resolverNamespaces,
           ),
           resolverName: trigger.resolverName,
-          ...(trigger.condition
-            ? { condition: { expr: `(${stringifyFunction(trigger.condition)})(${argsExpr})` } }
-            : {}),
+          ...(callbacks.condition ? { condition: callbacks.condition } : {}),
         },
       });
       break;
@@ -778,13 +782,7 @@ function protoExecutor(
           value: trigger.response
             ? {
                 response: {
-                  ...(trigger.response.body
-                    ? {
-                        body: {
-                          expr: `(${stringifyFunction(trigger.response.body)})(${argsExpr})`,
-                        },
-                      }
-                    : {}),
+                  ...(callbacks["response.body"] ? { body: callbacks["response.body"] } : {}),
                   ...(trigger.response.statusCode != null
                     ? { statusCode: trigger.response.statusCode }
                     : {}),
@@ -822,9 +820,7 @@ function protoExecutor(
         value: {
           eventTypes: trigger.events,
           workflowName: trigger.workflowName,
-          ...(trigger.condition
-            ? { condition: { expr: `(${stringifyFunction(trigger.condition)})(${argsExpr})` } }
-            : {}),
+          ...(callbacks.condition ? { condition: callbacks.condition } : {}),
         },
       });
       break;
@@ -843,9 +839,7 @@ function protoExecutor(
         config: {
           case: "webhook",
           value: omitUndefined({
-            url: {
-              expr: `(${stringifyFunction(target.url)})(${argsExpr})`,
-            },
+            url: callbacks.url,
             headers: target.headers
               ? Object.entries(target.headers).map(([key, v]) => {
                   let value: MessageInitShape<typeof ExecutorTargetWebhookHeaderSchema>["value"];
@@ -866,11 +860,7 @@ function protoExecutor(
                   return { key, value };
                 })
               : undefined,
-            body: target.requestBody
-              ? {
-                  expr: `(${stringifyFunction(target.requestBody)})(${argsExpr})`,
-                }
-              : undefined,
+            body: callbacks.requestBody,
           }),
         },
       };
@@ -884,11 +874,7 @@ function protoExecutor(
           value: omitUndefined({
             appName: target.appName ?? defaultGraphQLAppName(context, definition),
             query: target.query,
-            variables: target.variables
-              ? {
-                  expr: `(${stringifyFunction(target.variables)})(${argsExpr})`,
-                }
-              : undefined,
+            variables: callbacks.variables,
             invoker: normalizeInvoker(target.invoker, invokerScope, definition),
           }),
         },
@@ -926,11 +912,10 @@ function protoExecutor(
           value: omitUndefined({
             workflowName: target.workflowName,
             variables:
-              target.args !== undefined
-                ? typeof target.args === "function"
-                  ? { expr: `(${stringifyFunction(target.args)})(${argsExpr})` }
-                  : { expr: `(${JSON.stringify(target.args)})` }
-                : undefined,
+              callbacks.args ??
+              (target.args !== undefined
+                ? { expr: `(${JSON.stringify(target.args)})` }
+                : undefined),
             invoker: normalizeInvoker(target.invoker, invokerScope, definition),
           }),
         },
