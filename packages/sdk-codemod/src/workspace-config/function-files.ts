@@ -541,6 +541,59 @@ function resolverNames(cache: ModuleCache, module: SourceModule): DefinedName[] 
   return [{ name: resolveString(cache, options.module, entryValue(entry)), node }];
 }
 
+type NamespaceName = DefinedName & { namespace: string; file: string };
+
+function namespaceNames(
+  cache: ModuleCache,
+  members: readonly ConfigModule[],
+  key: "db" | "resolver",
+  namesOf: (cache: ModuleCache, module: SourceModule) => DefinedName[],
+): NamespaceName[] {
+  return members.flatMap((member) =>
+    servicesOf(member, [key]).flatMap(({ namespace, service }) => {
+      if (namespace === null) return [];
+      return selectFiles(cache.project.paths, member.dir, patternsOf(service)).flatMap((file) => {
+        const module = cache.get(file);
+        if (!module) return [];
+        return namesOf(cache, module).map((defined) => ({ ...defined, namespace, file }));
+      });
+    }),
+  );
+}
+
+function repeatedNames(
+  names: readonly NamespaceName[],
+  problem: (name: string, namespaces: readonly string[]) => string,
+): Report[] {
+  const firstNamespaces = new Map<string, string>();
+  return names.flatMap(({ name, namespace, file, node }) => {
+    if (name === null) return [];
+    const first = firstNamespaces.get(name);
+    if (first === undefined) firstNamespaces.set(name, namespace);
+    if (first === undefined || first === namespace) return [];
+    return [
+      {
+        file,
+        node,
+        message: `Namespaces ${first} and ${namespace} both define ${name}, ${problem(name, [first, namespace])}`,
+      },
+    ];
+  });
+}
+
+function unreadResolverNames(resolvers: readonly NamespaceName[]): Report[] {
+  if (new Set(resolvers.map(({ namespace }) => namespace)).size < 2) return [];
+  const unread = new Map(
+    resolvers.filter(({ name }) => name === null).map(({ file, node }) => [file, node]),
+  );
+  return [...unread].map(([file, node]) => ({
+    file,
+    node,
+    message:
+      "The codemod cannot read the `name` of this resolver. If another namespace defines a resolver of the same name, a resolverExecutedTrigger() that names it without `namespace` subscribes to the first of them. Add `namespace` to it.",
+  }));
+}
+
 /**
  * Report TailorDB type names that two namespaces of the merged workspace both use, which a record
  * trigger or `userProfile` has to name with its namespace, and, when an executor subscribes to
@@ -553,65 +606,21 @@ export function reportDuplicateNames(
   cache: ModuleCache,
   members: readonly ConfigModule[],
 ): Report[] {
-  const reports: Report[] = [];
-  const checks = [
-    [
-      "db",
-      tableNames,
-      (name: string, namespaces: readonly string[]) =>
+  const types = namespaceNames(cache, members, "db", tableNames);
+  const resolvers = subscribesToResolvers(cache)
+    ? namespaceNames(cache, members, "resolver", resolverNames)
+    : [];
+  return [
+    ...repeatedNames(
+      types,
+      (name, namespaces) =>
         `so a record trigger or \`userProfile\` that names ${name} without \`namespace\` fails, and seedPlugin names its data files ${namespaces.map((namespace) => `${namespace}.${name}.jsonl`).join(" and ")}. Add \`namespace\` where they name ${name}, and move any seed data to those files.`,
-    ],
-    ...(subscribesToResolvers(cache)
-      ? [
-          [
-            "resolver",
-            resolverNames,
-            (name: string) =>
-              `so a resolverExecutedTrigger() that names ${name} without \`namespace\` subscribes to the first of them. Add \`namespace\` to it.`,
-          ] as const,
-        ]
-      : []),
-  ] as const;
-  for (const [key, namesOf, problem] of checks) {
-    const seen = new Map<string, string>();
-    const unread = new Map<string, SgNode>();
-    const defining = new Set<string>();
-    for (const member of members) {
-      for (const { namespace, service } of servicesOf(member, [key])) {
-        if (namespace === null) continue;
-        for (const file of selectFiles(cache.project.paths, member.dir, patternsOf(service))) {
-          const module = cache.get(file);
-          if (!module) continue;
-          for (const { name, node } of namesOf(cache, module)) {
-            defining.add(namespace);
-            if (name === null) {
-              unread.set(file, node);
-              continue;
-            }
-            const first = seen.get(name);
-            if (first === undefined) {
-              seen.set(name, namespace);
-              continue;
-            }
-            if (first === namespace) continue;
-            reports.push({
-              file,
-              node,
-              message: `Namespaces ${first} and ${namespace} both define ${name}, ${problem(name, [first, namespace])}`,
-            });
-          }
-        }
-      }
-    }
-    if (defining.size < 2) continue;
-    for (const [file, node] of unread) {
-      reports.push({
-        file,
-        node,
-        message:
-          "The codemod cannot read the `name` of this resolver. If another namespace defines a resolver of the same name, a resolverExecutedTrigger() that names it without `namespace` subscribes to the first of them. Add `namespace` to it.",
-      });
-    }
-  }
-  return reports;
+    ),
+    ...repeatedNames(
+      resolvers,
+      (name) =>
+        `so a resolverExecutedTrigger() that names ${name} without \`namespace\` subscribes to the first of them. Add \`namespace\` to it.`,
+    ),
+    ...unreadResolverNames(resolvers),
+  ];
 }

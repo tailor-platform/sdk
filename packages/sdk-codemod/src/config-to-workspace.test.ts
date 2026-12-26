@@ -2079,6 +2079,30 @@ describe("v3/config-to-workspace", () => {
     },
   );
 
+  test("reports a resolver name that three namespaces define against the first of them", async () => {
+    const getUser = 'export default createResolver({ name: "getUser" });\n';
+    const findings = await nameFindings(
+      "resolver",
+      {
+        ...SUBSCRIBER,
+        "a/resolver/getUser.ts": getUser,
+        "b/resolver/getUser.ts": getUser,
+        "b/admin/getUser.ts": getUser,
+      },
+      (name) =>
+        `resolver: { ${name}: { files: ["./resolver/*.ts"] }, ${name}Admin: { files: ["./admin/*.ts"] } }`,
+    );
+
+    expect(findings).toEqual([
+      {
+        file: "b/admin/getUser.ts",
+        line: 1,
+        message: DUPLICATE_RESOLVER.replace("a and b", "a and bAdmin"),
+      },
+      { file: "b/resolver/getUser.ts", line: 1, message: DUPLICATE_RESOLVER },
+    ]);
+  });
+
   test("reports a resolver file that two namespaces select once when it cannot read the name", async () => {
     const findings = await nameFindings(
       "resolver",
@@ -2132,10 +2156,15 @@ describe("v3/config-to-workspace", () => {
     ],
     [
       "only one namespace has resolvers",
-      { ...SUBSCRIBER, "b/resolver/getUser.ts": 'export default createQuery("getUser");\n' },
+      {
+        ...SUBSCRIBER,
+        "b/resolver/getUser.ts": 'export default createQuery("getUser");\n',
+        "b/resolver/getPost.ts": 'export default createResolver({ name: "getPost" });\n',
+        "b/resolver/getPostCopy.ts": 'export default createResolver({ name: "getPost" });\n',
+      },
     ],
     [
-      "the file has no resolver",
+      "no file exports a resolver as its default",
       {
         ...SUBSCRIBER,
         "a/resolver/getUser.ts": 'export default createResolver({ name: "getUser" });\n',
