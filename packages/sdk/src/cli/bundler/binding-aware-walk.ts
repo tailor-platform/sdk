@@ -106,24 +106,29 @@ export function collectTopLevelNames(program: Program): Set<string> {
   return names;
 }
 
-function collectScopeBindings(node: ASTNode): Set<string> | undefined {
+function isFunctionNode(node: ASTNode | undefined): boolean {
+  return (
+    node?.type === "FunctionDeclaration" ||
+    node?.type === "FunctionExpression" ||
+    node?.type === "ArrowFunctionExpression"
+  );
+}
+
+function collectScopeBindings(node: ASTNode, parentNode?: ASTNode): Set<string> | undefined {
   const names = new Set<string>();
 
-  if (
-    node.type === "FunctionDeclaration" ||
-    node.type === "FunctionExpression" ||
-    node.type === "ArrowFunctionExpression"
-  ) {
+  if (isFunctionNode(node)) {
     collectBindingNames(node.id as ASTNode | undefined, names);
     for (const parameter of node.params as ASTNode[]) {
       collectBindingNames(parameter, names);
     }
-    collectFunctionVarBindings(node, names);
     return names;
   }
 
   if (node.type === "BlockStatement") {
     collectBlockBindings(node.body as ASTNode[], names);
+    // A parameter default does not see the `var`s of the body.
+    if (isFunctionNode(parentNode)) collectFunctionVarBindings(node, names);
     return names;
   }
 
@@ -209,7 +214,7 @@ export function walkBindingAware(
     const nestedShadowedNames =
       node.type === "Program"
         ? shadowedNames
-        : addShadowedBindings(shadowedNames, collectScopeBindings(node), targetNames);
+        : addShadowedBindings(shadowedNames, collectScopeBindings(node, parentNode), targetNames);
     visitor(node, nestedShadowedNames, parentNode, parentKey);
 
     for (const key of Object.keys(node)) {

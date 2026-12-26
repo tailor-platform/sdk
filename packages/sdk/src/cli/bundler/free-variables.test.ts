@@ -54,6 +54,10 @@ describe("findUndefinedReferences", () => {
     ["a var of a static block", "() => { class C { static { var OUTER; } } return OUTER; }"],
     ["a var of an inner function", "() => { const f = () => { var OUTER; }; return OUTER; }"],
     ["a parameter's default", "(x = OUTER) => x"],
+    [
+      "a parameter's default beside a function of the body",
+      "(x = OUTER) => { return x; function OUTER() {} }",
+    ],
     ["a class declaration's superclass", "() => { class A extends OUTER {} }"],
     ["a class expression's superclass", "() => class extends OUTER {}"],
     ["a name a class expression's field reads", "() => class { a = OUTER; }"],

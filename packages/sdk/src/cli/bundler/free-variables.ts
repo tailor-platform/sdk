@@ -66,7 +66,7 @@ function isBoundPattern(param: ParamPattern): param is BindingPattern | FormalPa
 interface Scope {
   bindings: Set<string>;
   parent: Scope | null;
-  /** Whether `var` and function declarations inside it bind here: a function, a class static block, or the module root. */
+  /** Whether `var` and function declarations inside it bind here: a function's body, a class static block, or the module root. */
   holdsVars: boolean;
 }
 
@@ -286,9 +286,11 @@ export function findUndefinedReferences(
   const walkFunction = (node: FunctionNode, bindings: Set<string>) => {
     const params = node.params.filter(isBoundPattern);
     for (const param of params) collectBindingsFromPattern(param, bindings);
-    walkInScope({ bindings, holdsVars: true }, () => {
+    walkInScope({ bindings, holdsVars: false }, () => {
       for (const param of params) walkWithGuardedNames(param, NO_GUARDED_NAMES);
-      walkWithGuardedNames(node.body, NO_GUARDED_NAMES);
+      walkInScope({ bindings: new Set(), holdsVars: true }, () =>
+        walkWithGuardedNames(node.body, NO_GUARDED_NAMES),
+      );
     });
   };
 

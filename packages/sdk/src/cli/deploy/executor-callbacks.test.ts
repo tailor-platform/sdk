@@ -215,6 +215,14 @@ describe("buildExecutorCallbacks", () => {
       },
     ],
     [
+      "a name in a parameter default beside a `var` of that name",
+      {
+        top: "const LIMIT = 5;",
+        callback:
+          "({ total }, limit = LIMIT) => { var LIMIT = 1; return total > limit && LIMIT === 1; }",
+      },
+    ],
+    [
       "a name behind a typeof check",
       {
         top: "const LIMIT = 5;",
@@ -375,6 +383,10 @@ describe("buildExecutorCallbacks", () => {
         top: 'import { Temporal } from "@tailor-platform/sdk/runtime";',
         callback: "() => Temporal.Now.instant().epochMilliseconds > 5",
       },
+    ],
+    [
+      "uses a global in a parameter default beside a `var` of that name",
+      { callback: "(_args, event = Event) => { var Event = 1; return event !== Event; }" },
     ],
     ["is a bound function", { callback: "() => true", loaded: "(() => true).bind(null)" }],
   ])("sends a callback as it is when it %s", async (_, input) => {
