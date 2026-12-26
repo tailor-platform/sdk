@@ -1,0 +1,304 @@
+{
+  "version": 8,
+  "namespace": "share",
+  "createdAt": "2026-12-25T11:07:07.065Z",
+  "tables": {
+    "Handout": {
+      "name": "Handout",
+      "pluralForm": "Handouts",
+      "fields": {
+        "id": {
+          "type": "uuid",
+          "required": true
+        },
+        "depot": {
+          "type": "enum",
+          "required": true,
+          "allowedValues": [
+            {
+              "value": "HARBOUR"
+            },
+            {
+              "value": "MILL"
+            },
+            {
+              "value": "STATION"
+            }
+          ]
+        },
+        "household": {
+          "type": "string",
+          "required": true
+        },
+        "parcels": {
+          "type": "integer",
+          "required": true
+        },
+        "personId": {
+          "type": "uuid",
+          "required": true,
+          "index": true,
+          "foreignKey": true,
+          "foreignKeyType": "Person",
+          "foreignKeyField": "id"
+        },
+        "createdAt": {
+          "type": "datetime",
+          "required": true,
+          "description": "Record creation timestamp",
+          "default": "now"
+        },
+        "updatedAt": {
+          "type": "datetime",
+          "required": true,
+          "description": "Record update timestamp",
+          "hooks": {
+            "update": {
+              "expr": "(({ input, now }) => input ?? now)({ input: _value, oldValue: _oldValue, invoker: _principal, now: _now })"
+            }
+          },
+          "default": "now"
+        }
+      },
+      "settings": {},
+      "forwardRelationships": {
+        "person": {
+          "targetType": "Person",
+          "targetField": "personId",
+          "sourceField": "id",
+          "isArray": false,
+          "description": ""
+        }
+      },
+      "permissions": {
+        "record": {
+          "create": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "read": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "update": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "delete": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ]
+        },
+        "gql": [
+          {
+            "conditions": [
+              [
+                {
+                  "user": "_loggedIn"
+                },
+                "eq",
+                true
+              ]
+            ],
+            "actions": ["all"],
+            "permit": "allow"
+          }
+        ]
+      }
+    },
+    "Person": {
+      "name": "Person",
+      "pluralForm": "People",
+      "fields": {
+        "id": {
+          "type": "uuid",
+          "required": true
+        },
+        "name": {
+          "type": "string",
+          "required": true
+        },
+        "email": {
+          "type": "string",
+          "required": true
+        },
+        "role": {
+          "type": "enum",
+          "required": true,
+          "allowedValues": [
+            {
+              "value": "OFFICE"
+            },
+            {
+              "value": "COORDINATOR"
+            },
+            {
+              "value": "VOLUNTEER"
+            }
+          ]
+        },
+        "depot": {
+          "type": "enum",
+          "required": false,
+          "allowedValues": [
+            {
+              "value": "HARBOUR"
+            },
+            {
+              "value": "MILL"
+            },
+            {
+              "value": "STATION"
+            }
+          ]
+        },
+        "active": {
+          "type": "boolean",
+          "required": true
+        },
+        "createdAt": {
+          "type": "datetime",
+          "required": true,
+          "description": "Record creation timestamp",
+          "default": "now"
+        },
+        "updatedAt": {
+          "type": "datetime",
+          "required": true,
+          "description": "Record update timestamp",
+          "hooks": {
+            "update": {
+              "expr": "(({ input, now }) => input ?? now)({ input: _value, oldValue: _oldValue, invoker: _principal, now: _now })"
+            }
+          },
+          "default": "now"
+        }
+      },
+      "settings": {},
+      "backwardRelationships": {
+        "handouts": {
+          "targetType": "Handout",
+          "targetField": "personId",
+          "sourceField": "id",
+          "isArray": true,
+          "description": ""
+        }
+      },
+      "permissions": {
+        "record": {
+          "create": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "read": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "update": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "delete": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ]
+        },
+        "gql": [
+          {
+            "conditions": [
+              [
+                {
+                  "user": "_loggedIn"
+                },
+                "eq",
+                true
+              ]
+            ],
+            "actions": ["all"],
+            "permit": "allow"
+          }
+        ]
+      }
+    }
+  }
+}

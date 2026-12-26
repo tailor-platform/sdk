@@ -1,0 +1,4 @@
+node_modules/
+.tailor/
+tailor-platform-sdk.tgz
+.plover-test-key
