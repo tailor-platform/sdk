@@ -315,6 +315,7 @@ A code that a release reported stays listed: when a later release stops reportin
 - `QUERY_MACHINE_USER_AUTH_MISMATCH`: the machine user given to `tailor query` as `<auth>/<name>` belongs to a different Auth service from the one the queried application uses. `error.context` names the `machineUser`, the application's `authNamespace`, and the `app`.
 - `QUERY_NAMESPACE_AMBIGUOUS`: a SQL query given to `tailor query` without `--namespace` references tables of more than one TailorDB namespace. `error.context.namespaces` lists them.
 - `QUERY_NAMESPACE_UNRESOLVED`: `tailor query` could not tell which TailorDB namespace a SQL query runs in: the config has several namespaces, `--namespace` is not given, and the query references no table, or references tables that none of the namespaces has in the workspace. `error.context.namespaces` lists the namespaces, and `error.context.tables` the tables not found, when that is the cause.
+- `QUERY_RESULT_TOO_LARGE`: the query that `tailor query` ran in the workspace finished, but its result is larger than the 4 MiB that one call can return. What the query wrote is stored, except in a transaction that it did not commit.
 - `QUERY_SCHEMA_LOAD_FAILED`: the Platform reports that it could not load the TailorDB schema of the namespace a SQL query of `tailor query` runs in.
 - `REBASELINE_CANCELLED` (Beta): the `tailor tailordb migration rebaseline` confirmation was declined.
 - `REBASELINE_CHECKPOINT_BEHIND` (Beta): the workspace's checkpoint is not the latest local migration.

@@ -8,6 +8,7 @@ import { FunctionExecution_Status } from "@tailor-platform/tailor-proto/function
 import {
   isFunctionExecutionTerminalStatus,
   joinFunctionLogMessages,
+  RESULT_TOO_LARGE,
 } from "#/cli/function/function-execution";
 import { getOrThrow, type OperatorClient } from "#/cli/platform/client";
 import { sendUntilAborted, sleep } from "#/cli/platform/wait-error";
@@ -22,6 +23,18 @@ export type ScriptInvoker = MessageInitShape<typeof AuthInvokerSchema>;
  * Default polling interval for script execution status in milliseconds (1 second)
  */
 export const DEFAULT_POLL_INTERVAL = 1000;
+
+// The Platform answers with this error whether the request or the response is over the limit.
+const PLATFORM_SIZE_ERROR = "Execution aborted due to out of range.";
+const MAX_MESSAGE_BYTES = 4 * 1024 * 1024;
+const MESSAGE_OVERHEAD_BYTES = 1024;
+
+function fitsRequestLimit(name: string, code: string, arg: string): boolean {
+  // The Platform sends the argument on with each of these characters as a \uXXXX escape.
+  const escapedArg = arg.replace(/[<>&\u2028\u2029]/g, "\\u0000");
+  const bytes = Buffer.byteLength(name + code + escapedArg);
+  return bytes + MESSAGE_OVERHEAD_BYTES <= MAX_MESSAGE_BYTES;
+}
 
 /**
  * Options for script execution
@@ -201,16 +214,19 @@ export async function executeScriptReportingStart<T extends Jsonifiable = Jsonif
       result: result.result,
     };
   } else {
+    const error =
+      result.result ||
+      response.result ||
+      (result.status === FunctionExecution_Status.CANCELED
+        ? "Script execution was canceled"
+        : "Script execution failed with unknown error");
+    const resultTooLarge =
+      error.startsWith(PLATFORM_SIZE_ERROR) && fitsRequestLimit(name, code, request.arg);
     return {
       success: false,
       logs: result.logs,
-      result: result.result || response.result,
-      error:
-        result.result ||
-        response.result ||
-        (result.status === FunctionExecution_Status.CANCELED
-          ? "Script execution was canceled"
-          : "Script execution failed with unknown error"),
+      result: resultTooLarge ? RESULT_TOO_LARGE : result.result || response.result,
+      error: resultTooLarge ? RESULT_TOO_LARGE : error,
     };
   }
 }
