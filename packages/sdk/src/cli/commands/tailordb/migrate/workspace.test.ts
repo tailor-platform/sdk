@@ -11,7 +11,17 @@ import {
 } from "@tailor-platform/tailor-proto/tailordb_resource_pb";
 import { WorkflowExecution_Status } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 import * as path from "pathe";
-import { afterEach, aroundAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
+import {
+  afterEach,
+  aroundAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  onTestFinished,
+  test,
+  vi,
+} from "vitest";
 import { resourceTrn } from "#/cli/deploy/label";
 import { loadSnapshot, reconstructSnapshotFromMigrations } from "#/cli/tailordb/migrate/snapshot";
 import { captureStdout } from "#/cli/test-helpers/capture-output";
@@ -19,9 +29,10 @@ import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { deployLockRpcs, heldDeployLock } from "#/cli/test-helpers/deploy-lock";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
-import { platformLoginForTest } from "#/cli/test-helpers/platform-login";
+import { platformLoginForTest, testProfileToken } from "#/cli/test-helpers/platform-login";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { writeWorkspaceProject } from "#/cli/test-helpers/workspace-config";
+import { logger } from "#/cli/ui/logger";
 import { assertDefined } from "#/utils/assert";
 import { generate } from "./generate";
 import { rebaselineCommand } from "./rebaseline";
@@ -192,10 +203,12 @@ describe("tailordb migration commands with a workspace config", () => {
     vi.unstubAllEnvs();
   });
 
-  async function run(command: AnyCommand, args: string[]): Promise<void> {
-    const result = await runCommand(command, [...args, "--config", configPath], {
-      deps: fakeCliDeps({ client: remote.client }),
-    });
+  async function run(
+    command: AnyCommand,
+    args: string[],
+    deps = fakeCliDeps({ client: remote.client }),
+  ): Promise<void> {
+    const result = await runCommand(command, [...args, "--config", configPath], { deps });
     if (!result.success) throw result.error;
   }
 
@@ -296,18 +309,30 @@ describe("tailordb migration commands with a workspace config", () => {
       vi.clearAllMocks();
     });
 
-    test("changes the workspace only while it holds the lock", async () => {
-      await run(command, args);
-
+    test("changes the workspace only while it holds the lock, taken with the login of --profile, waiting for it as long as --lock-timeout says", async () => {
+      vi.useFakeTimers({ toFake: ["Date", "hrtime"] });
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
       const { acquireDeployLock, releaseDeployLock, setMetadata } = remote.client;
-      expect(acquireDeployLock).toHaveBeenCalledExactlyOnceWith(
+      acquireDeployLock.mockRejectedValueOnce(heldDeployLock());
+      platformLoginForTest({ profiles: { staging: { workspaceId: platform.workspaceId } } });
+      const deps = fakeCliDeps({ client: remote.client });
+
+      await run(command, [...args, "--profile", "staging", "--lock-timeout", "100ms"], deps);
+
+      const tokens = deps.initOperatorClient.mock.calls.map(([token]) => token);
+      expect(new Set(tokens)).toEqual(new Set([testProfileToken("staging")]));
+      expect(logger.info).toHaveBeenCalledWith(expect.stringContaining("alice@example.com"));
+      expect(acquireDeployLock).toHaveBeenCalledTimes(2);
+      expect(acquireDeployLock).toHaveBeenLastCalledWith(
         expect.objectContaining({
           workspaceId: platform.workspaceId,
           operation: `tailordb migration ${name}`,
         }),
         expect.anything(),
       );
-      const [acquired = Infinity] = acquireDeployLock.mock.invocationCallOrder;
+      const acquired = acquireDeployLock.mock.invocationCallOrder[1]!;
       const [released = 0] = releaseDeployLock.mock.invocationCallOrder;
       const writes = setMetadata.mock.invocationCallOrder;
       expect(writes).not.toEqual([]);

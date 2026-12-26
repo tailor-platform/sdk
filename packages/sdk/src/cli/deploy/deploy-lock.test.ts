@@ -3,7 +3,7 @@ import { WorkflowExecution_Status } from "@tailor-platform/tailor-proto/workflow
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { collectWarnings } from "#/cli/errors/warnings";
 import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
-import { deployLockRpcs } from "#/cli/test-helpers/deploy-lock";
+import { deployLockRpcs, heldDeployLock } from "#/cli/test-helpers/deploy-lock";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { platformLoginForTest } from "#/cli/test-helpers/platform-login";
 import {
@@ -78,6 +78,21 @@ beforeEach(() => {
   return () => {
     vi.useRealTimers();
   };
+});
+
+test("stops waiting for the lock when the run is aborted", async () => {
+  client.acquireDeployLock.mockRejectedValue(heldDeployLock());
+  const controller = new AbortController();
+
+  const run = withDeploySignal(controller.signal, () =>
+    underLock(vi.fn(), { lockTimeoutMs: 60_000 }),
+  ).catch((error: unknown) => error);
+  await vi.advanceTimersByTimeAsync(500);
+  controller.abort("stopped");
+  await vi.advanceTimersByTimeAsync(60_000);
+
+  await expect(run).resolves.toBe("stopped");
+  expect(client.acquireDeployLock).toHaveBeenCalledOnce();
 });
 
 describe("migration runs of earlier deploys", () => {

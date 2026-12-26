@@ -28,7 +28,11 @@ import {
   type OperatorClientMocks,
   withOperatorClientMocks,
 } from "#/cli/test-helpers/operator-client";
-import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
+import {
+  platformLoginForTest,
+  testProfileToken,
+  testWorkspaceId,
+} from "#/cli/test-helpers/platform-login";
 import { tailorArgv } from "#/cli/test-helpers/process-argv";
 import { brandedDefault } from "#/cli/test-helpers/workspace-config";
 import { prompt } from "#/cli/ui/prompt";
@@ -239,7 +243,7 @@ describe("remove command", () => {
     );
   });
 
-  test("deletes only while it holds the deploy lock, waiting as long as --lock-timeout says", async () => {
+  test("deletes only while it holds the deploy lock, taken with the login of --profile, waiting as long as --lock-timeout says", async () => {
     vi.useFakeTimers({ toFake: ["Date", "hrtime"] });
     onTestFinished(() => {
       vi.useRealTimers();
@@ -255,9 +259,13 @@ describe("remove command", () => {
     expect(mocks.applyExecutor).not.toHaveBeenCalled();
 
     client.acquireDeployLock.mockRejectedValueOnce(heldDeployLock());
-    const removed = await runCommand(removeCommand, ["--yes", "--lock-timeout", "200ms"], {
-      deps: fakeCliDeps({ client }),
-    });
+    platformLoginForTest({ profiles: { staging: { workspaceId: testWorkspaceId } } });
+    const deps = fakeCliDeps({ client });
+    const removed = await runCommand(
+      removeCommand,
+      ["--yes", "--profile", "staging", "--lock-timeout", "200ms"],
+      { deps },
+    );
 
     expect(removed).toMatchObject({ success: true });
     expect(logger.info).toHaveBeenCalledWith(expect.stringContaining("alice@example.com"));
@@ -268,6 +276,8 @@ describe("remove command", () => {
     const applied = mocks.applyExecutor.mock.invocationCallOrder[0]!;
     expect(client.acquireDeployLock.mock.invocationCallOrder.at(-1)).toBeLessThan(applied);
     expect(client.releaseDeployLock.mock.invocationCallOrder[0]).toBeGreaterThan(applied);
+    const tokens = deps.initOperatorClient.mock.calls.map(([token]) => token);
+    expect(new Set(tokens)).toEqual(new Set([testProfileToken("staging")]));
   });
 
   test("deletes nothing when the confirmation is declined", async () => {

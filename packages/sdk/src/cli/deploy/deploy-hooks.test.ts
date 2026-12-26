@@ -16,7 +16,7 @@ import {
   withOperatorClientMocks,
   withSendGate,
 } from "#/cli/test-helpers/operator-client";
-import { platformLoginForTest } from "#/cli/test-helpers/platform-login";
+import { platformLoginForTest, testProfileToken } from "#/cli/test-helpers/platform-login";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { logger } from "#/cli/ui/logger";
 import { prompt } from "#/cli/ui/prompt";
@@ -1240,12 +1240,15 @@ describe("the deploy lock", () => {
     return order;
   };
 
-  test("is held from the build to the last hook", async () => {
+  test("is held from the build to the last hook, taken with the login of the profile", async () => {
     using _logger = silenceLogger("info", "warn", "success", "out", "log");
     const order = steps();
 
-    await deploy({ confirm: () => true, validate: false });
+    await deploy({ confirm: () => true, validate: false, profile: "ci" });
 
+    expect(defaultCliDeps.initOperatorClient).toHaveBeenCalledExactlyOnceWith(
+      testProfileToken("ci"),
+    );
     expect(order).toEqual(["workspace", "acquire", "build", "hook", "release"]);
     expect(client.acquireDeployLock).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ workspaceId: "ws", operation: "deploy", waiting: false }),

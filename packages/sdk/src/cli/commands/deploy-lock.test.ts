@@ -11,7 +11,11 @@ import {
   operatorMethodsCalledIn,
   operatorMethodsCalledUnder,
 } from "#/cli/test-helpers/operator-methods";
-import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
+import {
+  platformLoginForTest,
+  testProfileToken,
+  testWorkspaceId,
+} from "#/cli/test-helpers/platform-login";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { listSourceFiles } from "#/cli/test-helpers/source-files";
 import { logger } from "#/cli/ui/logger";
@@ -139,33 +143,33 @@ describe.each(COMMANDS)("tailor $operation", ({ operation, command, args, writes
   let siteDir: string;
 
   beforeEach(() => {
-    platformLoginForTest({ workspaceId: testWorkspaceId });
+    platformLoginForTest({ profiles: { staging: { workspaceId: testWorkspaceId } } });
     client = platformClient();
     deps = fakeCliDeps({ client });
     siteDir = tempDirForTest("deploy-lock-command-");
     fs.writeFileSync(path.join(siteDir, "index.html"), "<html></html>");
   });
 
-  test("writes only while it holds the deploy lock, waiting for it as long as --lock-timeout says", async () => {
+  test("writes only while it holds the deploy lock, taken with the login of --profile, waiting for it as long as --lock-timeout says", async () => {
     using _logger = silenceLogger("info", "warn", "success", "out", "log");
     vi.useFakeTimers({ toFake: ["Date", "hrtime"] });
     onTestFinished(() => {
       vi.useRealTimers();
     });
     client.acquireDeployLock.mockRejectedValueOnce(heldDeployLock());
+    const argv = [...args(siteDir), "--profile", "staging"];
 
-    const refused = await runCommand(command, args(siteDir), { deps });
+    const refused = await runCommand(command, argv, { deps });
 
     expect(refused.error).toMatchObject({ code: "DEPLOY_LOCK_HELD" });
     expect(client[writes]).not.toHaveBeenCalled();
     expect(logger.info).not.toHaveBeenCalled();
 
     client.acquireDeployLock.mockRejectedValueOnce(heldDeployLock());
-    const waited = await runCommand(command, [...args(siteDir), "--lock-timeout", "100ms"], {
-      deps,
-    });
+    const waited = await runCommand(command, [...argv, "--lock-timeout", "100ms"], { deps });
 
     expect(waited.error).toBeUndefined();
+    expect(logger.info).toHaveBeenCalledWith(expect.stringContaining("alice@example.com"));
     expect(client.acquireDeployLock).toHaveBeenCalledTimes(3);
     expect(client.acquireDeployLock).toHaveBeenLastCalledWith(
       expect.objectContaining({ workspaceId: testWorkspaceId, operation }),
@@ -175,6 +179,8 @@ describe.each(COMMANDS)("tailor $operation", ({ operation, command, args, writes
     const wrote = client[writes].mock.invocationCallOrder[0]!;
     expect(wrote).toBeGreaterThan(acquired);
     expect(client.releaseDeployLock.mock.invocationCallOrder[0]).toBeGreaterThan(wrote);
+    const tokens = deps.initOperatorClient.mock.calls.map(([token]) => token);
+    expect(new Set(tokens)).toEqual(new Set([testProfileToken("staging")]));
   });
 });
 
