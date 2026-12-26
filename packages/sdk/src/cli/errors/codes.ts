@@ -785,7 +785,7 @@ export const cliErrorCodes = {
   },
   MIGRATION_IN_PROGRESS: {
     description:
-      "`tailor tailordb migration rebaseline`, `sync`, or `test` found a migration in progress in the namespace: steps that a deploy partially applied, a script run that an earlier deploy did not settle, or an in-progress record that cannot be read.",
+      "`tailor tailordb migration rebaseline`, `sync`, or `test` found a migration in progress in the namespace: steps that a deploy partially applied, a script run that an earlier deploy did not settle, or an in-progress record that cannot be read, does not follow the checkpoint, or names a migration the checkpoint already covers.",
     beta: true,
   },
   MIGRATION_IN_PROGRESS_CONFLICT: {
@@ -795,7 +795,7 @@ export const cliErrorCodes = {
   },
   MIGRATION_IN_PROGRESS_INVALID: {
     description:
-      "the migration that the namespace records as in progress cannot be read, is not the next pending migration, or has a `migrate.ts` that no longer exports `steps` although some of its steps ran.",
+      "the migration that the namespace records as in progress cannot be read, does not follow the checkpoint, is not the next pending migration, or has a `migrate.ts` that no longer exports `steps` although some of its steps ran.",
     beta: true,
   },
   MIGRATION_LOCAL_DEFINITIONS_FAILED: {

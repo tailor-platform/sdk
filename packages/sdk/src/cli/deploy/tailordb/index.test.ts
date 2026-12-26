@@ -3731,8 +3731,7 @@ describe("applyTailorDB migration label reconciliation", () => {
 
       await expect(runValidation(client, makePlanResult(true))).rejects.toMatchObject({
         code: "MIGRATION_IN_PROGRESS_INVALID",
-        message:
-          "Migration test-tailordb/0002 is in progress, but the next pending migration is 0001.",
+        message: "Migration test-tailordb/0002 is in progress, but the checkpoint is 0000.",
       });
     });
 
@@ -3936,6 +3935,33 @@ describe("applyTailorDB migration label reconciliation", () => {
       await expect(
         runValidation(withRun(client, WorkflowExecution_Status.SUCCESS), planResult),
       ).rejects.toMatchObject({ code: "MIGRATION_OUTCOME_UNSETTLED" });
+      expect(stderr.output).not.toContain("Remote schema drift detected");
+    });
+
+    test("asks to restore the label, not to settle a run, for a record that does not follow the checkpoint", async () => {
+      using stderr = captureStderr();
+      const userType = userSnapshotType();
+      writeUserSchemaSnapshot(userType);
+      writeMainMigration();
+      const planResult = planWithDeployDerivedSettings(userType);
+      const client = schemaVerificationClient(unchangedRemoteSettings());
+      client.getMetadata.mockResolvedValue({
+        metadata: {
+          labels: {
+            "sdk-migration": "m0000",
+            ...unsettledRecord,
+            "sdk-migration-in-progress": "m0002-main",
+          },
+        },
+      });
+      client.listTailorDBTypes.mockResolvedValue({
+        tailordbTypes: [],
+        nextPageToken: "",
+      });
+
+      await expect(
+        runValidation(withRun(client, WorkflowExecution_Status.SUCCESS), planResult),
+      ).rejects.toMatchObject({ code: "MIGRATION_IN_PROGRESS_INVALID" });
       expect(stderr.output).not.toContain("Remote schema drift detected");
     });
 

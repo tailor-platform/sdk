@@ -32,10 +32,10 @@ import {
   getTablesDeletedAfterCheckpoint,
   includeTablesDeletedAfterCheckpoint,
 } from "./pre-migration-schema";
+import { decideMigrationRecovery } from "./recovery-decision";
 import {
   describeMigrationCheckpoint,
   fetchRemoteMigrationState,
-  isStaleMigrationInProgress,
   matchesLocalMigrationHistory,
   type RemoteMigrationState,
 } from "./remote-state";
@@ -694,9 +694,10 @@ export async function verifyRemoteSchema(
     const remoteMigrationNumber = location.kind === "inside" ? location.number : 0;
     const checkpointRepair = location.kind === "inside" ? location.checkpointRepair : undefined;
     const { pendingAfter } = location;
+    const decision = decideMigrationRecovery(remoteState);
     const inProgress =
-      !checkpointRepair && remoteState.inProgress?.number === remoteMigrationNumber + 1
-        ? remoteState.inProgress
+      !checkpointRepair && decision.record === "next"
+        ? (remoteState.inProgress ?? undefined)
         : undefined;
 
     const expectedFor = reconstructExpectedRemoteSchema(migrationsDir, pendingAfter, inProgress);
@@ -720,13 +721,10 @@ export async function verifyRemoteSchema(
     }
 
     const unfinishedRemovals =
-      options.acceptUnfinishedRemovals &&
-      !checkpointRepair &&
-      remoteState.cleanupCheckpoint === remoteMigrationNumber
+      options.acceptUnfinishedRemovals && !checkpointRepair && decision.cleanupPending
         ? findUnfinishedRemovals(migrationsDir, remoteMigrationNumber, remote.types)
         : undefined;
-    const leftInMaintenanceMode =
-      inProgress === undefined && remoteState.maintenanceModeCheckpoint === remoteMigrationNumber;
+    const leftInMaintenanceMode = inProgress === undefined && decision.maintenanceRecorded;
     const verifiedRemote = unfinishedRemovals?.length
       ? { ...remote, types: remote.types.filter((type) => !unfinishedRemovals.includes(type.name)) }
       : remote;
@@ -748,13 +746,10 @@ export async function verifyRemoteSchema(
       );
       drifts = drifts.filter((drift) => postPhaseDriftTables.has(drift.tableName));
     }
-    const noMigrationInProgress =
-      !remoteState.inProgressInvalid &&
-      (remoteState.inProgress === null || isStaleMigrationInProgress(remoteState));
     const interruptedMigration =
       drifts.length > 0 &&
       options.acceptInterruptedMigration &&
-      noMigrationInProgress &&
+      decision.settled &&
       !checkpointRepair
         ? findInterruptedMigration({
             remote: verifiedRemote,

@@ -13,6 +13,7 @@ import {
   formatNamespaceMigrationHint,
   type MigrationCommandContext,
 } from "#/cli/tailordb/migrate/hints";
+import { decideMigrationRecovery } from "#/cli/tailordb/migrate/recovery-decision";
 import {
   describeMigrationCheckpoint,
   fetchRemoteMigrationState,
@@ -402,10 +403,10 @@ export async function isMigrationStateAsPlanned(
       repair && { number: repair.from, historyId: repair.fromHistoryId },
     ].some((checkpoint) => checkpoint && isCheckpointStillOwned(state, checkpoint));
     const running = state.inProgress?.number;
+    const { record } = decideMigrationRecovery(state);
     const ownsRecord =
-      !state.inProgressInvalid &&
-      (running === context.inProgressMigrations[namespace]?.number ||
-        (running !== undefined && running <= (state.number ?? -1)));
+      record === "covered" ||
+      (record !== "unreadable" && running === context.inProgressMigrations[namespace]?.number);
     if (!ownsCheckpoint || !ownsRecord) return false;
   }
   return true;

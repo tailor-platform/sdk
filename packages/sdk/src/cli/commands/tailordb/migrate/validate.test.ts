@@ -1375,8 +1375,7 @@ describe("tailordb migration validate", () => {
         migrationNumber: 2,
         error: expect.objectContaining({
           code: "MIGRATION_IN_PROGRESS_INVALID",
-          message:
-            "Migration tailordb/0002 is in progress, but the next pending migration is 0001.",
+          message: "Migration tailordb/0002 is in progress, but the checkpoint is 0000.",
         }),
       });
     });

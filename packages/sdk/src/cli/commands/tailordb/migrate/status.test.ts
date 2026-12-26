@@ -106,6 +106,48 @@ describe("tailordb migration status --json", () => {
     ]);
   });
 
+  test("says to restore the labels for an in-progress record it cannot read", async () => {
+    client.getMetadata.mockResolvedValue({
+      metadata: {
+        labels: { "sdk-migration": "m0001", "sdk-migration-in-progress": "garbage" },
+      },
+    });
+    using stdout = captureStdout();
+    using _stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    using _json = jsonMode();
+
+    await runCommand(statusCommand, [], { deps });
+
+    expect(JSON.parse(stdout.output)).toMatchObject([
+      {
+        status: "error",
+        error:
+          "Remote in-progress migration record is invalid. The namespace metadata was edited outside the SDK. Restore the in-progress labels it recorded first.",
+      },
+    ]);
+  });
+
+  test("says to restore the changed label for a record that does not follow the checkpoint", async () => {
+    client.getMetadata.mockResolvedValue({
+      metadata: {
+        labels: { "sdk-migration": "m0000", "sdk-migration-in-progress": "m0002" },
+      },
+    });
+    using stdout = captureStdout();
+    using _stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    using _json = jsonMode();
+
+    await runCommand(statusCommand, [], { deps });
+
+    expect(JSON.parse(stdout.output)).toMatchObject([
+      {
+        inProgressMigrationActions: [],
+        inProgressMigrationSuggestion:
+          "The in-progress migration is not the one after the checkpoint. Restore the label that was changed outside the SDK.",
+      },
+    ]);
+  });
+
   test("reports a migration left in progress by an earlier deploy", async () => {
     client.getMetadata.mockResolvedValue({
       metadata: {

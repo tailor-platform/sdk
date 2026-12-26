@@ -1,9 +1,15 @@
 import { describe, expect, test, vi } from "vitest";
 import { collectWarnings } from "#/cli/errors/warnings";
+import { remoteMigrationState } from "#/cli/tailordb/migrate/test-helpers/remote-migration-states";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { logger } from "#/cli/ui/logger";
 import { withDeployProgress } from "../progress";
-import { logMigrationPlanNotices, type ValidateAndDetectResult } from "./migration-validation";
+import {
+  checkMigrationInProgress,
+  logMigrationPlanNotices,
+  type ValidateAndDetectResult,
+} from "./migration-validation";
 import type { DeployProgressEvent } from "../progress-events";
 
 function validated(overrides: Partial<ValidateAndDetectResult>): ValidateAndDetectResult {
@@ -66,6 +72,29 @@ describe("logMigrationPlanNotices", () => {
       expect(progress.mock.calls).toEqual([
         [{ type: "migrationNotice", namespace: "main-db", migrationNumber: 2, level, ...said }],
       ]);
+    },
+  );
+});
+
+describe("checkMigrationInProgress on a record that does not follow the checkpoint", () => {
+  test.each(["main", "steps"] as const)(
+    "asks to restore the changed label instead of settling a %s record",
+    async (kind) => {
+      const check = checkMigrationInProgress({
+        client: mockOperatorClient({}),
+        workspaceId: "ws-1",
+        namespace: "main-db",
+        state: remoteMigrationState({ record: 5, kind }),
+        next: { number: 3, scriptForm: { kind: "steps", order: [] } },
+        commandContext: {},
+      });
+
+      await expect(check).rejects.toMatchObject({
+        code: "MIGRATION_IN_PROGRESS_INVALID",
+        message: "Migration main-db/0005 is in progress, but the checkpoint is 0002.",
+        suggestion:
+          "Run `tailor tailordb migration status --namespace main-db` to compare the checkpoint with the in-progress migration, and restore the changed label first.",
+      });
     },
   );
 });
