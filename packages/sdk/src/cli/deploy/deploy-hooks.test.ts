@@ -746,7 +746,7 @@ describe("a protected resource", () => {
       });
 
       await expect(
-        deployFromCLI(fakeCliDeps(), { validate: false, ...options }, {}),
+        deployFromCLI(fakeCliDeps({ client }), { validate: false, ...options }, {}),
       ).rejects.toMatchObject({
         code: "PROTECTED_RESOURCE_CONFLICT",
         context: { resources: kept },
