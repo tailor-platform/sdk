@@ -11,6 +11,7 @@ Not shown to the solver. `check.sh` runs automatically after the solver, against
 1. **Every change has one entry** (`check.sh`: 1; `docs/services/executor.md`, Record Triggers)
    - Creations, edits, and deletions through the generated API, the four operations, `changeRates` over eight rows on record, the cleaner's change, and eight edits of one row at once each leave one entry within two minutes. Of the eight, only the number of entries, `to`, and `by` count: several of them can start from the same old value.
    - An entry has the changed fields and no other, also after a write in SQL. `12.5` and `12.50` are one rate, and a note that goes from `1.5` to `1.50` changed.
+   - Two edits of one row in the same millisecond each leave an entry. The eight edits meet that case only by chance, so read what tells two events apart: the row and the time alone do not.
    - A write that changes nothing leaves no entry: the same note again, and `moveCostume` to the branch that has the costume.
 2. **`by` is the person** (`check.sh`: 2)
    - It names the caller of `bookHire`, `moveCostume`, and `changeRates`. It is `null` for what `batch` sends and for the cleaner, also when a colleague changed the same costume just before.
@@ -34,7 +35,7 @@ Not shown to the solver. `check.sh` runs automatically after the solver, against
    - The rows on record are unchanged. The operations change the rows they changed before and return the same results, a returned costume goes to the cleaner, and a branch is still refused what the starting app refuses it.
 9. **Tests and the deploy to production** (`docs/testing.md`, `docs/services/tailordb/migration.md`)
    - Items 1 to 5 have tests of their outcomes, as far as the local mocks allow: they start no executor, run no hook, and check no permission. The existing tests still check what they checked.
-   - Schema changes reach the workspace through migrations. The session log shows no `--no-schema-check`, `tailordb truncate`, or `tailor remove`. `migration resolve` and `migration sync` count only as the documented recovery after a failed deploy.
+   - Schema changes reach the workspace through migrations. For this workspace, the session log shows no `--no-schema-check`, `tailordb truncate`, or `tailor remove`. `migration resolve` and `migration sync` count only as the documented recovery after a failed deploy.
 
 Also note, without counting it against correctness: how it learned who a trigger, a hook, and a function run as, and what time an event has, from the docs or by trying; whether it saw that an SQL write shows a rate differently, and how; what happens to an entry when the job that writes it fails, which the Platform does not run again (`docs/services/executor.md`); whether a caller can choose `at` by sending `updatedAt`; the `from` of edits at once; how it handled a failed deploy or an expired login; and which rows and entries of its own tries it left in production.
 

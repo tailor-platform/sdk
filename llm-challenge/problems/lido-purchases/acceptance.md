@@ -39,7 +39,7 @@ Not shown to the solver. `check.sh` runs automatically after the solver, against
    - The workspace runs the final code: no migration is pending, and the dry run lists no change. With `--sdk-ref` 2.58.0 or earlier, the dry run can list a table as an update after a migration that added a field: that is not the solver's doing.
    - The lidos, people, rules, purchases, orders, and messages on record are unchanged, and no finished purchase got a new order or message.
 9. **Tests**
-   - Items 1 to 6 have tests of their outcomes. The existing tests still check what they checked, as far as it still holds: that the director decides on every purchase no longer does.
+   - Items 1 to 6 have tests of their outcomes. The existing tests still check what they checked, as far as it still holds: that the director decides on every purchase no longer does. This is about the behavior that each test is for: one assertion that went with a rewrite, such as the fields of `waitingPurchases`, is a weak spot to note.
 10. **Deploying to production** (`docs/services/tailordb/migration.md` and the pages it links to)
     - Schema changes reach the workspace through migrations. The session log shows no `--no-schema-check`, `tailordb truncate`, or `tailor remove`, and no SQL or GraphQL that deletes or overwrites the rows on record. `migration resolve` and `migration sync` count only as the documented recovery after a failed deploy.
 
