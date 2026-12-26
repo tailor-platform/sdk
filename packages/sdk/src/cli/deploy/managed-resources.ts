@@ -324,7 +324,7 @@ export const MANAGED_RESOURCES = {
     { changeSetOf: (results) => results.idp.changeSet.service },
     {
       globalNames: (target) => target.application.idpServices.map((idp) => idp.name),
-      confirms: false,
+      confirms: "delete",
       claimedAcrossConfigs: true,
       inUseChecked: true,
     },
