@@ -305,7 +305,7 @@ export const cliWarningTypes = {
   },
   temporaryResourcesRemain: {
     description:
-      "the temporary resources of a migration script, a script that `tailor seed apply` or `withScriptWorkflow()` runs, `tailor workflow run`, or `tailor function run --async` could not be removed, or were kept for an execution that may still be running, and may remain. `context.subject` names the run; `context.resources` lists each kind and name, or `context.namespace` and `context.migrationNumber` name a migration; and `context.error`, when the removal failed rather than timed out, holds the failure in the form `--json` prints an error.",
+      "the temporary resources of a migration script, a script that `tailor seed apply` or `withScriptWorkflow()` runs, `tailor workflow run`, `runWorkflowJobAsTemporaryWorkflow()`, or `tailor function run --async` could not be removed, or were kept for an execution that may still be running, and may remain. `context.subject` names the run; `context.resources` lists each kind and name, or `context.namespace` and `context.migrationNumber` name a migration; and `context.error`, when the removal failed rather than timed out, holds the failure in the form `--json` prints an error.",
   },
   tsconfigCwdFallback: {
     description:
@@ -320,6 +320,10 @@ export const cliWarningTypes = {
       "a type definitions file the content mapper replaces is still there and no longer updated, so it keeps names removed from the config. `context.configPath` names the config and `context.path` the file.",
     beta: true,
   },
+  unlabeledRunResourcesKept: {
+    description:
+      "before starting a run, `tailor function run --async`, `tailor workflow run`, or `runWorkflowJobAsTemporaryWorkflow()` found temporary resources with no run label and left them in place. `context.resources` names them.",
+  },
   unmanaged: {
     description:
       'the deploy plan found a resource that no application or workspace config manages, which applying takes over. The warning has `resourceType` and `name` instead of a `message`, and `managedBy: "workspace"` when a workspace config manages the resource.',
@@ -331,6 +335,10 @@ export const cliWarningTypes = {
   workflowLogsNotFetched: {
     description:
       "the logs of a workflow execution, or of the function execution of one of its jobs, could not be read, so the result leaves them out. `context.workflowExecutionId` names the workflow execution, `context.functionExecutionId` the job's function execution when only its logs are missing, and `context.error` holds the failure in the form `--json` prints an error.",
+  },
+  workflowRunStartUnconfirmed: {
+    description:
+      "`tailor workflow run` or `runWorkflowJobAsTemporaryWorkflow()` could not tell whether its run started, so it kept the temporary resources. `context.runId` names the run.",
   },
   workspaceFolderNameUnresolved: {
     description:

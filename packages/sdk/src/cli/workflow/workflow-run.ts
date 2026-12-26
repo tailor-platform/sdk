@@ -16,24 +16,32 @@ import {
   FilterSchema,
   PageDirection,
 } from "@tailor-platform/tailor-proto/resource_pb";
-import { WorkflowExecution_Status } from "@tailor-platform/tailor-proto/workflow_resource_pb";
+import {
+  WorkflowExecution_Status,
+  WorkflowJobExecution_Status,
+} from "@tailor-platform/tailor-proto/workflow_resource_pb";
 import { recoveryContextArgs } from "#/cli/args/args";
 import { resourceTrn, sdkAppIdLabelKey, sdkNameLabelKey } from "#/cli/deploy/label";
-import { CLIError, formatCommandHint, isCLIError } from "#/cli/errors/errors";
+import { errorToJson } from "#/cli/errors/error-json";
+import { CLIError, errorSummary, formatCommandHint, isCLIError } from "#/cli/errors/errors";
+import { reportWarning } from "#/cli/errors/warnings";
 import {
   activeFunctionExecutionFilter,
   isFunctionExecutionTerminalStatus,
   joinFunctionLogMessages,
 } from "#/cli/function/function-execution";
+import { withCallSignal } from "#/cli/platform/call-signal";
 import { fetchPaged, getOrNull } from "#/cli/platform/client";
 import { pollUntil } from "#/cli/platform/poll-until";
 import { MAX_DEADLINE_DELAY_MS } from "#/cli/platform/read-within-deadline";
+import { eitherSignal } from "#/cli/platform/wait-error";
 import { logger } from "#/cli/ui/logger";
 import {
   assertMachineUserExists,
   isSuspendedCallRecord,
   liveMainJobExecutionId,
   readOutcome,
+  type JobOutput,
   type ScriptWorkflowOutcome,
 } from "#/cli/workflow/script-workflow";
 import {
@@ -48,6 +56,10 @@ import {
   uploadTemporaryFunction,
   type CreatedTemporaryWorkflow,
 } from "#/cli/workflow/temporary-workflow";
+import {
+  toWorkflowJobExecutionInfo,
+  type WorkflowJobExecutionInfo,
+} from "#/cli/workflow/transform";
 import {
   functionRunResourceName,
   isFunctionRunResourceName,
@@ -93,6 +105,8 @@ interface StartWorkflowRunBaseParams {
   description: string;
   invoker: ScriptInvoker;
   arg: Jsonifiable | undefined;
+  /** Keeps the workflow from being started when it aborts before the start request is sent */
+  signal: AbortSignal | undefined;
 }
 
 /** A workflow job together with the jobs it starts. */
@@ -165,7 +179,12 @@ export async function startWorkflowRun(
   params: StartWorkflowRunParams,
 ): Promise<StartedWorkflowRun> {
   const { client, workspaceId, profile, runId } = params;
-  await assertMachineUserExists({ client, workspaceId, invoker: params.invoker });
+  await assertMachineUserExists({
+    client,
+    workspaceId,
+    invoker: params.invoker,
+    signal: params.signal,
+  });
   const name = workflowRunResourceName(runId);
   const { functions, mainFunctionName } = runFunctions(params);
   assertDistinctFunctionNames(params);
@@ -180,55 +199,66 @@ export async function startWorkflowRun(
   try {
     for (const item of functions) {
       try {
-        await uploadTemporaryFunction({
-          ...owner,
-          client,
-          workspaceId,
-          name: item.name,
-          code: item.code,
-          description: params.description,
-        });
+        await withCallSignal(params.signal, (call) =>
+          uploadTemporaryFunction({
+            ...owner,
+            client: call.bind(client),
+            workspaceId,
+            name: item.name,
+            code: item.code,
+            description: params.description,
+          }),
+        );
       } catch (error) {
-        // A name that already exists belongs to something else, which a rollback must not remove.
-        if (!(error instanceof ConnectError && error.code === Code.AlreadyExists)) {
+        // A name that already exists belongs to something else, and an upload the abort kept from
+        // being sent created nothing: a rollback must remove neither.
+        const notSent = params.signal?.aborted === true && error === params.signal.reason;
+        if (!notSent && !(error instanceof ConnectError && error.code === Code.AlreadyExists)) {
           uploaded.push(item.name);
         }
         throw error;
       }
       uploaded.push(item.name);
     }
-    const workflowId = await createTemporaryWorkflow(
-      {
-        ...owner,
-        client,
-        workspaceId,
-        name,
-        jobFunctionNames: functionNames,
-        scriptRefs: Object.fromEntries(functionNames.map((item) => [item, item])),
-        mainJobFunctionName: mainFunctionName,
-        subject: SUBJECT,
-      },
-      created,
+    const workflowId = await withCallSignal(params.signal, (call) =>
+      createTemporaryWorkflow(
+        {
+          ...owner,
+          client: call.bind(client),
+          workspaceId,
+          name,
+          jobFunctionNames: functionNames,
+          scriptRefs: Object.fromEntries(functionNames.map((item) => [item, item])),
+          mainJobFunctionName: mainFunctionName,
+          subject: SUBJECT,
+        },
+        created,
+      ),
     );
     startSent = true;
-    const { executionId } = await client.startWorkflow(
-      omitUndefined({
-        workspaceId,
-        workflowId,
-        authInvoker: params.invoker,
-        arg: params.arg === undefined ? undefined : JSON.stringify(params.arg),
-      }),
+    const { executionId } = await withCallSignal(params.signal, (call) =>
+      call.bind(client).startWorkflow(
+        omitUndefined({
+          workspaceId,
+          workflowId,
+          authInvoker: params.invoker,
+          arg: params.arg === undefined ? undefined : JSON.stringify(params.arg),
+        }),
+      ),
     );
     const jobNames = Object.fromEntries(
       params.jobs.map(({ jobName }) => [workflowRunJobFunctionName(runId, jobName), jobName]),
     );
     return { runId, name, functionNames, jobNames, workflowId, executionId };
   } catch (error) {
-    if (startSent && !isStartRefused(error)) {
-      logger.warn(
-        `Could not confirm that run ${runId} was not started, so its resources were kept. ` +
+    if (startSent && !isStartRefused(error, params.signal)) {
+      reportWarning({
+        type: "workflowRunStartUnconfirmed",
+        message:
+          `Could not confirm that run ${runId} was not started, so its resources were kept. ` +
           `${pruneHint({ workspaceId, profile })} removes them once the run has finished.`,
-      );
+        context: { runId },
+      });
       throw error;
     }
     await teardownTemporaryWorkflow({
@@ -245,6 +275,32 @@ export async function startWorkflowRun(
   }
 }
 
+export type WorkflowJobRunExecution = WorkflowJobExecutionInfo & {
+  /** Name of the workflow job it ran; absent for a wait */
+  jobName?: string | undefined;
+  /** What it logged; absent for a wait and for a job that could not be read */
+  logs?: string | undefined;
+  /**
+   * What it returned, as JSON text; absent for a wait, for a job that could not be read, and for a
+   * job that returned nothing
+   */
+  result?: string | undefined;
+};
+
+/**
+ * Name the workflow job a job execution ran.
+ * @param jobNames - Workflow job each function of the run runs, by function name
+ * @param job - Job execution of the run
+ * @returns The execution, with `jobName` when it ran a job of the run
+ */
+export function withJobName(
+  jobNames: Record<string, string>,
+  job: WorkflowJobExecutionInfo,
+): WorkflowJobRunExecution {
+  const jobName = job.kind.type === "jobFunction" ? jobNames[job.kind.name] : undefined;
+  return { ...job, ...(jobName === undefined ? {} : { jobName }) };
+}
+
 export interface AwaitWorkflowRunParams {
   client: OperatorClient;
   workspaceId: string;
@@ -256,13 +312,20 @@ export interface AwaitWorkflowRunParams {
   /** Longest wait in milliseconds; `Number.POSITIVE_INFINITY` waits until the run ends */
   timeoutMs: number;
   /** Called with each poll that finds the run still going */
-  onActive?: (() => void) | undefined;
+  onActive?: ((jobExecutions: WorkflowJobExecutionInfo[]) => void) | undefined;
+  /** Stops waiting when it aborts, rejecting with its reason; the run keeps going */
+  signal: AbortSignal | undefined;
   /** Longest time in milliseconds to spend reading the result of a finished run */
   outcomeTimeoutMs?: number | undefined;
 }
 
 export type WorkflowRunOutcome =
-  | { state: "finished"; result: ScriptWorkflowOutcome }
+  | {
+      state: "finished";
+      result: ScriptWorkflowOutcome;
+      /** Empty when the workflow was removed while waiting */
+      jobExecutions: WorkflowJobRunExecution[];
+    }
   | { state: "timedOut" }
   /** The run ended, but its result could not be read; the resources are kept */
   | {
@@ -293,15 +356,16 @@ export async function awaitWorkflowRun(
       pollInterval,
       subject: "Script",
       deadline,
-      signal: undefined,
+      signal: params.signal,
       options: {
         onActive: (active) => {
           jobExecutionId = liveMainJobExecutionId(active);
-          params.onActive?.();
+          params.onActive?.(active.jobExecutions.map(toWorkflowJobExecutionInfo));
         },
       },
     });
   } catch (error) {
+    params.signal?.throwIfAborted();
     if (isCLIError(error) && error.code === POLL_DEADLINE_EXCEEDED) return { state: "timedOut" };
     // A sweep may remove the workflow of a finished run before this waiter looks again. The job's
     // own execution outlives it, so the result is still there if its id was seen while waiting.
@@ -312,11 +376,13 @@ export async function awaitWorkflowRun(
         jobExecutionId,
         pollInterval,
         deadline,
+        signal: params.signal,
       });
     }
     throw error;
   }
   const jobPrefix = `${started.name}-`;
+  const outputs = new Map<string, JobOutput>();
   let result: ScriptWorkflowOutcome;
   try {
     result = await readOutcome({
@@ -328,15 +394,29 @@ export async function awaitWorkflowRun(
         started.jobNames[name] ??
         (name.startsWith(jobPrefix) ? name.slice(jobPrefix.length) : name),
       deadline: Date.now() + (params.outcomeTimeoutMs ?? OUTCOME_READ_TIMEOUT_MS),
-      signal: undefined,
+      signal: params.signal,
+      onJobRead: (executionId, output) => outputs.set(executionId, output),
+      onJobReadFailed: (functionExecutionId, error) => {
+        reportWarning({
+          type: "workflowLogsNotFetched",
+          message: `Could not fetch logs for function execution '${functionExecutionId}': ${errorSummary(error)}`,
+          context: {
+            workflowExecutionId: started.executionId,
+            functionExecutionId,
+            error: errorToJson(error).error,
+          },
+        });
+      },
     });
   } catch (error) {
+    params.signal?.throwIfAborted();
     return {
       state: "outcomeUnavailable",
       reason: error instanceof Error ? error.message : String(error),
       workflowRemoved: false,
     };
   }
+  params.signal?.throwIfAborted();
   // A succeeded workflow whose script is reported as failed only means the job result was unreadable.
   if (execution.status === WorkflowExecution_Status.SUCCESS && !result.success) {
     return {
@@ -345,6 +425,15 @@ export async function awaitWorkflowRun(
       workflowRemoved: false,
     };
   }
+  const jobExecutions = execution.jobExecutions.map((job) => {
+    const info = withJobName(started.jobNames, toWorkflowJobExecutionInfo(job));
+    const output = outputs.get(job.executionId);
+    if (!output) return info;
+    const returned =
+      output.result !== "" &&
+      (job.status === WorkflowJobExecution_Status.SUCCESS || !isSuspendedCallRecord(output.result));
+    return { ...info, logs: output.logs, ...(returned ? { result: output.result } : {}) };
+  });
   await teardownTemporaryWorkflow({
     client,
     workspaceId,
@@ -355,7 +444,7 @@ export async function awaitWorkflowRun(
     subject: SUBJECT,
     leftoverNote: runLeftoverNote({ workspaceId, profile }),
   });
-  return { state: "finished", result };
+  return { state: "finished", result, jobExecutions };
 }
 
 interface OutcomeAfterRemovalParams {
@@ -366,6 +455,7 @@ interface OutcomeAfterRemovalParams {
   pollInterval: number;
   /** Epoch milliseconds after which reading stops; none when the wait is unlimited */
   deadline: number | undefined;
+  signal: AbortSignal | undefined;
 }
 
 /**
@@ -386,9 +476,10 @@ async function outcomeAfterWorkflowRemoved(
   if (!jobExecutionId) {
     return unavailable("the workflow was removed before the job of the run was seen");
   }
-  return await pollUntil<WorkflowRunOutcome>({
+  const outcome = await pollUntil<WorkflowRunOutcome>({
     pollInterval,
     deadline,
+    signal: params.signal,
     onTimeout: (stage) =>
       unavailable(
         stage === "read"
@@ -398,8 +489,9 @@ async function outcomeAfterWorkflowRemoved(
     onError: (error) => unavailable(error instanceof Error ? error.message : String(error)),
     read: async (signal) => {
       const request = { workspaceId, executionId: jobExecutionId };
-      const { execution: job } = await (signal
-        ? client.getFunctionExecution(request, { signal })
+      const requestSignal = eitherSignal(signal, params.signal);
+      const { execution: job } = await (requestSignal
+        ? client.getFunctionExecution(request, { signal: requestSignal })
         : client.getFunctionExecution(request));
       if (!job) return unavailable("the job execution of the run could not be found");
       const logs = joinFunctionLogMessages(job.logEntries);
@@ -410,7 +502,7 @@ async function outcomeAfterWorkflowRemoved(
             "the job was suspended while it waited for a job it started, and its result was not read before the workflow was removed",
           );
         }
-        return { state: "finished", result: { success: true, logs, result } };
+        return { state: "finished", result: { success: true, logs, result }, jobExecutions: [] };
       }
       if (
         job.status === FunctionExecution_Status.FAILED ||
@@ -423,11 +515,17 @@ async function outcomeAfterWorkflowRemoved(
           (canceled
             ? "Script execution was canceled"
             : "Script execution failed with unknown error");
-        return { state: "finished", result: { success: false, logs, result, error } };
+        return {
+          state: "finished",
+          result: { success: false, logs, result, error },
+          jobExecutions: [],
+        };
       }
       return undefined;
     },
   });
+  params.signal?.throwIfAborted();
+  return outcome;
 }
 
 export interface ReclaimWorkflowRunsParams {
@@ -831,7 +929,7 @@ export function assertPollInterval(
     code: "WORKFLOW_RUN_INTERVAL_TOO_LONG",
     message: `The poll interval must not exceed ${MAX_POLL_INTERVAL_MS / 1000}s.`,
     suggestion:
-      "Use a shorter --interval: a finished run is only kept for a few minutes, " +
+      `Use a shorter --interval${command === "workflow run" ? " (`pollIntervalMs`)" : ""}: a finished run is only kept for a few minutes, ` +
       "so a waiter polling less often could lose its result.",
     command,
   });
@@ -850,27 +948,44 @@ export function assertWaitTimeout(
   throw CLIError({
     code: "WORKFLOW_RUN_TIMEOUT_TOO_LONG",
     message: `--timeout must not exceed ${MAX_DEADLINE_DELAY_MS} ms (about 24 days).`,
-    suggestion: "Use a shorter --timeout, or omit it to wait without a limit.",
+    suggestion: `Use a shorter --timeout${command === "workflow run" ? " (`timeoutMs`)" : ""}, or omit it to wait without a limit.`,
     command,
+  });
+}
+
+function serializeWorkflowArg(value: object): string | undefined {
+  try {
+    return JSON.stringify(value);
+  } catch (error) {
+    throw invalidWorkflowArg(error instanceof Error ? error.message : String(error));
+  }
+}
+
+function invalidWorkflowArg(details?: string) {
+  return CLIError({
+    code: "WORKFLOW_RUN_ARG_NOT_OBJECT",
+    message: "The argument of a workflow run must be a JSON object.",
+    details,
+    suggestion:
+      "Wrap the value in an object, for example --arg '{\"value\":5}' (`arg`). " +
+      "`function run` accepts any JSON value; `workflow run` does not.",
+    command: "workflow run",
   });
 }
 
 /**
  * Refuse an argument the platform cannot start a workflow with: it accepts a
  * JSON object or `null`, and ends the execution without a message otherwise.
- * @param value - Argument parsed from `--arg` or `--arg-file`
+ * @param value - Argument of the run
+ * @returns A copy of the argument as it is serialized, which later changes to `value` do not reach
  */
-export function assertWorkflowArg(value: Jsonifiable | undefined): void {
-  if (value === undefined || value === null) return;
-  if (typeof value === "object" && !Array.isArray(value)) return;
-  throw CLIError({
-    code: "WORKFLOW_RUN_ARG_NOT_OBJECT",
-    message: "The argument of a workflow run must be a JSON object.",
-    suggestion:
-      "Wrap the value in an object, for example --arg '{\"value\":5}'. " +
-      "`function run` accepts any JSON value; `workflow run` does not.",
-    command: "workflow run",
-  });
+export function assertWorkflowArg(value: Jsonifiable | undefined): Jsonifiable | undefined {
+  if (value === undefined || value === null) return value;
+  if (typeof value !== "object" || Array.isArray(value)) throw invalidWorkflowArg();
+  // `toJSON` can turn an object into another kind of value, as a `Date` does.
+  const serialized = serializeWorkflowArg(value);
+  if (serialized !== "null" && !serialized?.startsWith("{")) throw invalidWorkflowArg();
+  return JSON.parse(serialized) as Jsonifiable;
 }
 
 export interface WorkflowRunHintsParams {

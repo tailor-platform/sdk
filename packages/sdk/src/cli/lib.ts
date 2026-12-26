@@ -294,6 +294,13 @@ export {
 } from "./commands/idpclient/resync-secret";
 export type { VaultWriteResult } from "./commands/idpclient/vault";
 export { listWorkflows, type ListWorkflowsOptions } from "./commands/workflow/list";
+export {
+  runWorkflowJobAsTemporaryWorkflow,
+  type RunWorkflowJobAsTemporaryWorkflowOptions,
+  type WorkflowJobRunExecution,
+  type WorkflowJobRunProgressEvent,
+  type WorkflowJobRunResult,
+} from "./commands/workflow/run-job";
 export { getWorkflow, type GetWorkflowTypedOptions } from "./workflow/get";
 // eslint-disable-next-line local/import-boundaries -- the public entry keeps the type external in the d.ts, so the generated `declare module` narrows it
 export type { MachineUserName } from "@tailor-platform/sdk";

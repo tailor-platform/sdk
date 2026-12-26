@@ -28,6 +28,19 @@ export function isRetryableWaitError(error: unknown): boolean {
 }
 
 /**
+ * Join the signals that stop a request, so that either one does.
+ * @param first - Signal, or undefined
+ * @param second - Signal, or undefined
+ * @returns A signal that aborts with either, or undefined when there is none
+ */
+export function eitherSignal(
+  first: AbortSignal | undefined,
+  second: AbortSignal | undefined,
+): AbortSignal | undefined {
+  return first && second ? AbortSignal.any([first, second]) : (first ?? second);
+}
+
+/**
  * Send a request that the signal stops.
  * @param request - Sends the request
  * @param signal - Signal that stops the request
