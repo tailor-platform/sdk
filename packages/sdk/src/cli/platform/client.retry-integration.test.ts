@@ -1,8 +1,9 @@
+import * as http2 from "node:http2";
 import * as net from "node:net";
 import { Code, createClient, type Interceptor } from "@connectrpc/connect";
 import { createConnectTransport } from "@connectrpc/connect-node";
 import { OperatorService } from "@tailor-platform/tailor-proto/service_pb";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { createTransport, errorHandlingInterceptor, retryInterceptor } from "./client";
 
 /**
@@ -76,5 +77,57 @@ describe("retryInterceptor against a real connection", () => {
       createClient(OperatorService, transport).execScript({ workspaceId: "ws", code: "" }),
     ).rejects.toMatchObject({ code: Code.Unavailable });
     expect(attempts).toBe(3);
+  });
+
+  test("fails ExecScript 190 seconds after its connection goes silent", async () => {
+    const sockets = new Set<net.Socket>();
+    let answering = true;
+    const platform = http2.createServer();
+    const platformPort = await listenOnFreePort(platform);
+    const relay = net.createServer((client) => {
+      const upstream = net.connect(platformPort, "127.0.0.1");
+      sockets.add(client).add(upstream);
+      client.pipe(upstream);
+      upstream.on("data", (data) => {
+        if (answering) client.write(data);
+      });
+    });
+    const port = await listenOnFreePort(relay);
+    const requestReceived = new Promise((resolve) => platform.once("stream", resolve));
+    const pingReceived = new Promise((resolve) =>
+      platform.once("session", (session) => session.once("ping", resolve)),
+    );
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const transport = await createTransport(`http://127.0.0.1:${port}`, [
+        retryInterceptor(),
+        errorHandlingInterceptor(),
+      ]);
+      let failure: unknown;
+      const request = createClient(OperatorService, transport)
+        .execScript({ workspaceId: "ws", code: "" })
+        .catch((error: unknown) => {
+          failure = error;
+        });
+      await requestReceived;
+      answering = false;
+
+      await vi.advanceTimersByTimeAsync(10_000);
+      await pingReceived;
+      for (const socket of sockets) socket.unpipe().pause();
+      await vi.advanceTimersByTimeAsync(179_999);
+      expect(failure).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(1);
+      await request;
+      expect(failure).toMatchObject({
+        code: Code.Unavailable,
+        message: expect.stringContaining("PING timed out"),
+      });
+    } finally {
+      vi.useRealTimers();
+      for (const socket of sockets) socket.destroy();
+      await new Promise<void>((resolve) => relay.close(() => resolve()));
+      await new Promise<void>((resolve) => platform.close(() => resolve()));
+    }
   });
 });

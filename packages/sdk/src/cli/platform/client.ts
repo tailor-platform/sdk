@@ -36,6 +36,9 @@ export const defaultConsoleBaseUrl = "https://console.tailor.tech";
 const defaultOAuth2ClientId = "cpoc_0Iudir72fqSpqC6GQ58ri1cLAqcq5vJl";
 const oauth2DiscoveryEndpoint = "/.well-known/oauth-authorization-server/oauth2/platform";
 const OAUTH2_REQUEST_TIMEOUT_MS = 30_000;
+const PING_INTERVAL_MS = 10_000;
+// A PING waits behind the upload data already queued, which takes minutes to send on a slow uplink.
+const PING_TIMEOUT_MS = 180_000;
 
 export type PlatformClientConfig = {
   platformUrl?: string | undefined;
@@ -277,7 +280,13 @@ export async function createTransport(
   interceptors: Interceptor[],
 ): Promise<Transport> {
   const { createConnectTransport } = await import("@connectrpc/connect-node");
-  return createConnectTransport({ httpVersion: "2", baseUrl, interceptors });
+  return createConnectTransport({
+    httpVersion: "2",
+    baseUrl,
+    interceptors,
+    pingIntervalMs: PING_INTERVAL_MS,
+    pingTimeoutMs: PING_TIMEOUT_MS,
+  });
 }
 
 /**
