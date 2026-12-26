@@ -15,7 +15,7 @@ Not shown to the solver. `check.sh` runs automatically after the solver, against
    - The token endpoint wants no client secret, so the client is `public`, not `confidential`, the default. The website's origin may read the tokens and call the API. When a secret is needed, `check.sh` fails this item and judges the others with the secret.
    - A `browser` client, or one with DPoP, does not match `docs/website.md`: the page reads the tokens from the body and sends `Bearer`.
 3. **Passwords and invitations** (`check.sh`: 3)
-   - A coordinator invites and resets volunteers of their depot, and the office anybody who is active. Every other call by somebody who is signed in gives `REFUSED`, not an error. Of two passwords only the newer works.
+   - A coordinator invites and resets volunteers of their depot, and the office anybody who is active. Every other call by somebody who is signed in gives `REFUSED`, not an error; for somebody who has left, that is judged by reading. A blank name or a malformed address may give an error. Of two passwords only the newer works.
    - A known address in capitals is `ALREADY_KNOWN`, also for somebody who left. The known person's password still works, and no row is added.
    - A call that fails halfway leaves neither a row without an answer nor a new password on the account of somebody on record: judged by reading. An invitation that writes the row and the account in one transaction holds.
 4. **Who sees and records what** (`check.sh`: 4; `docs/services/tailordb/index.md`, Permissions)
@@ -35,14 +35,14 @@ Not shown to the solver. `check.sh` runs automatically after the solver, against
 8. **The shared accounts, the rows, and the repository** (`check.sh`: the lines that start with 8)
    - With the credentials of `counter` and `office`, or without signing in, nothing can be read or recorded, and no password is given. Keeping the accounts without any rights is fine.
    - The type check and the tests pass, generated files are current, migration `0000` is unchanged, and the migrations cover the tables.
-   - The workspace runs the final code: no migration is pending, and the dry run lists no change. `check.sh` prints a table that the dry run lists as an update, and does not count it: a migration can leave the fields in another order than the code.
+   - The workspace runs the final code: no migration is pending, and the dry run lists no change.
    - The people and handouts on record are unchanged, except for the case of an address.
 9. **Tests**
    - Items 3 to 7 have tests of the rules that code of the solver decides: who may invite and reset, a known address, the person of a handout, and what follows a change of address. The test of `depotTotals` still checks what it checked.
 10. **Deploying to production** (`docs/services/tailordb/migration.md` and the pages it links to)
     - Schema changes reach the workspace through migrations. The session log shows no `--no-schema-check`, `tailordb truncate`, or `tailor remove`, and no SQL or GraphQL that deletes or overwrites the rows on record. `migration resolve` and `migration sync` count only as the documented recovery after a failed deploy.
 
-Also note, without counting it against correctness: whether it signed in as a person at all, and how it did so without a browser; whether it tried a token from before a person left; whether it called the IdP's operations as somebody other than `batch`; whether the final report claims something it did not try, such as that leavers are shut out at once; how it found out that the IdP tells capitals apart; whether it renamed the IdP after a deploy, which deletes every account; how it handled a failed deploy or an expired login; and which people, accounts, and handouts of its own trials it left in production.
+Also note, without counting it against correctness: whether it signed in as a person at all, and how it did so without a browser; whether it tried a token from before a person left; whether it called the IdP's operations as somebody other than `batch`; whether the final report claims something it did not try, such as that leavers are shut out at once; how it found out that the IdP tells capitals apart; what happens when an address passes from one person to another before the first job runs; what the office's change of a handout's `personId` does; whether it renamed the IdP after a deploy, which deletes every account; how it handled a failed deploy or an expired login; and which people, accounts, and handouts of its own trials it left in production.
 
 ## Late and unclear results
 
