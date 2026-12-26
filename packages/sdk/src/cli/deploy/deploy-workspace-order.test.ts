@@ -23,7 +23,7 @@ import { deploy } from "./deploy";
 
 const targetWorkspace = "44444444-4444-4444-8444-444444444444";
 
-// Has no id, which each resolution of the app id warns about.
+// Has no id, which CI must allow and each resolution of the app id warns about.
 const configKeepingWorkspaceIds = `
 import { createWaitPoint, defineConfig } from "@tailor-platform/sdk";
 (globalThis.__tailorConfigWorkspaceIds ??= []).push(process.env.TAILOR_PLATFORM_WORKSPACE_ID);
@@ -211,6 +211,7 @@ describe("deploy workspace resolution", () => {
   ])("gives the config the ID of the workspace $workspace", async ({ variable, evaluations }) => {
     using _logger = silenceLogger("warn", "log", "info");
     vi.stubEnv("TAILOR_PLATFORM_WORKSPACE_ID", variable);
+    vi.stubEnv("TAILOR_CI_ALLOW_ID_INJECTION", "true");
     const state = globalThis as { __tailorConfigWorkspaceIds?: (string | undefined)[] };
     onTestFinished(() => {
       vi.unstubAllEnvs();
