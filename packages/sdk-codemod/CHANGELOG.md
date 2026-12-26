@@ -1,5 +1,46 @@
 # @tailor-platform/sdk-codemod
 
+## 0.20.0
+
+### Minor Changes
+
+- [#3790](https://github.com/tailor-platform/sdk/pull/3790) [`35076d5`](https://github.com/tailor-platform/sdk/commit/35076d5b2f3cc23c76d6f35093cfb63b5c6983f3) Thanks [@toiroakr](https://github.com/toiroakr)! - Add `v3/attribute-list-to-attributes`, a migration that flags uses of `attributeList` in `userProfile`, in machine users, and on the runtime principal, which v3 removes. It has no transform, since the name each value gets is up to you; its description and prompt list the replacements.
+
+- [#3785](https://github.com/tailor-platform/sdk/pull/3785) [`ed53cc4`](https://github.com/tailor-platform/sdk/commit/ed53cc4d06408029ec36e0eeb5683750dd579db5) Thanks [@dqn](https://github.com/dqn)! - Add the `v3/kysely-type-temporal-default` codemod, which `tailor upgrade` runs when you upgrade to v3. v3 changes the default of the `temporal` option of `kyselyTypePlugin()` to `true`; the codemod adds `temporal: false` to calls that leave the option out, so the generated types and the values `getDB()` returns stay the same, and reports calls whose options it cannot read or where the same file shows that `temporal` may be `undefined`
+
+- [#3792](https://github.com/tailor-platform/sdk/pull/3792) [`1cc2361`](https://github.com/tailor-platform/sdk/commit/1cc23616c20d1325572637c01ffd8d23ae249f16) Thanks [@dqn](https://github.com/dqn)! - Add the `v3/resolver-default-permission` codemod, which `tailor upgrade` runs when you upgrade to v3. In v3, callers who are not logged in cannot call a resolver unless the resolver allows it with `permission` or its namespace with `defaultPermission`. The codemod adds `defaultPermission: "allowAnonymous"` to the resolver namespaces a config owns that set none, so these callers keep the access they have in v2, and lists the resolvers it keeps open so you can replace the default with the access you want. It leaves a namespace as it is when it can tell that every resolver in it sets `permission`; when it cannot, it adds the default and reports what it could not check. It reports a namespace it cannot read or change.
+
+### Patch Changes
+
+- [#3785](https://github.com/tailor-platform/sdk/pull/3785) [`cb1861d`](https://github.com/tailor-platform/sdk/commit/cb1861dc51c16e18f11f4fcb32cb552330075136) Thanks [@dqn](https://github.com/dqn)! - Fix `v3/config-to-workspace`, which `tailor upgrade` runs, merging a config with the wrong one when several configs define the service it declares as `external`. The codemod took the first by path, so an admin config that uses the `main-db` of a staging and a production config was merged with one of them. It now uses the config that holds the `defineAuth()` call of an `auth.asExternal()`, that is deployed together with it, or that defines another service it uses, and otherwise leaves all of them as they are and reports them. A config the codemod cannot merge, such as one that already uses `defineApp()`, counts as a possible owner too. It also reads the namespaces that `db` or `resolver` takes from a constant or a spread, so a config that declares an `external` one that way is reported, where it became a `defineApp()` config that still declared it. The warning for a config that stays `defineConfig()` also names the files whose findings say why.
+
+- [#3785](https://github.com/tailor-platform/sdk/pull/3785) [`b8856b9`](https://github.com/tailor-platform/sdk/commit/b8856b95d5011fccedcfd787a2f1fb0f3a3585fd) Thanks [@dqn](https://github.com/dqn)! - Shorten the reports `tailor upgrade` makes when it prepares a project for v3:
+  
+  - `v3/function-test-run-rename` no longer warns about `function test-run` in a command line or argument list that names `tailorctl`, and every warning about a leftover shows the text it found instead of a regular expression.
+  - `v3/cli-option-names` and `v3/cli-apply-to-deploy` no longer report an `import()` or `require()` of `@tailor-platform/sdk/cli` that destructures only other exports.
+  - `v3/file-upload-encoding` no longer reports a file whose uploads all pass `encoding` in the call, unless it declares a function named `upload` or `uploadFile`, and names the line of the first one that does not.
+  - `v3/seed-subpath-to-plugin` reports generated `*.schema.ts` files once per directory, and names the line in every other file.
+
+- [#3785](https://github.com/tailor-platform/sdk/pull/3785) [`f418009`](https://github.com/tailor-platform/sdk/commit/f4180093753683a75013503ffe7e8ab486552e96) Thanks [@dqn](https://github.com/dqn)! - Fix `v3/secrets-get-to-secretmanager`, which `tailor upgrade` runs, reporting `.get()` and `.getAll()` only on an object named `secrets`. It now also reports them on a `defineSecretManager()` object with another name that contains `secret`, such as `mailSecrets`, and no longer reports reading a property of the record that `secretmanager.getSecrets()` returns
+
+- [#3785](https://github.com/tailor-platform/sdk/pull/3785) [`402197e`](https://github.com/tailor-platform/sdk/commit/402197ef9fa083c016bdcb6f74b7474df401850e) Thanks [@dqn](https://github.com/dqn)! - Fix `v3/files-ignores-to-negation` and `v3/files-config-relative`, which `tailor upgrade` runs, only reporting service files held in a constant, as in `const resolvers = { main: { files: [...] } }` with `resolver: resolvers`. They now rewrite a `const` of the config file that the config uses once and nothing else reads
+
+- [#3785](https://github.com/tailor-platform/sdk/pull/3785) [`f5c5849`](https://github.com/tailor-platform/sdk/commit/f5c5849ecf8335a60e16611510d35e10466ba3db) Thanks [@dqn](https://github.com/dqn)! - Fix `v3/config-to-app` and `v3/config-to-workspace`, which `tailor upgrade` runs, leaving out, without a word, a config with a file name other than `tailor.config.*`, unless a script or workflow step named its path without a `cd` first. They now follow a `cd <dir>` before `tailor deploy -c <file>` or `TAILOR_CONFIG_PATH` in a script or workflow step, on its own line too, and report every other file that calls `defineConfig()`. When they cannot read where the `cd` goes, such as `cd "$APP_DIR"` or a `cd` in an `if`, they no longer merge the configs with the same names in the directory the command starts in: they leave the configs the command may deploy together as they are and report them
+
+- [#3812](https://github.com/tailor-platform/sdk/pull/3812) [`c5b903b`](https://github.com/tailor-platform/sdk/commit/c5b903bd077cc81472ba4b27579f777b26ecc3c7) Thanks [@dqn](https://github.com/dqn)! - `v3/files-config-relative` now rewrites `files` and `ignores` patterns when the project directory's path contains characters that glob patterns give a meaning, such as `[` or `{`, instead of reporting that they match no files and need a rewrite by hand. It also no longer reports patterns that already match from the config's directory when that directory's path contains such characters.
+
+- [#3774](https://github.com/tailor-platform/sdk/pull/3774) [`78f9ca8`](https://github.com/tailor-platform/sdk/commit/78f9ca8d6dcc59ea7a07da21d720ccbffc172451) Thanks [@dqn](https://github.com/dqn)! - Fix `v3/config-to-app`, which `tailor upgrade` runs, telling users to drop `--migration-test` from a `tailor setup ci branch` workflow that works with the converted config, and warn that `tailor tailordb migration test --data clone` fails against a workspace until a converted config with several IdPs is deployed to it
+
+- [#3734](https://github.com/tailor-platform/sdk/pull/3734) [`8c91541`](https://github.com/tailor-platform/sdk/commit/8c915414aa87ff336154d6a15b74f3cb3c73bb2f) Thanks [@toiroakr](https://github.com/toiroakr)! - Update `@politty/zod` to 0.10.2. An option given without a value (`--name`, `--limit`) or with an empty number value (`--limit=`) now fails with exit code 2 and a clear message before the command runs. Only number options were affected before: they were read as `1` or `0` by a coercing schema, while a string option already failed with exit code 2 and only its message changes. CLI plugins built on `defineCommand` from `@tailor-platform/sdk/cli` get the same check.
+
+- [#3744](https://github.com/tailor-platform/sdk/pull/3744) [`8602bae`](https://github.com/tailor-platform/sdk/commit/8602bae3e6009f944e232e122072242439f2423d) Thanks [@renovate](https://github.com/apps/renovate)! - fix(deps): update dependency get-tsconfig to v4.14.8
+
+- [#3802](https://github.com/tailor-platform/sdk/pull/3802) [`e164cb6`](https://github.com/tailor-platform/sdk/commit/e164cb6db69f55f39b7c9ead0a8aee0113ae4993) Thanks [@renovate](https://github.com/apps/renovate)! - fix(deps): update dependency @​politty/zod to v0.10.1
+
+- [#3805](https://github.com/tailor-platform/sdk/pull/3805) [`1c04273`](https://github.com/tailor-platform/sdk/commit/1c042737a082f970348ce94dc97d73d64b95bf54) Thanks [@renovate](https://github.com/apps/renovate)! - fix(deps): update dependency @​politty/zod to v0.10.2
+
+- [#3779](https://github.com/tailor-platform/sdk/pull/3779) [`407c06c`](https://github.com/tailor-platform/sdk/commit/407c06c073ee3d9a3bf63c51eff16440396e4ee0) Thanks [@dqn](https://github.com/dqn)! - Internal refactoring: split the functions that plan static websites, generate CI workflows, apply seed data, and run codemods into smaller ones. No user-facing behavior change.
+
 ## 0.19.0
 
 ### Minor Changes

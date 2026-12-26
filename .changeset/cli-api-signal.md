@@ -1,7 +1,0 @@
----
-"@tailor-platform/sdk": minor
----
-
-The functions `@tailor-platform/sdk/cli` exports that call the Platform without taking `signal` now take it, an `AbortSignal`, in their options, and `listWorkspacesOfUser()` in a new third argument. When the signal aborts, such a call rejects with its `reason`: a request that only reads stops at once, and a request that changes something is no longer sent. A change already sent finishes, and so does the rest of the call, which then returns its result: `truncate()`, for one, runs every remaining truncation once it has sent the first. The call's first change counts as sent once an attempt may have reached the Platform: while the call has sent no other change, one whose attempts failed before reaching it is not retried after the abort, and the call rejects with the reason. `apiCall()` stops a request to a method that only reads at once, and sends any other only while the signal has not aborted. The handle that `startWorkflow()`, `resumeWorkflow()`, and `getWorkflowExecution()` return still takes its own `signal` in `wait()`.
-
-`deploy()`, `remove()`, `runFunctionWatch()`, and `withScriptWorkflow()`, which already took `signal`, now stop a request that only reads at once when the signal aborts before the call sends its first change, where they used to let it finish first. For `withScriptWorkflow()`, that covers what its setup reads before it registers the script.
