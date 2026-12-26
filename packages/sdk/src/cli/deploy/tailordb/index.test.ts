@@ -28,7 +28,12 @@ import {
 } from "#/cli/tailordb/migrate/snapshot";
 import { generateTailorDBTypeManifestFromSnapshot } from "#/cli/tailordb/migrate/snapshot-manifest";
 import { createMockMigrationDiff } from "#/cli/tailordb/migrate/test-helpers/migration-diff";
-import { writeDiff, writeInitialSchema } from "#/cli/tailordb/migrate/test-helpers/schema-fixtures";
+import {
+  parsedType,
+  snapshotType,
+  writeDiff,
+  writeInitialSchema,
+} from "#/cli/tailordb/migrate/test-helpers/schema-fixtures";
 import { namespacedNames } from "#/cli/tailordb/publish-events";
 import { captureStderr } from "#/cli/test-helpers/capture-output";
 import { createConcurrencyProbe } from "#/cli/test-helpers/concurrency-probe";
@@ -296,19 +301,28 @@ describe("planTailorDB (service level)", () => {
     );
   });
 
-  test("plans a migration-test target snapshot instead of drifted current tables", async () => {
+  test("plans a migration-test target snapshot in the code's order instead of drifted current tables", async () => {
+    const table = (name: string, fieldNames: string[]) => ({
+      ...snapshotType(name),
+      fields: Object.fromEntries(
+        fieldNames.map((field) => [
+          field,
+          { type: "string", required: true, hooks: { create: { expr: `"${field}"` } } },
+        ]),
+      ),
+      indexes: { byFields: { fields: fieldNames } },
+    });
     const tailordb = createMockTailorDBService("tailordb");
+    const { fields, indexes } = table("Committed", ["a", "b"]);
     Object.defineProperty(tailordb, "types", {
       value: {
-        Uncommitted: {
-          name: "Uncommitted",
-          pluralForm: "Uncommitted",
-          fields: {},
-          forwardRelationships: {},
-          backwardRelationships: {},
-          settings: {},
-          permissions: {},
-          files: {},
+        Uncommitted: parsedType("Uncommitted"),
+        Committed: {
+          ...parsedType("Committed"),
+          fields: Object.fromEntries(
+            Object.entries(fields).map(([name, config]) => [name, { name, config }]),
+          ),
+          indexes,
         },
       },
     });
@@ -317,11 +331,8 @@ describe("planTailorDB (service level)", () => {
       namespace: "tailordb",
       createdAt: "2026-08-05T00:00:00.000Z",
       tables: {
-        Committed: {
-          name: "Committed",
-          pluralForm: "Committed",
-          fields: {},
-        },
+        Committed: table("Committed", ["b", "a"]),
+        RemovedInCode: table("RemovedInCode", ["b", "a"]),
       },
     });
 
@@ -336,8 +347,10 @@ describe("planTailorDB (service level)", () => {
       migrationTestSnapshots: new Map([["tailordb", target]]),
     });
 
-    expect(Object.keys(result.context.tailorDBInputs[0]!.types)).toEqual(["Committed"]);
-    expect(result.changeSet.type.creates[0]!.name).toBe("Committed");
+    expect(result.changeSet.type.creates.map(({ request }) => request.tailordbType)).toEqual([
+      generateTailorDBTypeManifestFromSnapshot(table("Committed", ["a", "b"])),
+      generateTailorDBTypeManifestFromSnapshot(table("RemovedInCode", ["b", "a"])),
+    ]);
     expect(result.context.migrationTestBaselines).toBeUndefined();
   });
 
