@@ -610,6 +610,22 @@ describe("template-generator", () => {
       expect(script).toContain('updateOrderOwnerId: { dependsOn: ["copyUserToPerson"]');
     });
 
+    test("orders the rename of a foreign key field after the copy of the table it now points to", () => {
+      const script = generateMigrationScript(
+        stepsDiff(renamedTable("User", "Person"), {
+          kind: "field_renamed",
+          tableName: "Order",
+          fieldName: "personId",
+          previousFieldName: "userId",
+          before: { type: "uuid", required: false, foreignKeyType: "User" },
+          after: { type: "uuid", required: false, foreignKeyType: "Person" },
+        }),
+      );
+
+      expect(order(script)).toEqual(["copyUserToPerson", "renameOrderPersonId"]);
+      expect(script).toContain('renameOrderPersonId: { dependsOn: ["copyUserToPerson"]');
+    });
+
     test.each<{ change: string; before: SnapshotFieldConfig; heading: string }>([
       {
         change: "the check of an added relation",
