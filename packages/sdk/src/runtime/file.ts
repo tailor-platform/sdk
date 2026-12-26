@@ -35,6 +35,7 @@ export interface FileMetadata {
   contentType: string;
   fileSize: number;
   sha256sum: string;
+  /** Path of the file on the application's URL. */
   urlPath: string;
   lastUploadedAt?: string;
 }
@@ -56,6 +57,7 @@ export type FileUploadBytes = ArrayBuffer | Uint8Array | number[];
 
 /** Upload stream options. */
 export interface FileUploadStreamOptions {
+  /** Defaults to `application/octet-stream`. */
   contentType?: string;
   fileSize?: number;
 }
@@ -112,7 +114,9 @@ export interface TailorDBFileError extends Error {
  */
 export interface TailorDBFileAPI {
   /**
-   * Upload a file to TailorDB.
+   * Upload a file to TailorDB, replacing the one the record has.
+   *
+   * The record must already be committed; one that an open transaction inserts is not found.
    * @param namespace - TailorDB namespace
    * @param tableName - TailorDB table name
    * @param fieldName - File field name on the table
@@ -134,7 +138,8 @@ export interface TailorDBFileAPI {
    * Download a file from TailorDB.
    *
    * Throws `TailorDBFileError` with code `FILE_TOO_LARGE` when the file
-   * exceeds 10MB — use {@link downloadStream} for large files.
+   * exceeds 10MB — use {@link downloadStream} for large files. Also throws when
+   * the record has no file.
    * @param namespace - TailorDB namespace
    * @param tableName - TailorDB table name
    * @param fieldName - File field name on the table
@@ -152,7 +157,8 @@ export interface TailorDBFileAPI {
    * Download a file from TailorDB as a Base64-encoded string.
    *
    * Throws `TailorDBFileError` with code `FILE_TOO_LARGE` when the file
-   * exceeds 10MB — use {@link downloadStream} for large files.
+   * exceeds 10MB — use {@link downloadStream} for large files. Also throws when
+   * the record has no file.
    * @param namespace - TailorDB namespace
    * @param tableName - TailorDB table name
    * @param fieldName - File field name on the table
@@ -178,6 +184,9 @@ export interface TailorDBFileAPI {
 
   /**
    * Get file metadata from TailorDB.
+   *
+   * Does not throw while the record has no file: `fileSize` is then `0`, and
+   * `contentType`, `sha256sum`, and `lastUploadedAt` are empty strings.
    * @param namespace - TailorDB namespace
    * @param tableName - TailorDB table name
    * @param fieldName - File field name on the table
@@ -192,7 +201,7 @@ export interface TailorDBFileAPI {
   ): Promise<FileMetadata>;
 
   /**
-   * Download a file as a ReadableStream.
+   * Download a file of any size as a ReadableStream. Throws when the record has no file.
    * @param namespace - TailorDB namespace
    * @param tableName - TailorDB table name
    * @param fieldName - File field name on the table
@@ -207,7 +216,9 @@ export interface TailorDBFileAPI {
   ): Promise<FileDownloadStreamResponse>;
 
   /**
-   * Upload a file using a ReadableStream.
+   * Upload a file using a ReadableStream, replacing the one the record has.
+   *
+   * The record must already be committed; one that an open transaction inserts is not found.
    * @param namespace - TailorDB namespace
    * @param tableName - TailorDB table name
    * @param fieldName - File field name on the table
@@ -264,7 +275,7 @@ function decodeBase64(data: string): Uint8Array {
 }
 
 /**
- * Upload file bytes without encoding or decoding them.
+ * Upload file bytes without encoding or decoding them. The record must already be committed.
  * @param namespace - TailorDB namespace
  * @param tableName - TailorDB table name
  * @param fieldName - File field name on the table
@@ -282,7 +293,7 @@ function upload(
   options?: FileUploadOptions,
 ): Promise<FileUploadResponse>;
 /**
- * Upload text as UTF-8 or decode Base64 into file bytes.
+ * Upload text as UTF-8 or decode Base64 into file bytes. The record must already be committed.
  * @param namespace - TailorDB namespace
  * @param tableName - TailorDB table name
  * @param fieldName - File field name on the table

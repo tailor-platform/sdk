@@ -52,6 +52,8 @@ With a [workspace config](./workspace.md#commands) (Beta), the application is th
 | IdP users, with passwords | With `--copy-idp-users`   |
 | Configuration and schema  | No — deploy them yourself |
 
+The records the clone writes start no [record trigger](./services/executor.md#record-triggers) in the target. [`.serial()`](./services/tailordb/index.md#serial--auto-increment) fields go on from the counter of the source, and can skip some numbers.
+
 Without `--copy-files`, file fields in the target keep their references, but the content they point to is absent. Without `--copy-idp-users`, records that store IdP user IDs refer to users that do not exist in the target.
 
 Cloning IdP users copies credentials that sign in to the source. Do not clone users from production into a workspace that people outside the production audience can reach.

@@ -413,6 +413,19 @@ export const order = db
 
 **Note:** `.hooks()` can only be called once on a table. Duplicate table-level calls fail at compile time and throw at runtime.
 
+#### Hooks and Required Inputs
+
+What fills a required field decides whether a create may leave it out, in GraphQL and in the generated types alike:
+
+| Required field with                         | GraphQL create input | Insert type of `getDB()` |
+| ------------------------------------------- | -------------------- | ------------------------ |
+| `.default()` or a field-level `create` hook | Optional             | Optional                 |
+| A table-level `create` hook                 | Required             | Required                 |
+| Only an `update` hook                       | Required             | Required                 |
+| `.serial()`                                 | Not in the input     | Must be left out         |
+
+To let a create leave out a field that a table-level `create` hook fills, give the field a `.default()` too: the hook's value replaces the default. Every field of the GraphQL update input is optional.
+
 ### Validation
 
 Add validation rules to fields. Validators run after hooks.
@@ -503,6 +516,8 @@ A serial field cannot be used inside a `db.object()` field.
 
 Changing `start` on a deployed serial field restarts its numbering at the new `start`. Keep it above the highest number the field holds, or later records get numbers already in use: on a unique field their creates fail with `key already exists`, and on any other field two records share a number.
 
+SQL can write a number itself, which neither the GraphQL create input nor the types of `getDB()` accept. Such a write does not move the counter, so later creates reach the same numbers. To move the counter past them, raise `start` above the highest number and deploy, or, without a deploy, insert records that leave the field out until the counter has passed them: each takes a number, also when you delete the record or roll the insert back. To have records numbered instead, leave the field out of the `INSERT`. Truncating the table restarts its numbering at `start`, and [`tailor data clone`](../../data-clone.md#what-is-copied) copies the counter.
+
 > **Preview:** The `gapless` option is a preview feature. Its behavior and configuration may change before general availability.
 
 Set `gapless: true` to number records without gaps. A number is used only by a create that commits, so a create that fails leaves no hole. Numbered creates of the table run one at a time, so use it only when contiguous numbering is required. See the [TailorDB Serial documentation](https://docs.tailor.tech/guides/tailordb/fields#serial) for what the gapless guarantee covers.
@@ -565,6 +580,37 @@ db.table("User", {
   avatar: "profile image",
 });
 ```
+
+Each entry holds one file per record. In GraphQL it is an object with `url`, `contentType`, `size`, `sha256sum`, and `lastUploadedAt`. While the record has no file, `url` is still set and the others are `null`; the filter `{ avatar: { exists: false } }` finds such records.
+
+A client stores, reads, and deletes the file at `url`, with the caller's access token:
+
+```typescript
+// <application URL>/files/tailordb/<namespace>/<table>/<field>/<record ID>
+const { url } = user.avatar;
+const headers = { Authorization: `Bearer ${accessToken}` };
+
+await fetch(url, {
+  method: "PUT",
+  headers: { ...headers, "Content-Type": blob.type || "application/octet-stream" },
+  body: blob,
+});
+const stored = await fetch(url, { headers });
+await fetch(url, { method: "DELETE", headers });
+```
+
+| Method   | `.permission()` must allow | Behavior                                                                                                                              |
+| -------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `PUT`    | `read` and `update`        | Stores or replaces the file and answers 200. Needs a `Content-Type`, which `GET` returns, and a body that is not empty, up to 100 MiB |
+| `GET`    | `read`                     | Returns the file, or 404 while there is none. Also needs a `.gqlPermission()` policy that permits `read`                              |
+| `DELETE` | `read` and `delete`        | Deletes the file and answers 202                                                                                                      |
+
+- A table with file fields needs a `.gqlPermission()`, also with its GraphQL operations [turned off](#graphql-operations).
+- A caller whom no `.gqlPermission()` policy permits `read` gets 403 from `GET`. Otherwise, a caller who cannot read the record gets 404, and one who can read it but not change it gets 403 from `PUT` and `DELETE`.
+- Create the record first, then store its file. Deleting the record deletes its files.
+- Storing or deleting a file changes no field of the record, `updatedAt` included, and starts no [record trigger](../executor.md#record-triggers).
+
+Functions use `file` from `@tailor-platform/sdk/runtime`, which needs the same permissions; see [Uploading files](../../runtime.md#uploading-files) and [Reading files](../../runtime.md#reading-files).
 
 ### Features
 
@@ -638,7 +684,7 @@ db.table("User", {
 
 #### GraphQL Operations
 
-Control which GraphQL operations (`create`, `update`, `delete`, `read`) are exposed for a table. All operations are enabled by default.
+Control which [GraphQL operations](#generated-graphql-api) (`create`, `update`, `delete`, `read`) are exposed for a table. All operations are enabled by default.
 
 While a `deploy` applies pending migrations with [maintenance mode](./migration-operations.md#maintenance-mode) on, the GraphQL `create`, `update`, and `delete` operations and bulk upsert are switched off across the migrating namespace, so no GraphQL request writes an intermediate schema. The `read` operation is not switched off: it keeps the setting the table has when the restrictions begin. With or without maintenance mode, a table that a migration touches follows that migration's schema from its first phase on, so a migration that changes `read` changes it before its script runs; a table no migration touches keeps its setting. A table the migration creates uses its configured `read` setting from the start. After success, the configured operations take effect. If a later migration fails while maintenance mode is on, operations from the last confirmed checkpoint are restored; an uncommitted migration restores existing tables' prior operations and leaves its newly created tables restricted until a successful retry. A table that already refuses create, update, delete, and bulk upsert and publishes no record events is left as it is. Restoration is skipped if the checkpoint number or migration history changed concurrently; the deploy then reports the namespace whose tables stay restricted, and deploying again releases them once the migration completes.
 
@@ -768,6 +814,8 @@ Configure Permission and GQLPermission. For details, see the [TailorDB Permissio
 
 A `.permission()` rule allows or denies a whole record: a caller who may read a record reads every field of it, and there is no per-field rule. To let only some callers read a field, move it to a separate table with its own `.permission()`, related to the record (see [Relations](#relations)).
 
+Conditions compare fields of the record itself and attributes of the caller; they cannot read a related record. To decide by a field of a related record, copy the field into this one, and keep the copy current with a [record trigger](../executor.md#record-triggers) on the related table. The copy changes shortly after the original, not in the same transaction. A caller who may create or update the record can set the copy to any value, also through the [generated GraphQL API](#generated-graphql-api): let such callers write the record only through a resolver that sets the copy itself.
+
 **Important**: Following the secure-by-default principle, all operations are denied if permissions are not configured. You must explicitly grant permissions for each operation (create, read, update, delete).
 
 `generate`/`deploy` reject a table that has no `.permission()`, or no `.gqlPermission()` while GraphQL operations are enabled for it (see [GraphQL Operations](#graphql-operations) above). If a table only needs record-level permission and has no [file fields](#file-fields), you can leave out `.gqlPermission()` by turning off all of its GraphQL operations with `.features({ gqlOperations: { create: false, update: false, delete: false, read: false } })`. Its type stays in the GraphQL schema.
@@ -845,6 +893,26 @@ db.table("User", {
 ```
 
 **Warning**: Do not use `unsafeAllowAllTypePermission` or `unsafeAllowAllGqlPermission` in production environments as they effectively disable authorization checks.
+
+## Generated GraphQL API
+
+Each table gets queries and mutations named after it. The API is at `/query` under the application URL that [`tailor show`](../../cli/application.md#show) prints. For a table `Order`:
+
+| Operation                                            | Arguments                                                    | Result                                                                                                                           |
+| ---------------------------------------------------- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| `order`                                              | `id`                                                         | The record, or `null`                                                                                                            |
+| `orderBy`, with a `.unique()` field                  | `id` or that field, such as `orderNumber`                    | The record, or `null`                                                                                                            |
+| `orders`                                             | `query`, `order`, `first` with `after`, `last` with `before` | `edges { node }`, `pageInfo`, and `total`                                                                                        |
+| `createOrder`                                        | `input`, which can set `id`                                  | The record                                                                                                                       |
+| `updateOrder`                                        | `id`, `input`, `condition`                                   | The record. Fails when `condition` does not match the record                                                                     |
+| `deleteOrder`                                        | `id`                                                         | `true`, a `Boolean` without fields to select                                                                                     |
+| `aggregateOrders`, with [`aggregation`](#features)   | `query`, `from`, `size`                                      | A list with an entry for each group, such as `groupBy { status } sum { amount }`; also `count`, `avg`, `min`, `max`, `totalSize` |
+| `bulkUpsertOrders`, with [`bulkUpsert`](#features)   | `input`, a list of create inputs                             | `true`                                                                                                                           |
+| `bulkUpsertOrdersBy`, with [`bulkUpsert`](#features) | `field`, the unique field that finds the record, and `input` | `true`                                                                                                                           |
+
+`orders` returns the first 100 records unless `first` or `last`, at most 1000, says otherwise. `updateOrder` and `deleteOrder` fail for an ID that no record has. [Hooks and Required Inputs](#hooks-and-required-inputs) says which fields `input` requires, and [GraphQL Operations](#graphql-operations) turns operations off. For filters, sorting, and paging, see the [TailorDB API documentation](https://docs.tailor.tech/guides/tailordb/auto-generated-api).
+
+Do not create records of a table with a [`.serial()`](#serial--auto-increment) field by bulk upsert: it leaves the number out, and the record cannot be read.
 
 ## Migrations (Beta)
 

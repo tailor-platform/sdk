@@ -10,7 +10,7 @@ IdP is a built-in identity provider service for managing user authentication.
 
 The Built-in IdP provides:
 
-- User registration and authentication
+- User accounts and authentication (see [Accounts and User Records](#accounts-and-user-records))
 - OAuth client management
 - Integration with Auth service
 
@@ -344,6 +344,59 @@ defineIdp("my-idp", {
 - `publishEvents: false`: never publish events. `deploy` rejects this with an error if an `idpUser` trigger taking part in the same run targets this IdP — either remove `publishEvents: false` or remove the matching trigger.
 
 **Sharing an IdP across configs:** an executor in another config auto-enables publishing the same way, as long as both configs take part in the same `deploy` (`--config a,b`). `deploy` records that dependency, so deploying the owning config alone later asks for confirmation instead of silently turning publishing off — it fails outright in a non-interactive environment. Set `publishEvents: true` on the IdP to keep it on regardless of which configs take part. `deploy` and `remove` stop with `SERVICE_IN_USE` instead of deleting an IdP that another application's executor subscribes to.
+
+## Accounts and User Records
+
+To sign in, a user needs an account in the IdP and a record in the [`userProfile`](./auth.md#user-profile) table whose `usernameField` equals the account's name exactly, including upper and lower case. A change to one does not change the other. A [`beforeLogin` hook](./auth.md#before-login-hook) can create the record during the sign-in.
+
+The sign-in page has no sign-up. `createUser()` of `idp.Client` or the `_createUser` mutation makes an account. With `allowGoogleOauth` or `allowMicrosoftOauth`, a first sign-in through that provider makes one too, without a password.
+
+Change the record and the account in one resolver, and the account inside the transaction, so that the record rolls back when the account cannot be changed:
+
+```typescript
+import { createResolver, t } from "@tailor-platform/sdk";
+import { idp } from "@tailor-platform/sdk/runtime";
+import { getDB } from "../generated/tailordb";
+
+export default createResolver({
+  name: "saveUser",
+  operation: "mutation",
+  permission: [{ conditions: [[{ user: "role" }, "=", "ADMIN"]], permit: true }],
+  invoker: "admin",
+  input: { id: t.uuid(), email: t.string(), active: t.bool() },
+  output: t.bool(),
+  body: async ({ input }) => {
+    const accounts = new idp.Client({ namespace: "my-idp" });
+    await getDB("tailordb")
+      .transaction()
+      .execute(async (trx) => {
+        const user = await trx
+          .selectFrom("User")
+          .select("email")
+          .where("id", "=", input.id)
+          .forUpdate()
+          .executeTakeFirstOrThrow();
+        await trx
+          .updateTable("User")
+          .set({ email: input.email, active: input.active })
+          .where("id", "=", input.id)
+          .execute();
+        const account = await accounts.userByName(user.email);
+        await accounts.updateUser({ id: account.id, name: input.email, disabled: !input.active });
+      });
+    return true;
+  },
+});
+```
+
+`idp.Client` acts as the function's invoker, so `invoker` names a machine user that the IdP's [`permission`](#permission) admits. `userByName()` fails with `permission denied` for a name without an account, too.
+
+The account does not roll back: if the resolver fails after it changed the account, such as when the transaction cannot commit, set the account's name back to that of the record before you run the resolver again.
+
+- **Create**: insert the record, then call `createUser({ name, password })`. It fails for a name that an account already has.
+- **Rename**: `updateUser({ id, name })` keeps the password. The old name stops signing in. When the record can also change elsewhere, such as through the generated GraphQL API, rename the account from a [record trigger](./executor.md#record-triggers). Until that has run, the account signs in as whichever record holds the old name, so do not give the name to another record in the meantime.
+- **Disable**: `updateUser({ id, disabled: true })` and `deleteUser()` stop new sign-ins only: a refresh token issued before gets new access tokens until its own [lifetime](./auth.md#oauth-20-clients) ends, after 7 days by default. To stop tokens at once, add a field such as `active` to the `attributes` of `userProfile` and require it in your permissions, or delete the record.
+- **Delete**: delete the account with the record. An account left behind signs in as the next record that gets its name, with the earlier user's password.
 
 ## Using idp.provider()
 
