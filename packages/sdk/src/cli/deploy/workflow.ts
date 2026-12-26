@@ -12,8 +12,10 @@ import {
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 import { CLIError, toError } from "#/cli/errors/errors";
 import { reportWarning } from "#/cli/errors/warnings";
-import { type OperatorClient, fetchAll } from "#/cli/platform/client";
+import { type OperatorClient, fetchAll, getOrNull, isRequestFailure } from "#/cli/platform/client";
 import { publishEventsConflict, resolvePublishEvents } from "#/cli/tailordb/publish-events";
+import { logger } from "#/cli/ui/logger";
+import { activeWorkflowExecutionFilter } from "#/cli/workflow/temporary-workflow";
 import { retryPolicyMessage } from "#/parser/service/workflow/retry-policy";
 import { assertDefined } from "#/utils/assert";
 import { createChangeSet, type ChangeSet, type HasName } from "./change-set";
@@ -37,12 +39,17 @@ import {
   type WithLabel,
   writeMetadataLabels,
 } from "./label";
-import { MANAGED_RESOURCE_LABELS, type ManagedResourceType } from "./managed-resource-type";
+import {
+  MANAGED_RESOURCE_LABELS,
+  type ManagedResourceType,
+  type OpenExecutions,
+} from "./managed-resource-type";
 import {
   createOwnershipTracker,
   fetchExistingResourcesWithLabels,
   type OwnershipTracker,
 } from "./owned-resource";
+import { MIGRATION_WORKFLOW_PREFIX } from "./tailordb/migration-workflow";
 import type { ConcurrencyPolicy, Workflow } from "#/types/workflow.generated";
 import type { ApplyPhase } from "./phase";
 import type { MessageInitShape } from "@bufbuild/protobuf";
@@ -251,6 +258,8 @@ type DeleteWorkflow = {
   workspaceId: string;
   workflowId: string;
   usedJobNames: string[];
+  /** Set by {@link countOpenExecutions}. */
+  openExecutions?: OpenExecutions | undefined;
 };
 
 type DeleteWorkflowJobFunction = {
@@ -693,6 +702,46 @@ export async function planWorkflow(
     existingJobFunctions,
     existingWorkflows: fetchedWorkflows,
   };
+}
+
+/**
+ * Count the executions that have not ended of each workflow a deploy deletes, for its confirmation.
+ * Workflows of TailorDB migrations are left out: a deploy waits for their executions or stops.
+ * @param client - Operator client instance
+ * @param deletes - Planned workflow deletes, which receive the counts
+ */
+export async function countOpenExecutions(
+  client: OperatorClient,
+  deletes: readonly DeleteWorkflow[],
+): Promise<void> {
+  await Promise.all(
+    deletes
+      .filter(({ name }) => !name.startsWith(MIGRATION_WORKFLOW_PREFIX))
+      .map(async (del) => {
+        del.openExecutions = await fetchOpenExecutions(client, del);
+      }),
+  );
+}
+
+async function fetchOpenExecutions(
+  client: OperatorClient,
+  del: DeleteWorkflow,
+): Promise<OpenExecutions> {
+  try {
+    const response = await getOrNull(() =>
+      client.listWorkflowExecutions({
+        workspaceId: del.workspaceId,
+        workflowName: del.name,
+        pageSize: 1,
+        filter: activeWorkflowExecutionFilter(),
+      }),
+    );
+    return Number(response?.totalCount ?? 0);
+  } catch (error) {
+    if (!isRequestFailure(error)) throw error;
+    logger.debug(`Could not count the executions of workflow "${del.name}": ${error.message}`);
+    return "unknown";
+  }
 }
 
 /** Existing job function as reported by the platform's job function listing. */

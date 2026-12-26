@@ -25,9 +25,10 @@ consumer below; the guard named with it fails while one is missing.
     its names up under, so that a service another SDK version applied makes every planner that
     reads `forceApplyAll` re-apply; otherwise `false`, as for `application`, which it looks up
     separately (only apps with subgraphs).
-  - `confirms` — `"delete"` when deleting an item needs confirmation, or a `replace` note when
-    replacing one does too; list the type under **Confirmation** in
-    `packages/sdk/docs/cli/application.template.md`.
+  - `confirms` — `"delete"` when deleting an item needs confirmation, `"deleteWithOpenExecutions"`
+    when it does only while the item has open executions or an unknown number of them (only
+    workflow deletes are counted), or a `replace` note when replacing one does too; list the type
+    under **Confirmation** in `packages/sdk/docs/cli/application.template.md`.
   - `claimedAcrossConfigs` — `false` when another config planning the same item must not keep this
     config from deleting it.
   - `inUseChecked` — `true` when other resources reference the type, so deleting it while

@@ -61,6 +61,8 @@ await deploy({
 });
 ```
 
+`openExecutions` in the deletion of a workflow changes as its executions start and end. When the deploy stops because of it, save the plan again and ask the owner again.
+
 ## 5. Deploy
 
 1. Run `tailor deploy -w <workspace> --dry-run --json`. Check that `changes` lists only what you meant to change. While a multi-step migration is in progress, it also lists the deletion of that migration's `tailordb-migration--…` resources, and `inProgressMigrations` says [what the deploy does with its steps](./services/tailordb/migration.md#editing-steps-of-a-migration-in-progress). Secret Manager secrets and Auth connections appear as `update` whenever this checkout did not make the last deploy, and an update with `forcedBySdkVersion: true` only applies a resource again because the last deploy used another SDK version. A table with `leavesMaintenanceMode: true` differs from the config only in the settings that [maintenance mode](./services/tailordb/migration-operations.md#maintenance-mode) overrides (GraphQL writes, bulk upsert, and record events), usually because an earlier deploy left it there; a change you made to one of these settings gets the same mark. `--dry-run` asks nothing: `confirmations` lists each confirmation the deploy would ask for, such as removing a table from the config (`type: "delete"`); bring each to the owner (step 4).

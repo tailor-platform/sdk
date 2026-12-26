@@ -20,7 +20,12 @@ import {
   type GroupedDisplayEntry,
   type NamespaceAction,
 } from "./grouped-display";
-import { MANAGED_RESOURCE_LABELS, type ManagedResourceType } from "./managed-resource-type";
+import {
+  MANAGED_RESOURCE_LABELS,
+  openExecutionsNote,
+  type ManagedResourceType,
+  type OpenExecutions,
+} from "./managed-resource-type";
 import {
   collectOwnerConflicts,
   collectTakeovers,
@@ -36,6 +41,7 @@ import type {
   ImportantResourceDeletion,
   MissingDependentApp,
   OwnerConflict,
+  TakeoverConfirmation,
   UnmanagedResource,
   WorkspaceTakeover,
 } from "./confirm";
@@ -101,6 +107,11 @@ type MissingDependentAppWarning = Pick<
   scope?: "jobs" | undefined;
 };
 
+type JsonDeletion = {
+  /** How many executions of a deleted workflow have not ended; left out when none are open. */
+  openExecutions?: OpenExecutions;
+};
+
 /** Something applying the plan asks to confirm. */
 type JsonConfirmation =
   | {
@@ -113,13 +124,13 @@ type JsonConfirmation =
   | MissingDependentAppWarning
   | (JsonOwnerConflict & { type: "ownerConflict" })
   | JsonUnmanagedWarning
-  | (JsonTakeover & { type: "takeover" })
-  | {
+  | (JsonTakeover & JsonDeletion & { type: "takeover" })
+  | (JsonDeletion & {
       type: ImportantResourceDeletion["action"];
       resourceType: ManagedResourceType;
       name: string;
       namespace?: string;
-    };
+    });
 
 /** The planned changes of every config in a deploy run, and what applying them asks to confirm. */
 export interface DeployPlan extends Omit<JsonPlanPayload, "warnings"> {
@@ -455,13 +466,14 @@ function deletionConfirmation(deletion: ImportantResourceDeletion): JsonConfirma
     resourceType: deletion.resourceType,
     name: deletion.resourceName,
     ...(deletion.parent && { namespace: deletion.parent.resourceName }),
+    ...(deletion.openExecutions && { openExecutions: deletion.openExecutions }),
   };
 }
 
-function takeoverOutcome(takeover: WorkspaceTakeover): string {
+function takeoverOutcome(takeover: TakeoverConfirmation): string {
   const { action, currentOwner } = takeover;
   return action === "delete"
-    ? `deleted${currentOwner ? ` (deployed by "${currentOwner}")` : ""}`
+    ? `deleted${openExecutionsNote(takeover.openExecutions)}${currentOwner ? ` (deployed by "${currentOwner}")` : ""}`
     : `taken over${currentOwner ? ` from "${currentOwner}"` : ""}`;
 }
 
@@ -516,7 +528,11 @@ function deploymentConfirmationReports(
       const nested = takeover.nestedDeletions ?? [];
       return [
         {
-          json: { type: "takeover", ...takeoverEntry(takeover) },
+          json: {
+            type: "takeover",
+            ...takeoverEntry(takeover),
+            ...(takeover.openExecutions && { openExecutions: takeover.openExecutions }),
+          },
           lines: [
             confirmationLine(
               resourceRef(takeover.resourceLabel, takeover.resourceName),
@@ -535,7 +551,9 @@ function deploymentConfirmationReports(
       lines: [
         confirmationLine(
           resourceRef(deletion.resourceLabel, deletion.resourceName),
-          deletion.action === "delete" ? "deleted" : "deleted and recreated",
+          deletion.action === "delete"
+            ? `deleted${openExecutionsNote(deletion.openExecutions)}`
+            : "deleted and recreated",
         ),
       ],
     })),
