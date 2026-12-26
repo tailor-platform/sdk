@@ -217,7 +217,10 @@ describe("deploy workspace resolution", () => {
       vi.unstubAllEnvs();
       delete state.__tailorConfigWorkspaceIds;
     });
-    mocks.resolveDeployWorkspace.mockResolvedValue({ client: {}, workspaceId: targetWorkspace });
+    mocks.resolveDeployWorkspace.mockResolvedValue({
+      client: { getDeployLock: async () => ({}) },
+      workspaceId: targetWorkspace,
+    });
     const dir = tempDirForTest("target-workspace-", {
       parent: path.join(import.meta.dirname, "__test_fixtures__"),
     });
