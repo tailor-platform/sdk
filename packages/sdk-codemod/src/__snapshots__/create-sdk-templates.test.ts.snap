@@ -376,7 +376,7 @@ exports[`next-major codemods on create-sdk templates > static-web-site 1`] = `
  
  const website = defineStaticWebSite("my-frontend", {
    description: "Frontend application with login",
-@@ -51,12 +51,12 @@
+@@ -52,12 +52,12 @@
    },
    idProvider: idp.provider("web-provider", "default-idp-client"),
  });
