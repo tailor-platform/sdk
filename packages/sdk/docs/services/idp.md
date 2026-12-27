@@ -362,7 +362,15 @@ import { getDB } from "../generated/tailordb";
 export default createResolver({
   name: "saveUser",
   operation: "mutation",
-  permission: [{ conditions: [[{ user: "role" }, "=", "ADMIN"]], permit: true }],
+  permission: [
+    {
+      conditions: [
+        [{ user: "role" }, "=", "ADMIN"],
+        [{ user: "active" }, "=", true],
+      ],
+      permit: true,
+    },
+  ],
   invoker: "admin",
   input: { id: t.uuid(), email: t.string(), active: t.bool() },
   output: t.bool(),
@@ -390,13 +398,15 @@ export default createResolver({
 });
 ```
 
+The conditions read `role` and `active` from the caller, so set both in the [`attributes`](./auth.md#user-profile) of `userProfile`: `{ role: true, active: true }`. A machine user passes them only with `active: true` in its own `attributes`. Without the condition on `active`, a disabled admin could enable themselves again, since a token issued before still works.
+
 `idp.Client` acts as the function's invoker, so `invoker` names a machine user that the IdP's [`permission`](#permission) admits. `userByName()` fails with `permission denied` for a name without an account, too.
 
 The account does not roll back: if the resolver fails after it changed the account, such as when the transaction cannot commit, set the account's name back to that of the record before you run the resolver again.
 
 - **Create**: insert the record, then call `createUser({ name, password })`. It fails for a name that an account already has.
 - **Rename**: `updateUser({ id, name })` keeps the password. The old name stops signing in. When the record can also change elsewhere, such as through the generated GraphQL API, rename the account from a [record trigger](./executor.md#record-triggers). Until that has run, the account signs in as whichever record holds the old name, so do not give the name to another record in the meantime.
-- **Disable**: `updateUser({ id, disabled: true })` and `deleteUser()` stop new sign-ins only: a refresh token issued before gets new access tokens until its own [lifetime](./auth.md#oauth-20-clients) ends, after 7 days by default. To stop tokens at once, add a field such as `active` to the `attributes` of `userProfile` and require it in your permissions, or delete the record.
+- **Disable**: `updateUser({ id, disabled: true })` and `deleteUser()` stop new sign-ins only: a refresh token issued before gets new access tokens until its own [lifetime](./auth.md#oauth-20-clients) ends, after 7 days by default. To stop tokens at once, delete the record, or require `active` as `saveUser` does in all your permissions, those of the `User` table and of the IdP included: where one checks only `role`, a disabled admin can still enable themselves through the generated `updateUser` or `_updateUser` mutation.
 - **Delete**: delete the account with the record. An account left behind signs in as the next record that gets its name, with the earlier user's password.
 
 ## Using idp.provider()
