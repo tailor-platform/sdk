@@ -2,12 +2,12 @@ import { tailorRuntime } from "@tailor-platform/sdk/vitest";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  plugins: [tailorRuntime()],
   test: {
     watch: false,
     outputFile: { json: "tests/results.json" },
     projects: [
       {
+        plugins: [tailorRuntime()],
         test: {
           name: { label: "generator", color: "blue" },
           environment: "tailor-runtime",

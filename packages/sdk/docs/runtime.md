@@ -49,6 +49,10 @@ logger.info("order processed", { orderId: "o-1", total: 99.5 });
 
 ## Uploading files
 
+The record must be committed before its file is stored: for a record that an open transaction
+inserts, `file.upload` and `file.uploadStream` fail with `File not found`. A stored file stays when
+a transaction around the call rolls back.
+
 Pass bytes directly to `file.upload`. For strings, specify how to interpret the input:
 
 ```ts
@@ -68,10 +72,10 @@ await file.upload("my-namespace", "Document", "attachment", recordId, imageBase6
 `encoding` controls the input string's interpretation; `contentType` describes the stored file.
 Setting `contentType: "image/png"` does not decode Base64. Byte arrays and buffers are uploaded
 unchanged, even when `encoding` is supplied. Omitting `contentType` with `encoding: "utf8"`
-stores the file as `text/plain; charset=utf-8`; omitting it with `"base64"` leaves the content
-type unset, unless the Base64 string is a `data:<contentType>;base64,<data>` URL, in which case
-`<contentType>` is used. An explicit `contentType` option always takes precedence over one
-found in a data URL.
+stores the file as `text/plain; charset=utf-8`; omitting it with `"base64"` stores it as
+`application/octet-stream`, unless the Base64 string is a `data:<contentType>;base64,<data>` URL,
+in which case `<contentType>` is used. An explicit `contentType` option always takes precedence
+over one found in a data URL.
 
 Base64 input may omit padding and contain ASCII whitespace. Invalid characters and invalid
 padding are rejected with `TypeError` before upload. Decoding Base64 does not validate the
@@ -85,6 +89,18 @@ The generated `uploadFile` helper supports the same options; run `tailor generat
 The encoding option is available on the imported SDK `file.upload` and generated helpers.
 For code using the global `tailordb.file.upload`, switch to the imported `file.upload` before
 using this option.
+
+## Reading files
+
+`file.download` and `file.downloadAsBase64` read files up to 10 MB (10,485,760 bytes) and throw
+`FILE_TOO_LARGE` for a larger one; read that with `file.downloadStream`. All three throw when the
+record has no file. `file.getMetadata` does not: it returns `fileSize: 0` and empty strings for
+`contentType`, `sha256sum`, and `lastUploadedAt`, so check `sha256sum` to learn whether a file is
+stored.
+
+The `file` functions act as the function's invoker and need its permissions.
+[File Fields](./services/tailordb/index.md#file-fields) lists them, with the address at which a
+client stores and reads a file itself.
 
 ## Subpath imports
 
