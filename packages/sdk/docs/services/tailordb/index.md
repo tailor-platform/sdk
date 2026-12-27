@@ -524,7 +524,7 @@ A serial field cannot be used inside a `db.object()` field.
 
 Changing `start` on a deployed serial field restarts its numbering at the new `start`. Keep it above the highest number the field holds, or later records get numbers already in use: on a unique field their creates fail with `key already exists`, and on any other field two records share a number.
 
-SQL can write a number itself, which neither the GraphQL create input nor the types of `getDB()` accept. Such a write does not move the counter, so later creates reach the same numbers. To move the counter past them, raise `start` above the highest number and deploy, or, without a deploy, insert records that leave the field out until the counter has passed them: each takes a number, also when you delete the record or roll the insert back. To have records numbered instead, leave the field out of the `INSERT`. Truncating the table restarts its numbering at `start`, and [`tailor data clone`](../../data-clone.md#what-is-copied) copies the counter.
+SQL can write a number itself, which neither the GraphQL create input nor the types of `getDB()` accept. Such a write does not move the counter, so later creates reach the same numbers. To move the counter past them, raise `start` above the highest number and deploy, or, without a deploy, insert records that leave the field out until the counter has passed them: each takes a number, also when you delete the record or roll the insert back. With `gapless: true`, an insert that fails or is rolled back takes none, so raise `start` instead. To have records numbered instead, leave the field out of the `INSERT`. Truncating the table restarts its numbering at `start`, and [`tailor data clone`](../../data-clone.md#what-is-copied) copies the counter.
 
 > **Preview:** The `gapless` option is a preview feature. Its behavior and configuration may change before general availability.
 
@@ -927,7 +927,7 @@ Each table gets queries and mutations named after it. The API is at `/query` und
 
 `orders` returns the first 100 records unless `first` or `last`, at most 1000, says otherwise. `updateOrder` and `deleteOrder` fail for an ID that no record has. [Hooks and Required Inputs](#hooks-and-required-inputs) says which fields `input` requires, and [GraphQL Operations](#graphql-operations) turns operations off. For filters, sorting, and paging, see the [TailorDB API documentation](https://docs.tailor.tech/guides/tailordb/auto-generated-api).
 
-Do not create records of a table with a [`.serial()`](#serial--auto-increment) field by bulk upsert: it leaves the number out, and the record cannot be read.
+Do not create records of a table with a [`.serial()`](#serial--auto-increment) field without `gapless: true` by bulk upsert: it leaves the number out, and the record cannot be read.
 
 ## Migrations (Beta)
 
