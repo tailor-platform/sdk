@@ -30,7 +30,7 @@ tailor query [options]
 
 See [Global Options](../cli-reference.md#global-options) for options available to all commands.
 
-A query whose results are together larger than 4 MiB fails with `QUERY_RESULT_TOO_LARGE` after all of it ran: select fewer rows or fields, and leave out any write that is already stored.
+A query whose results are together larger than 4 MiB fails with `QUERY_RESULT_TOO_LARGE` after all of it ran: select fewer rows or fields, and leave out any write that is already stored. For GraphQL, the errors of individual fields are not shown either, so a write may have failed: check what is stored before you send it again.
 
 **JSON Output**
 

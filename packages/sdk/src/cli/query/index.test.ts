@@ -477,10 +477,18 @@ describe("query", () => {
     });
   });
 
-  test.each<[QueryEngine, string]>([
-    ["sql", 'select * from "User";'],
-    ["gql", "{ viewer { id } }"],
-  ])("says that the result of a %s query is too large", async (engine, text) => {
+  test.each<[QueryEngine, string, string]>([
+    [
+      "sql",
+      'select * from "User";',
+      "Select fewer rows or fields at once, and leave out any write that is already stored.",
+    ],
+    [
+      "gql",
+      "{ viewer { id } }",
+      "Select fewer rows or fields at once. Errors of individual fields are not shown here, so check what is stored before you send a write again.",
+    ],
+  ])("says that the result of a %s query is too large", async (engine, text, suggestion) => {
     const { executeScript } = await import("#/cli/function/script-executor");
     vi.mocked(executeScript).mockResolvedValue({
       success: false,
@@ -500,8 +508,7 @@ describe("query", () => {
     ).rejects.toMatchObject({
       code: "QUERY_RESULT_TOO_LARGE",
       message: "The query ran, but its result is larger than the 4 MiB that one call can return.",
-      suggestion:
-        "Select fewer rows or fields at once, and leave out any write that is already stored.",
+      suggestion,
     });
   });
 

@@ -62,7 +62,9 @@ export function mapQueryExecutionError(args: MapQueryExecutionErrorArgs): Error 
       code: "QUERY_RESULT_TOO_LARGE",
       message: "The query ran, but its result is larger than the 4 MiB that one call can return.",
       suggestion:
-        "Select fewer rows or fields at once, and leave out any write that is already stored.",
+        args.engine === "gql"
+          ? "Select fewer rows or fields at once. Errors of individual fields are not shown here, so check what is stored before you send a write again."
+          : "Select fewer rows or fields at once, and leave out any write that is already stored.",
     });
   }
 
