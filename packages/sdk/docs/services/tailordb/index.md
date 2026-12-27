@@ -822,7 +822,14 @@ Configure Permission and GQLPermission. For details, see the [TailorDB Permissio
 
 A `.permission()` rule allows or denies a whole record: a caller who may read a record reads every field of it, and there is no per-field rule. To let only some callers read a field, move it to a separate table with its own `.permission()`, related to the record (see [Relations](#relations)).
 
-Conditions compare fields of the record itself and attributes of the caller; they cannot read a related record. To decide by a field of a related record, copy the field into this one, and keep the copy current with a [record trigger](../executor.md#record-triggers) on the related table. The copy changes shortly after the original, not in the same transaction. A caller who may create or update the record can set the copy to any value, also through the [generated GraphQL API](#generated-graphql-api): let such callers write the record only through a resolver that sets the copy itself.
+Conditions compare fields of the record itself and attributes of the caller; they cannot read a related record. To decide by a field of a related record, copy the field into this one, and keep the copy current with a [record trigger](../executor.md#record-triggers) on the related table. A caller who may create or update the record can set the copy to any value, also through the [generated GraphQL API](#generated-graphql-api): let such callers write the record only through a resolver that sets the copy itself.
+
+The copy changes shortly after the original, not in the same transaction, and it can stay out of date:
+
+- A trigger function that fails is [not run again](../executor.md#job-function-operation). To have it retried, start a workflow with a [retry policy](../workflow.md#retry-policy) from the trigger.
+- While a deploy migrates the namespace in [maintenance mode](./migration-operations.md#maintenance-mode) (Beta), the default, a write starts no trigger, not even later. After a migration that moves a member to another team, for example, the old team can still read the member's records, and the new team cannot. Update the copies in the same migration, and [catch up](./migration-operations.md#maintenance-mode) after the deploy on what your functions wrote meanwhile.
+
+When access must end reliably, let `.permission()` admit only the machine user that a resolver names as its `invoker`, and check the related record in that resolver before it reads or changes this one.
 
 **Important**: Following the secure-by-default principle, all operations are denied if permissions are not configured. You must explicitly grant permissions for each operation (create, read, update, delete).
 
