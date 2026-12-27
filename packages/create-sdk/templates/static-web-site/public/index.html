@@ -37,6 +37,7 @@
         if (data?.me) {
           element("user-data").textContent = JSON.stringify(data.me, null, 2);
           element("login-btn").classList.add("hidden");
+          element("intro").classList.add("hidden");
           element("user-info").classList.remove("hidden");
         }
       }
