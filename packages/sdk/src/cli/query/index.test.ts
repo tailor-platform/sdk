@@ -5,6 +5,7 @@ import { createPrompt } from "@toiroakr/read-multiline";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { queryCommand } from "#/cli/commands/query";
 import { withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
+import { RESULT_TOO_LARGE } from "#/cli/function/function-execution";
 import { captureStderr, captureStdoutStream } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
@@ -473,6 +474,41 @@ describe("query", () => {
     ).rejects.toMatchObject({
       code: "QUERY_EXECUTION_FAILED",
       message: "permission denied for type User",
+    });
+  });
+
+  test.each<[QueryEngine, string, string]>([
+    [
+      "sql",
+      'select * from "User";',
+      "Select fewer rows or fields at once, and leave out any write that is already stored.",
+    ],
+    [
+      "gql",
+      "{ viewer { id } }",
+      "Select fewer rows or fields at once. Errors of individual fields are not shown here, so check what is stored before you send a write again.",
+    ],
+  ])("says that the result of a %s query is too large", async (engine, text, suggestion) => {
+    const { executeScript } = await import("#/cli/function/script-executor");
+    vi.mocked(executeScript).mockResolvedValue({
+      success: false,
+      logs: "",
+      result: RESULT_TOO_LARGE,
+      error: RESULT_TOO_LARGE,
+    });
+
+    await expect(
+      queryWith(deps, {
+        workspaceId: testWorkspaceId,
+        configPath: "tailor.config.ts",
+        engine,
+        machineUser: "bot",
+        query: text,
+      }),
+    ).rejects.toMatchObject({
+      code: "QUERY_RESULT_TOO_LARGE",
+      message: "The query ran, but its result is larger than the 4 MiB that one call can return.",
+      suggestion,
     });
   });
 

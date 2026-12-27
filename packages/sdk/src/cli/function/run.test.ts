@@ -26,6 +26,7 @@ import { definePlugins } from "#/configure/config/index";
 import { kyselyTypePlugin } from "#/plugin/builtin/kysely-type/index";
 import { bundleForRun } from "./bundle";
 import { detectFunctionType } from "./detect";
+import { RESULT_TOO_LARGE } from "./function-execution";
 import { resolveFunctionRunTarget } from "./run";
 import { loadScriptSchemaSnapshot, verifyScriptSchemaSnapshot } from "./script-scaffold";
 import { startFunctionRunWatch } from "./watch";
@@ -439,6 +440,26 @@ describe("function run --json", () => {
       );
 
       expect(JSON.parse(stdout.output)).not.toHaveProperty("suggestion");
+    });
+  });
+
+  test("says what to do about a result that is too large", async () => {
+    vi.mocked(executeScriptReportingStart).mockResolvedValue({
+      success: false,
+      logs: "",
+      result: RESULT_TOO_LARGE,
+      error: RESULT_TOO_LARGE,
+    });
+    vi.spyOn(process, "exit").mockImplementation((() => undefined) as never);
+    using stdout = captureStdout();
+    using _stderr = captureStderr();
+    using _json = jsonMode();
+
+    await runCommand(runFunctionCommand, [scriptPath, "--machine-user", "admin"], { deps });
+
+    expect(JSON.parse(stdout.output)).toMatchObject({
+      error: RESULT_TOO_LARGE,
+      suggestion: "Return or log less in one run.",
     });
   });
 

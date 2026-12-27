@@ -71,6 +71,10 @@ export function isFunctionExecutionTerminalStatus(status: FunctionExecution_Stat
   return protoEnumLookup(FUNCTION_EXECUTION_TERMINAL, status, false);
 }
 
+/** Error of a script that finished with a result the Platform could not return. */
+export const RESULT_TOO_LARGE =
+  "The script finished, but its result and logs together are larger than the 4 MiB that can be returned.";
+
 /**
  * Filter that matches the function executions that are not terminal.
  * @returns Filter that leaves out the statuses {@link isFunctionExecutionTerminalStatus} accepts

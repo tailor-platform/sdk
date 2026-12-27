@@ -28,6 +28,7 @@ import {
   type StartedFunctionAsyncRun,
 } from "#/cli/commands/function/function-async-run";
 import { CLIError, formatCommandHint, isCLIError } from "#/cli/errors/errors";
+import { RESULT_TOO_LARGE } from "#/cli/function/function-execution";
 import {
   resolveFunctionRunTarget,
   resolveArgOptions,
@@ -254,7 +255,9 @@ Changes to \`tailor.config.ts\`, \`tsconfig.json\`, \`package.json\`, env files,
             workspaceId: args["workspace-id"],
             profile: args.profile,
           })
-        : undefined;
+        : result.error === RESULT_TOO_LARGE
+          ? "Return or log less in one run."
+          : undefined;
     if (jsonOutput) {
       logger.out({ ...executionRecord(prepared, result), ...(suggestion && { suggestion }) });
     } else {
