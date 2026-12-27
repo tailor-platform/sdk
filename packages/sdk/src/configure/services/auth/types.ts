@@ -127,7 +127,7 @@ export type UserAttributeKey<User extends TailorDBInstance> = {
 /**
  * Names the UUID array fields of the user table that `userProfile.attributeList` accepts.
  *
- * @deprecated since NEXT_RELEASE — `attributeList` is deprecated; list the fields in `userProfile.attributes` instead (see `UserAttributeKey`). codemod: v3/attribute-list-to-attributes
+ * @deprecated since 2.59.0 — `attributeList` is deprecated; list the fields in `userProfile.attributes` instead (see `UserAttributeKey`). codemod: v3/attribute-list-to-attributes
  */
 export type UserAttributeListKey<User extends TailorDBInstance> = {
   [K in UserFieldKeys<User>]: FieldIsOfType<User, K, "uuid"> extends true
@@ -176,7 +176,7 @@ type UserProfile<
    * UUID array fields whose UUIDs a signed-in user's `attributeList` holds, merged into one list
    * in no fixed order.
    *
-   * @deprecated since NEXT_RELEASE — use `attributes` instead: enable the fields you need in `userProfile.attributes` and read them by name. codemod: v3/attribute-list-to-attributes
+   * @deprecated since 2.59.0 — use `attributes` instead: enable the fields you need in `userProfile.attributes` and read them by name. codemod: v3/attribute-list-to-attributes
    */
   attributeList?: AttributeList;
 };
@@ -268,7 +268,7 @@ type MachineUser<
   /**
    * UUIDs this machine user's `attributeList` holds.
    *
-   * @deprecated since NEXT_RELEASE — use the machine user's `attributes` instead, naming each value. With `userProfile`, `attributes` accepts only the user table fields enabled in `userProfile.attributes`, so enable a field there for each name. codemod: v3/attribute-list-to-attributes
+   * @deprecated since 2.59.0 — use the machine user's `attributes` instead, naming each value. With `userProfile`, `attributes` accepts only the user table fields enabled in `userProfile.attributes`, so enable a field there for each name. codemod: v3/attribute-list-to-attributes
    */
   attributeList?: string[];
 };
