@@ -5,14 +5,17 @@
  * At runtime this delegates to `globalThis.tailor.iconv`, which is provided by
  * the Tailor Platform Function runtime. Use `mockIconv` from
  * `@tailor-platform/sdk/vitest` to mock these calls in unit tests.
+ *
+ * For files of Japanese Windows programs, use `"CP932"`: `"Shift_JIS"` lacks characters that they
+ * hold, such as `㈱` and `①`, and a character that the target encoding lacks makes the call throw.
  * @example
  * import { iconv } from "@tailor-platform/sdk/runtime";
  *
- * const utf8 = iconv.convert(sjisBuffer, "Shift_JIS", "UTF-8"); // string
- * const sjis = iconv.convert("こんにちは", "UTF-8", "Shift_JIS"); // Uint8Array
+ * const utf8 = iconv.convert(cp932Buffer, "CP932", "UTF-8"); // string
+ * const cp932 = iconv.convert("こんにちは", "UTF-8", "CP932"); // Uint8Array
  *
- * const conv = new iconv.Iconv("Shift_JIS", "UTF-8");
- * const out = conv.convert(sjisBuffer);
+ * const conv = new iconv.Iconv("CP932", "UTF-8");
+ * const out = conv.convert(cp932Buffer);
  */
 
 /** Instance methods exposed by `tailor.iconv.Iconv`. */

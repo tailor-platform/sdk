@@ -27,7 +27,7 @@ import {
   logger,
 } from "@tailor-platform/sdk/runtime";
 
-const utf8 = iconv.convert(sjisBuffer, "Shift_JIS", "UTF-8");
+const utf8 = iconv.convert(cp932Buffer, "CP932", "UTF-8");
 
 const apiKey = await secretmanager.getSecret("my-vault", "api-key");
 
@@ -139,7 +139,7 @@ The globals entry exposes the lowercase `tailordb.*` namespace only. If your pro
 
 The runtime entry re-exports the following namespaces. Detailed signatures, parameters, and return types live in the JSDoc next to each export — hover the symbol in your IDE or browse the source.
 
-- `iconv` — character encoding conversion (`convert`, `convertBuffer`, `decode`, `encode`, `encodings`, `Iconv`)
+- `iconv` — character encoding conversion (`convert`, `convertBuffer`, `decode`, `encode`, `encodings`, `Iconv`). For files of Japanese Windows programs, use the encoding name `"CP932"`: `"Shift_JIS"` lacks characters that they hold, such as `㈱` and `①`, and a call throws when the target encoding lacks a character of the input
 - `secretmanager` — secret-vault access (`getSecret`, `getSecrets`)
 - `authconnection` — OAuth-style connection tokens (`getConnectionToken`)
 - `idp` — IdP user management (`new Client({ namespace })`)
@@ -163,10 +163,10 @@ test("encodes via iconv", () => {
   using iconvM = mockIconv();
   iconvM.convert.mockReturnValue(new Uint8Array([0x82, 0xa0]));
 
-  const out = iconv.convert("あ", "UTF-8", "Shift_JIS");
+  const out = iconv.convert("あ", "UTF-8", "CP932");
 
   expect(out).toEqual(new Uint8Array([0x82, 0xa0]));
-  expect(iconvM.convert).toHaveBeenCalledWith("あ", "UTF-8", "Shift_JIS");
+  expect(iconvM.convert).toHaveBeenCalledWith("あ", "UTF-8", "CP932");
 }); // iconvM disposed here — the iconv mock is removed (previous state restored)
 
 test("reads from a vault", async () => {
