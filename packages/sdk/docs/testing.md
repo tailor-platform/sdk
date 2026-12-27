@@ -519,6 +519,8 @@ export default defineConfig({
 });
 ```
 
+Give each project with `environment: "tailor-runtime"` its own `tailorRuntime()`: without the plugin, its tests do not start.
+
 At the root of the config, the plugin applies to every project instead: Node.js module blocking then also refuses the `node:*` imports of files that the tests of the other projects import, such as a script or a helper beside the app. That is so on Vitest 5; on Vitest 4, a project gets the root's plugins only with `extends: true`.
 
 ### Temporal
