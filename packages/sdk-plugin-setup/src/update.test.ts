@@ -332,6 +332,7 @@ describe("setupUpdate", () => {
       migrationTest: true,
       migrationTestLabel: "run-migration-test",
       migrationTestEnvironment: "migration-source",
+      migrationTestData: "seed",
       splitPlanEnvironment: true,
     } satisfies Required<BranchSetupInputs>,
     {
@@ -351,6 +352,7 @@ describe("setupUpdate", () => {
       migrationTest: true,
       migrationTestLabel: "run-migration-test",
       migrationTestEnvironment: "migration-source",
+      migrationTestData: "seed",
       splitPlanEnvironment: true,
     } satisfies Required<BranchSetupInputs>,
     {

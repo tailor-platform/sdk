@@ -606,6 +606,33 @@ describe("checkGitHub (integration)", () => {
       );
     });
 
+    test("reports a missing seed data directory of the migration test job", async () => {
+      using warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
+      const dataDir = path.join(testDir, "seed/data");
+      fs.mkdirSync(dataDir, { recursive: true });
+      const loaders = {
+        loadHasMigrations: async () => true,
+        loadSeedSettings: async () => ({ datasets: {}, dataDir }),
+      };
+      await setupTarget(
+        setupOptions({
+          workspaceName: "my-app",
+          migrationTest: true,
+          migrationTestData: "seed",
+          ...loaders,
+        }),
+      );
+      const check = () =>
+        checkGitHub({ outputDir: testDir, gitRunner: () => "origin/main", ...loaders });
+      await expect(check()).resolves.toBeUndefined();
+      fs.rmdirSync(dataDir);
+
+      await expect(check()).rejects.toThrow("Detected 1 drift finding(s)");
+      expect(warnSpy.mock.calls.map(([message]) => String(message))).toContainEqual(
+        expect.stringMatching(/Seed data directory not found: .+tailor-migration-test/),
+      );
+    });
+
     test("reports a seeding preview target whose config dropped seedPlugin", async () => {
       using warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
       fs.mkdirSync(path.join(testDir, "seed/data"), { recursive: true });

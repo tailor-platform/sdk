@@ -765,6 +765,9 @@ export async function deleteExistingUserProfileConfig(
   }
 }
 
+const useSeedDataSuggestion =
+  "Use --data seed. For the job that `tailor setup ci branch --migration-test` generates, run that command again with --migration-test-data seed.";
+
 /**
  * Choose the application whose data `--data clone` copies. The Platform clones one application's
  * data, so a workspace config must deploy a single application, and that application must list
@@ -788,7 +791,7 @@ export function migrationTestCloneApplication(
       only && others.length === 0
         ? `--data clone copies the data of application ${only[0]}, which does not list ${unlisted.join(", ")}.`
         : "--data clone copies the data of one application, but the workspace config deploys several.",
-    suggestion: "Use --data seed.",
+    suggestion: useSeedDataSuggestion,
     context: {
       applications: apps.map(([name]) => name),
       pendingNamespaces: [...pendingNamespaces],
@@ -828,7 +831,7 @@ export function assertNoKeptTablesToClone(
       `--data clone cannot copy tables that the "${sdkKeepLabelKey}" label protects and the migration history does not have:`,
       ...resources.map((resource) => `- ${describeKeptResource(resource)}`),
     ].join("\n"),
-    suggestion: "Use --data seed.",
+    suggestion: useSeedDataSuggestion,
     context: { resources },
   });
 }

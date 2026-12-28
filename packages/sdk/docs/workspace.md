@@ -165,7 +165,7 @@ After the takeover, deploying a `defineConfig()` config to the workspace again a
 - `tailor machineuser list` and `tailor oauth2client list` list the entries of every Auth service, each with its Auth service.
 - `tailor data clone` without `--name` clones the only application; a workspace with several applications needs `--name`. A TailorDB namespace that the cloned application does not list is not cloned.
 - `tailor tailordb migration test --data clone` copies one application's data, so it needs a workspace that deploys one application listing every namespace with pending migrations. Use `--data seed` otherwise.
-- `tailor setup ci` takes the workspace config's directory as its only `--dir`. A `defineWorkspace()` config needs `--name`; a `defineApp()` config defaults to its application name. The generated workflow generates, checks, plans, and deploys the whole workspace once, and `.github/tailor.lock` records the config under `workspaces`. `--migration-test` needs a config that deploys one application listing every TailorDB namespace with migrations, since the migration test copies that application's data.
+- `tailor setup ci` takes the workspace config's directory as its only `--dir`. A `defineWorkspace()` config needs `--name`; a `defineApp()` config defaults to its application name. The generated workflow generates, checks, plans, and deploys the whole workspace once, and `.github/tailor.lock` records the config under `workspaces`. `--migration-test` needs a config that deploys one application listing every TailorDB namespace with migrations, since the migration test copies that application's data; `--migration-test-data seed` lifts this.
 
 Not supported yet for a workspace config:
 

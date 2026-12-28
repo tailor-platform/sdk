@@ -1169,6 +1169,7 @@ describe("migrationTestCloneApplication", () => {
     expect(() => migrationTestCloneApplication(workspaceFile(apps), ["ledger-db"])).toThrow(
       expect.objectContaining({
         code: "MIGRATION_TEST_CLONE_UNSUPPORTED",
+        suggestion: expect.stringMatching(/--data seed.+--migration-test-data seed/),
         context: { applications, pendingNamespaces: ["ledger-db"] },
       }),
     );

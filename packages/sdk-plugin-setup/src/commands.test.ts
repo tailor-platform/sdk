@@ -83,6 +83,8 @@ describe("setup ci subcommand nesting", () => {
       "run-migration-test",
       "--migration-test-environment",
       "prod-source",
+      "--migration-test-data",
+      "seed",
     ]);
 
     expect(result.success).toBe(true);
@@ -92,6 +94,7 @@ describe("setup ci subcommand nesting", () => {
         migrationTest: true,
         migrationTestLabel: "run-migration-test",
         migrationTestEnvironment: "prod-source",
+        migrationTestData: "seed",
       }),
     );
   });
@@ -104,6 +107,7 @@ describe("setup ci subcommand nesting", () => {
         migrationTest: false,
         migrationTestLabel: undefined,
         migrationTestEnvironment: undefined,
+        migrationTestData: undefined,
       }),
     );
   });

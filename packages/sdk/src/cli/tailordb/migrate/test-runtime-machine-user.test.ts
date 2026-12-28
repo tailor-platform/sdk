@@ -461,7 +461,8 @@ describe("migration test of a source with a protected table the history does not
       code: "MIGRATION_TEST_CLONE_UNSUPPORTED",
       message:
         '--data clone cannot copy tables that the "sdk-keep" label protects and the migration history does not have:\n- TailorDB table "External" in "tailordb"',
-      suggestion: "Use --data seed.",
+      suggestion:
+        "Use --data seed. For the job that `tailor setup ci branch --migration-test` generates, run that command again with --migration-test-data seed.",
       context: {
         resources: [{ resourceType: "tailordb.type", name: "External", namespace: "tailordb" }],
       },

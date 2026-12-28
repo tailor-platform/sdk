@@ -57,6 +57,7 @@ import { escapesRoot } from "./repo-path";
 import {
   defaultLoadSeedSettings,
   SEED_DATASET_NAME,
+  seedDataProblem,
   seedSettingsProblem,
   type SeedSettings,
 } from "./seed-settings";
@@ -137,6 +138,8 @@ export type BranchSetupInputs = CommonSetupInputs & {
   migrationTestLabel?: string;
   /** Dedicated GitHub Environment holding the migration test's source workspace. */
   migrationTestEnvironment?: string;
+  /** Data the migration test runs on (default `clone`). */
+  migrationTestData?: "clone" | "seed";
   /** Run the plan job in its own `<environment>-plan` GitHub Environment. */
   splitPlanEnvironment?: boolean;
 };
@@ -583,11 +586,16 @@ function resolveMigrationTest(
   options: BranchSetupOptions,
   detected: { multi: boolean; hasMigrations: boolean },
 ): RenderMigrationTestParams | undefined {
-  const { migrationTestLabel, migrationTestEnvironment } = options;
+  const { migrationTestLabel, migrationTestEnvironment, migrationTestData } = options;
   if (!options.migrationTest) {
-    if (migrationTestLabel !== undefined || migrationTestEnvironment !== undefined) {
+    if (
+      migrationTestLabel !== undefined ||
+      migrationTestEnvironment !== undefined ||
+      migrationTestData !== undefined
+    ) {
       throw new Error(
-        "--migration-test-label and --migration-test-environment require --migration-test.",
+        "--migration-test-label, --migration-test-environment, and --migration-test-data " +
+          "require --migration-test.",
       );
     }
     return undefined;
@@ -608,7 +616,20 @@ function resolveMigrationTest(
   if (migrationTestEnvironment !== undefined) {
     validateEnvironment(migrationTestEnvironment);
   }
-  return { label, environment: migrationTestEnvironment };
+  const data = migrationTestData ?? "clone";
+  if (data !== "clone" && data !== "seed") {
+    throw new Error(`Invalid --migration-test-data "${String(data)}". Use "clone" or "seed".`);
+  }
+  return { label, data, environment: migrationTestEnvironment };
+}
+
+async function assertMigrationTestSeedable(
+  options: BranchSetupOptions,
+  configPath: string,
+): Promise<void> {
+  const loadSeedSettings = options.loadSeedSettings ?? defaultLoadSeedSettings;
+  const problem = seedDataProblem("--migration-test-data seed", await loadSeedSettings(configPath));
+  if (problem !== undefined) throw new Error(problem);
 }
 
 /**
@@ -655,21 +676,21 @@ async function assertWorkspaceConfigOptions(
       throw new Error(`A defineWorkspace() or defineApp() config does not support ${option} yet.`);
     }
   }
-  if (!options.migrationTest) return;
+  if (!options.migrationTest || options.migrationTestData === "seed") return;
   // Keep in step with migrationTestCloneApplication() in @tailor-platform/sdk, which this plugin cannot import.
   const applications = Object.entries(await loadUnlistedMigrationNamespaces(configPath));
   const [only] = applications;
   if (only === undefined || applications.length > 1) {
     throw new Error(
       "The --migration-test job copies the data of one application, but the workspace config deploys " +
-        `${String(applications.length)} applications. Generate the target without --migration-test.`,
+        `${String(applications.length)} applications. Pass --migration-test-data seed, or generate the target without --migration-test.`,
     );
   }
   const [name, unlisted] = only;
   if (unlisted.length > 0) {
     throw new Error(
       `The --migration-test job copies the data of application ${name}, which does not list ` +
-        `${unlisted.join(", ")}. Generate the target without --migration-test.`,
+        `${unlisted.join(", ")}. Pass --migration-test-data seed, or generate the target without --migration-test.`,
     );
   }
 }
@@ -804,6 +825,7 @@ async function resolveBranchTarget(
     multi: base.multi,
     hasMigrations: checks.migrationDriftCheck,
   });
+  if (migrationTest?.data === "seed") await assertMigrationTestSeedable(options, base.configPath);
   if (
     options.splitPlanEnvironment &&
     migrationTest &&
@@ -849,6 +871,7 @@ async function resolveBranchTarget(
       migrationTest: migrationTest ? true : undefined,
       migrationTestLabel: migrationTest?.label,
       migrationTestEnvironment: migrationTest?.environment,
+      migrationTestData: migrationTest?.data === "seed" ? "seed" : undefined,
       splitPlanEnvironment: options.splitPlanEnvironment || undefined,
       restrictDispatch: options.restrictDispatch ?? false,
     },
@@ -997,6 +1020,7 @@ async function resolve(options: SetupTargetOptions): Promise<Resolved> {
     migrationTest: undefined,
     migrationTestLabel: undefined,
     migrationTestEnvironment: undefined,
+    migrationTestData: undefined,
     splitPlanEnvironment: undefined,
     apps: undefined,
     paths: extraPaths.length > 0 ? extraPaths : undefined,

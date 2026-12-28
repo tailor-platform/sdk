@@ -52,7 +52,7 @@ Cloning requires editor access to both workspaces, which must be in the same reg
 
 Clone mode copies the data of one application. With a [`defineWorkspace()` config](../../workspace.md#commands) (Beta), the config must deploy a single application that lists every namespace with pending migrations; otherwise the command stops with `MIGRATION_TEST_CLONE_UNSUPPORTED`. Use `--data seed` for such a config.
 
-Clone mode cannot copy a table with the `sdk-keep` label that the migration history does not have, such as one [handed over to another tool](./migration-operations.md#handing-a-table-over-to-another-tool). When a namespace with migrations has such a table, the command also stops with `MIGRATION_TEST_CLONE_UNSUPPORTED`, before it creates or changes a workspace. Use `--data seed`, which leaves the table out.
+Clone mode cannot copy a table with the `sdk-keep` label that the migration history does not have, such as one [handed over to another tool](./migration-operations.md#handing-a-table-over-to-another-tool). When a namespace with migrations that the clone copies has such a table, the command also stops with `MIGRATION_TEST_CLONE_UNSUPPORTED`, before it creates or changes a workspace. Use `--data seed`, which leaves the table out. For the job that `tailor setup ci branch --migration-test` generates, re-run that command with [`--migration-test-data seed`](../../github-actions.md#migration-test-on-a-labeled-pull-request).
 
 With `--target-workspace-id`, the designated target must be in the same region as the source; the command checks this before deploying anything to it.
 

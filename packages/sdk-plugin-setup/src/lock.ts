@@ -91,6 +91,8 @@ export type LockInputs = {
   migrationTestLabel?: string;
   /** For branch targets with a migration test: its dedicated GitHub Environment, if any. */
   migrationTestEnvironment?: string;
+  /** For branch targets with a migration test: `seed` when it loads seed data. Absent means cloned data. */
+  migrationTestData?: "seed";
   /** For branch targets: whether the plan job runs in its own `<environment>-plan` environment. */
   splitPlanEnvironment?: boolean;
   /** Whether tailor-migration-drift-check was generated (config had namespaces with migrations). */
