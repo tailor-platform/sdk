@@ -1,10 +1,16 @@
 /**
- * A table that the local definitions keep but whose current records must not survive the deploy is
- * planned as a deletion of the remote table plus a creation, instead of an update: one whose
- * deletion an earlier deploy left unfinished, and one that a pending migration removes or renames
- * away.
+ * How the state an earlier deploy or a pending migration leaves changes the plan of a table that the
+ * local definitions keep. A table whose current records must not survive the deploy is planned as a
+ * deletion of the remote table plus a creation, instead of an update: one whose deletion an earlier
+ * deploy left unfinished, and one that a pending migration removes or renames away. An update that
+ * only takes a table out of maintenance mode is marked.
  */
 
+import { create, type MessageInitShape } from "@bufbuild/protobuf";
+import {
+  TailorDBType_DisableGqlOperationsSchema,
+  TailorDBTypeSchema,
+} from "@tailor-platform/tailor-proto/tailordb_resource_pb";
 import { describe, test, expect, vi } from "vitest";
 import { SCHEMA_SNAPSHOT_VERSION } from "#/cli/tailordb/migrate/diff-calculator";
 import { captureMigrationFileState } from "#/cli/tailordb/migrate/file-state";
@@ -17,6 +23,7 @@ import type { LoadedConfig } from "#/cli/config/config-loader";
 import type { Application } from "#/cli/services/application";
 import type { TailorDBService } from "#/cli/services/tailordb/service";
 import type { DiffChange } from "#/cli/tailordb/migrate/diff-calculator";
+import type { SnapshotSettings } from "#/cli/tailordb/migrate/snapshot-types";
 import type { PendingMigration } from "#/cli/tailordb/migrate/types";
 
 vi.mock("./migration-validation", () => ({
@@ -53,10 +60,17 @@ function pending(number: number, changes: DiffChange[]): PendingMigration {
   return mkPendingMigration(changes, { namespace: NAMESPACE, number, hasScript: false });
 }
 
+type MigrationState = Awaited<ReturnType<typeof validateAndDetectMigrations>>;
+
 type PlanOptions = {
   withPermission?: boolean;
   pendingMigrations?: PendingMigration[];
   unfinishedRemovals?: string[];
+  leftByEarlierDeploy?: Partial<MigrationState>;
+  settings?: SnapshotSettings;
+  namespaceConfig?: TailorDBService["config"];
+  remoteTables?: MessageInitShape<typeof TailorDBTypeSchema>[];
+  forceApplyAll?: boolean;
 };
 
 function plan(options: PlanOptions) {
@@ -67,16 +81,22 @@ function plan(options: PlanOptions) {
     checkpointRepairs: [],
     pendingMigrations: options.pendingMigrations ?? [],
     inProgressMigrations: {},
+    maintenanceModeCheckpoints: {},
+    interruptedMigrations: {},
     unfinishedRemovals: options.unfinishedRemovals
       ? new Map([[NAMESPACE, { migrationNumber: 1, tableNames: options.unfinishedRemovals }]])
       : new Map(),
-  } as unknown as Awaited<ReturnType<typeof validateAndDetectMigrations>>);
+    ...options.leftByEarlierDeploy,
+  } as unknown as MigrationState);
   const client = mockOperatorClient({
     listTailorDBServices: {
       tailordbServices: [{ namespace: { name: NAMESPACE } }],
       nextPageToken: "",
     },
-    listTailorDBTypes: { tailordbTypes: [{ name: "Post" }], nextPageToken: "" },
+    listTailorDBTypes: {
+      tailordbTypes: options.remoteTables ?? [{ name: "Post" }],
+      nextPageToken: "",
+    },
     listTailorDBGQLPermissions: {
       permissions: [{ typeName: "Post", permission: { policies: [] } }],
       nextPageToken: "",
@@ -85,7 +105,7 @@ function plan(options: PlanOptions) {
   });
   const service = {
     namespace: NAMESPACE,
-    config: {},
+    config: options.namespaceConfig ?? {},
     types: {},
     typeSourceInfo: {},
     loadTypes: vi.fn().mockResolvedValue({}),
@@ -104,6 +124,7 @@ function plan(options: PlanOptions) {
     owner: { kind: "application", name: "test-app", id: undefined },
     forRemoval: false,
     config,
+    forceApplyAll: options.forceApplyAll ?? false,
     migrationTestSnapshots: new Map([
       [
         NAMESPACE,
@@ -111,7 +132,7 @@ function plan(options: PlanOptions) {
           version: SCHEMA_SNAPSHOT_VERSION,
           namespace: NAMESPACE,
           createdAt: "2026-01-01T00:00:00.000Z",
-          tables: { Post: postTable(withPermission) },
+          tables: { Post: { ...postTable(withPermission), settings: options.settings } },
         }),
       ],
     ]),
@@ -171,5 +192,81 @@ describe("planTailorDB: a table the local definitions keep that a pending migrat
 
     expect(result.changeSet.type.deletes).toEqual([]);
     expect(result.changeSet.type.updates.map((entry) => entry.name)).toEqual(["Post"]);
+  });
+});
+
+describe("planTailorDB: a table an earlier deploy left in maintenance mode", () => {
+  const recorded = { maintenanceModeCheckpoints: { [NAMESPACE]: 1 } };
+
+  async function restrictedTable(options: PlanOptions, description?: string) {
+    const { changeSet } = await plan({ ...options, remoteTables: [] });
+    const table = create(TailorDBTypeSchema, changeSet.type.creates[0]!.request.tailordbType);
+    if (description !== undefined) table.schema!.description = description;
+    const remoteSettings = table.schema!.settings!;
+    remoteSettings.bulkUpsert = false;
+    remoteSettings.publishRecordEvents = false;
+    remoteSettings.disableGqlOperations ??= create(TailorDBType_DisableGqlOperationsSchema);
+    Object.assign(remoteSettings.disableGqlOperations, {
+      create: true,
+      update: true,
+      delete: true,
+    });
+    return table;
+  }
+
+  test.each<{ record: string; leftByEarlierDeploy: Partial<MigrationState> }>([
+    {
+      record: "a migration in progress",
+      leftByEarlierDeploy: { inProgressMigrations: { [NAMESPACE]: { number: 2, kind: "steps" } } },
+    },
+    { record: "a maintenance mode not lifted", leftByEarlierDeploy: recorded },
+    {
+      record: "a migration interrupted before it was recorded",
+      leftByEarlierDeploy: { interruptedMigrations: { [NAMESPACE]: 2 } },
+    },
+  ])("marks an update that only takes it out after $record", async ({ leftByEarlierDeploy }) => {
+    const local = {
+      settings: { bulkUpsert: true, publishEvents: true },
+      namespaceConfig: { files: [], gqlOperations: { read: false } },
+    };
+    const result = await plan({
+      ...local,
+      leftByEarlierDeploy,
+      remoteTables: [await restrictedTable(local)],
+    });
+
+    expect(result.changeSet.type.updates).toEqual([
+      expect.objectContaining({ name: "Post", leavesMaintenanceMode: true }),
+    ]);
+  });
+
+  test.each([
+    { update: "that enables writes without such a deploy", description: undefined, state: {} },
+    { update: "that also changes the definition", description: "Outdated", state: recorded },
+  ])("does not mark an update $update", async ({ description, state }) => {
+    const result = await plan({
+      leftByEarlierDeploy: state,
+      remoteTables: [await restrictedTable({}, description)],
+    });
+
+    expect(result.changeSet.type.updates.map((entry) => entry.name)).toEqual(["Post"]);
+    expect(result.changeSet.type.updates[0]).not.toHaveProperty("leavesMaintenanceMode");
+  });
+
+  test("marks a table configured without writes as forced by the SDK version only", async () => {
+    const local = {
+      settings: { gqlOperations: { create: false, update: false, delete: false } },
+    };
+    const result = await plan({
+      ...local,
+      leftByEarlierDeploy: recorded,
+      remoteTables: [await restrictedTable(local)],
+      forceApplyAll: true,
+    });
+
+    expect(result.changeSet.type.updates).toEqual([
+      expect.objectContaining({ name: "Post", forcedBySdkVersion: true }),
+    ]);
+    expect(result.changeSet.type.updates[0]).not.toHaveProperty("leavesMaintenanceMode");
   });
 });

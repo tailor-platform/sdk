@@ -1,7 +1,7 @@
 import { styles, symbols } from "#/cli/ui/logger";
 import { assertDefined } from "#/utils/assert";
 import {
-  forcedBySdkVersionSuffix,
+  updateAnnotationSuffix,
   type ChangeSet,
   type HasName,
   type UpdateAnnotation,
@@ -98,7 +98,7 @@ function formatGroupedDisplayLine(entry: GroupedDisplayEntry) {
     entry.labels.length > 0
       ? `${entry.symbol} ${entry.name} (${entry.labels.join(", ")})`
       : `${entry.symbol} ${entry.name}`;
-  return `${line}${forcedBySdkVersionSuffix(entry)}`;
+  return `${line}${updateAnnotationSuffix(entry)}`;
 }
 
 function parseFunctionRegistryName(name: string): {
@@ -324,7 +324,7 @@ export function buildGroupedDisplayLines(
       const svcAction = serviceMap.get(ns);
       const prefix = svcAction ? `${ACTION_SYMBOLS[svcAction.action]} ` : "";
       const header = svcAction?.forcedBySdkVersion
-        ? `${styles.bold(ns)}${forcedBySdkVersionSuffix(svcAction)}${styles.bold(":")}`
+        ? `${styles.bold(ns)}${updateAnnotationSuffix(svcAction)}${styles.bold(":")}`
         : styles.bold(`${ns}:`);
       out.push(`  ${prefix}${header}`);
       printedServices.add(ns);
@@ -342,7 +342,7 @@ export function buildGroupedDisplayLines(
   for (const [name, serviceAction] of serviceMap) {
     if (!printedServices.has(name)) {
       out.push(
-        `  ${ACTION_SYMBOLS[serviceAction.action]} ${name}${forcedBySdkVersionSuffix(serviceAction)}`,
+        `  ${ACTION_SYMBOLS[serviceAction.action]} ${name}${updateAnnotationSuffix(serviceAction)}`,
       );
     }
   }
