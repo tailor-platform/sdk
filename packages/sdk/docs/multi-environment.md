@@ -10,7 +10,7 @@ The auto-managed `id` in `defineConfig()` identifies the application, not an env
 
 ## Selecting the target workspace
 
-Deployment commands resolve the target workspace from, in priority order, the `--workspace-id` (`-w`) option, the `TAILOR_PLATFORM_WORKSPACE_ID` environment variable, and the active profile. See [Workspace ID Priority](./cli-reference.md#workspace-id-priority).
+Deployment commands resolve the target workspace from, in priority order, the `--workspace-id` (`-w`) option, the `TAILOR_PLATFORM_WORKSPACE_ID` environment variable, and the active profile. When none of them names one, `tailor deploy` uses the workspace last selected for this config, or asks for one at a terminal (see Workspace Selection under [`deploy`](./cli/application.md#deploy)). See [Workspace ID Priority](./cli-reference.md#workspace-id-priority).
 
 For one-off commands, pass the workspace explicitly:
 
@@ -75,6 +75,71 @@ export default defineConfig({
 ```
 
 Variables already set in your shell are not overwritten by env files, and later files override earlier ones — see [Environment File Loading](./cli-reference.md#environment-file-loading).
+
+Nothing ties `-w` to the env file: `tailor deploy -w <production-workspace-id> --env-file .env.staging` deploys staging's values to production. To rule that out, choose the values by workspace.
+
+### Choosing values by workspace
+
+While a command that takes `--workspace-id` runs, `TAILOR_PLATFORM_WORKSPACE_ID` holds the ID of the workspace it targets (for `tailordb migration test`, the source workspace), also when `-w`, a profile, or the saved selection of `tailor deploy` named it. Read it in one file:
+
+```typescript
+// settings.ts
+function settingsFor(workspaceId: string | undefined) {
+  switch (workspaceId) {
+    case "<production-workspace-id>":
+      return { appEnv: "production", cron: "0 2 * * *", paused: false } as const;
+    case "<staging-workspace-id>":
+    case undefined:
+    case "":
+      return { appEnv: "staging", cron: "30 4 * * 1", paused: true } as const;
+    default:
+      throw new Error(`Add workspace ${workspaceId} to settings.ts.`);
+  }
+}
+
+// Deployed functions that import this file have no `process`.
+export const settings = settingsFor(
+  typeof process === "undefined" ? undefined : process.env.TAILOR_PLATFORM_WORKSPACE_ID,
+);
+```
+
+The config and the files it loads, such as an executor's, can then use the values:
+
+```typescript
+// tailor.config.ts
+import { settings } from "./settings";
+
+export default defineConfig({
+  name: "my-app",
+  env: { appEnv: settings.appEnv },
+  executor: { files: ["executors/*.ts"] },
+});
+```
+
+```typescript
+// executors/nightly.ts
+import { settings } from "../settings";
+
+export default createExecutor({
+  name: "nightly",
+  trigger: scheduleTrigger({ cron: settings.cron }),
+  disabled: settings.paused,
+  operation: { kind: "function", body: ({ env }) => console.log(env.appEnv) },
+});
+```
+
+- Return values for `undefined` and `""` instead of throwing. `tailor generate` and other built-in commands without a target workspace leave the variable as your shell has it, usually unset. When nothing names the workspace, `tailor deploy` loads the config with the ID of the workspace last selected for it. Without such a workspace, or when the config throws for it, `tailor deploy` loads the config without an ID, finds or asks for the workspace, and loads the config and your files that it imports again with the ID.
+- Name the workspace with `-w` instead of leaving it to `tailor deploy` when it is not the one last selected, or when the config throws for that one, if one of these keeps the values of an earlier load. The deploy would then apply the values for the workspace last selected, or those for `undefined` when there is none or the config throws for it. It can also stop with the error of an earlier load, even for a workspace that you listed.
+  - The config imports the values by package name, such as from `@acme/settings` in a monorepo: such a file is not loaded again.
+  - The config imports the values from a CommonJS file, such as `settings.cjs`, or loads them with `require()`: such a file is not loaded again once it has loaded without an error, also when the path is relative.
+  - The config keeps the values in `process.env`, such as by loading an env file that it picks by the ID: `dotenv` and `process.loadEnvFile()` do not replace what an earlier load set.
+  - `tailor` runs on Bun: no file is loaded again.
+- Pass an env file that sets the variable with `--env-file` instead of loading it in the config. `dotenv` and `process.loadEnvFile()` do not replace a value that is already set, so the workspace that a profile names, or without one the workspace `tailor deploy` last selected, wins over the one in the file.
+- Use `settings` for what is fixed when you deploy, such as `cron` and `disabled`. Inside a deployed function, it always holds the values for `undefined`: read `env` there.
+- `cron` accepts a literal only, which `as const` keeps.
+- The bundle of an executor that imports `settings.ts` contains that file, so `deploy` lists the function as an update in every environment after you add the import or edit the file, even when nothing changes for that environment.
+- A workspace that is not listed stops the command. If you also deploy to temporary workspaces, to one per pull request, or to developers' own, return values for them in `default`. When `tailor deploy` stops this way right after it created the workspace, add the ID and run it again.
+- A script that calls `deploy()` or another function of `@tailor-platform/sdk/cli` sets `TAILOR_PLATFORM_WORKSPACE_ID` itself; the `workspaceId` option does not reach the config.
 
 ## Passing environment values to application code
 

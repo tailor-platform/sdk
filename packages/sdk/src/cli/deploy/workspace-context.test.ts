@@ -2,7 +2,11 @@ import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { aroundEach, describe, expect, test } from "vitest";
-import { loadWorkspaceContext, saveWorkspaceContext } from "./workspace-context";
+import {
+  findSavedWorkspaceId,
+  loadWorkspaceContext,
+  saveWorkspaceContext,
+} from "./workspace-context";
 
 // Pin the ".tailor" dirname this file assumes, whatever other shared-worker
 // test files leave TAILOR_BUILD_OUTPUT_DIR set to.
@@ -79,6 +83,44 @@ describe("workspace context", () => {
       loadWorkspaceContext(context.platformUrl, configPath, "application-b"),
     ).resolves.toBeUndefined();
   });
+
+  test.each([
+    { name: "one config", saved: ["a"], expected: "a" },
+    { name: "two configs that agree", saved: ["a", "a"], expected: "a" },
+    { name: "two configs, one without a selection", saved: ["a", undefined], expected: "a" },
+    { name: "two configs that differ", saved: ["a", "b"], expected: undefined },
+    { name: "a config without a selection", saved: [undefined], expected: undefined },
+    {
+      name: "a selection on another Platform URL",
+      saved: ["a"],
+      platformUrl: "https://another.example.com",
+      expected: undefined,
+    },
+  ])(
+    "finds the one workspace saved for configs whose application IDs are unknown: $name",
+    async ({ saved, platformUrl = "https://api.tailor.tech", expected }) => {
+      const ids: Record<string, string> = {
+        a: "11111111-1111-4111-8111-111111111111",
+        b: "22222222-2222-4222-8222-222222222222",
+      };
+      const projectDirectory = tempDirForTest("tailor-sdk-workspace-context-");
+      const configPaths = saved.map((_, index) => join(projectDirectory, `${index}.config.ts`));
+      for (const [index, name] of saved.entries()) {
+        const workspaceId = name && ids[name];
+        if (!workspaceId) continue;
+        const context = {
+          version: 1 as const,
+          platformUrl: "https://api.tailor.tech",
+          workspaceId,
+        };
+        await saveWorkspaceContext(context, configPaths[index], "application-a");
+      }
+
+      await expect(findSavedWorkspaceId(platformUrl, configPaths)).resolves.toBe(
+        expected && ids[expected],
+      );
+    },
+  );
 
   test("does not rewrite an unchanged context", async () => {
     const projectDirectory = tempDirForTest("tailor-sdk-workspace-context-");

@@ -295,3 +295,24 @@ export async function withStringEnv<T>(
 export function resolveProfileName(explicit: string | undefined): string | undefined {
   return explicit || readStringEnv("TAILOR_PLATFORM_PROFILE");
 }
+
+/**
+ * Run a task that can set `TAILOR_PLATFORM_WORKSPACE_ID` to the workspace it targets, for the config
+ * and the child processes to read. The variable gets its earlier value back when the task ends.
+ * @param task - Receives the function that sets the variable
+ * @returns The task's result
+ */
+export async function withTargetWorkspaceEnv<T>(
+  task: (setTarget: (workspaceId: string) => void) => Promise<T>,
+): Promise<T> {
+  const name: CLIEnvVarName = "TAILOR_PLATFORM_WORKSPACE_ID";
+  const earlier = process.env[name];
+  try {
+    return await task((workspaceId) => {
+      process.env[name] = workspaceId;
+    });
+  } finally {
+    if (earlier === undefined) delete process.env[name];
+    else process.env[name] = earlier;
+  }
+}
