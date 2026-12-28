@@ -1089,7 +1089,7 @@ export const cliErrorCodes = {
   },
   MIGRATION_TEST_CLONE_UNSUPPORTED: {
     description:
-      "with `--data clone`, a workspace config does not deploy exactly one application, or that application does not list every namespace with pending migrations. `error.context` lists the `applications` and the `pendingNamespaces`.",
+      "with `--data clone`, a workspace config does not deploy exactly one application, or that application does not list every namespace with pending migrations; `error.context` then lists the `applications` and the `pendingNamespaces`. Or the source workspace has tables to clone that the `sdk-keep` label protects and the migration history does not have; `error.context.resources` then lists each one.",
     beta: true,
   },
   MIGRATION_TEST_EXISTS: {

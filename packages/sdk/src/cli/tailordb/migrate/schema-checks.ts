@@ -764,6 +764,9 @@ export async function verifyRemoteSchema(
       remote: fetched,
       snapshot: expected.snapshot,
     });
+    const keptTables = fetched.types
+      .filter((type) => !remote.types.includes(type))
+      .map(({ name }) => name);
     if (checkpointUnset && remote.types.length === 0) {
       results.push(notDeployedResult(namespace));
       continue;
@@ -830,6 +833,7 @@ export async function verifyRemoteSchema(
       ...(remoteState.inProgress ? { migrationInProgress: remoteState.inProgress } : {}),
       ...(remoteState.inProgressInvalid ? { migrationInProgressInvalid: true } : {}),
       ...(unfinishedRemovals ? { unfinishedRemovals } : {}),
+      ...(keptTables.length > 0 ? { keptTables } : {}),
     });
   }
 

@@ -98,6 +98,7 @@ function fixture(directory: string, options: FixtureOptions = {}) {
       nextPageToken: "",
     },
     listTailorDBGQLPermissions: { permissions: [], nextPageToken: "" },
+    listMetadata: { results: [], nextPageToken: "" },
     createWorkspace: () => Promise.reject(new Error("Unexpected workspace creation")),
     getUserProfileConfig: () => Promise.reject(new ConnectError("not found", Code.NotFound)),
     ...deployLockRpcs(),
@@ -433,6 +434,49 @@ describe("migration test source application", () => {
       applicationName: "migration-test",
     });
     expect(app.client.createWorkspace).not.toHaveBeenCalled();
+  });
+});
+
+describe("migration test of a source with a protected table the history does not define", () => {
+  function fixtureWithProtectedTable(directory: string) {
+    const app = fixture(directory);
+    app.client.listTailorDBTypes.mockResolvedValue({
+      tailordbTypes: [remoteType("User", ["id", "name"]), remoteType("External", ["id"])],
+      nextPageToken: "",
+    });
+    app.client.listMetadata.mockResolvedValue({
+      results: [{ trn: `trn:v1:workspace:${testWorkspaceId}:tailordb:tailordb:type:External` }],
+      nextPageToken: "",
+    });
+    return app;
+  }
+
+  test("stops clone mode before creating a workspace", async () => {
+    using tmp = tempDir("migration-test-protected-table-");
+    const app = fixtureWithProtectedTable(tmp.dir);
+
+    await expect(
+      runMigrationTest({ ...app.options, data: "clone" }, app.dependencies),
+    ).rejects.toMatchObject({
+      code: "MIGRATION_TEST_CLONE_UNSUPPORTED",
+      message:
+        '--data clone cannot copy tables that the "sdk-keep" label protects and the migration history does not have:\n- TailorDB table "External" in "tailordb"',
+      suggestion: "Use --data seed.",
+      context: {
+        resources: [{ resourceType: "tailordb.type", name: "External", namespace: "tailordb" }],
+      },
+    });
+    expect(app.client.createWorkspace).not.toHaveBeenCalled();
+  });
+
+  test("prepares seed mode, which leaves the table out", async () => {
+    using tmp = tempDir("migration-test-protected-table-");
+    const app = fixtureWithProtectedTable(tmp.dir);
+
+    const prepared = await app.dependencies.prepare(app.options);
+
+    expect(prepared.pendingNamespaces).toEqual(["tailordb"]);
+    expect(Object.keys(prepared.baselineSnapshots.get("tailordb")?.tables ?? {})).toEqual(["User"]);
   });
 });
 

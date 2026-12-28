@@ -362,6 +362,8 @@ The table does not enter maintenance mode while migrations run. A pending migrat
 
 `tailor tailordb migration sync` and `resolve` stop with the same error when the migration whose schema they apply still has the table. Remove the label, run the command, and add the label again.
 
+Once the table is out of the migration history, `tailor tailordb migration test --data clone` no longer works for this application. Test later migrations with [`--data seed`](./migration-testing.md#seed-mode).
+
 ## Environment-Specific Strategies
 
 A migration script is a function — branching on environment (e.g., to skip a backfill in dev) is just normal TypeScript. For environment awareness, use the `env` values defined in `defineConfig({ env })`, exposed via the optional second argument `{ env }: MigrationContext` (see [Migration Script Anatomy](./migration.md#migration-script-anatomy)). These are resolved at deploy time and inlined into the bundle. Do not read `process.env` inside `migrate.ts` — Node-side environment access is unavailable at runtime; only the injected `env` (and the data itself) reflect the target environment.

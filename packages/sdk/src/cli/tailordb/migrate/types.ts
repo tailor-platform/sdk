@@ -461,6 +461,8 @@ export interface RemoteSchemaVerificationResult {
    * migration did not finish: the tables that migration removed that remain, left out of `drifts`
    */
   unfinishedRemovals?: string[] | undefined;
+  /** Set when the namespace has protected tables that the history does not define: those tables, left out of `drifts` */
+  keptTables?: string[] | undefined;
   /**
    * Migration whose Pre-phase schema or maintenance mode a deploy left in place without
    * recording it as in progress; set only when the verification was asked to accept that

@@ -24,7 +24,7 @@ type ProtectedParent = KeptResource & { contains: string[] };
  * @param resource - The resource
  * @returns Its label and name, with its namespace unless the name already starts with it
  */
-function describeKeptResource(resource: KeptResource): string {
+export function describeKeptResource(resource: KeptResource): string {
   const { resourceType, name, namespace } = resource;
   const inNamespace =
     namespace === undefined || name.startsWith(`${namespace}/`) ? "" : ` in "${namespace}"`;

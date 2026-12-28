@@ -384,6 +384,7 @@ describe("verifyRemoteSchema", () => {
         expect.objectContaining({ tableName: "Stray" }),
         expect.objectContaining({ tableName: "User", fieldName: "nickname" }),
       ]);
+      expect(result?.keptTables).toEqual(["External"]);
     });
 
     test.for([
@@ -435,7 +436,7 @@ describe("verifyRemoteSchema", () => {
         { acceptUnfinishedRemovals: true },
       );
 
-      expect(result).toMatchObject({ hasDrift: false });
+      expect(result).toMatchObject({ hasDrift: false, keptTables: ["External"] });
       expect(result?.unfinishedRemovals ?? []).toEqual([]);
     });
   });
