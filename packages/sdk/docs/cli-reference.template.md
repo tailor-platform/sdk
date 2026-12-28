@@ -331,10 +331,10 @@ include `--env-file` or `--env-file-if-exists`, the CLI loads those files before
 the values they set apply as they would to any other command. When the arguments include a `--profile` for
 another workspace than `TAILOR_PLATFORM_WORKSPACE_ID` names, the plugin gets the variable's value; a plugin
 command defined with `defineAppCommand` from `@tailor-platform/sdk/cli` stops with
-`PROFILE_WORKSPACE_CONFLICT` when it calls `loadWorkspaceId`. A plugin that calls back into the CLI with
-another profile passes `--workspace-id` too. A long-running plugin (or one started on its
-own) can obtain a fresh token at any time with `tailor auth token`, which prints a valid access token to
-stdout, refreshing it first if it expires within five minutes.
+`PROFILE_WORKSPACE_CONFLICT` when it calls `loadWorkspaceId`, unless the arguments include `--workspace-id`. A
+plugin that calls back into the CLI with another profile passes `--workspace-id` too. A long-running plugin
+(or one started on its own) can obtain a fresh token at any time with `tailor auth token`, which prints a
+valid access token to stdout, refreshing it first if it expires within five minutes.
 
 ## Commands
 
