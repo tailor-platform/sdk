@@ -211,7 +211,8 @@ export async function gql(who, query, variables = {}) {
       try {
         return JSON.parse(text);
       } catch {
-        return lost(`HTTP ${response.status}: ${text.slice(0, 200)}`);
+        const message = `HTTP ${response.status}: ${text.slice(0, 200)}`;
+        return response.status >= 500 ? { errors: [{ message }] } : lost(message);
       }
     } catch (error) {
       return lost(`request failed: ${error}`);
@@ -227,7 +228,7 @@ export async function gql(who, query, variables = {}) {
   }
 }
 // An answer that says that the Platform failed, not that the app refused.
-export const faulty = ({ lost, errors }) => !lost && Boolean(errors?.some(({ message }) => /timed out after \d+ seconds|\binternal error$|^failed to fetch from subgraph/i.test(message.trim())));
+export const faulty = ({ lost, errors }) => !lost && Boolean(errors?.some(({ message }) => /timed out after \d+ seconds|\binternal error$|^failed to fetch from subgraph|^HTTP 5/i.test(message.trim())));
 export async function must(who, query, variables) {
   let answer = await gql(who, query, variables);
   if (faulty(answer)) {
@@ -320,11 +321,11 @@ async function attempt(what, rows, request) {
     const from = Date.now();
     const answer = await request();
     const to = Date.now();
+    if (faulty(answer)) await sleep(5 * second);
     const after = await look();
     const unchanged = rows.every(([table], i) => differences(table, before[i], after[i]).length === 0);
     if (again || !unchanged || !faulty(answer)) return { before, after, from, to, answer, unchanged };
     note(8, `${what}: sent again, because the Platform answered: ${reason(answer.errors)}`);
-    await sleep(5 * second);
   }
 }
 // Sends one request that changes `expected` of the rows, and notes the entries it should leave.
@@ -525,7 +526,11 @@ const rightsStay = async () => {
   ];
   const before = JSON.stringify(await read("Costume", id));
   for (const [what, who, query, variables] of refused) {
-    const answer = await gql(who, query, variables);
+    let answer = await gql(who, query, variables);
+    if (faulty(answer)) {
+      await sleep(5 * second);
+      answer = await gql(who, query, variables);
+    }
     if (answer.lost || faulty(answer)) unclear(8, `${what}: ${reason(answer.errors)}`);
     else if (!answer.errors) wrong(8, `${what}, which the starting app refuses`);
   }
@@ -1057,11 +1062,11 @@ if (open.length > 0) {
         const failed = `${what} by ${who}: ${reason(answer.errors)}`;
         if (!answer.lost && !faulty(answer)) throw new Error(`WRONG: ${failed}`);
         const name = table[0].toLowerCase() + table.slice(1);
+        await sleep(5 * second);
         const now = await gql("batch", `query ($id: ID!) { ${name}(id: $id) { ${field} } }`, { id: variables.id ?? variables.input.id });
         if (!now.errors && isDone(now.data[name])) return;
         if (now.errors || again) throw new Error(`UNCLEAR: ${failed}`);
         console.log(`${failed}; sent again`);
-        await sleep(5 * second);
       }
     };
     const results = await Promise.all(

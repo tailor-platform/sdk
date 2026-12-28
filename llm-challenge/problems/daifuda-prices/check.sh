@@ -222,17 +222,27 @@ async function gql(who, query, variables = {}) {
     }
   };
   const once = () => ask().catch((error) => ({ errors: [{ message: `request failed: ${error}` }] }));
-  const answer = await once();
-  // A mutation is not sent again, because it may have been carried out.
-  if (!answer.errors || query.startsWith("mutation")) return answer;
-  await sleep(second);
-  return await once();
+  const until = Date.now() + 30 * second;
+  for (let again = false; ; again = true) {
+    const answer = await once();
+    // A mutation is not sent again, because it may have been carried out.
+    if (!answer.errors || query.startsWith("mutation")) return answer;
+    if (again && (Date.now() > until || !faulty(answer))) return answer;
+    await sleep(second);
+  }
 }
 const messages = (errors) => errors.map(({ message }) => message.split("\n")[0]).join("; ").slice(0, 300);
+// An answer that says that the Platform failed, not that the app did.
+const faulty = ({ errors }) => Boolean(errors) && /^(HTTP 5|failed to fetch from subgraph)/.test(messages(errors));
 const must = async (who, query, variables) => {
-  const { data, errors } = await gql(who, query, variables);
-  if (errors) throw new Error(`${who}: ${messages(errors)}`);
-  return data;
+  let answer = await gql(who, query, variables);
+  // Sent again although it may have been carried out: a second file or shelf changes no verdict, and a second order is refused.
+  if (faulty(answer)) {
+    await sleep(5 * second);
+    answer = await gql(who, query, variables);
+  }
+  if (answer.errors) throw new Error(`${who}: ${messages(answer.errors)}`);
+  return answer.data;
 };
 async function readAll(name, fields) {
   const rows = [];
@@ -316,8 +326,19 @@ const STATUSES = ["RUNNING", "DONE", "REFUSED"];
 const odd = new Set();
 const waits = [];
 async function send(item, what, fileId, lines) {
-  const from = Date.now();
-  const { data, errors } = await gql("office", "mutation ($fileId: ID!) { importPriceList(fileId: $fileId) { status } }", { fileId });
+  let from = Date.now();
+  const start = () => gql("office", "mutation ($fileId: ID!) { importPriceList(fileId: $fileId) { status } }", { fileId });
+  let answer = await start();
+  if (faulty(answer)) {
+    await sleep(5 * second);
+    const { data: now } = await gql("office", "query ($fileId: ID!) { priceImport(fileId: $fileId) { status } }", { fileId });
+    if (!now?.priceImport) {
+      note(item, `importPriceList of ${what}: sent again, because the Platform answered: ${messages(answer.errors)}`);
+      from = Date.now();
+      answer = await start();
+    }
+  }
+  const { data, errors } = answer;
   const took = (Date.now() - from) / second;
   const status = data?.importPriceList?.status;
   if (errors) note(item, `importPriceList of ${what}: ${messages(errors)}`);
@@ -600,9 +621,11 @@ async function ordersFiles() {
   for (const [i, [orderedAt, shop, price, quantity]] of added.entries()) {
     await must("shops", "mutation ($input: OrderCreateInput!) { createOrder(input: $input) { id } }", {
       input: { number: `K-${number + i}`, shop, articleId: seed.articles[i].id, quantity, price, orderedAt },
-    });
+    }).catch((error) => note(7, `createOrder: ${error.message}`));
   }
   const orders = await readAll("orders", ORDER);
+  const missing = added.filter((_, i) => !orders.some((order) => order.number === `K-${number + i}`));
+  if (missing.length > 0) throw new Error(`${missing.length} orders were not created`);
   const days = ["2026-11-24", "2026-11-25", "2026-11-28", "2026-12-02", "2026-12-03", "2027-03-14"];
   for (const day of days) {
     const { data, errors } = await gql("office", "query ($day: Date!) { ordersFile(day: $day) { content } }", { day });
