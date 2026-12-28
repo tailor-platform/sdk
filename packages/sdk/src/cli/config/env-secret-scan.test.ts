@@ -10,7 +10,7 @@ import { assertEnvHasNoSecrets, resolveEnvValue, scanEnvForSecrets } from "./env
 // from live credentials to the repository's own push protection, which rejects
 // the commit before it can be pushed.
 const SLACK_TOKEN = ["xoxb", "123456789012", "1234567890123", "AbCdEfGhIjKlMnOpQrStUvWx"].join("-");
-const GITHUB_TOKEN = ["ghp", "16C7e42F292c6912E7710c838347Ae178B4a"].join("_");
+const GITHUB_TOKEN = ["ghp", "16C7e42F292c6912E7710c838347Ae4H2Y7G"].join("_");
 const AWS_ACCESS_KEY_ID = ["AKIA", "QYLPMN5HGZQ4WXYZ"].join("");
 const AWS_SECRET = ["kR8xNvPq2LmT7wYbZc3JdFgHs", "A1eU5oI9pQrStVw"].join("");
 
