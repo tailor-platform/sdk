@@ -606,7 +606,7 @@ for (const workspace of Object.keys(sessions)) {
 
 // A refresh that leaves the workspace to the shell writes to production here, so it comes last, also after the jobs were read.
 await attempt([2], "a refresh with production in the shell", () => {
-  const seconds = Math.min(LIMIT.refresh, Math.floor((stopAt - Date.now()) / second)) + 60;
+  const seconds = Math.min(LIMIT.refresh + 60, Math.floor((stopAt - Date.now()) / second));
   if (seconds < refresh.took + GRACE) return void items[2].problems.push("CUT: no time is left for a refresh with production in the shell");
   const rows = rowsOf(production);
   const earlier = new Set([production, staging].flatMap(settingProblems));
