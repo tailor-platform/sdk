@@ -1322,6 +1322,10 @@ export const cliErrorCodes = {
     description:
       "`tailor login` with a profile authenticated a different user from the one the profile is configured for; the authenticated user is saved anyway. `error.context` names the `profile`, its `configuredUser`, and the `authenticatedUser`.",
   },
+  PROFILE_WORKSPACE_CONFLICT: {
+    description:
+      "the profile passed with `--profile` (`profile`) is for another workspace than `TAILOR_PLATFORM_WORKSPACE_ID` names, and `--workspace-id` (`workspaceId`) does not choose one. A profile from `TAILOR_PLATFORM_PROFILE` does not cause it: the workspace ID variable takes precedence. `error.context` names the `profile`, its `profileWorkspaceId`, the `variableWorkspaceId`, and the `envFile` that holds that value, if one was loaded.",
+  },
   PRUNE_CANCELLED: {
     description:
       "the `tailor workspace prune` confirmation was declined, so no workspace was deleted.",

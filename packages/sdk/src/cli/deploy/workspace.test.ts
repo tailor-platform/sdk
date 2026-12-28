@@ -320,6 +320,18 @@ describe("resolveDeployWorkspace", () => {
     });
   });
 
+  test("stops before any request when the profile is for another workspace than TAILOR_PLATFORM_WORKSPACE_ID", async () => {
+    platformLoginForTest({
+      workspaceId: "11111111-1111-4111-8111-111111111111",
+      profiles: { staging: { workspaceId: "22222222-2222-4222-8222-222222222222" } },
+    });
+
+    await expect(resolveDeployWorkspace(deps, { profile: "staging" })).rejects.toMatchObject({
+      code: "PROFILE_WORKSPACE_CONFLICT",
+    });
+    expect(deps.initOperatorClient).not.toHaveBeenCalled();
+  });
+
   test("does not remember an explicit workspace that cannot be verified", async () => {
     const id = "19191919-1919-4919-8919-191919191919";
     client.getWorkspace.mockRejectedValue(new Error("workspace not found"));

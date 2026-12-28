@@ -375,12 +375,19 @@ To run a shell command such as a build, await `ctx.exec(command, { workingDir, e
 It rejects when the command exits with a non-zero code. By default the command's
 stdout and stderr both go to stderr so `tailor deploy --json` stdout stays parseable;
 pass `output: "capture"` to receive them as `stdout` and `stderr` instead, or
-`output: "ignore"` to discard them. Under `tailor deploy`, `TAILOR_PLATFORM_WORKSPACE_ID` holds
-the ID of the deployed workspace, so the `tailor` commands and the `@tailor-platform/sdk/cli`
-functions that a hook runs work on it. To reach another workspace, pass `-w` or `workspaceId`: a
-profile does not override the variable. Use `ctx.exec` rather than importing
-`node:child_process` in the plugin: `tailor.config.ts` is also bundled into
-functions that run on the Tailor Platform, such as auth hooks, and a plugin module
+`output: "ignore"` to discard them. Under `tailor deploy`, `TAILOR_PLATFORM_WORKSPACE_ID` holds the
+ID of the deployed workspace, so the `tailor` commands and the `@tailor-platform/sdk/cli` functions
+that a hook runs work on it. To reach another workspace, pass `-w` or `workspaceId`: a profile for
+another workspace alone stops them with `PROFILE_WORKSPACE_CONFLICT`. A function called with the
+deploy's own `profile` works on the deployed workspace, but a command stops also for that profile
+when it is for another workspace than the deployed one, so when `ctx.profile` is set, pass both to a
+command: `-p ${ctx.profile} -w ${ctx.workspaceId}`. In a script that passes `workspaceId` or
+`profile` to `deploy()`, a function called without either, or with the deploy's own `profile` alone,
+works on the deploy's workspace too. The variable keeps the script's value there, so a command, or a
+function called with another profile, can work on another workspace without stopping: pass `-w` or
+`workspaceId` to them. Pass `profile: ctx.profile` to a function so that it logs in as the deploy
+did. Use `ctx.exec` rather than importing `node:child_process` in the plugin: `tailor.config.ts` is
+also bundled into functions that run on the Tailor Platform, such as auth hooks, and a plugin module
 that imports Node.js-only modules makes that bundle fail.
 
 A `tailor` command that a hook runs with `ctx.exec` uses the deploy's

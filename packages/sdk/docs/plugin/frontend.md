@@ -147,9 +147,15 @@ Platform API. Pass `loadAccessToken` the `profile` the function receives, which 
 Without a profile it uses `TAILOR_PLATFORM_TOKEN`, then `TAILOR_PLATFORM_PROFILE`, then the
 logged-in user, as the `tailor` command does. To reach a workspace other than the deployed one, pass
 `workspaceId`, or `-w` to a `tailor` command: under `tailor deploy`, `TAILOR_PLATFORM_WORKSPACE_ID`
-holds the deployed workspace, and a profile does not override it. Importing it in `tailor.config.ts` is safe, and using it inside the
-`build` function is what it is for. Code that runs on the Platform, such as a resolver or an
-auth hook, cannot use it, because it only works where `tailor deploy` runs. `tailor.config.ts` is
+holds the deployed workspace, and a profile for another workspace alone stops them with
+`PROFILE_WORKSPACE_CONFLICT`. A function called with the `profile` that `build` receives works on
+the deployed workspace, even when that profile is for another one. A command stops for that profile
+when it is for another workspace than the deployed one, so when you pass it with `-p`, pass the
+`workspaceId` that `build` receives with `-w` too. In a script that calls `deploy()`, the variable
+keeps the script's value, so pass that `-w` to every `tailor` command that is to work on the
+deployed workspace. Importing `@tailor-platform/sdk/cli` in `tailor.config.ts` is safe, and using it
+inside the `build` function is what it is for. Code that runs on the Platform, such as a resolver or
+an auth hook, cannot use it, because it only works where `tailor deploy` runs. `tailor.config.ts` is
 bundled into an auth hook, but the plugins you register with `definePlugins` in its `plugins`
 export are left out, so the CLI functions a plugin uses do not reach the bundle. Write the registration
 as `export const plugins = definePlugins(...)`, as the examples do. Any other form is not left out,

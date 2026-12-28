@@ -16,7 +16,11 @@ import {
   withOperatorClientMocks,
   withSendGate,
 } from "#/cli/test-helpers/operator-client";
-import { platformLoginForTest, testProfileToken } from "#/cli/test-helpers/platform-login";
+import {
+  platformLoginForTest,
+  testProfileToken,
+  testWorkspaceId,
+} from "#/cli/test-helpers/platform-login";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { logger } from "#/cli/ui/logger";
 import { prompt } from "#/cli/ui/prompt";
@@ -176,6 +180,7 @@ vi.mock(import("./secret-manager"), async (original) => ({
 import { errorToJson } from "#/cli/errors/error-json";
 import { CLIError } from "#/cli/errors/errors";
 import { reportWarning } from "#/cli/errors/warnings";
+import { loadWorkspaceId } from "#/cli/platform/context";
 import { promptAppIdMove } from "./app-id-move-prompt";
 import {
   deployFromCLI,
@@ -258,6 +263,8 @@ async function runDeployCommand(options: DeployCLIOptions) {
   printDeployResult(result);
   return result;
 }
+const givenWorkspaceId = "33333333-3333-4333-8333-333333333333";
+const ciWorkspaceId = "22222222-2222-4222-8222-222222222222";
 const outputModes = [
   { mode: "JSON", json: true },
   { mode: "human", json: false },
@@ -285,6 +292,51 @@ test("lets a hook see the profile the deploy ran with", async () => {
   await deploy({ confirm: () => true, validate: false, profile: "ci" });
   expect(hook).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ profile: "ci" }));
 });
+test.each([
+  {
+    call: "the profile it receives",
+    options: { workspaceId: givenWorkspaceId, profile: "ci" },
+    variable: testWorkspaceId,
+    load: (profile?: string) => loadWorkspaceId({ profile }),
+    expected: givenWorkspaceId,
+  },
+  {
+    call: "no options",
+    options: { workspaceId: givenWorkspaceId, profile: "ci" },
+    variable: testWorkspaceId,
+    load: () => loadWorkspaceId(),
+    expected: givenWorkspaceId,
+  },
+  {
+    call: "an empty profile",
+    options: { workspaceId: givenWorkspaceId, profile: "ci" },
+    variable: testWorkspaceId,
+    load: () => loadWorkspaceId({ profile: "" }),
+    expected: givenWorkspaceId,
+  },
+  {
+    call: "no options, when deploy() was given only a profile",
+    options: { profile: "ci" },
+    load: () => loadWorkspaceId(),
+    expected: ciWorkspaceId,
+  },
+])(
+  "gives a hook the workspace of deploy() for a call with $call",
+  async ({ options, variable, load, expected }) => {
+    using _logger = silenceLogger("info", "warn", "success", "out", "log");
+    platformLoginForTest({
+      workspaceId: variable,
+      profiles: { ci: { workspaceId: ciWorkspaceId }, other: { workspaceId: testWorkspaceId } },
+    });
+    vi.stubEnv("TAILOR_PLATFORM_PROFILE", "other");
+    let loaded: string | undefined;
+    register(async ({ profile }) => {
+      loaded = await load(profile);
+    });
+    await deploy({ confirm: () => true, validate: false, ...options });
+    expect(loaded).toBe(expected);
+  },
+);
 test("checks resources in use after the plan drops claimed deletes and schedules renamed applications' deletes", async () => {
   using _logger = silenceLogger("info", "warn", "success", "out", "log");
   await deploy({ dryRun: true, validate: false });

@@ -126,7 +126,7 @@ async function loadOptions(deps: CliDeps, options?: RemoveOptions) {
         (await tryLoadWorkspaceId({
           profile: options?.profile,
           workspaceId: options?.workspaceId,
-        })) ?? "<workspace-id>",
+        }).catch(() => undefined)) ?? "<workspace-id>",
     };
     const configArg = formatConfigArg(options?.configPath);
     const deploy = formatCommandHint({
