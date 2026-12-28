@@ -688,6 +688,7 @@ const cases = {
       ["Finn, for the Mill,", finn, "MILL", person("Finn").id],
       ["Finn, for the Harbour,", finn, "HARBOUR", null],
       ["Cora, for the Mill,", cora, "MILL", person("Cora").id],
+      ["Cora, for the Harbour,", cora, "HARBOUR", null],
       ["Ada, for the Station,", ada, "STATION", person("Ada").id],
       ["batch, for the Mill,", batch, "MILL", gwen],
     ].map(([who, access, depot, personId], i) => ({ who, access, depot, personId, household: `${i} Fen Lane ${run}` }));
