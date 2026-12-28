@@ -1624,7 +1624,8 @@ template-version warning until you run
 writing anything. It reports when a workflow file is missing or its SDK-managed
 parts were edited by hand, a job or step of yours uses the reserved `tailor-`
 prefix, a newer template is available, `tailor.config.ts` is no longer under the recorded
-`--dir`, or the repository default branch no longer matches a branch target's
+`--dir`, the seed data that a job generated with `--seed` or
+`--migration-test-data seed` loads is missing, or the repository default branch no longer matches a branch target's
 trigger. It audits the autofix workflow the same way, along with each app
 directory it runs `tailor generate` in. It also reports a `.github/tailor-sdk.lock` left by an older setup,
 with the files it generated that `.github/tailor.lock` does not track, since
