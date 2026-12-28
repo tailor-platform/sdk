@@ -81,7 +81,8 @@ vi.mock("#/cli/deploy/function-registry", () => ({
   planFunctionRegistry: async () => mocks.plans.functionRegistry,
   applyFunctionRegistry: mocks.applyFunctionRegistry,
 }));
-vi.mock("#/cli/deploy/idp", () => ({
+vi.mock(import("#/cli/deploy/idp"), async (original) => ({
+  ...(await original()),
   planIdP: async () => mocks.plans.idp,
   applyIdP: mocks.applyIdP,
 }));

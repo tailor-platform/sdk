@@ -24,7 +24,7 @@ import {
   OTLPExporterSchema,
 } from "@tailor-platform/tailor-proto/telemetryrouter_resource_pb";
 import { describe, expect, test } from "vitest";
-import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { mockOperatorClient, withOperatorClientMocks } from "#/cli/test-helpers/operator-client";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { deployApplicationOf } from "./deploy-application";
 import { applicationOwner } from "./label";
@@ -1285,6 +1285,7 @@ function namespaceOf(request: NamespacedRequest): string {
 
 function authClient(configs: WorkspaceAuthConfigs) {
   return mockOperatorClient({
+    getExecutorExecutor: {},
     listAuthIDPConfigs: async (request) => ({
       idpConfigs: configs.idpConfigs?.[namespaceOf(request)] ?? [],
       nextPageToken: "",
@@ -1536,26 +1537,85 @@ function builtInIdPConfig(namespaceName: string, name: string, clientName: strin
   };
 }
 
-describe("assertResourcesNotInUse for the IdP clients that built-in IdP configs use", () => {
-  test("rejects a deleted IdP client that the built-in IdP config of an Auth service outside the run uses", async () => {
-    const owner = withWorkspaceAuth(deletingWebClient(), "portal-auth", "portal");
-    const client = authClient({
-      idpConfigs: { "portal-auth": [oidcConfig(WEB_CLIENT_SECRET, "core")] },
-    });
-
-    await expect(check([deployment({ name: "core" }, owner)], "remove", client)).rejects.toThrow(
-      inUse(
-        `${WEB_CLIENT} cannot be deleted: IdP config "core" of Auth service "portal-auth" of application "portal" still uses it.`,
-        [
-          {
-            ...WEB_CLIENT_USE,
-            application: "portal",
-            usedBy: { resourceType: "auth.idp_config", namespace: "portal-auth", name: "core" },
-          },
+const WEB_CLIENT_WEBHOOK: ExecutorInit = {
+  name: "notify",
+  targetConfig: {
+    config: {
+      case: "webhook",
+      value: {
+        headers: [
+          { key: "Authorization", value: { case: "secretValue", value: WEB_CLIENT_SECRET } },
         ],
-      ),
-    );
-  });
+      },
+    },
+  },
+};
+
+const WEB_CLIENT_USERS = [
+  {
+    label: "built-in IdP config of an Auth service",
+    client: authClient({ idpConfigs: { "portal-auth": [oidcConfig(WEB_CLIENT_SECRET, "core")] } }),
+    user: 'IdP config "core" of Auth service "portal-auth" of application "portal"',
+    use: {
+      application: "portal",
+      usedBy: { resourceType: "auth.idp_config", namespace: "portal-auth", name: "core" },
+    },
+  },
+  {
+    label: "SCIM config of an Auth service",
+    client: authClient({ scimConfigs: { "portal-auth": bearerSCIMConfig(WEB_CLIENT_SECRET) } }),
+    user: 'SCIM config of Auth service "portal-auth" of application "portal"',
+    use: {
+      application: "portal",
+      usedBy: {
+        resourceType: "auth.scim",
+        namespace: "portal-auth",
+        name: "portal-auth-scim-config",
+      },
+    },
+  },
+  {
+    label: "webhook header of an executor",
+    client: withOperatorClientMocks(authClient({}), {
+      getExecutorExecutor: {
+        executor: WEB_CLIENT_WEBHOOK,
+      },
+    }),
+    user: 'executor "notify" of application "portal"',
+    use: { application: "portal", usedBy: { resourceType: "executor", name: "notify" } },
+  },
+  {
+    label: "authentication of an OTLP exporter",
+    client: withOperatorClientMocks(authClient({}), {
+      listOTLPExporters: {
+        otlpExporters: [
+          otlpExporter({
+            name: "vendor",
+            auth: { method: { case: "bearerToken", value: { secretValue: WEB_CLIENT_SECRET } } },
+          }),
+        ],
+        nextPageToken: "",
+      },
+    }),
+    user: 'OTLP exporter "vendor"',
+    use: { usedBy: { resourceType: "telemetryrouter.otlp_exporter", name: "vendor" } },
+  },
+];
+
+describe("assertResourcesNotInUse for the IdP clients whose secret is in use", () => {
+  test.each(WEB_CLIENT_USERS)(
+    "rejects a deleted IdP client whose secret the $label outside the run names",
+    async ({ client, user, use }) => {
+      const owner = withWorkspaceAuth(deletingWebClient(), "portal-auth", "portal");
+      withWorkspaceExecutor(owner, { name: "notify" }, "portal");
+
+      await expect(check([deployment({ name: "core" }, owner)], "remove", client)).rejects.toThrow(
+        inUse(`${WEB_CLIENT} cannot be deleted: ${user} still uses it.`, [
+          { ...WEB_CLIENT_USE, ...use },
+        ]),
+      );
+    },
+  );
 
   test("rejects a deleted IdP client that a built-in IdP config the run writes names", async () => {
     const portal = emptyPlanResults();
@@ -1569,6 +1629,36 @@ describe("assertResourcesNotInUse for the IdP clients that built-in IdP configs 
     ).rejects.toThrow(
       inUse(
         `${WEB_CLIENT} cannot be deleted: IdP config "core" of Auth service "portal-auth" of application "portal" still uses it.`,
+      ),
+    );
+  });
+
+  test("rejects a deleted IdP client and a deleted secret of its vault that a webhook header the run writes names", async () => {
+    const owner = deletingWebClient();
+    owner.secretManager.secretChangeSet.deletes.push({
+      name: `${WEB_CLIENT_SECRET.vaultName}/${WEB_CLIENT_SECRET.secretKey}`,
+      secretName: WEB_CLIENT_SECRET.secretKey,
+      workspaceId: "ws",
+      vaultName: WEB_CLIENT_SECRET.vaultName,
+    });
+    const portal = emptyPlanResults();
+    portal.executor.changeSet.creates.push({
+      name: "notify",
+      request: { workspaceId: "ws", executor: WEB_CLIENT_WEBHOOK },
+      metaRequest: { trn: "trn" },
+    });
+
+    await expect(
+      check(
+        [deployment({ name: "core" }, owner), deployment({ name: "portal" }, portal)],
+        "deploy",
+      ),
+    ).rejects.toThrow(
+      inUse(
+        [
+          `Secret "client-secret-core-idp-web" in vault "idp-core-idp-web" cannot be deleted: executor "notify" of application "portal" still uses it.`,
+          `${WEB_CLIENT} cannot be deleted: executor "notify" of application "portal" still uses it.`,
+        ].join("\n"),
       ),
     );
   });
@@ -1595,6 +1685,40 @@ describe("assertResourcesNotInUse for the IdP clients that built-in IdP configs 
         "billing-auth": [
           oidcConfig({ vaultName: "idp-core-idp-app", secretKey: "client-secret-core-idp-app" }),
         ],
+      },
+    });
+
+    await expect(
+      check([deployment({ name: "core" }, owner)], "deploy", client),
+    ).resolves.toBeUndefined();
+  });
+
+  test("accepts a trigger on a table whose namespace is named like a deleted client's vault, and a deleted machine user named like a client whose secret is in use", async () => {
+    const owner = deletingWebClient();
+    owner.auth.changeSet.machineUser.deletes.push({
+      name: "app",
+      request: { workspaceId: "ws", authNamespace: "core-idp", name: "app" },
+    });
+    withWorkspaceExecutor(
+      owner,
+      omitUndefined({
+        name: "notify",
+        triggerConfig: eventTrigger({
+          case: "tailordb",
+          value: { namespaceName: "idp-core-idp-web", typeName: "Order" },
+        }),
+      }),
+      "portal",
+    );
+    const client = executorClient({
+      name: "notify",
+      targetConfig: {
+        config: {
+          case: "webhook",
+          value: {
+            secret: { vaultName: "idp-core-idp-app", secretKey: "client-secret-core-idp-app" },
+          },
+        },
       },
     });
 
