@@ -108,7 +108,7 @@ describe('mockFile({ onUnhandled: "memory" })', () => {
   test("download and downloadAsBase64 refuse a file over 10 MB, downloadStream does not", async () => {
     using file = mockFile({ onUnhandled: "memory" });
     const limit = 10 * 1024 * 1024;
-    const data = Uint8Array.from({ length: limit + 1 }, (_, i) => i % 251);
+    const data = new Uint8Array(limit + 1).map((_, i) => i % 251);
     file.stored(...field).set("r-1", { data: data.subarray(1) });
     file.stored(...field).set("large", { data });
 
