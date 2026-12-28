@@ -320,6 +320,18 @@ describe("loadWorkspaceId", () => {
         expect(await loadWorkspaceId(options)).toBe(expected);
       });
 
+      test("goes by the running selection that another copy of the SDK recorded", async () => {
+        vi.resetModules();
+        const { withWorkspaceSelection } = await import("./context");
+
+        const loaded = withWorkspaceSelection(
+          { workspaceId: otherUUID, profile: "myprofile" },
+          () => Promise.all([loadWorkspaceId(), loadWorkspaceId({ profile: "myprofile" })]),
+        );
+
+        expect(await loaded).toEqual([otherUUID, otherUUID]);
+      });
+
       test("throws for a given profile that does not exist, also with a token set", async () => {
         process.env.TAILOR_PLATFORM_TOKEN = "env-token";
 

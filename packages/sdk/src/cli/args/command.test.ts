@@ -118,6 +118,13 @@ describe.each([
         loadIn: () => loadWorkspaceId({ workspaceId: variableWorkspace, profile: "staging" }),
         expected: variableWorkspace,
       },
+      {
+        source: "the variable that the call passes on beside another profile than the command's",
+        argv: ["-p", "staging"],
+        env: { variable: variableWorkspace },
+        loadIn: () => loadWorkspaceId({ workspaceId: variableWorkspace, profile: "other" }),
+        expected: variableWorkspace,
+      },
     ])("returns the workspace of $source", async ({ argv, env, loadIn, expected }) => {
       expect(await load(argv, env, loadIn)).toMatchObject({ success: true, result: expected });
     });
@@ -129,6 +136,11 @@ describe.each([
         argv: ["-p", "staging"],
         loadIn: (args: Selection) =>
           withWorkspaceSelection(options(args), () => loadWorkspaceId(options(args))),
+      },
+      {
+        source: "a typed profile that the call leaves out",
+        argv: ["-p", "staging"],
+        loadIn: () => loadWorkspaceId(),
       },
       {
         source: "a profile that only the call passes",
@@ -173,6 +185,21 @@ describe.each([
     expect(await runCommand(command, [], { deps: fakeCliDeps() })).toMatchObject({
       success: true,
       result: optionWorkspace,
+    });
+  });
+
+  test("uses the workspace of a --profile that another variable gives", async () => {
+    login(undefined);
+    vi.stubEnv("OWN_PROFILE", "staging");
+    const command = define({
+      name: "probe",
+      args: z.strictObject({ profile: arg(z.string().optional(), { env: "OWN_PROFILE" }) }),
+      run: (args) => loadWorkspaceId({ profile: args.profile }),
+    });
+
+    expect(await runCommand(command, [], { deps: fakeCliDeps() })).toMatchObject({
+      success: true,
+      result: profileWorkspace,
     });
   });
 

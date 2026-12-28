@@ -728,20 +728,32 @@ interface RunningWorkspaceSelection {
   given: LoadWorkspaceIdOptions;
 }
 
-const runningSelection = new AsyncLocalStorage<RunningWorkspaceSelection>();
+const RUNNING_SELECTION_KEY: unique symbol = Symbol.for(
+  "@tailor-platform/sdk/running-workspace-selection",
+);
+
+type GlobalWithRunningSelection = typeof globalThis & {
+  [RUNNING_SELECTION_KEY]?: AsyncLocalStorage<RunningWorkspaceSelection>;
+};
+
+// Global, because a plugin package can load another copy of the SDK than the deploy it runs in.
+const runningSelection = ((globalThis as GlobalWithRunningSelection)[RUNNING_SELECTION_KEY] ??=
+  new AsyncLocalStorage<RunningWorkspaceSelection>());
 
 function givenSelection(options: LoadWorkspaceIdOptions): LoadWorkspaceIdOptions {
   const running = runningSelection.getStore();
+  if (!running) return options;
   const isRunning =
-    running !== undefined &&
-    options.profile === running.options.profile &&
-    (options.workspaceId === undefined || options.workspaceId === running.options.workspaceId);
+    options.workspaceId === undefined
+      ? !options.profile || options.profile === running.options.profile
+      : options.workspaceId === running.options.workspaceId &&
+        options.profile === running.options.profile;
   return isRunning ? running.given : options;
 }
 
 /**
  * Run a task that selects its workspace with these options. A load in the task with the same options,
- * or with their profile alone, goes by the given ones.
+ * with their profile alone, or with none goes by the given ones.
  * @param options - Workspace and profile options of the task
  * @param task - Task to run
  * @param given - The options that did not come from an environment variable
@@ -777,6 +789,7 @@ function profileWorkspaceConflictError(
  * In CLI context, env fallback is also handled by politty's arg env option.
  * Priority: opts/workspaceId > env/workspaceId > opts/profile > error
  * A profile passed without `workspaceId` that is for another workspace than `TAILOR_PLATFORM_WORKSPACE_ID` throws a CLIError with code `PROFILE_WORKSPACE_CONFLICT`.
+ * In a command, an `onDeployed` hook, or a frontend's `build` function, a call with no options, or with the profile of the command or the deploy alone, goes by the options of the command or the deploy.
  * @param opts - Workspace and profile options
  * @returns Resolved workspace ID
  */
@@ -811,7 +824,7 @@ export async function tryLoadWorkspaceId(
     if (!given.profile) return envWorkspaceId;
   }
 
-  const profile = resolveProfileName(opts?.profile);
+  const profile = resolveProfileName(opts?.profile || given.profile);
   if (!profile) return undefined;
 
   const pfConfig = await readPlatformConfig();
