@@ -153,6 +153,16 @@ describe('mockIdp({ onUnhandled: "memory" })', () => {
     await expect(client.user("u-1")).resolves.toMatchObject({ name: "alice", ...mfa });
   });
 
+  test("changing a returned user leaves the kept one alone", async () => {
+    using idp = mockIdp({ onUnhandled: "memory" });
+    idp.stored("people").set("u-1", { name: "alice", mfaFactorIds: ["f-1"] });
+    const client = clientOf("people");
+
+    (await client.user("u-1")).mfaFactorIds.pop();
+
+    await expect(client.user("u-1")).resolves.toMatchObject({ mfaFactorIds: ["f-1"] });
+  });
+
   describe("users()", () => {
     function mockUsers(count: number) {
       const idp = mockIdp({ onUnhandled: "memory" });

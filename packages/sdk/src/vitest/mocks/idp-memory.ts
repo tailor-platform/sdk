@@ -39,8 +39,9 @@ export function createIdpMemory() {
   }
 
   function toUser(id: string, user: MockStoredUser): User {
-    const { name, password, disabled = false, createdAt = acquiredAt, mfaFactorIds = [] } = user;
+    const { name, password, disabled = false, createdAt = acquiredAt } = user;
     const { passwordUpdatedAt = password === undefined ? null : createdAt } = user;
+    const mfaFactorIds = [...(user.mfaFactorIds ?? [])];
     const mfaEnrolled = mfaFactorIds.length > 0;
     return { id, name, disabled, createdAt, mfaEnrolled, mfaFactorIds, passwordUpdatedAt };
   }
