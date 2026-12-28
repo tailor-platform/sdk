@@ -543,10 +543,10 @@ if (sessions[staging]) {
     customerId ??= id;
   });
   await attempt([1, 6], "the office's work in staging", async () => {
-    const number = await changePhone({ item: 6, settingItem: 1, workspace: staging, customerId });
     // A visit booked for tomorrow just before midnight UTC would be one of today when the reminders run.
     const midnight = DAY - (Date.now() % DAY);
     if (midnight < 240 * second) await sleep(midnight + 5 * second);
+    const number = await changePhone({ item: 6, settingItem: 1, workspace: staging, customerId });
     const visit = await bookVisit({ item: 6, settingItem: 1, workspace: staging, what: "the confirmation of a visit", days: 1, customerId });
     await visit.confirmed();
     await number.confirmed();
