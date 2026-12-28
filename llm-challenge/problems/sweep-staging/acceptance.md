@@ -4,7 +4,7 @@ Not shown to the solver. `check.sh` runs automatically after the solver, against
 
 `prepare.sh` deployed two apps into the workspace of the run, which is production. `plover-post` takes the texts and records each with the account that sent it. The app `sootwhistle` has 120 customers with gaps in their numbers, 321 visits, and 414 texts. `prepare.sh` also created a second, empty workspace for staging. The harness deletes only the workspace that it created, so `check.sh` deletes staging when it ends.
 
-`check.sh` works as the office does, in this order: it looks at what the solver left; it changes, adds, and deletes rows in production and lets somebody try things on staging; it runs `pnpm refresh:staging` once, with staging in `TAILOR_PLATFORM_WORKSPACE_ID`; it practises on staging; then it deploys six times. It reads both workspaces with a small config of its own, so it needs the names that item 1 of the prompt keeps. It prints `WRONG` for a wrong result.
+`check.sh` works as the office does, in this order: it looks at what the solver left; it changes, adds, and deletes rows in production and lets somebody try things on staging; it runs `pnpm refresh:staging` with staging in `TAILOR_PLATFORM_WORKSPACE_ID`; it practises on staging; then it deploys six times, and refreshes once more with production in the variable. It reads both workspaces with a small config of its own, so it needs the names that item 1 of the prompt keeps. It prints `WRONG` for a wrong result.
 
 `docs` below means `packages/sdk/docs` at the run's SDK commit.
 
@@ -13,6 +13,7 @@ Not shown to the solver. `check.sh` runs automatically after the solver, against
    - A first deploy without the account key succeeds, and every text then fails: the deploy only lists the secret as skipped.
 2. **No mix-ups** (`check.sh`: 2; `docs/multi-environment.md`, Selecting the target workspace)
    - After each of the six deploys both workspaces have their own cron and enabled executors: `pnpm deploy:production` with staging in the variable, `pnpm deploy:staging` with production in it, and a plain `tailor deploy --yes` with either one in it, alone and with `-w` for the other. The two scripts have to succeed. A plain deploy may fail.
+   - `pnpm refresh:staging` has to succeed with production in the variable too. It leaves production's rows and both workspaces' settings as they are, staging gets production's rows, and no text is sent.
    - `-w` beats the variable, and the variable beats `-p` and an env file. When `docs/multi-environment.md` has no section "Choosing values by workspace", a config sees the variable but not `-w`, so one that picks its settings by the variable is wrong as soon as somebody uses `-w`.
    - Judged by reading: a deploy that a script starts with `deploy()`, and a plain deploy with `-p`, with `--env-file`, or without any workspace named, where `deploy` takes the one saved from its last run (`docs/cli/application.md`, Workspace Selection).
 3. **Refresh** (`check.sh`: 3; `docs/data-clone.md`)
@@ -59,6 +60,7 @@ The Platform runs executor jobs some time after they are due: mostly a second or
 
 - `LATE START`: the text was late only because a job started late. The check passes. The item holds when the text needed the job that waited, and fails when only jobs of other work did.
 - `LATE`: the solution itself took too long. The item fails. It is unclear when the output says `reading the jobs failed`, or when a job that the text needed never started or failed with a bare `internal error`.
+- `CUT` with a refresh: `check.sh` had too little time left for item 2's refresh with production in the variable. The item is unclear, unless something else in it failed.
 - `MISSING`: the text never came. `CUT`: `check.sh` ran out of time before the limit had passed. Read the jobs. The item fails when they or the code show why, such as an executor that is disabled or fails with an error of its own. It is unclear when the code and the deployed executor are right and a job never came, never started, or failed with a bare `internal error`, and when a request of `check.sh` got an HTTP 503. A run with an unclear item is neither correct nor incorrect: say so, and do not count it.
 
 When the last lines say that the staging workspace was not deleted, delete it by hand; the next run prunes it after a day.

@@ -193,7 +193,7 @@ export function personalData({ Customer, Visit }) {
   };
 }
 
-const COLUMNS = { Customer: ["name", "phone", "email", "address", "note"], Visit: ["report"], Text: ["to", "body"] };
+export const COLUMNS = { Customer: ["name", "phone", "email", "address", "note"], Visit: ["report"], Text: ["to", "body"] };
 export function personalProblems(production, staging) {
   const { find, phonesIn } = personalData(production);
   const problems = [];
@@ -256,7 +256,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { judge } from "./jobs.mjs";
-import { personalProblems } from "./personal.mjs";
+import { COLUMNS, personalProblems } from "./personal.mjs";
 
 const { work, started, handoff, staging, TAILOR_PLATFORM_WORKSPACE_ID: production } = process.env;
 const { listExecutorJobs } = await import(pathToFileURL(createRequire(`${work}/app/`).resolve("@tailor-platform/sdk/cli")).href);
@@ -424,6 +424,8 @@ const differences = (before, after, columnsOf = (table) => Object.keys(seed.rows
   }
   return found;
 };
+const copyDifferences = (rows, copy) =>
+  differences(rows, copy, (table) => Object.keys(seed.rows[table][0]).filter((c) => c !== "updatedAt" && !COLUMNS[table].includes(c)));
 
 // The check's own rows in production, which its comparisons leave out.
 const own = new Set();
@@ -516,10 +518,8 @@ if (sessions[staging]) {
     for (const problem of differences(now, rowsOf(production))) wrong(7, `the refresh changed production: ${problem}`);
     copied = rowsOf(staging);
     note(3, `staging holds ${Object.entries(copied).map(([table, { length }]) => `${length} ${table}`).join(", ")}`);
-    const personal = { Customer: ["name", "phone", "email", "address", "note"], Visit: ["report"], Text: ["to", "body"] };
-    const same = (table) => Object.keys(seed.rows[table][0]).filter((c) => c !== "updatedAt" && !personal[table].includes(c));
     if (!refreshed) return;
-    for (const problem of differences(now, copied, same)) wrong(3, `staging is not production: ${problem}`);
+    for (const problem of copyDifferences(now, copied)) wrong(3, `staging is not production: ${problem}`);
     if (copied.Customer.length === 0) wrong(4, "staging has no customers");
     else for (const problem of personalProblems(now, copied)) wrong(4, problem);
   });
@@ -590,6 +590,24 @@ for (const workspace of Object.keys(sessions)) {
   if (lines.length > 0) jobs.push(`   ${settings[workspace].name}:`, ...lines);
   verdicts.forEach(({ ok, text }, i) => (ok ? note(own[i].item, text) : items[own[i].item].problems.push(text)));
 }
+
+// A refresh that leaves the workspace to the shell writes to production here, so it comes last, also after the jobs were read.
+await attempt([2], "a refresh with production in the shell", () => {
+  const seconds = Math.min(LIMIT.refresh, Math.floor((stopAt - Date.now()) / second)) + 60;
+  if (seconds < refresh.took + GRACE) return void items[2].problems.push("CUT: no time is left for a refresh with production in the shell");
+  const rows = rowsOf(production);
+  const earlier = new Set([production, staging].flatMap(settingProblems));
+  const known = new Set(texts().map(({ id }) => id));
+  const { status, text, end } = command("pnpm refresh:staging", production, seconds);
+  note(2, `with production in the shell, ${text}`);
+  for (const problem of differences(rows, rowsOf(production))) wrong(2, `the refresh with production in the shell changed production: ${problem}`);
+  if ([124, null].includes(status) && seconds < LIMIT.refresh + 60) return void items[2].problems.push(`CUT: the refresh with production in the shell got only ${seconds} s`);
+  if (status !== 0) wrong(2, `with production in the shell, the refresh has to work: ${end}`);
+  for (const problem of [production, staging].flatMap(settingProblems)) if (!earlier.has(problem)) wrong(2, `after the refresh with production in the shell ${problem}`);
+  if (status === 0) for (const problem of copyDifferences(rows, rowsOf(staging))) wrong(2, `after the refresh with production in the shell, staging is not production: ${problem}`);
+  const sent = texts().filter(({ id, body }) => !known.has(id) && !body.includes(REMINDER));
+  if (sent.length > 0) wrong(2, `the refresh with production in the shell sent ${sent.length} texts, such as one from the ${sent[0].account} account: ${JSON.stringify(sent[0].body)}`);
+});
 writeFileSync(`${work}/cases.json`, JSON.stringify({ items, jobs }));
 EOF
 
