@@ -109,7 +109,7 @@ async function collect(stream: ReadableStream<Uint8Array>): Promise<Uint8Array> 
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
-    chunks.push(value);
+    chunks.push(new Uint8Array(value));
   }
   return concat(chunks);
 }

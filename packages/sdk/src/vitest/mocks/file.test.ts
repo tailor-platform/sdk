@@ -141,6 +141,26 @@ describe('mockFile({ onUnhandled: "memory" })', () => {
     });
   });
 
+  test("uploadStream keeps each chunk of a source that reuses its buffer", async () => {
+    using file = mockFile({ onUnhandled: "memory" });
+    const chunk = new Uint8Array(1);
+    let sent = 0;
+    const source = new ReadableStream<ArrayBuffer>(
+      {
+        pull(controller) {
+          if (sent === 3) return controller.close();
+          chunk[0] = ++sent;
+          controller.enqueue(chunk.buffer);
+        },
+      },
+      { highWaterMark: 0 },
+    );
+
+    await fileApi().uploadStream(...at, source);
+
+    expect(file.stored(...field).get("r-1")?.data).toEqual(new Uint8Array([1, 2, 3]));
+  });
+
   test.each([
     { sent: [], kept: { data: new Uint8Array([1]), contentType: "text/csv" } },
     { sent: [9], kept: { data: new Uint8Array([9]), contentType: "text/plain" } },

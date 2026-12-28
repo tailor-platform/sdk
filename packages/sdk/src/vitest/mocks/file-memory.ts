@@ -83,7 +83,7 @@ export function createFileMemory() {
       const storeChunks = () =>
         store([namespace, tableName, fieldName, recordId], concat(chunks), options?.contentType);
       try {
-        for await (const chunk of readableStream) chunks.push(new Uint8Array(chunk));
+        for await (const chunk of readableStream) chunks.push(new Uint8Array(chunk).slice());
       } catch {
         // The platform keeps what it received before the source failed.
         if (chunks.length > 0) await storeChunks();

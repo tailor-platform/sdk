@@ -402,6 +402,27 @@ describe("mockSandbox", () => {
       expect(await box.readFile("/workspace/s")).toEqual(new Uint8Array([1, 2, 3]));
     });
 
+    test("writeFile keeps each chunk of a stream that reuses its buffer", async () => {
+      using _sb = mockSandbox();
+      const box = await sandboxApi().create({ template: "universal" });
+      const chunk = new Uint8Array(1);
+      let sent = 0;
+      const stream = new ReadableStream<Uint8Array>(
+        {
+          pull(controller) {
+            if (sent === 3) return controller.close();
+            chunk[0] = ++sent;
+            controller.enqueue(chunk);
+          },
+        },
+        { highWaterMark: 0 },
+      );
+
+      await box.writeFile("/workspace/s", stream);
+
+      expect(await box.readFile("/workspace/s")).toEqual(new Uint8Array([1, 2, 3]));
+    });
+
     test("readFileStream streams the file bytes", async () => {
       using _sb = mockSandbox();
       const box = await sandboxApi().create({ template: "universal" });
