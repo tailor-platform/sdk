@@ -29,6 +29,7 @@ import { omitUndefined } from "#/utils/omit-undefined";
 import { deployApplicationOf } from "./deploy-application";
 import { applicationOwner } from "./label";
 import { dropCrossDeploymentManagedDeletes } from "./managed-resources";
+import { protectedResources } from "./protection-label";
 import { assertResourcesNotInUse } from "./resources-in-use";
 import { emptyPlanResults } from "./test-helpers/plan-results";
 import type { OperatorClient } from "#/cli/platform/client";
@@ -59,10 +60,12 @@ function check(
   deployments: PlannedDeployment[],
   command: "deploy" | "remove",
   client: OperatorClient = exporterClient([]),
+  labelledPaths: string[] = [],
 ) {
   return assertResourcesNotInUse({
     deployments,
     command,
+    protection: protectedResources(labelledPaths.map((path) => `trn:v1:workspace:ws:${path}`)),
     client,
     workspaceId: "ws",
   });
@@ -1474,6 +1477,83 @@ describe("assertResourcesNotInUse for Auth IdP and SCIM configs", () => {
     expect(
       client.listAuthIDPConfigs.mock.calls.map(([{ namespaceName }]) => namespaceName),
     ).toEqual(["portal-auth", "admin-auth"]);
+  });
+});
+
+describe("assertResourcesNotInUse for users that the sdk-keep label protects", () => {
+  const DELETE_BOTH =
+    "To delete it, delete what uses it too: with the tool that manages that or, when the SDK deployed it, by removing its label so that a deploy or remove of its config deletes it.";
+  const LABEL_SUGGESTIONS = {
+    deploy: `To keep a listed resource that something with the "sdk-keep" label uses, keep it in the config or label it too. When the deploy also deletes the service or vault that contains it, label that instead. ${DELETE_BOTH}`,
+    remove: `To keep a listed resource that something with the "sdk-keep" label uses, label it too or, when a service or vault contains it, label that instead. ${DELETE_BOTH}`,
+  };
+
+  function orderTableWatchedBy(executors: string[], application?: string) {
+    const results = emptyPlanResults();
+    deletingOrderTable(results);
+    for (const name of executors) {
+      withWorkspaceExecutor(
+        results,
+        omitUndefined({
+          name,
+          triggerConfig: eventTrigger({
+            case: "tailordb",
+            value: { namespaceName: "main", typeName: "Order" },
+          }),
+        }),
+        application,
+      );
+    }
+    return results;
+  }
+
+  test.each([
+    {
+      label: "an executor",
+      labelledPath: "executor:notify",
+      results: () => orderTableWatchedBy(["notify"], "core"),
+    },
+    {
+      label: "an executor that another tool created",
+      labelledPath: "executor:notify",
+      results: () => orderTableWatchedBy(["notify"]),
+    },
+    {
+      label: "an IdP config of a labelled Auth service",
+      labelledPath: "auth:portal-auth",
+      results: () => withWorkspaceAuth(deletingApiKey(), "portal-auth", "core"),
+      client: () => authClient({ idpConfigs: { "portal-auth": [oidcConfig(API_KEY)] } }),
+    },
+    {
+      label: "an application",
+      labelledPath: "application:core",
+      results: () =>
+        withWorkspaceApplications(ownerDeleting("core-auth"), [
+          { name: "core", authNamespace: "core-auth" },
+        ]),
+    },
+  ])(
+    "suggests only the label when $label is the only user",
+    async ({ labelledPath, results, client }) => {
+      await expect(
+        check([deployment({ name: "core" }, results())], "remove", client?.(), [labelledPath]),
+      ).rejects.toThrow(expect.objectContaining({ suggestion: LABEL_SUGGESTIONS.remove }));
+    },
+  );
+
+  test("adds the label suggestion when an executor without the label also uses the resource", async () => {
+    await expect(
+      check(
+        [deployment({ name: "core" }, orderTableWatchedBy(["notify", "audit"], "core"))],
+        "deploy",
+        undefined,
+        ["executor:notify"],
+      ),
+    ).rejects.toThrow(
+      expect.objectContaining({
+        suggestion: [DEPLOY_SUGGESTION, LABEL_SUGGESTIONS.deploy].join(" "),
+      }),
+    );
   });
 });
 

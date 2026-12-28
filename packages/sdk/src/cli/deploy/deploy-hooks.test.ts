@@ -345,6 +345,7 @@ test("checks resources in use after the plan drops claimed deletes and schedules
   expect(mocks.assertResourcesNotInUse).toHaveBeenCalledExactlyOnceWith({
     deployments: expect.any(Array),
     command: "deploy",
+    protection: expect.objectContaining({ covers: expect.any(Function) }),
     client: expect.objectContaining({ getApplication: client.getApplication }),
     workspaceId: "ws",
   });

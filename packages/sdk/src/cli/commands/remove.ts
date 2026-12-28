@@ -247,14 +247,13 @@ async function execRemove(
 
   // No cross-deployment pass runs here, so the planned deletions are final once the protected
   // resources are left out.
-  const kept = keepProtectedResources(
-    [plans],
-    await fetchProtectedResources(client, workspaceId),
-  ).flat();
+  const protection = await fetchProtectedResources(client, workspaceId);
+  const kept = keepProtectedResources([plans], protection).flat();
   assertStaticWebsiteDeletesNotOffered(plans.staticWebsite);
   await assertResourcesNotInUse({
     deployments: [{ owner, application, applications: ctx.applications, kept, ...plans }],
     command: "remove",
+    protection,
     client,
     workspaceId,
   });

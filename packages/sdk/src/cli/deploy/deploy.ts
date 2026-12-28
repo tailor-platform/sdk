@@ -1272,7 +1272,13 @@ async function deployToWorkspace(run: ResolvedDeployRun): Promise<DeployResult> 
         applicationDeletes: deployment.app.deletes,
       });
     }
-    await assertResourcesNotInUse({ deployments, command: "deploy", client, workspaceId });
+    await assertResourcesNotInUse({
+      deployments,
+      command: "deploy",
+      protection,
+      client,
+      workspaceId,
+    });
     assertNoSingleRunTransferHandoff(deployments);
     return { planTargets, metadataClient, runInputs, deployments, protection };
   };
