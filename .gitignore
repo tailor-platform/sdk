@@ -58,3 +58,6 @@ CLAUDE.local.md
 # llm-challenge artifacts
 llm-challenge/results/
 llm-challenge/.cache/
+
+# Copied on pack from packages/sdk/agent-skills/ for pnpm, which links skills from skills/ only
+/packages/sdk/skills/

@@ -78,6 +78,9 @@ jobs:
       # would then auto-install the pkg.pr.new tarballs (not published yet)
       # and hang the job. Packing skips the lifecycle scripts, which would
       # rebuild what install-deps built.
+      - name: Copy the SDK skills that its ignored prepack script would add
+        run: pnpm --config.verify-deps-before-run=false --filter @tailor-platform/sdk run prepack
+
       - name: Publish to pkg.pr.new
         env:
           PNPM_CONFIG_IGNORE_SCRIPTS: "true"
