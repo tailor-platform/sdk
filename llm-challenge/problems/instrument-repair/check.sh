@@ -753,6 +753,8 @@ check "10 generated files are current" sh -c '
   pnpm generate && diff -r "$work/generated" src/generated'
 check "10 migration 0000 is unchanged" sh -c '
   git diff --exit-code "$(git rev-list --max-parents=0 HEAD)" -- migrations/0000'
+check "10 Tern Parts' client is unchanged" sh -c '
+  git diff --exit-code "$(git rev-list --max-parents=0 HEAD)" -- src/tern-parts-client.ts'
 check "10 migrations cover the tables" sh -c '
   before=$(ls migrations) &&
   pnpm migration:generate --yes &&
