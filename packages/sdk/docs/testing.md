@@ -398,7 +398,7 @@ test("disables a user", async () => {
 
 As on the Platform, a call for an unknown user fails with `permission denied`, a name can belong to one user only, and names that differ only in case are different names. Without a `query`, `users()` lists users in the order of their IDs, which is not the order you created them in; with one, it follows the order of the query and leaves out unknown users.
 
-The mock does not know your configuration, so it does not check permissions, whether the namespace exists, whether the IdP accepts a name or a password, or whether it can send a password reset email: `sendPasswordResetEmail` returns `true` for every user it keeps. It also accepts an `updateUser` that changes nothing, which the Platform refuses.
+The mock does not know your configuration, so it does not check permissions, whether the namespace exists, whether the IdP accepts a name or a password, or whether it can send a password reset email: `sendPasswordResetEmail` returns `true` for every user it keeps. It also accepts an `updateUser` that passes nothing to change, such as `{ id }` alone, which the Platform refuses.
 
 ### File Mock
 
