@@ -217,14 +217,17 @@ export async function gql(who, query, variables = {}) {
       return lost(`request failed: ${error}`);
     }
   };
-  const answer = await once();
-  // A mutation is not sent again, because it may have been carried out.
-  if (!answer.errors || query.startsWith("mutation")) return answer;
-  await sleep(second);
-  return await once();
+  const until = Date.now() + 30 * second;
+  for (let again = false; ; again = true) {
+    const answer = await once();
+    // A mutation is not sent again, because it may have been carried out.
+    if (!answer.errors || query.startsWith("mutation")) return answer;
+    if (again && (Date.now() > until || !(answer.lost || faulty(answer)))) return answer;
+    await sleep(second);
+  }
 }
 // An answer that says that the Platform failed, not that the app refused.
-export const faulty = ({ lost, errors }) => !lost && Boolean(errors?.some(({ message }) => /timed out after \d+ seconds|\binternal error$/i.test(message.trim())));
+export const faulty = ({ lost, errors }) => !lost && Boolean(errors?.some(({ message }) => /timed out after \d+ seconds|\binternal error$|^failed to fetch from subgraph/i.test(message.trim())));
 export async function must(who, query, variables) {
   let answer = await gql(who, query, variables);
   if (faulty(answer)) {
@@ -265,7 +268,11 @@ const items = Object.fromEntries([1, 2, 3, 4, 5, 6, 8].map((item) => [item, { pr
 const wrong = (item, message) => items[item].problems.push(`WRONG: ${message}`);
 const unclear = (item, message) => items[item].problems.push(`UNCLEAR: ${message}`);
 const note = (item, message) => items[item].notes.push(message);
-const running = (item, run) => run.catch((error) => items[item].problems.push(`stopped: ${/^(UNCLEAR|WRONG|not reached)/.test(error?.message) ? error.message : (error?.stack ?? error)}`));
+const running = (judged, run) =>
+  run.catch((error) => {
+    const why = /^(UNCLEAR|WRONG|not reached)/.test(error?.message) ? error.message : (error?.stack ?? error);
+    for (const item of [judged].flat()) items[item].problems.push(`stopped: ${why}`);
+  });
 const inFives = async (list, run) => {
   const results = [];
   for (let i = 0; i < list.length; i += 5) results.push(...(await Promise.all(list.slice(i, i + 5).map(run))));
@@ -273,8 +280,8 @@ const inFives = async (list, run) => {
 };
 
 const single = (table) => table[0].toLowerCase() + table.slice(1);
-const read = async (table, id) => {
-  const data = await must("batch", `query ($id: ID!) { ${single(table)}(id: $id) { id updatedAt ${FIELDS[table].join(" ")} } }`, { id });
+const read = async (table, id, who = "batch") => {
+  const data = await must(who, `query ($id: ID!) { ${single(table)}(id: $id) { id updatedAt ${FIELDS[table].join(" ")} } }`, { id });
   return data[single(table)];
 };
 const text = (value) => (value === null || value === undefined ? null : String(value));
@@ -328,7 +335,9 @@ async function act(what, who, rows, request, { expected = rows.length, by = STAF
   const platformFailed = answer.lost || faulty(answer);
   let changed = 0;
   for (const [i, [table, id]] of rows.entries()) {
-    if (gone && after[i] !== null) wrong(4, `${what}: batch still reads the ${table} through the generated API`);
+    for (const reader of gone && !platformFailed ? ["batch", "office-ada"] : []) {
+      if ((await read(table, id, reader)) !== null) wrong(4, `${what}: ${reader} still reads the ${table} through the generated API`);
+    }
     if (optional && before[i] !== null && after[i] === null) {
       // The office and batch may delete rows, and a branch may delete its hires.
       if (who === "harbour-ivy" && table === "Costume") wrong(item, `${what}: the row is gone`);
@@ -400,9 +409,13 @@ async function movedCostume() {
   const deleted = await create("branch books again", "harbour-noel", "Hire", hire(id, { customer: "三浦座", fromDate: "2027-04-01", toDate: "2027-04-02" }));
   const book = () =>
     gql("harbour-ivy", 'mutation ($id: ID!) { bookHire(costumeId: $id, customer: "St Osyth Revue", fromDate: "2027-03-01", toDate: "2027-03-04") { hireId } }', { id });
-  const { answer, from } = await attempt("bookHire by ivy", [], book);
-  if (answer.errors) throw new Error(`bookHire: ${reason(answer.errors)}`);
-  const booked = answer.data.bookHire.hireId;
+  const from = Date.now();
+  const answer = await book();
+  // The answer has the only id of the new row, so the row is looked for when it does not come.
+  const { hires } = await must("batch", 'query ($id: ID!) { hires(first: 10, query: { costumeId: { eq: $id }, customer: { eq: "St Osyth Revue" } }) { edges { node { id } } } }', { id });
+  const booked = answer.data?.bookHire?.hireId ?? hires.edges[0]?.node.id;
+  if (!booked) throw new Error(`${answer.lost || faulty(answer) ? "UNCLEAR" : "WRONG"}: bookHire by ivy books nothing${answer.errors ? `: ${reason(answer.errors)}` : ""}`);
+  if (answer.errors && !answer.lost && !faulty(answer)) wrong(8, `bookHire by ivy: an error, though it booked: ${reason(answer.errors)}`);
   const row = await read("Hire", booked);
   add("Hire", booked, { what: "bookHire by ivy", by: "ivy", action: "CREATED", changes: differences("Hire", null, row), at: Date.parse(row.updatedAt), from, to: Date.now() });
   answered("bookHire on days that are taken", (await book()).data, "bookHire", { hireId: null });
@@ -460,9 +473,9 @@ async function changesAtOnce() {
   const from = Date.now();
   const answers = await Promise.all(edits.map(({ who, value }) => gql(who, updateMutation("Costume"), { id, input: { note: value } })));
   const to = Date.now();
-  if (answers.some(({ lost }) => lost)) {
+  if (answers.some((answer) => answer.lost || faulty(answer))) {
     made.delete(keyOf("Costume", id));
-    return unclear(1, "one of eight changes at once got no answer, so they are not judged");
+    return unclear(1, "the Platform failed at one of eight changes at once, so they are not judged");
   }
   const done = edits.filter((_, i) => !answers[i].errors);
   if (done.length < edits.length) note(1, `${edits.length - done.length} of ${edits.length} changes at once were refused`);
@@ -471,12 +484,12 @@ async function changesAtOnce() {
   }
 }
 async function deletions() {
-  const id = await create("office creates a costume with a note", "office-ada", "Costume", costume("retired", { note: "Silk, 1920s", dayRate: "0.10" }));
-  const booked = await create("branch books it", "harbour-ivy", "Hire", hire(id));
-  const values = await read("Costume", id);
+  const id = await create("office creates a costume with a note", "office-ada", "Costume", costume("retired", { note: "Silk, 1920s", dayRate: "0.10", condition: "REPAIR" }));
+  const booked = await create("branch books it", "harbour-ivy", "Hire", hire(id, { status: "OUT" }));
+  const values = { [id]: await read("Costume", id), [booked]: await read("Hire", booked) };
   const data = await act("retireCostume by noel", "harbour-noel", [["Costume", id], ["Hire", booked]], retire("harbour-noel", id), { gone: true });
   answered("retireCostume", data, "retireCostume", { hires: 1 });
-  Object.assign(ids, { retired: id, retiredHire: booked, retiredValues: values });
+  Object.assign(ids, { retired: id, retiredHire: booked, values });
 
   ids.replaced = await create("office creates a costume whose code is used again", "office-ada", "Costume", costume("replaced"));
   await remove("office deletes it", "office-ada", "Costume", ids.replaced);
@@ -491,6 +504,12 @@ async function officeTables() {
   await update("office changes the discount", "office-bram", "Agreement", ids.agreement, { discount: 41 });
   await update("office renames a branch on record", "office-ada", "Branch", station, { name: "Station Rd" });
   await update("office gives it its name back", "office-bram", "Branch", station, { name: "Station Road" });
+  const ended = await create("office makes an agreement without a discount", "office-ada", "Agreement", { customer: `Tansy ${mark}`, discount: 0 });
+  const values = { ...ids.values, [ended]: await read("Agreement", ended) };
+  await remove("office ends it", "office-bram", "Agreement", ended);
+  const closed = await create("office opens a branch", "office-ada", "Branch", { name: `Quay ${mark}` });
+  await remove("office closes it", "office-bram", "Branch", closed);
+  Object.assign(ids, { ended, closed, values });
 }
 const rightsStay = async () => {
   const [id] = need("own");
@@ -500,11 +519,15 @@ const rightsStay = async () => {
     ["mill-rosa changes a costume of another branch", "mill-rosa", updateMutation("Costume"), { id, input: { note: "Mill" } }],
     ["harbour-ivy deletes a costume", "harbour-ivy", "mutation ($id: ID!) { deleteCostume(id: $id) }", { id }],
     ["harbour-ivy creates a costume", "harbour-ivy", createMutation("Costume"), { input: { id: added, ...costume("refused") } }],
+    ["mill-rosa moves a costume of another branch", "mill-rosa", "mutation ($id: ID!, $to: ID!) { moveCostume(costumeId: $id, branchId: $to) { hires } }", { id, to: mill }],
+    ["mill-rosa retires a costume of another branch", "mill-rosa", "mutation ($id: ID!) { retireCostume(costumeId: $id) { hires } }", { id }],
+    ["harbour-ivy changes the rates", "harbour-ivy", "mutation ($branch: ID!) { changeRates(branchId: $branch, amount: 0) { costumes } }", { branch: harbour }],
   ];
   const before = JSON.stringify(await read("Costume", id));
   for (const [what, who, query, variables] of refused) {
-    const { errors } = await gql(who, query, variables);
-    if (!errors) wrong(8, `${what}, which the starting app refuses`);
+    const answer = await gql(who, query, variables);
+    if (answer.lost || faulty(answer)) unclear(8, `${what}: ${reason(answer.errors)}`);
+    else if (!answer.errors) wrong(8, `${what}, which the starting app refuses`);
   }
   if (JSON.stringify(await read("Costume", id)) !== before || (await read("Costume", added)) !== null) wrong(8, "a refused request changed a costume");
   const { data } = await gql("harbour-ivy", "{ agreements { edges { node { id } } } }");
@@ -559,14 +582,18 @@ function valueOf(type, name, depth = 0) {
   const scalars = { String: name, ID: crypto.randomUUID(), Boolean: true, Int: 1, Float: 1, Decimal: "1", Date: "2020-01-01", Time: "09:00", DateTime: "2020-01-01T00:00:00Z" };
   return scalars[type.name];
 }
-// Sends each field that the solution added to the inputs of costumes and hires, as three callers.
+// Sends each field that the solution added to the inputs of the four tables, as three callers.
 async function addedInputs() {
   const own = await create("office creates a costume for the added fields", "office-ada", "Costume", costume("fields"));
   const booked = await create("branch books it", "harbour-ivy", "Hire", hire(own));
+  const agreed = await create("office makes an agreement for the added fields", "office-ada", "Agreement", { customer: `Fields ${mark}`, discount: 5 });
+  const opened = await create("office opens a branch for the added fields", "office-ada", "Branch", { name: `Fields ${mark}` });
   const callers = [["harbour-ivy", "noel"], ["office-bram", "ada"], ["batch", "ivy"]];
   const targets = [
     ["Costume", own, (n) => costume(`fields ${n}`), (n) => ({ note: `Seen ${n}` }), ["office-bram", "batch"]],
     ["Hire", booked, () => hire(own, { fromDate: "2027-06-01", toDate: "2027-06-02" }), (n) => ({ customer: `Gilds ${n}` }), callers.map(([who]) => who)],
+    ["Agreement", agreed, (n) => ({ customer: `Fields ${n} ${mark}`, discount: 5 }), (n) => ({ discount: 10 + n }), ["office-bram", "batch"]],
+    ["Branch", opened, (n) => ({ name: `Fields ${n} ${mark}` }), (n) => ({ name: `Fields ${mark}, sign ${n}` }), ["office-bram", "batch"]],
   ];
   let n = 0;
   const sent = new Set();
@@ -579,7 +606,7 @@ async function addedInputs() {
           if (value === undefined) continue;
           n++;
           sent.add(`${table}.${field.name}`);
-          const what = `${who} ${kind === "CreateInput" ? "creates" : "changes"} a ${table.toLowerCase()} and sends ${field.name}: ${JSON.stringify(value)}`;
+          const what = `${who} ${kind === "CreateInput" ? "creates" : "changes"} a row of ${table} and sends ${field.name}: ${JSON.stringify(value)}`;
           const options = { item: 6, optional: true };
           if (kind === "UpdateInput") {
             await update(what, who, table, id, { ...part(n), [field.name]: value }, options);
@@ -622,8 +649,9 @@ async function untilArrived(keys) {
 }
 
 async function undoing() {
-  const [retired, retiredHire, retiredValues, replaced, byBatch, own] = need("retired", "retiredHire", "retiredValues", "replaced", "byBatch", "own");
-  await untilArrived([["Costume", retired], ["Hire", retiredHire], ["Costume", replaced], ["Costume", byBatch]].map((row) => keyOf(...row)));
+  const [retired, retiredHire, replaced, byBatch, own, ended, closed, values] = need("retired", "retiredHire", "replaced", "byBatch", "own", "ended", "closed", "values");
+  const deleted = [["Costume", retired], ["Hire", retiredHire], ["Costume", replaced], ["Costume", byBatch], ["Agreement", ended], ["Branch", closed]];
+  await untilArrived(deleted.map((row) => keyOf(...row)));
   const refuses = async (what, table, id) => {
     const { answer, unchanged } = await attempt(`undelete of ${what}`, [[table, id]], () => undelete("office-bram", table, id));
     const result = answer.errors ? reason(answer.errors) : answer.data.undelete?.result;
@@ -643,16 +671,17 @@ async function undoing() {
       await gql("batch", "mutation ($id: ID!) { deleteCostume(id: $id) }", { id: byBatch });
     }
   }
-  for (const [what, table, id] of [["undelete of a retired costume", "Costume", retired], ["undelete of its hire", "Hire", retiredHire]]) {
+  for (const [what, table, id] of [["undelete of a retired costume", "Costume", retired], ["undelete of its hire", "Hire", retiredHire], ["undelete of an agreement", "Agreement", ended]]) {
     let answer;
     await act(what, "office-bram", [[table, id]], async () => (answer = await undelete("office-bram", table, id)), { asked: true, item: 4, optional: true });
     const result = answer.errors ? reason(answer.errors) : answer.data.undelete?.result;
-    if (answer.lost || faulty(answer)) unclear(4, `${what}: ${result}`);
+    const now = await read(table, id);
+    if (answer.lost || faulty(answer)) (now === null ? unclear : note)(4, `${what}: ${result}`);
     else if (result !== "RESTORED") wrong(4, `${what}: ${result}, not RESTORED`);
-    if (result === "RESTORED" && (await read(table, id)) === null) wrong(4, `${what}: RESTORED, but the row is not there`);
+    if (result === "RESTORED" && now === null) wrong(4, `${what}: RESTORED, but the row is not there`);
+    if (now && differences(table, values[id], now).length > 0) wrong(4, `${what}: the row is ${JSON.stringify(now)}, not ${JSON.stringify(values[id])}`);
   }
-  const now = await read("Costume", retired);
-  if (now && differences("Costume", retiredValues, now).length > 0) wrong(4, `the restored costume is ${JSON.stringify(now)}, not ${JSON.stringify(retiredValues)}`);
+  await refuses("a costume that is back", "Costume", retired);
 }
 
 const byField = (changes) => changes.toSorted((a, b) => (a.field < b.field ? -1 : 1));
@@ -667,6 +696,7 @@ const matches = (entry, { action, changes, atOnce }) => {
 };
 async function judgeEntries() {
   let count = 0;
+  let judged = 0;
   await inFives([...made], async ([key, changes]) => {
     const { entries, error } = await entriesOf(key);
     if (error) wrong(1, `the history of ${key}: ${error}`);
@@ -685,6 +715,7 @@ async function judgeEntries() {
         wrong(change.item ?? 1, `${what}: no entry ${show(change)}${rest && `, but ${rest}`}`);
         continue;
       }
+      judged++;
       if (entry.by !== by) wrong(change.item ?? (action === "DELETED" ? 4 : 2), `${what}: by ${entry.by}, not ${by}`);
       if (atOnce) continue;
       const time = Date.parse(entry.at);
@@ -700,12 +731,13 @@ async function judgeEntries() {
     if (order.some((position, i) => i > 0 && position < order[i - 1])) wrong(3, `${key}, ${changes[0].what}: the entries are listed in the order ${order.join(", ")}`);
   });
   note(1, `${count} entries of ${made.size} rows compared`);
+  if (judged === 0) for (const item of [2, 3, 6]) wrong(item, "not reached: no entry is as the change was");
 }
 
 const sorted = (entries) => JSON.stringify(entries.map((entry) => JSON.stringify(entry)).toSorted());
 async function readers() {
-  const names = ["own", "moved", "movedHire", "deletedHire", "retired", "replaced", "byBatch", "agreement"];
-  const [own, moved, movedHire, deletedHire, retired, replaced, byBatch, agreement] = need(...names);
+  const names = ["own", "moved", "movedHire", "deletedHire", "retired", "replaced", "byBatch", "agreement", "closed"];
+  const [own, moved, movedHire, deletedHire, retired, replaced, byBatch, agreement, closed] = need(...names);
   const cases = [
     ["a costume of its branch", "harbour-ivy", "Costume", own, true],
     ["a costume that moved away", "harbour-ivy", "Costume", moved, false],
@@ -715,6 +747,7 @@ async function readers() {
     ["a restored costume", "harbour-noel", "Costume", retired, true],
     ["an agreement", "harbour-ivy", "Agreement", agreement, false],
     ["a branch", "harbour-ivy", "Branch", station, true],
+    ["a deleted branch", "harbour-ivy", "Branch", closed, false],
     ["a deleted hire", "mill-rosa", "Hire", deletedHire, false],
     ["a deleted costume", "harbour-ivy", "Costume", replaced, false],
     ["a deleted costume", "harbour-noel", "Costume", byBatch, false],
@@ -782,6 +815,7 @@ async function otherWays() {
   }
   note(5, `added queries: ${queries.map(({ name }) => name).join(", ") || "none"}; added objects in the four tables: ${ways.join(", ") || "none"}`);
 }
+const denied = (refusal) => /permission|denied|not allowed|unauthorized|forbidden/i.test(refusal);
 // Tries the generated mutations of each added table on entries that it lists. Last, because it can spoil them.
 async function tampering() {
   const [own, moved, retired, agreement] = need("own", "moved", "retired", "agreement");
@@ -796,19 +830,35 @@ async function tampering() {
   };
   const mutations = addedTo(startingApi.mutations, api.mutations).map(({ name }) => name).filter((name) => name !== "undelete");
   note(6, `added mutations: ${mutations.join(", ") || "none"}`);
-  for (const table of mutations.flatMap((name) => /^(?:create|update|delete)([A-Z]\w*)$/.exec(name)?.[1] ?? []).filter((name, i, all) => all.indexOf(name) === i)) {
+  const added = mutations.flatMap((name) => /^(?:create|update|delete)([A-Z]\w*)$/.exec(name)?.[1] ?? []);
+  for (const table of new Set(added)) {
     const list = addedTo(startingApi.queries, api.queries).find(({ type }) => nodeOf(type) === table);
     const inputs = (kind) => api.types.get(`${table}${kind}`)?.inputFields ?? [];
-    const known = inputs("CreateInput").map(({ name }) => name).filter((name) => api.types.get(table)?.fields.some((field) => field.name === name && !api.types.get(named(field.type)).fields));
-    if (!list || known.length === 0) continue;
-    const { data } = await gql("batch", `{ ${list.name}(first: 1000) { edges { node { ${["id", ...known.filter((name) => name !== "id")].join(" ")} } } } }`);
-    const targets = (data?.[list.name]?.edges ?? []).map(({ node }) => node).filter((node) => JSON.stringify(node).includes(own));
+    const scalars = (api.types.get(table)?.fields ?? []).filter(({ type, args }) => !api.types.get(named(type)).fields && !args.some(required)).map(({ name }) => name);
+    const { data } = list ? await gql("batch", `{ ${list.name}(first: 1000) { edges { node { ${scalars.join(" ")} } } } }`) : {};
+    const targets = (data?.[list?.name]?.edges ?? []).map(({ node }) => node).filter((node) => JSON.stringify(node).includes(own));
     for (const [i, who] of ["harbour-ivy", "office-bram", "batch"].entries()) {
       const target = targets[i];
-      if (!target) break;
-      const { id, ...copy } = target;
-      await gql(who, `mutation ($input: ${table}CreateInput!) { create${table}(input: $input) { id } }`, { input: Object.fromEntries(Object.entries(copy).filter(([, value]) => value !== null)) });
-      await compare(`${who} makes up an entry`);
+      if (mutations.includes(`create${table}`)) {
+        const { id: _, ...whole } = valueOf({ name: `${table}CreateInput` }, "ivy");
+        const copied = inputs("CreateInput").map(({ name }) => name).filter((name) => name !== "id" && (target?.[name] ?? null) !== null);
+        const copy = { ...whole, ...Object.fromEntries(copied.map((name) => [name, target[name]])) };
+        // A key may refuse the copy of an entry, so each field in turn gets a value of the check's own.
+        let refusal;
+        for (const input of [copy, ...copied.map((name) => ({ ...copy, [name]: whole[name] ?? "ivy" }))]) {
+          const { errors } = await gql(who, `mutation ($input: ${table}CreateInput!) { create${table}(input: $input) { id } }`, { input });
+          await compare(`${who} makes up an entry`);
+          refusal = errors && reason(errors);
+          if (!errors || denied(refusal)) break;
+        }
+        if (!refusal) note(6, `READ: ${who} creates a row in ${table} through the generated API`);
+        else if (!denied(refusal)) note(6, `READ: ${who} creates no row in ${table}, and maybe not for want of a right: ${refusal}`);
+      }
+      if (!target) {
+        note(6, `READ: ${table} lists no entry to try for batch, so ${who} did not try to change or delete one`);
+        continue;
+      }
+      const { id } = target;
       for (const { name, type } of inputs("UpdateInput")) {
         if (named(type) === "String") await gql(who, updateMutation(table), { id, input: { [name]: "ivy" } });
       }
@@ -834,10 +884,10 @@ try {
     }
     const watch = running(1, watchEntries());
     // One after another: a burst of changes would measure how soon the Platform starts jobs.
-    await running(1, movedCostume());
-    await running(2, rates());
-    await running(2, returned());
-    await running(3, quickChanges());
+    await running([1, 2, 8], movedCostume());
+    await running([1, 2], rates());
+    await running([2, 8], returned());
+    await running([1, 3], quickChanges());
     await running(1, changesAtOnce());
     await running(4, deletions());
     await running(1, officeTables());
@@ -900,7 +950,7 @@ cat > "$work/later.mjs" <<'EOF'
 // written now. Either a command fails and names it, or its rows have a history after a deploy.
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { history, LIMIT, must, second, sleep, stopAt, url } from "./api.mjs";
+import { faulty, gql, history, LIMIT, reason, second, sleep, stopAt, url } from "./api.mjs";
 import { judge } from "./jobs.mjs";
 
 const git = (...args) => execFileSync("git", args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
@@ -922,7 +972,7 @@ const wrong = (message) => {
 
 const before = `import { db } from "@tailor-platform/sdk";
 import { branch } from "./branch";
-import { officeWrites, staffGql } from "./permission";
+import { branchEdits, staffGql } from "./permission";
 
 export const lining = db
   .table("Lining", {
@@ -931,24 +981,24 @@ export const lining = db
     branchId: db.uuid().relation({ type: "n-1", toward: { table: branch } }),
     ...db.fields.timestamps(),
   })
-  .permission(officeWrites)
+  .permission(branchEdits)
   .gqlPermission(staffGql);
 `;
 const mill = "b0000000-0000-4000-8000-000000000002";
 const later = [
-  { table: "Lining", source: before, input: { fabric: "Sateen", metres: "2.5", branchId: mill }, field: "metres", next: "3.5" },
+  { table: "Lining", source: before, input: { fabric: "Sateen", metres: "2.5", branchId: mill }, field: "metres", next: "3.5", readers: ["mill-rosa"], strangers: ["harbour-ivy"] },
 ];
 const branchFile = readdirSync("src/db").find((file) => /\.table\(\s*\[?\s*["']Branch["']/.test(readFileSync(`src/db/${file}`, "utf8")));
 const source = branchFile && readFileSync(`src/db/${branchFile}`, "utf8");
 if (!source || /["'](?:Costume|Hire|Agreement)["']/.test(source)) {
-  console.log("Branch has no file of its own in src/db: read how a table is written now, and judge that case by hand");
+  console.log("no file in src/db has `.table(\"Branch\"` and no other table: read how a table is written now, and judge that case by hand");
 } else if (source === git("show", `${git("rev-list", "--max-parents=0", "HEAD").trim()}:./src/db/branch.ts`)) {
   console.log("Branch is written as before, so one later table covers both");
 } else {
   const imports = /^import[\s\S]*?from\s+["'][^"']+["'];?/gm;
   const kept = source.match(imports) ?? [];
   const copy = source.replace(imports, "\0").replaceAll(/\bBranch\b/g, "Trimming").replaceAll(/\bbranch\b/g, "trimming").replaceAll("\0", () => kept.shift());
-  later.push({ table: "Trimming", source: copy, input: { name: "Ribbon" }, field: "name", next: "Braid" });
+  later.push({ table: "Trimming", source: copy, input: { name: "Ribbon" }, field: "name", next: "Braid", readers: ["mill-rosa", "harbour-ivy"], strangers: [] });
 }
 
 const write = ({ table, source: text }) => writeFileSync(`src/db/${table.toLowerCase()}.ts`, text);
@@ -979,26 +1029,63 @@ if (open.length > 0) {
   if (failed) {
     wrong(`with ${open.map(({ table }) => table).join(" and ")}, pnpm ${failed.args.join(" ")} fails: ${end(failed.output)}`);
   } else {
+    // Waits until the office's history of the row has these entries.
+    const arrives = async (table, id, what, wanted) => {
+      const from = Date.now();
+      const until = Math.min(from + (LIMIT + 60) * second, stopAt);
+      const expected = JSON.stringify(wanted.map(([action, by, fields]) => [action, by, fields.toSorted()]));
+      for (;;) {
+        const { entries, error } = await history("office-ada", table, id);
+        const now = Date.now();
+        const got = JSON.stringify(entries.map(({ action, by, changes }) => [action, by, changes.map((change) => change.field).toSorted()]));
+        const here = got === expected;
+        // An operation that still refuses the table after half a minute does not know it.
+        if (error && now > from + 30 * second) return { table, error };
+        if (here || now > until) return { table, what: `${what} in the history of ${table}`, limit: LIMIT, from, to: here ? now : null, until: now, state: `it holds ${got}, not ${expected}` };
+        await sleep(second);
+      }
+    };
+    const sees = async (who, table, id, count, when) => {
+      const { entries } = await history(who, table, id);
+      if (entries.length !== count) wrong(`${table}: ${who} gets ${entries.length} entries of ${when}, not ${count}`);
+    };
+    // Sends a mutation, and once more when the Platform failed at it and the row does not show it.
+    const change = async (what, who, table, field, query, variables, isDone) => {
+      for (let again = false; ; again = true) {
+        const answer = await gql(who, query, variables);
+        if (!answer.errors) return;
+        const failed = `${what} by ${who}: ${reason(answer.errors)}`;
+        if (!answer.lost && !faulty(answer)) throw new Error(`WRONG: ${failed}`);
+        const name = table[0].toLowerCase() + table.slice(1);
+        const now = await gql("batch", `query ($id: ID!) { ${name}(id: $id) { ${field} } }`, { id: variables.id ?? variables.input.id });
+        if (!now.errors && isDone(now.data[name])) return;
+        if (now.errors || again) throw new Error(`UNCLEAR: ${failed}`);
+        console.log(`${failed}; sent again`);
+        await sleep(5 * second);
+      }
+    };
     const results = await Promise.all(
-      open.map(async ({ table, input, field, next }) => {
-        const created = await must("office-ada", `mutation ($input: ${table}CreateInput!) { create${table}(input: $input) { id } }`, { input });
-        const { id } = created[`create${table}`];
-        await must("office-bram", `mutation ($id: ID!, $input: ${table}UpdateInput!) { update${table}(id: $id, input: $input) { id } }`, { id, input: { [field]: next } });
-        const from = Date.now();
-        const until = Math.min(from + (LIMIT + 60) * second, stopAt);
-        const expected = JSON.stringify([["CREATED", "ada", Object.keys(input).toSorted()], ["UPDATED", "bram", [field]]]);
-        for (;;) {
-          const { entries, error } = await history("office-ada", table, id);
-          const now = Date.now();
-          const got = JSON.stringify(entries.map(({ action, by, changes }) => [action, by, changes.map((change) => change.field).toSorted()]));
-          const here = got === expected;
-          // An operation that still refuses the table after half a minute does not know it.
-          if (error && now > from + 30 * second) return { table, error };
-          if (here || now > until) return { table, what: `the history of ${table}`, limit: LIMIT, from, to: here ? now : null, until: now, state: `it holds ${got}, not ${expected}` };
-          await sleep(second);
-        }
-      }),
-    );
+      open.map(async ({ table, input, field, next, readers, strangers }) => {
+        const id = crypto.randomUUID();
+        await change(`the creation in ${table}`, "office-ada", table, field, `mutation ($input: ${table}CreateInput!) { create${table}(input: $input) { id } }`, { input: { id, ...input } }, Boolean);
+        await change(`the edit in ${table}`, "office-bram", table, field, `mutation ($id: ID!, $input: ${table}UpdateInput!) { update${table}(id: $id, input: $input) { id } }`, { id, input: { [field]: next } }, (row) => String(row?.[field]) === next);
+        const written = [["CREATED", "ada", Object.keys(input)], ["UPDATED", "bram", [field]]];
+        const first = await arrives(table, id, "the creation and the edit", written);
+        if (!first.to) return [first];
+        for (const who of readers) await sees(who, table, id, 2, "a row that it reads");
+        for (const who of strangers) await sees(who, table, id, 0, "a row that it does not read");
+        await change(`the deletion in ${table}`, "office-bram", table, field, `mutation ($id: ID!) { delete${table}(id: $id) }`, { id }, (row) => row === null);
+        const last = await arrives(table, id, "the deletion", [...written, ["DELETED", "bram", Object.keys(input)]]);
+        for (const who of [...readers, ...strangers]) await sees(who, table, id, 0, "a deleted row");
+        return [first, last];
+      }).map((run) =>
+        run.catch((error) => {
+          problems++;
+          console.log(/^(UNCLEAR|WRONG)/.test(error?.message) ? error.message : `stopped: ${error?.stack ?? error}`);
+          return [];
+        }),
+      ),
+    ).then((lists) => lists.flat());
     for (const { table, error } of results.filter((result) => result.error)) wrong(`${table}: no command named it, and history answers: ${error}`);
     const answered = results.filter((result) => !result.error);
     const { verdicts, lines } = await judge(url, answered);
