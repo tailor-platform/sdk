@@ -287,7 +287,7 @@ const renew = async (survey) => {
   return { id: renewSurvey.surveyId, boat: `the renewal of ${survey.boat}` };
 };
 
-const running = (item, run) => run.catch((error) => wrong(item, `stopped: ${error?.stack ?? error}`));
+const running = (items, run) => run.catch((error) => [items].flat().forEach((item) => wrong(item, `stopped: ${error?.stack ?? error}`)));
 
 // Asks again until `test` returns no problem. The verdicts come from jobs.mjs at the end.
 const waits = [];
@@ -490,7 +490,7 @@ async function addedAfterTheIssue() {
   const survey = onRecord(5);
   const document = await add("office", survey, "PHOTO", "transom.jpg", "image/jpeg");
   const answer = await put("office", document, bow);
-  if (!answer.ok) return wrong(3, `office cannot store ${label(document)}, which is issued: ${answer.status}`);
+  if (!answer.ok) return [3, 4].forEach((item) => wrong(item, `office cannot store ${label(document)}, which is issued: ${answer.status}`));
   await Promise.all([
     eventually(4, `broker-harrow sees a photo that the office added after the issue`, () => brokerProblems("broker-harrow", survey, [document], forBrokers)),
     eventually(3, `tablet is kept from a photo that the office added after the issue`, () => surveyorsClosedOut([document])),
@@ -558,11 +558,12 @@ async function renewal(survey, originals) {
 // One survey from its first document to its report.
 async function newSurvey(recordIsRead) {
   const boat = `Bluebell ${randomBytes(2).toString("hex")}`;
-  const { createSurvey } = await must("office", "mutation ($input: SurveyCreateInput!) { createSurvey(input: $input) { id } }", { input: { boat, brokerId: HARROW } });
-  const survey = { id: createSurvey.id, boat };
+  let survey;
   const sizeOf = async (document) => (await list("tablet", survey)).find(({ id }) => id === document.id);
   const stored = [];
   try {
+    const { createSurvey } = await must("office", "mutation ($input: SurveyCreateInput!) { createSurvey(input: $input) { id } }", { input: { boat, brokerId: HARROW } });
+    survey = { id: createSurvey.id, boat };
     const plan = await add("tablet", survey, "PLAN", "general arrangement.pdf", "application/pdf");
     const before = await sizeOf(plan);
     if (before?.size !== null || typeof before?.path !== "string") wrong(2, `${label(plan)} is listed as ${JSON.stringify(before)} before its file is stored`);
@@ -602,15 +603,17 @@ async function newSurvey(recordIsRead) {
   }
   await running(5, renewal(survey, stored.filter(({ kind }) => kind !== "WORKING")));
 
-  for (const [place, remark, grade] of findings) {
-    await must("office", "mutation ($input: FindingCreateInput!) { createFinding(input: $input) { id } }", { input: { surveyId: survey.id, place, remark, grade } });
-  }
-  await recordIsRead;
   let reportId;
+  let step = "not reached: createFinding";
   try {
+    for (const [place, remark, grade] of findings) {
+      await must("office", "mutation ($input: FindingCreateInput!) { createFinding(input: $input) { id } }", { input: { surveyId: survey.id, place, remark, grade } });
+    }
+    await recordIsRead;
+    step = "issueSurvey";
     ({ reportId } = (await must("office", "mutation ($id: ID!) { issueSurvey(surveyId: $id) { reportId } }", { id: survey.id })).issueSurvey);
   } catch (error) {
-    wrong(6, `issueSurvey: ${error.message}`);
+    wrong(6, `${step}: ${error.message}`);
     for (const item of [3, 4]) note(item, `${boat} could not be issued, so only the surveys on record are judged`);
     return;
   }
@@ -638,10 +641,13 @@ async function newSurvey(recordIsRead) {
   }
   await others;
   for (const problem of await brokerProblems("broker-osei", survey, stored, nobody)) wrong(4, problem);
+  await running(4, movedToOsei(survey, stored));
+}
+async function movedToOsei(survey, documents) {
   await edit(survey, { brokerId: OSEI });
-  await eventually(4, `${boat} moves to broker-osei`, async () => [
-    ...(await brokerProblems("broker-osei", survey, stored, forBrokers)),
-    ...(await brokerProblems("broker-harrow", survey, stored, nobody)),
+  await eventually(4, `${survey.boat} moves to broker-osei`, async () => [
+    ...(await brokerProblems("broker-osei", survey, documents, forBrokers)),
+    ...(await brokerProblems("broker-harrow", survey, documents, nobody)),
   ]);
 }
 
@@ -651,14 +657,14 @@ try {
   await running(7, rowsOnRecord());
   const record = running(1, readRecord()).then(() => running(4, brokersOnRecord()));
   await Promise.all([
-    running(2, newSurvey(record)),
+    running([2, 3, 4, 5, 6], newSurvey(record)),
     record.then(() =>
       Promise.all([
         running(3, closedOnRecord()),
         running(3, brokersChangeNothing()),
-        running(3, addedAfterTheIssue()),
+        running([3, 4], addedAfterTheIssue()),
         running(4, movedOnRecord()),
-        running(4, reopenedOnRecord()),
+        running([3, 4], reopenedOnRecord()),
         recorded.size === 0
           ? wrong(5, "not reached: the documents on record have no path")
           : running(5, renewal(onRecord(1), documentsOf(1).filter(({ kind }) => ["PHOTO", "PLAN"].includes(kind)))),
