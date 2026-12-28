@@ -199,12 +199,15 @@ Inside a service or vault that it manages, `deploy` deletes the resources the co
 - When `remove` keeps a resource, also label everything the resource uses, or the service or vault that contains it: `remove` deletes the rest. For some uses, such as a table that an Auth service or an executor's trigger names, it stops with `SERVICE_IN_USE` and names what is in use. It does not stop for what an executor's operation names, such as a workflow or a secret, or for what function code uses. For an Auth service, label the TailorDB namespace whose tables it uses, the IdP of an `idProvider` from `idp.provider()`, the vault of a secret that an OIDC `idProvider` or a SCIM bearer authorization names, and each of its `connections`.
 - A labelled table that the migration history does not have (Beta) is not schema drift. `tailor tailordb migration sync` and `resolve` leave it in place too, and stop with the same errors, also when the TailorDB namespace itself has the label.
 
-To add the label, name the resource by its TRN. `SetMetadata` replaces all labels of the resource, so read them first and send them again together with `sdk-keep`:
+To add the label, name the resource by its TRN. `SetMetadata` replaces all labels of the resource, so read them first and send them again together with `sdk-keep`. For example, for the function of an executor that the SDK deployed:
 
 ```bash
-tailor api GetMetadata -b '{"trn":"trn:v1:workspace:<workspace-id>:vault:api-keys:secret:token"}'
-tailor api SetMetadata -b '{"trn":"trn:v1:workspace:<workspace-id>:vault:api-keys:secret:token","labels":{"sdk-keep":"true"}}'
+tailor api GetMetadata -b '{"trn":"trn:v1:workspace:<workspace-id>:function_registry:executor--notify"}'
+# {"metadata":{"labels":{"sdk-app-id":"app-<app-id>","sdk-name":"shop","sdk-version":"v2-59-0"}}}
+tailor api SetMetadata -b '{"trn":"trn:v1:workspace:<workspace-id>:function_registry:executor--notify","labels":{"sdk-app-id":"app-<app-id>","sdk-name":"shop","sdk-version":"v2-59-0","sdk-keep":"true"}}'
 ```
+
+Without the labels that `GetMetadata` returned, a service, vault, executor, workflow, function, or static website that the SDK deployed no longer belongs to its application, so `deploy` and `remove` do not list it under `Protected resources`. A TailorDB namespace with migrations (Beta) also loses its migration checkpoint. A resource that another tool created may have no labels; then send only `sdk-keep`.
 
 | Resource              | TRN after `trn:v1:workspace:<workspace-id>:` |
 | --------------------- | -------------------------------------------- |
