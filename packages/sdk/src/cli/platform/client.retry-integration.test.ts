@@ -4,7 +4,13 @@ import { Code, createClient, type Interceptor } from "@connectrpc/connect";
 import { createConnectTransport } from "@connectrpc/connect-node";
 import { OperatorService } from "@tailor-platform/tailor-proto/service_pb";
 import { describe, expect, test, vi } from "vitest";
-import { createTransport, errorHandlingInterceptor, retryInterceptor } from "./client";
+import { startRelay } from "#/cli/test-helpers/fake-platform";
+import {
+  createTransport,
+  errorHandlingInterceptor,
+  initOperatorClient,
+  retryInterceptor,
+} from "./client";
 
 /**
  * Start a TCP listener on a free local port.
@@ -25,14 +31,20 @@ describe("retryInterceptor against a real connection", () => {
     {
       when: "the server closes the connection before the TLS handshake",
       onConnection: (socket: net.Socket) => void socket.end(),
-      connectTimeoutMs: 20_000,
+      connect: createTransport,
     },
     {
       when: "the connection is not established in time",
       onConnection: () => {},
-      connectTimeoutMs: 200,
+      connect: async (baseUrl: string, interceptors: Interceptor[]) =>
+        createConnectTransport({
+          httpVersion: "2",
+          baseUrl,
+          interceptors,
+          connectTimeoutMs: 200,
+        }),
     },
-  ])("retries CreateWorkspace when $when", async ({ onConnection, connectTimeoutMs }) => {
+  ])("retries CreateWorkspace when $when", async ({ onConnection, connect }) => {
     const sockets = new Set<net.Socket>();
     const server = net.createServer((socket) => {
       sockets.add(socket);
@@ -40,12 +52,10 @@ describe("retryInterceptor against a real connection", () => {
     });
     const port = await listenOnFreePort(server);
     try {
-      const transport = createConnectTransport({
-        httpVersion: "2",
-        baseUrl: `https://127.0.0.1:${port}`,
-        interceptors: [retryInterceptor(), errorHandlingInterceptor()],
-        connectTimeoutMs,
-      });
+      const transport = await connect(`https://127.0.0.1:${port}`, [
+        retryInterceptor(),
+        errorHandlingInterceptor(),
+      ]);
 
       await expect(
         createClient(OperatorService, transport).createWorkspace({ workspaceName: "ws" }),
@@ -79,55 +89,49 @@ describe("retryInterceptor against a real connection", () => {
     expect(attempts).toBe(3);
   });
 
-  test("fails ExecScript 190 seconds after its connection goes silent", async () => {
-    const sockets = new Set<net.Socket>();
-    let answering = true;
-    const platform = http2.createServer();
-    const platformPort = await listenOnFreePort(platform);
-    const relay = net.createServer((client) => {
-      const upstream = net.connect(platformPort, "127.0.0.1");
-      sockets.add(client).add(upstream);
-      client.pipe(upstream);
-      upstream.on("data", (data) => {
-        if (answering) client.write(data);
-      });
-    });
-    const port = await listenOnFreePort(relay);
-    const requestReceived = new Promise((resolve) => platform.once("stream", resolve));
-    const pingReceived = new Promise((resolve) =>
-      platform.once("session", (session) => session.once("ping", resolve)),
-    );
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    try {
-      const transport = await createTransport(`http://127.0.0.1:${port}`, [
-        retryInterceptor(),
-        errorHandlingInterceptor(),
-      ]);
-      let failure: unknown;
-      const request = createClient(OperatorService, transport)
-        .execScript({ workspaceId: "ws", code: "" })
-        .catch((error: unknown) => {
-          failure = error;
-        });
-      await requestReceived;
-      answering = false;
+  test.each([
+    { seconds: 190, pingTimeoutMs: undefined },
+    { seconds: 20, pingTimeoutMs: 10_000 },
+  ])(
+    "fails ExecScript $seconds seconds after its connection goes silent with pingTimeoutMs $pingTimeoutMs",
+    async ({ seconds, pingTimeoutMs }) => {
+      const platform = http2.createServer();
+      await using relay = await startRelay(`http://127.0.0.1:${await listenOnFreePort(platform)}`);
+      const requestReceived = new Promise((resolve) => platform.once("stream", resolve));
+      const pingReceived = new Promise((resolve) =>
+        platform.once("session", (session) => session.once("ping", resolve)),
+      );
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        const client = await initOperatorClient(
+          "token",
+          { platformUrl: relay.url },
+          { pingTimeoutMs },
+        );
+        let failure: unknown;
+        const request = client
+          .execScript({ workspaceId: "ws", code: "" })
+          .catch((error: unknown) => {
+            failure = error;
+          });
+        await requestReceived;
+        relay.dropAnswers();
 
-      await vi.advanceTimersByTimeAsync(10_000);
-      await pingReceived;
-      for (const socket of sockets) socket.unpipe().pause();
-      await vi.advanceTimersByTimeAsync(179_999);
-      expect(failure).toBeUndefined();
-      await vi.advanceTimersByTimeAsync(1);
-      await request;
-      expect(failure).toMatchObject({
-        code: Code.Unavailable,
-        message: expect.stringContaining("PING timed out"),
-      });
-    } finally {
-      vi.useRealTimers();
-      for (const socket of sockets) socket.destroy();
-      await new Promise<void>((resolve) => relay.close(() => resolve()));
-      await new Promise<void>((resolve) => platform.close(() => resolve()));
-    }
-  });
+        await vi.advanceTimersByTimeAsync(10_000);
+        await pingReceived;
+        relay.silence();
+        await vi.advanceTimersByTimeAsync((seconds - 10) * 1000 - 1);
+        expect(failure).toBeUndefined();
+        await vi.advanceTimersByTimeAsync(1);
+        await request;
+        expect(failure).toMatchObject({
+          code: Code.Unavailable,
+          message: expect.stringContaining("PING timed out"),
+        });
+      } finally {
+        vi.useRealTimers();
+        platform.close();
+      }
+    },
+  );
 });
