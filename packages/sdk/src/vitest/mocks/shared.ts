@@ -19,6 +19,16 @@ export function timeAfter(previous: string | null | undefined): string {
   return new Date(Math.max(Date.now(), earliest)).toISOString();
 }
 
+export function concat(chunks: Uint8Array[]): Uint8Array {
+  const out = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0));
+  let at = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, at);
+    at += chunk.length;
+  }
+  return out;
+}
+
 type MockQueryObject = (query: string, params?: unknown[]) => Promise<{ rows: unknown[] }>;
 
 interface MockTailordbTransaction {

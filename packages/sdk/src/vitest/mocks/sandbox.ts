@@ -1,5 +1,5 @@
 import { type Mock, vi } from "vitest";
-import { tailorRoot, withDispose } from "./shared";
+import { concat, tailorRoot, withDispose } from "./shared";
 import type {
   CreateSandboxOptions,
   ExecOptions,
@@ -111,13 +111,7 @@ async function collect(stream: ReadableStream<Uint8Array>): Promise<Uint8Array> 
     if (done) break;
     chunks.push(value);
   }
-  const out = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0));
-  let at = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, at);
-    at += chunk.length;
-  }
-  return out;
+  return concat(chunks);
 }
 
 function streamOf(bytes: Uint8Array): ReadableStream<Uint8Array> {

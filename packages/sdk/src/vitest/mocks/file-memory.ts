@@ -1,4 +1,4 @@
-import { timeAfter } from "./shared";
+import { concat, timeAfter } from "./shared";
 import type { DownloadMetadata, TailorDBFileAPI, TailorDBFileErrorCode } from "../../runtime/file";
 
 /**
@@ -80,10 +80,8 @@ export function createFileMemory() {
     },
     async uploadStream(namespace, tableName, fieldName, recordId, readableStream, options) {
       const chunks: Uint8Array[] = [];
-      const storeChunks = () => {
-        const data = new Uint8Array(chunks.flatMap((chunk) => [...chunk]));
-        return store([namespace, tableName, fieldName, recordId], data, options?.contentType);
-      };
+      const storeChunks = () =>
+        store([namespace, tableName, fieldName, recordId], concat(chunks), options?.contentType);
       try {
         for await (const chunk of readableStream) chunks.push(new Uint8Array(chunk));
       } catch {
