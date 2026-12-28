@@ -16,7 +16,7 @@ Implement the following, with tests, and deploy it to that workspace. The rows o
 
 3. **Who sees what.** The office reads and edits everything. Coordinators and volunteers read their own depot's handouts and record new ones for it, but change and delete none. A coordinator also reads the people of their depot, and a volunteer only their own row. A handout is recorded under the person who is signed in, whatever `personId` the request holds; only `batch` goes on naming the person. Everybody who is signed in still gets every depot's `depotTotals`. Beyond this, nobody has a way to read or change another person's data, address, or password, or their own role.
 
-4. **Changes.** The office goes on editing people through the generated `updatePerson`, with the same inputs:
+4. **Changes.** The office goes on adding people through the generated `createPerson` and editing them through `updatePerson`, with the same inputs:
    - A new role or depot counts from the person's next request.
    - Once `active` is false, that person can read and change nothing from their next request on. Once it is true again, they sign in as before, with the same password, within two minutes.
    - After a change of address, the person signs in with the new one and the password they had, within two minutes, and the old address no longer works.
