@@ -463,7 +463,9 @@ interface ReadJobParams {
   signal: AbortSignal | undefined;
 }
 
-async function readJobExecution(params: ReadJobParams): Promise<FunctionExecution | undefined> {
+export async function readJobExecution(
+  params: ReadJobParams,
+): Promise<FunctionExecution | undefined> {
   const { client, workspaceId, executionId, pollInterval, deadline, signal } = params;
   const timeoutError = () =>
     CLIError({

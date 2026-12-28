@@ -527,6 +527,170 @@ describe("awaitWorkflowRun", () => {
   });
 });
 
+describe("awaitWorkflowRun reading the jobs of a run that is still going", () => {
+  const jobRow = (id: string, name: string, status: WorkflowJobExecution_Status) => ({
+    id,
+    executionId: `fn-${id}`,
+    status,
+    kind: { case: "jobFunction" as const, value: { name } },
+  });
+  const childRow = (
+    id: string,
+    parent: string,
+    callIndex: number,
+    status: WorkflowJobExecution_Status,
+  ) => ({
+    ...jobRow(id, id, status),
+    position: { depth: 1, parentWorkflowJobExecutionId: parent, callIndex },
+  });
+  const waitRow = (parent: string, callIndex: number) => ({
+    id: "wait",
+    executionId: "00000000-0000-0000-0000-000000000000",
+    status: WorkflowJobExecution_Status.WAITING,
+    kind: { case: "wait" as const, value: { key: "approval" } },
+    position: { depth: 2, parentWorkflowJobExecutionId: parent, callIndex },
+  });
+  const suspendRecord = (callIndex: number, jobName: string, arg: unknown) =>
+    JSON.stringify({ arg, arg_hash: "h", call_index: callIndex, job_name: jobName });
+
+  function goingClient(polls: object[][], results: Record<string, string>) {
+    const client = createClient();
+    for (const jobExecutions of polls) {
+      client.getWorkflowExecution.mockResolvedValueOnce({
+        execution: { status: WorkflowExecution_Status.RUNNING, jobExecutions },
+      });
+    }
+    client.getFunctionExecution.mockImplementation(async (request) => {
+      const id = (request as { executionId: string }).executionId;
+      return { execution: { logEntries: [{ message: `log ${id}` }], result: results[id] ?? "" } };
+    });
+    return client;
+  }
+
+  async function follow(client: ReturnType<typeof createClient>, readLiveJobs = true) {
+    const onActive = vi.fn();
+    const outcome = await awaitWorkflowRun({
+      client,
+      workspaceId: "ws",
+      signal: undefined,
+      profile: undefined,
+      started,
+      pollInterval: 1,
+      timeoutMs: 1000,
+      readLiveJobs,
+      onActive,
+    });
+    return { outcome, polls: onActive.mock.calls.map(([jobs]) => jobs) };
+  }
+
+  test("hands over the logs and result of a job that has finished", async () => {
+    const client = goingClient([[jobRow("a", "a", WorkflowJobExecution_Status.SUCCESS)]], {
+      "fn-a": '{"n":1}',
+    });
+
+    const { polls } = await follow(client);
+
+    expect(polls[0]).toMatchObject([{ id: "a", logs: "log fn-a", result: '{"n":1}' }]);
+  });
+
+  test("hands over the argument a suspended job gave the job it waits for", async () => {
+    const client = goingClient(
+      [
+        [
+          jobRow("main", "main", WorkflowJobExecution_Status.SUSPEND),
+          childRow("first", "main", 0, WorkflowJobExecution_Status.SUCCESS),
+          childRow("second", "main", 1, WorkflowJobExecution_Status.RUNNING),
+        ],
+      ],
+      { "fn-main": suspendRecord(1, "second", { orderId: "order-1" }) },
+    );
+
+    const { polls } = await follow(client);
+
+    const jobs = polls[0];
+    expect(jobs[2]).toMatchObject({ id: "second", arg: '{"orderId":"order-1"}' });
+    expect(jobs[1]).not.toHaveProperty("arg");
+    expect(jobs[0]).not.toHaveProperty("result");
+  });
+
+  test("hands over what a wait was given", async () => {
+    const client = goingClient(
+      [[jobRow("main", "main", WorkflowJobExecution_Status.SUSPEND), waitRow("main", 0)]],
+      { "fn-main": suspendRecord(0, "__wait:approval", { orderId: "order-1" }) },
+    );
+
+    const { polls } = await follow(client);
+
+    expect(polls[0][1]).toMatchObject({ id: "wait", arg: '{"orderId":"order-1"}' });
+  });
+
+  test("keeps the argument of a job in the finished run", async () => {
+    const client = goingClient(
+      [
+        [
+          jobRow("main", "main", WorkflowJobExecution_Status.SUSPEND),
+          childRow("first", "main", 0, WorkflowJobExecution_Status.RUNNING),
+        ],
+      ],
+      { "fn-main": suspendRecord(0, "first", { n: 3 }) },
+    );
+    client.getWorkflowExecution.mockResolvedValue({
+      execution: {
+        status: WorkflowExecution_Status.SUCCESS,
+        jobExecutions: [
+          jobRow("main", "main", WorkflowJobExecution_Status.SUCCESS),
+          childRow("first", "main", 0, WorkflowJobExecution_Status.SUCCESS),
+        ],
+      },
+    });
+
+    const { outcome } = await follow(client);
+
+    expect(outcome).toMatchObject({ jobExecutions: [{ id: "main" }, { arg: '{"n":3}' }] });
+  });
+
+  test("reads a finished job once, however long the run goes on", async () => {
+    const rows = [jobRow("a", "a", WorkflowJobExecution_Status.SUCCESS)];
+    const client = goingClient([rows, rows, rows], { "fn-a": "1" });
+    client.getWorkflowExecution.mockResolvedValue({
+      execution: { status: WorkflowExecution_Status.SUCCESS, jobExecutions: [] },
+    });
+
+    const { polls } = await follow(client);
+
+    expect(polls).toHaveLength(3);
+    expect(polls[2]).toMatchObject([{ result: "1" }]);
+    expect(
+      client.getFunctionExecution.mock.calls.filter(
+        ([request]) => (request as { executionId: string }).executionId === "fn-a",
+      ),
+    ).toHaveLength(1);
+  });
+
+  test("reports a job it could not read without its output, and reads it again later", async () => {
+    const rows = [jobRow("a", "a", WorkflowJobExecution_Status.SUCCESS)];
+    const client = goingClient([rows, rows], { "fn-a": "1" });
+    client.getFunctionExecution.mockRejectedValueOnce(
+      new ConnectError("denied", Code.PermissionDenied),
+    );
+
+    const { polls } = await follow(client);
+
+    expect(polls[0][0]).not.toHaveProperty("result");
+    expect(polls[1]).toMatchObject([{ result: "1" }]);
+  });
+
+  test("reads no job while the run is going unless asked to", async () => {
+    const client = goingClient([[jobRow("a", "a", WorkflowJobExecution_Status.SUCCESS)]], {
+      "fn-a": "1",
+    });
+
+    const { polls } = await follow(client, false);
+
+    expect(polls[0][0]).not.toHaveProperty("result");
+  });
+});
+
 describe("startWorkflowRun with a signal that aborts while registering", () => {
   test("does not start the workflow and removes what it created", async () => {
     const client = createClient();

@@ -35,7 +35,6 @@ import { assertDefined } from "#/utils/assert";
 import { bundleWorkflowRunJobs } from "./run-jobs";
 import type { CLIWarning } from "#/cli/errors/warnings";
 import type { ScriptWorkflowOutcome } from "#/cli/workflow/script-workflow";
-import type { WorkflowJobExecutionInfo } from "#/cli/workflow/transform";
 import type { Jsonifiable } from "type-fest";
 
 const DEFAULT_POLL_INTERVAL_MS = 3000;
@@ -88,7 +87,10 @@ export interface RunWorkflowJobAsTemporaryWorkflowOptions {
    * has been read, does not discard it: the call returns the result.
    */
   signal?: AbortSignal | undefined;
-  /** Receives what happens while the job is run */
+  /**
+   * Receives what happens while the job is run. Following it also reads the jobs of each poll,
+   * which costs a request per job
+   */
   onProgress?: ((event: WorkflowJobRunProgressEvent) => void) | undefined;
 }
 
@@ -96,14 +98,15 @@ export interface RunWorkflowJobAsTemporaryWorkflowOptions {
  * Progress of {@link runWorkflowJobAsTemporaryWorkflow}, discriminated by `type`:
  * - `bundling`: the job and the jobs it starts are being bundled.
  * - `started`: the run has started; its ids read it from the Platform.
- * - `running`: a poll found the run still going.
+ * - `running`: a poll found the run still going. A finished job comes with its logs and result,
+ *   and a job or wait that another job waits for with its argument.
  */
 export type WorkflowJobRunProgressEvent =
   | { type: "bundling"; jobName: string }
   | { type: "started"; runId: string; executionId: string; workspaceId: string }
   | {
       type: "running";
-      jobExecutions: Array<WorkflowJobExecutionInfo & { jobName?: string | undefined }>;
+      jobExecutions: WorkflowJobRunExecution[];
     };
 
 export type { WorkflowJobRunExecution };
@@ -146,6 +149,8 @@ interface ExecuteWorkflowJobRunParams extends Omit<
   timeoutMs: number;
   /** Receives what happens while the job is run */
   report: (event: WorkflowJobRunProgressEvent) => void;
+  /** Read the jobs of a going run into its `running` events */
+  readLiveJobs?: boolean | undefined;
 }
 
 interface ExecutedWorkflowJobRun {
@@ -205,6 +210,7 @@ export async function runWorkflowJobAsTemporaryWorkflowWith(
       pollInterval,
       timeoutMs,
       report: onProgress,
+      readLiveJobs: options.onProgress !== undefined,
     });
     const { result, started, workspaceId, jobExecutions, source } = run;
     return {
@@ -332,6 +338,7 @@ export async function executeWorkflowJobRun(
     pollInterval: params.pollInterval,
     timeoutMs: params.timeoutMs,
     signal,
+    readLiveJobs: params.readLiveJobs,
     onActive: (active) =>
       report({
         type: "running",

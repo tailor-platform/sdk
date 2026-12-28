@@ -36,6 +36,7 @@ import { pollUntil } from "#/cli/platform/poll-until";
 import { MAX_DEADLINE_DELAY_MS } from "#/cli/platform/read-within-deadline";
 import { eitherSignal } from "#/cli/platform/wait-error";
 import { logger } from "#/cli/ui/logger";
+import { createLiveJobReader } from "#/cli/workflow/live-job-executions";
 import {
   assertMachineUserExists,
   isSuspendedCallRecord,
@@ -285,6 +286,12 @@ export type WorkflowJobRunExecution = WorkflowJobExecutionInfo & {
    * job that returned nothing
    */
   result?: string | undefined;
+  /**
+   * What the job that started it passed to the job or wait, as JSON text. It can be read only
+   * while that job waits for it, so it is absent unless a call given `onProgress` polled in that
+   * time, and for the job the run started with
+   */
+  arg?: string | undefined;
 };
 
 /**
@@ -312,7 +319,12 @@ export interface AwaitWorkflowRunParams {
   /** Longest wait in milliseconds; `Number.POSITIVE_INFINITY` waits until the run ends */
   timeoutMs: number;
   /** Called with each poll that finds the run still going */
-  onActive?: ((jobExecutions: WorkflowJobExecutionInfo[]) => void) | undefined;
+  onActive?: ((jobExecutions: WorkflowJobRunExecution[]) => void) | undefined;
+  /**
+   * Read the jobs of each such poll, adding the logs and result of the finished ones and the
+   * argument of the ones waited for, which costs a request per job
+   */
+  readLiveJobs?: boolean | undefined;
   /** Stops waiting when it aborts, rejecting with its reason; the run keeps going */
   signal: AbortSignal | undefined;
   /** Longest time in milliseconds to spend reading the result of a finished run */
@@ -348,6 +360,15 @@ export async function awaitWorkflowRun(
   const deadline = Number.isFinite(timeoutMs) ? Date.now() + timeoutMs : undefined;
   let execution;
   let jobExecutionId: string | undefined;
+  const live = params.readLiveJobs
+    ? createLiveJobReader({
+        client,
+        workspaceId,
+        pollInterval,
+        deadline,
+        signal: params.signal,
+      })
+    : undefined;
   try {
     execution = await pollUntilTerminal({
       client,
@@ -358,9 +379,10 @@ export async function awaitWorkflowRun(
       deadline,
       signal: params.signal,
       options: {
-        onActive: (active) => {
+        onActive: async (active) => {
           jobExecutionId = liveMainJobExecutionId(active);
-          params.onActive?.(active.jobExecutions.map(toWorkflowJobExecutionInfo));
+          const rows = active.jobExecutions.map(toWorkflowJobExecutionInfo);
+          params.onActive?.(live ? await live.read(active, rows) : rows);
         },
       },
     });
@@ -426,7 +448,8 @@ export async function awaitWorkflowRun(
     };
   }
   const jobExecutions = execution.jobExecutions.map((job) => {
-    const info = withJobName(started.jobNames, toWorkflowJobExecutionInfo(job));
+    const row = toWorkflowJobExecutionInfo(job);
+    const info = withJobName(started.jobNames, live ? live.withArg(row) : row);
     const output = outputs.get(job.executionId);
     if (!output) return info;
     const returned =
