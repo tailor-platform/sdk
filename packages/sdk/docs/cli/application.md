@@ -265,7 +265,8 @@ Inside a service or vault that it manages, `deploy` deletes the resources the co
 
 - `deploy` and `remove` leave a labelled resource and everything inside it in place, without asking, and list it under `Protected resources`. With `--json`, it is in `kept`.
 - When the config declares a labelled resource, or a pending TailorDB migration would add or change a labelled table, `deploy` stops with `PROTECTED_RESOURCE_CONFLICT` before changing anything. `--dry-run` stops the same way, and `--yes` does not approve it. Rename the resource in the config, or remove the label to let the config manage the resource. A declared secret that `deploy` leaves as it is, because its value is missing or it is declared as `{ create: value }`, does not stop the deploy.
-- When `deploy` or `remove` would delete something that contains a labelled resource, such as the vault of a labelled secret, it stops with `PROTECTED_RESOURCE_PARENT_DELETED` before changing anything. For `deploy`, you can keep the containing resource in the config. Otherwise, label the containing resource too, or first delete the labelled resource or remove its label. When `remove` keeps an Auth service this way, also label the TailorDB namespace whose tables it uses, or `remove` stops with `SERVICE_IN_USE`.
+- When `deploy` or `remove` would delete something that contains a labelled resource, such as the vault of a labelled secret, it stops with `PROTECTED_RESOURCE_PARENT_DELETED` before changing anything. For `deploy`, you can keep the containing resource in the config. Otherwise, label the containing resource too, or first delete the labelled resource or remove its label.
+- When `remove` keeps a resource, also label everything the resource uses, or the service or vault that contains it: `remove` deletes the rest. For some uses, such as a table that an Auth service or an executor's trigger names, it stops with `SERVICE_IN_USE` and names what is in use. It does not stop for what an executor's operation names, such as a workflow or a secret, or for what function code uses. For an Auth service, label the TailorDB namespace whose tables it uses, the IdP of an `idProvider` from `idp.provider()`, the vault of a secret that an OIDC `idProvider` or a SCIM bearer authorization names, and each of its `connections`.
 - A labelled table that the migration history does not have (Beta) is not schema drift. `tailor tailordb migration sync` and `resolve` leave it in place too, and stop with the same errors, also when the TailorDB namespace itself has the label.
 
 To add the label, name the resource by its TRN. `SetMetadata` replaces all labels of the resource, so read them first and send them again together with `sdk-keep`:
@@ -277,9 +278,11 @@ tailor api SetMetadata -b '{"trn":"trn:v1:workspace:<workspace-id>:vault:api-key
 
 | Resource              | TRN after `trn:v1:workspace:<workspace-id>:` |
 | --------------------- | -------------------------------------------- |
+| Application           | `application:<application>`                  |
 | Secret Manager vault  | `vault:<vault>`                              |
 | Secret Manager secret | `vault:<vault>:secret:<secret>`              |
 | Auth service          | `auth:<auth>`                                |
+| Auth connection       | `auth_connection:<connection>`               |
 | OAuth2 client         | `auth:<auth>:oauth2_client:<client>`         |
 | Machine user          | `auth:<auth>:machine_user:<machine-user>`    |
 | IdP                   | `idp:<idp>`                                  |
@@ -294,6 +297,8 @@ tailor api SetMetadata -b '{"trn":"trn:v1:workspace:<workspace-id>:vault:api-key
 | Static website        | `staticwebsite:<website>`                    |
 
 A resource can be labelled only once it exists, and `deploy` reads the labels while planning, so add the label right after creating the resource and before the next deploy. The label protects only the resource it is on and what is inside it. Commands that delete one named resource, a whole workspace, or the records of a table, such as `tailor secret delete`, `tailor workspace delete`, and `tailor tailordb truncate`, do not check the label.
+
+Keeping an Auth service does not keep its `connections`. Label each connection too, or `remove` deletes it, and so does a `deploy` whose config no longer has it.
 
 Keeping a resource does not keep the functions it runs. When you label something that the SDK deployed, also label its functions, or `deploy` and `remove` delete them and the resource stops working. `tailor function list` lists the functions, which are named as follows:
 
