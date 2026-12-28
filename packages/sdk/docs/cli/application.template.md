@@ -216,6 +216,7 @@ Without the labels that `GetMetadata` returned, a service, vault, executor, work
 | Secret Manager secret | `vault:<vault>:secret:<secret>`              |
 | Auth service          | `auth:<auth>`                                |
 | Auth connection       | `auth_connection:<connection>`               |
+| Auth IdP config       | `auth:<auth>:idp_config:<idp-config>`        |
 | OAuth2 client         | `auth:<auth>:oauth2_client:<client>`         |
 | Machine user          | `auth:<auth>:machine_user:<machine-user>`    |
 | IdP                   | `idp:<idp>`                                  |
