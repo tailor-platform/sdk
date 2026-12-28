@@ -5,7 +5,6 @@ import { readBooleanEnv } from "#/cli/args/env-vars";
 import { getDistDir } from "#/cli/bundler/dist-dir";
 import { ownedNamespaces } from "#/cli/config/config-file";
 import { type LoadedConfigFile, tailorDBTypeNameGroupsOf } from "#/cli/config/config-loader";
-import { beginUserModuleRun } from "#/cli/config/user-modules";
 import { errorToJson } from "#/cli/errors/error-json";
 import { CLIError, internalError } from "#/cli/errors/errors";
 import {
@@ -26,7 +25,6 @@ import { withSpan } from "#/cli/telemetry/index";
 import { guardProgressListener } from "#/cli/ui/progress-listener";
 import { reclaimFinishedWorkflowRuns } from "#/cli/workflow/workflow-run";
 import { listEnvOverrides } from "#/parser/app-config/config-export";
-import { beginWaitPointScope } from "#/utils/wait-point-registry";
 import { workspaceTrn } from "../workspace/expiry";
 import { planAIGateway } from "./aigateway";
 import { applicationLabelLimitError, planApplication } from "./application";
@@ -56,6 +54,7 @@ import {
   runDeployedHooks,
 } from "./deployed-hooks";
 import {
+  beginConfigEvaluation,
   buildDeploymentTargets,
   loadDeployConfigs,
   loadedSettings,
@@ -63,6 +62,7 @@ import {
   sourceApplicationName,
   sourcePath,
   type BuiltDeploymentTarget,
+  type EvaluateDeployConfigs,
 } from "./deployment-target";
 import {
   assertRecordableDependencies,
@@ -269,6 +269,7 @@ export interface DeployAdapter {
   /** Whether each command an `onDeployed` hook runs gets a process group of its own. */
   ownCommandGroups?: boolean | undefined;
   onProgress?: ((event: DeployProgressEvent) => void) | undefined;
+  evaluateConfigs?: EvaluateDeployConfigs | undefined;
   /** Receives the resolved workspace, and returns whether to load the configs again for it. */
   onWorkspaceResolved?: ((workspaceId: string) => boolean) | undefined;
 }
@@ -1036,8 +1037,7 @@ async function deployInternal(
     // Before the first config load, so this run re-evaluates user modules
     // instead of reusing another run's cached ones, and is judged on the keys
     // it declares rather than on ones an earlier failed run left behind.
-    beginUserModuleRun();
-    beginWaitPointScope();
+    beginConfigEvaluation();
 
     const configPaths = parseDeployConfigPaths(options.configPath);
     const dryRun = options.dryRun ?? false;
@@ -1049,6 +1049,7 @@ async function deployInternal(
           dryRun,
           buildOnly,
           confirmAppIdMove: adapter.confirmAppIdMove,
+          evaluateConfigs: adapter.evaluateConfigs,
           appIdsFrom,
         }),
       );
@@ -1082,8 +1083,7 @@ async function deployInternal(
           prompts: adapter.workspacePrompts,
         });
     if (workspace && adapter.onWorkspaceResolved?.(workspace.workspaceId)) {
-      beginUserModuleRun();
-      beginWaitPointScope();
+      beginConfigEvaluation();
       preflightConfigs = await loadConfigs(preflightConfigs);
     }
     const run: ResolvedDeployRun = {

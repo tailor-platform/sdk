@@ -74,6 +74,29 @@ describe("multi-config deploy preflight", () => {
     expect(mocks.loadConfig).toHaveBeenCalledTimes(2);
   });
 
+  test("reports a config that fails to load only after every config settled", async () => {
+    const loadError = new Error("the first config failed to load");
+    const secondLoad = Promise.withResolvers<never>();
+    mocks.loadConfig.mockImplementation((configPath: string) =>
+      configPath.endsWith(firstConfigPath) ? Promise.reject(loadError) : secondLoad.promise,
+    );
+    const reported = vi.fn();
+
+    const loading = loadDeployConfigs({
+      configPaths: [firstConfigPath, secondConfigPath],
+      dryRun: false,
+      buildOnly: true,
+    }).catch(reported);
+
+    await vi.waitFor(() => expect(mocks.loadConfig).toHaveBeenCalledTimes(2));
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(reported).not.toHaveBeenCalled();
+
+    secondLoad.reject(new Error("the second config failed to load"));
+    await loading;
+    expect(reported).toHaveBeenCalledExactlyOnceWith(loadError);
+  });
+
   test("preserves the preparation barrier when deployment targets load configs", async () => {
     const { firstPrepared, secondPrepared } = deferConfigPreparation();
     const loadError = new Error("config loading stopped build");

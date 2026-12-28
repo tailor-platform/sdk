@@ -95,7 +95,7 @@ deploy
 └── deploy.onDeployed
 ```
 
-When nothing names the workspace, `config.preflight` appears a second time, after the workspace is resolved.
+When the resolved workspace is not the one the configs were loaded for, such as when `deploy` asks for it, `config.preflight` appears a second time, after the workspace is resolved.
 
 Each config emits one of `build.loadApplication` (a `defineConfig()` config)
 and `build.loadWorkspace` (a `defineWorkspace()` or `defineApp()` config).

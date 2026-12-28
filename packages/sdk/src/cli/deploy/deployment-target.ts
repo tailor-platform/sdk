@@ -9,6 +9,7 @@ import {
   type LoadedWorkspaceConfig,
 } from "#/cli/config/config-loader";
 import { loadConfigPath } from "#/cli/config/config-path";
+import { beginUserModuleRun } from "#/cli/config/user-modules";
 import { CLIError, internalError } from "#/cli/errors/errors";
 import { generateUserTypes, generateWorkspaceUserTypes } from "#/cli/generate/type-generator";
 import { type OperatorClient } from "#/cli/platform/client";
@@ -25,6 +26,7 @@ import {
 import { withSpan } from "#/cli/telemetry/index";
 import { PluginManager } from "#/plugin/manager";
 import { assertDefined } from "#/utils/assert";
+import { beginWaitPointScope } from "#/utils/wait-point-registry";
 import {
   type AppIdLock,
   type AppIdMoveConfirmation,
@@ -48,10 +50,17 @@ type LoadDeployConfigParams = {
   buildOnly: boolean;
 };
 
+/** Runs `evaluate`, which imports the configs at `configPaths`, under conditions of its own. */
+export type EvaluateDeployConfigs = (
+  configPaths: readonly string[],
+  evaluate: () => Promise<LoadedDeployConfig[]>,
+) => Promise<LoadedDeployConfig[]>;
+
 type LoadDeployConfigsParams = Omit<LoadDeployConfigParams, "configPath"> & {
   configPaths: ReadonlyArray<string | undefined>;
   /** Asks whether a config with no recorded app id is a moved one; without it, that stops. */
   confirmAppIdMove?: AppIdMoveConfirmation | undefined;
+  evaluateConfigs?: EvaluateDeployConfigs | undefined;
   /** An earlier load of the same configs, whose app ids this load keeps. */
   appIdsFrom?: ReadonlyArray<LoadedDeployConfig> | undefined;
 };
@@ -324,20 +333,20 @@ function resolveExistingConfigPath(configPath: string | undefined): string | und
   return fs.existsSync(resolvedPath) ? resolvedPath : undefined;
 }
 
+function existingConfigPaths(configPaths: ReadonlyArray<string | undefined>): string[] {
+  const resolved = configPaths.map(resolveExistingConfigPath);
+  return [...new Set(resolved.filter((configPath) => configPath !== undefined))];
+}
+
 // Configs governed by a lock file resolve their id after the module is loaded
 // (the lock is compared against the id the module evaluates to), so only
 // lock-less configs are prepared here.
 async function prepareDeployConfigs(params: LoadDeployConfigsParams): Promise<void> {
   const { configPaths, dryRun, buildOnly } = params;
   if (buildOnly) return;
-  const resolvedPaths = new Set(
-    configPaths
-      .map(resolveExistingConfigPath)
-      .filter((configPath): configPath is string => configPath !== undefined),
-  );
 
   await Promise.all(
-    [...resolvedPaths].map((configPath) =>
+    existingConfigPaths(configPaths).map((configPath) =>
       withSpan("build.prepareConfig", async () => {
         if (findAppIdLock(configPath) !== null) return;
         const ensured = await ensureConfigIdForDeploy({ configPath, dryRun, buildOnly });
@@ -353,6 +362,28 @@ async function loadPreparedDeployConfig(
   params: LoadDeployConfigParams,
 ): Promise<LoadedDeployConfig> {
   return withSpan("build.loadConfig", () => loadConfigFile(params.configPath));
+}
+
+/**
+ * Start an evaluation of the configs that evaluates project files again (on Node.js only) and has
+ * a wait point scope of its own.
+ */
+export function beginConfigEvaluation(): void {
+  beginUserModuleRun();
+  beginWaitPointScope();
+}
+
+// Waits for every config, so that none is still loading when a failed evaluation is followed by another.
+async function evaluateDeployConfigs(
+  params: LoadDeployConfigsParams,
+): Promise<LoadedDeployConfig[]> {
+  const results = await Promise.allSettled(
+    params.configPaths.map((configPath) => loadPreparedDeployConfig({ ...params, configPath })),
+  );
+  return results.map((result) => {
+    if (result.status === "rejected") throw result.reason;
+    return result.value;
+  });
 }
 
 function assertWorkspaceConfigAlone(loaded: ReadonlyArray<LoadedDeployConfig>): void {
@@ -443,11 +474,12 @@ export async function loadDeployConfigs(
   params: LoadDeployConfigsParams,
 ): Promise<LoadedDeployConfig[]> {
   await prepareDeployConfigs(params);
-  const loaded = await Promise.all(
-    params.configPaths.map((configPath) => loadPreparedDeployConfig({ ...params, configPath })),
-  );
+  const { appIdsFrom, evaluateConfigs } = params;
+  const evaluate = () => evaluateDeployConfigs(params);
+  const loaded = evaluateConfigs
+    ? await evaluateConfigs(existingConfigPaths(params.configPaths), evaluate)
+    : await evaluate();
   assertWorkspaceConfigAlone(loaded);
-  const { appIdsFrom } = params;
   if (appIdsFrom) return loaded.map((entry, index) => withAppIdOf(entry, appIdsFrom[index]));
   return resolveDeployAppIds({
     loaded,

@@ -1,8 +1,9 @@
 import { basename } from "pathe";
 import { formatDuration, recoveryContextArgs } from "#/cli/args/args";
-import { readStringEnv, withTargetWorkspaceEnv } from "#/cli/args/env-vars";
+import { readStringEnv, withStringEnv, withTargetWorkspaceEnv } from "#/cli/args/env-vars";
 import { formatCommandHint } from "#/cli/errors/errors";
 import { printTypeDefinitions } from "#/cli/generate/type-definitions-output";
+import { getPlatformBaseUrl } from "#/cli/platform/client";
 import {
   renderUploadProgress,
   type StaticWebsiteDeployProgressEvent,
@@ -24,13 +25,14 @@ import {
 } from "./confirm";
 import { type DeployAdapter, type DeployResult, type DeployRunOptions, runDeploy } from "./deploy";
 import { printDeployLockWait } from "./deploy-lock-output";
-import { sourceApplicationName } from "./deployment-target";
+import { beginConfigEvaluation, sourceApplicationName } from "./deployment-target";
 import { printDeploymentPlanTexts } from "./plan-report";
 import {
   createMigrationProgressRenderer,
   isTailorDBMigrationProgressEvent,
 } from "./tailordb/migration-presenter";
 import { formatMigrationSkipSteps } from "./tailordb/migration-skip-steps";
+import { findSavedWorkspaceId } from "./workspace-context";
 import type { CliDeps } from "#/cli/platform/deps";
 import type { PendingConfirmations } from "./pending-confirmations";
 import type { DeployProgressEvent, DeployWorkspaceSummary } from "./progress-events";
@@ -368,12 +370,30 @@ export function deployFromCLI(
   cliContext: DeployCLIContext,
 ) {
   return withTargetWorkspaceEnv((setTarget) => {
+    let evaluatedFor: string | undefined;
     const adapter: DeployAdapter = {
       ...terminalAdapter(options, cliContext),
+      evaluateConfigs: async (configPaths, evaluate) => {
+        const evaluateForVariable = async () => {
+          const configs = await evaluate();
+          evaluatedFor = readStringEnv("TAILOR_PLATFORM_WORKSPACE_ID");
+          return configs;
+        };
+        const saved = readStringEnv("TAILOR_PLATFORM_WORKSPACE_ID")
+          ? undefined
+          : await findSavedWorkspaceId(getPlatformBaseUrl(), configPaths);
+        if (!saved) return await evaluateForVariable();
+        try {
+          return await withStringEnv("TAILOR_PLATFORM_WORKSPACE_ID", saved, evaluateForVariable);
+        } catch {
+          // The saved workspace can be a deleted one that the config no longer knows.
+          beginConfigEvaluation();
+          return await evaluateForVariable();
+        }
+      },
       onWorkspaceResolved: (workspaceId) => {
-        if (readStringEnv("TAILOR_PLATFORM_WORKSPACE_ID") === workspaceId) return false;
         setTarget(workspaceId);
-        return true;
+        return evaluatedFor !== workspaceId;
       },
     };
     return runDeploy(deps, options, adapter, { loadApplications: logger.jsonMode });

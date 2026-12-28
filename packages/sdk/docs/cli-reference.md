@@ -244,7 +244,7 @@ Config-backed login tokens are scoped to the Platform API URL. Profiles with `--
 Workspace ID resolution follows this priority order:
 
 1. `--workspace-id` command option
-2. `TAILOR_PLATFORM_WORKSPACE_ID` environment variable
+2. `TAILOR_PLATFORM_WORKSPACE_ID` environment variable, set in the shell or with `--env-file`
 3. Profile specified via `--profile` option or `TAILOR_PLATFORM_PROFILE`
 4. For `deploy` only, the workspace last selected for the config (see Workspace Selection under [`deploy`](./cli/application.md#deploy))
 
