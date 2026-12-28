@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import {
   collectImportantResourceDeletions,
@@ -72,6 +73,22 @@ describe("MANAGED_RESOURCES", () => {
       workflow_job_function: "workflow_job_function:item",
       workflow_job_function_execution_policy: "workflow_job_function_execution_policy:item",
     });
+  });
+
+  test("has the TRN of each type in the docs' table of what to label", () => {
+    const page = readFileSync(
+      new URL("../../../docs/cli/application.md", import.meta.url),
+      "utf-8",
+    );
+    const table = page.split("| TRN after `trn:v1:workspace:<workspace-id>:`")[1]?.split("\n\n")[0];
+    const documented = [...(table ?? "").matchAll(/`([^`]+)` *\|$/gm)].map(([, path]) =>
+      path?.replaceAll(/<[^>]+>/g, "x"),
+    );
+
+    const paths = Object.entries(MANAGED_RESOURCES).flatMap(([resourceType, { trnPath }]) =>
+      trnPath ? [trnPath(resourceType === "secret.secret" ? "x/x" : "x", "x")] : [],
+    );
+    expect(documented.toSorted()).toEqual(paths.toSorted());
   });
 });
 

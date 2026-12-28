@@ -277,28 +277,39 @@ tailor api GetMetadata -b '{"trn":"trn:v1:workspace:<workspace-id>:function_regi
 tailor api SetMetadata -b '{"trn":"trn:v1:workspace:<workspace-id>:function_registry:executor--notify","labels":{"sdk-app-id":"app-<app-id>","sdk-name":"shop","sdk-version":"v2-59-0","sdk-keep":"true"}}'
 ```
 
-Without the labels that `GetMetadata` returned, a service, vault, executor, workflow, function, or static website that the SDK deployed no longer belongs to its application, so `deploy` and `remove` do not list it under `Protected resources`. A TailorDB namespace with migrations (Beta) also loses its migration checkpoint. A resource that another tool created may have no labels; then send only `sdk-keep`.
+Without the labels that `GetMetadata` returned, a resource that the SDK deployed outside a service or vault, or a service or vault itself, no longer belongs to its application, so `deploy` and `remove` do not list it under `Protected resources`. A TailorDB namespace with migrations (Beta) also loses its migration checkpoint. A resource that another tool created may have no labels; then send only `sdk-keep`.
 
-| Resource              | TRN after `trn:v1:workspace:<workspace-id>:` |
-| --------------------- | -------------------------------------------- |
-| Application           | `application:<application>`                  |
-| Secret Manager vault  | `vault:<vault>`                              |
-| Secret Manager secret | `vault:<vault>:secret:<secret>`              |
-| Auth service          | `auth:<auth>`                                |
-| Auth connection       | `auth_connection:<connection>`               |
-| Auth IdP config       | `auth:<auth>:idp_config:<idp-config>`        |
-| OAuth2 client         | `auth:<auth>:oauth2_client:<client>`         |
-| Machine user          | `auth:<auth>:machine_user:<machine-user>`    |
-| IdP                   | `idp:<idp>`                                  |
-| IdP client            | `idp:<idp>:client:<client>`                  |
-| TailorDB namespace    | `tailordb:<namespace>`                       |
-| TailorDB table        | `tailordb:<namespace>:type:<table>`          |
-| Resolver namespace    | `pipeline:<namespace>`                       |
-| Resolver              | `pipeline:<namespace>:resolver:<resolver>`   |
-| Executor              | `executor:<executor>`                        |
-| Workflow              | `workflow:<workflow>`                        |
-| Function              | `function_registry:<function>`               |
-| Static website        | `staticwebsite:<website>`                    |
+| Resource                         | TRN after `trn:v1:workspace:<workspace-id>:`       |
+| -------------------------------- | -------------------------------------------------- |
+| Application                      | `application:<application>`                        |
+| Secret Manager vault             | `vault:<vault>`                                    |
+| Secret Manager secret            | `vault:<vault>:secret:<secret>`                    |
+| Auth service                     | `auth:<auth>`                                      |
+| Auth connection                  | `auth_connection:<connection>`                     |
+| Auth IdP config                  | `auth:<auth>:idp_config:<idp-config>`              |
+| Auth user profile config         | `auth:<auth>:user_profile`                         |
+| Auth hook                        | `auth:<auth>:hook:before_login`                    |
+| Auth SCIM config                 | `auth:<auth>:scim_config`                          |
+| Auth SCIM resource               | `auth:<auth>:scim_resource:<scim-resource>`        |
+| OAuth2 client                    | `auth:<auth>:oauth2_client:<client>`               |
+| Machine user                     | `auth:<auth>:machine_user:<machine-user>`          |
+| IdP                              | `idp:<idp>`                                        |
+| IdP client                       | `idp:<idp>:client:<client>`                        |
+| TailorDB namespace               | `tailordb:<namespace>`                             |
+| TailorDB table                   | `tailordb:<namespace>:type:<table>`                |
+| TailorDB GraphQL permission      | `tailordb:<namespace>:type:<table>:gql_permission` |
+| TailorDB replication             | `tailordb_replication:<replication>`               |
+| TailorDB replication destination | `tailordb_replication_destination:<destination>`   |
+| Resolver namespace               | `pipeline:<namespace>`                             |
+| Resolver                         | `pipeline:<namespace>:resolver:<resolver>`         |
+| Executor                         | `executor:<executor>`                              |
+| Workflow                         | `workflow:<workflow>`                              |
+| Workflow job                     | `workflow_job_function:<job>`                      |
+| Workflow execution policy        | `workflow_job_function_execution_policy:<policy>`  |
+| Function                         | `function_registry:<function>`                     |
+| Static website                   | `staticwebsite:<website>`                          |
+| Static website custom domain     | `staticwebsite:<website>:custom_domain:<domain>`   |
+| AI gateway                       | `aigateway:<ai-gateway>`                           |
 
 A resource can be labelled only once it exists, and `deploy` reads the labels while planning, so add the label right after creating the resource and before the next deploy. The label protects only the resource it is on and what is inside it. Commands that delete one named resource, a whole workspace, or the records of a table, such as `tailor secret delete`, `tailor workspace delete`, and `tailor tailordb truncate`, do not check the label.
 
@@ -308,7 +319,7 @@ Keeping a resource does not keep the functions it runs. When you label something
 
 - `resolver--<namespace>--<resolver>` for a resolver, also one in a labelled resolver namespace
 - `executor--<executor>` for an executor
-- `workflow--<job>` for each job of a workflow
+- `workflow--<job>` for each job of a workflow. The job needs no label of its own while the workflow is kept.
 - `auth-hook--<auth>--before-login` for an Auth service with a `beforeLogin` hook
 
 **Migration Handling (Beta):**

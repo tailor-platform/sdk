@@ -23,7 +23,9 @@ consumer below; the guard named with it fails while one is missing.
     the Platform gives the type no TRN. Take the path from the Platform, not from the type's id, and
     add it to `managed-resources.test.ts`: no guard compares it with the Platform, and with a wrong
     one deploy would delete a protected resource. Give `deletesWith` too when deleting an item
-    deletes a resource outside its own path.
+    deletes a resource outside its own path. List the TRN in the table under **Resources Managed
+    Outside the Config** in `packages/sdk/docs/cli/application.template.md` (guard:
+    `managed-resources.test.ts`).
   - `globalNames` — the names each config defines when the type's name is workspace-global (its
     TRN carries no namespace or application), so two configs cannot define one name. Give the
     type an entry in `deploy.ts`'s `FORCE_APPLY_SERVICE_KINDS` too (guard: `satisfies Record` over
