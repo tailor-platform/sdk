@@ -6,10 +6,10 @@
  */
 
 import { FunctionExecution_Type } from "@tailor-platform/tailor-proto/function_resource_pb";
+import { type OperatorClient, retryStreamingRead } from "#/cli/platform/client";
 import { logger } from "#/cli/ui/logger";
 import { isFunctionRunResourceName } from "#/cli/workflow/workflow-run-labels";
 import { omitUndefined } from "#/utils/omit-undefined";
-import type { OperatorClient } from "#/cli/platform/client";
 
 /**
  * Translate a `FunctionExecution.scriptName` into the corresponding
@@ -137,7 +137,7 @@ export async function downloadFunctionScript(
   options: DownloadFunctionScriptOptions,
 ): Promise<DownloadedFunctionScript | null> {
   try {
-    const { content } = await readFunctionScript(options);
+    const { content } = await retryStreamingRead(() => readFunctionScript(options));
     return content ? { code: content.toString("utf-8") } : null;
   } catch (error) {
     logger.debug(`Failed to download function script "${options.name}": ${error}`);
