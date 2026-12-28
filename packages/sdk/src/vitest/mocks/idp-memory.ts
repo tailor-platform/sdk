@@ -88,7 +88,8 @@ export function createIdpMemory() {
       user: async (userId) => toUser(userId, find("user", userId)),
       userByName: async (name) => toUser(idOf(name), find("userByName", idOf(name))),
       async createUser(input) {
-        const { name, password, disabled } = input;
+        const { name, disabled } = input;
+        const password = input.password ?? undefined;
         requireFreeName("createUser", name);
         // Counting down keeps the order of the IDs apart from the order of creation.
         while (users.has(`user-${nextUserNumber}`)) nextUserNumber--;
@@ -99,7 +100,8 @@ export function createIdpMemory() {
         return toUser(id, find("createUser", id));
       },
       async updateUser(input) {
-        const { id, name, password, clearPassword, disabled } = input;
+        const { id, name, clearPassword, disabled } = input;
+        const password = input.password ?? undefined;
         const updated = { ...find("updateUser", id) };
         const { passwordUpdatedAt } = toUser(id, updated);
         if (name !== undefined) requireFreeName("updateUser", name, id);

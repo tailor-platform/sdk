@@ -108,6 +108,21 @@ describe('mockIdp({ onUnhandled: "memory" })', () => {
     expect(seed).toEqual({ name: "alice", password: "secret-1", createdAt });
   });
 
+  test("takes a password of null as none given", async () => {
+    using idp = mockIdp({ onUnhandled: "memory" });
+    const users = idp.stored("people").set("u-1", { name: "alice", password: "secret-1" });
+    const client = clientOf("people");
+    const alice = await client.user("u-1");
+    const password = null as unknown as string;
+
+    const bob = await client.createUser({ name: "bob", password });
+    const disabled = await client.updateUser({ id: "u-1", password, disabled: true });
+
+    expect(bob.passwordUpdatedAt).toBeNull();
+    expect(disabled).toEqual({ ...alice, disabled: true });
+    expect(users.get("u-1")?.password).toBe("secret-1");
+  });
+
   test("a new password has a later time than the one it replaces", async () => {
     using idp = mockIdp({ onUnhandled: "memory" });
     idp.stored("people").set("u-1", { name: "alice", password: "secret-0" });
