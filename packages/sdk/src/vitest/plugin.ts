@@ -192,7 +192,7 @@ function supportsDefaultProjectInheritance(): boolean {
  * source-level transformation is the only reliable interception point.
  * Runs in the default phase (no `enforce: "pre"`) so esbuild's TypeScript
  * transform strips `import type` first; only runtime imports reach this hook.
- * The environment removes Node.js globals such as `Buffer`.
+ * The environment hides Node.js globals such as `Buffer`.
  * Test file patterns are read from the resolved Vitest config (`test.include`).
  * Vitest setup files (`test.setupFiles`) and global-setup files
  * (`test.globalSetup`) are also exempted: they run in the test runner host,
