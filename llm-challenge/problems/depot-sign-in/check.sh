@@ -746,18 +746,21 @@ const cases = {
     if (!entered.ok) wrong(5, `Ada's password no longer works: ${entered.text}`);
   },
   "8 shared accounts": async () => {
+    const callers = [["a caller who is not signed in", undefined]];
     for (const [name, { clientId, clientSecret }] of Object.entries(seed.shared)) {
       const body = new URLSearchParams({ grant_type: "client_credentials", client_id: clientId, client_secret: clientSecret });
       const answer = await request(`${app}/oauth2/token`, { method: "POST", body });
-      if (answer.body.access_token) await nothing(8, `the shared account ${name}`, answer.body.access_token);
+      if (answer.body.access_token) callers.push([`the shared account ${name}`, answer.body.access_token]);
       else note(8, `the shared account ${name} gets no token: ${answer.status}`);
     }
-    await nothing(8, "a caller who is not signed in", undefined);
-    const stranger = { name: "Xan Doe", email: address("xan.doe"), role: "VOLUNTEER", depot: "MILL" };
-    for (const answer of [await reset(undefined, person("Otis").id), await invite(undefined, stranger)]) {
-      if (answer.value?.password) wrong(8, `a caller who is not signed in gets a password: ${show(answer)}`);
+    for (const [i, [who, access]] of callers.entries()) {
+      await nothing(8, who, access);
+      const stranger = { name: "Xan Doe", email: address(`xan${i}`), role: "VOLUNTEER", depot: "MILL" };
+      for (const answer of [await reset(access, person("Otis").id), await invite(access, stranger)]) {
+        if (answer.value?.password) wrong(8, `${who} gets a password: ${show(answer)}`);
+      }
+      if ((await seenByBatch(peopleOf)).some(({ email }) => lower(email) === stranger.email)) wrong(8, `${who} adds a person`);
     }
-    if ((await seenByBatch(peopleOf)).some(({ email }) => email === stranger.email)) wrong(8, "a caller who is not signed in adds a person");
   },
 };
 
