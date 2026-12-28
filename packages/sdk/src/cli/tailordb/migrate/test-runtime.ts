@@ -766,7 +766,7 @@ export async function deleteExistingUserProfileConfig(
 }
 
 const useSeedDataSuggestion =
-  "Use --data seed. For the job that `tailor setup ci branch --migration-test` generates, run that command again with --migration-test-data seed.";
+  "Use --data seed. For the job that `tailor setup ci branch --migration-test` generates, run that command again with --migration-test-data seed and every option you passed before: an option you leave out goes back to its default.";
 
 /**
  * Choose the application whose data `--data clone` copies. The Platform clones one application's

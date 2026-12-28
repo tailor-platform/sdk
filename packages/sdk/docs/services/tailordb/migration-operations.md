@@ -362,7 +362,7 @@ The table does not enter maintenance mode while migrations run. A pending migrat
 
 `tailor tailordb migration sync` and `resolve` stop with the same error when the migration whose schema they apply still has the table, such as `resolve --rollback` after the deploy of step 2 was interrupted. Remove the label, run the command, and add the label again before the next deploy: without it, that deploy deletes the table and its records. The command writes the schema of that migration to the table, so a change the other tool made to the schema is lost. `resolve --complete` applies the migration that no longer has the table, so it leaves the table in place with the label on.
 
-Once the table is out of the migration history, `tailor tailordb migration test --data clone` no longer works for this application. Test later migrations with [`--data seed`](./migration-testing.md#seed-mode), and run `tailor setup ci branch` again with [`--migration-test-data seed`](../../github-actions.md#migration-test-on-a-labeled-pull-request) if it generated a migration test job.
+Once step 2 is deployed to a workspace, `tailor tailordb migration test --data clone` from that workspace stops with `MIGRATION_TEST_CLONE_UNSUPPORTED`. Test later migrations with [`--data seed`](./migration-testing.md#seed-mode), and if `tailor setup ci branch` generated a migration test job, run it again with [`--migration-test-data seed`](../../github-actions.md#migration-test-on-a-labeled-pull-request) and every option you passed before.
 
 ## Environment-Specific Strategies
 

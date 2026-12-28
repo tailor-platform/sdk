@@ -260,8 +260,14 @@ stops unless the config uses `seedPlugin` with `distPath` and that directory
 exists, so run `tailor generate` first. It writes empty files: add rows for the
 tables your migrations change, and commit the files. On tables without rows, a
 migration that would fail on real records still passes (see
-[Seed mode](./services/tailordb/migration-testing.md#seed-mode)). Pass the option
-again whenever you re-run `tailor setup ci branch`; `tailor setup update` keeps it.
+[Seed mode](./services/tailordb/migration-testing.md#seed-mode)).
+
+To switch a job you already generated, re-run `tailor setup ci branch` with
+`--migration-test-data seed` and every option you passed before except
+`--force`. An option you leave out goes back to its default: without
+`--migration-test-environment`, for example, the job starts from the deploy
+workspace. Pass `--migration-test-data seed` on later runs too.
+`tailor setup update` keeps the options.
 
 The migration test step is limited to 50 minutes and the job to 60, so the label
 is still removed when the step times out. A step that is stopped at its limit
@@ -1693,4 +1699,6 @@ workflows it could not update and exits non-zero. Revert the edit, or run
 `tailor setup update --force` to reset the managed parts of every workflow.
 
 To change a flag for one target, re-run its `setup ci` subcommand with the new
-flags. `.github/tailor.lock` records them, and later updates reuse them.
+flags and every flag you passed before except `--force`: one you leave out goes
+back to its default. `.github/tailor.lock` records them, and later updates reuse
+them.
