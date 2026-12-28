@@ -13,10 +13,16 @@ export interface MockStoredUser extends Partial<Omit<User, "id" | "name" | "mfaE
   password?: string | undefined;
 }
 
-class StoredUsers extends Map<string, MockStoredUser> {
-  override set(id: string, user: MockStoredUser): this {
-    return super.set(id, { ...user, disabled: user.disabled ?? false });
-  }
+// A plain Map, since equality assertions tell a subclass apart from a Map.
+function createStoredUsers(): Map<string, MockStoredUser> {
+  const users = new Map<string, MockStoredUser>();
+  const set = users.set.bind(users);
+  return Object.defineProperty(users, "set", {
+    value: (id: string, user: MockStoredUser) =>
+      set(id, { ...user, disabled: user.disabled ?? false }),
+    writable: true,
+    configurable: true,
+  });
 }
 
 function idpError(method: keyof IdpClientInstance, code: string, message: string): Error {
@@ -33,7 +39,7 @@ export function createIdpMemory() {
   let nextUserNumber = 999_999;
 
   function stored(namespace: string): Map<string, MockStoredUser> {
-    const users = namespaces.get(namespace) ?? new StoredUsers();
+    const users = namespaces.get(namespace) ?? createStoredUsers();
     namespaces.set(namespace, users);
     return users;
   }

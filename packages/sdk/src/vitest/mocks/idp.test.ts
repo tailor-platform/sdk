@@ -1,7 +1,7 @@
 /**
  * Tests for the users `mockIdp({ onUnhandled: "memory" })` keeps.
  */
-import { aroundEach, describe, expect, test } from "vitest";
+import { aroundEach, describe, expect, test, vi } from "vitest";
 import { injectMocks, mockIdp } from "#/vitest/mock";
 import type { IdpClientInstance, ListUsersOptions } from "#/runtime/idp";
 
@@ -275,6 +275,26 @@ describe('mockIdp({ onUnhandled: "memory" })', () => {
     idp.reset();
     expect(users.size).toBe(0);
     await expect(clientOf("people").users()).resolves.toMatchObject({ totalCount: 0 });
+  });
+
+  test("the kept users compare equal to a Map", () => {
+    using idp = mockIdp({ onUnhandled: "memory" });
+    const users = idp.stored("people");
+    expect(users).toStrictEqual(new Map());
+    users.set("u-1", { name: "alice" }).set("u-2", { name: "bob", disabled: true });
+    expect(users).toStrictEqual(
+      new Map([
+        ["u-1", { name: "alice", disabled: false }],
+        ["u-2", { name: "bob", disabled: true }],
+      ]),
+    );
+  });
+
+  test("a spy on the kept users sees the calls that write to them", async () => {
+    using idp = mockIdp({ onUnhandled: "memory" });
+    const set = vi.spyOn(idp.stored("people"), "set");
+    const { id } = await clientOf("people").createUser({ name: "alice" });
+    expect(set).toHaveBeenCalledExactlyOnceWith(id, expect.objectContaining({ name: "alice" }));
   });
 
   test("stored() throws when the mock keeps no users", () => {
