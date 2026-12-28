@@ -224,10 +224,15 @@ describe('mockIdp({ onUnhandled: "memory" })', () => {
       await expect(client.users({ after, query })).resolves.toMatchObject({ users: [] });
     });
 
-    test("returns 100 users by default", async () => {
+    test.each([
+      [undefined, 100],
+      [{ first: -1 }, 100],
+      [{ first: 0.5 }, 100],
+      [{ first: 2.5 }, 2],
+    ])("users(%j) answers a page of %i users", async (options, size) => {
       using _idp = mockUsers(102);
-      const page = await clientOf("people").users();
-      expect(page.users).toHaveLength(100);
+      const page = await clientOf("people").users(options);
+      expect(page.users).toHaveLength(size);
       expect(page.nextPageToken).not.toBeNull();
       expect(page.totalCount).toBe(102);
     });

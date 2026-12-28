@@ -75,7 +75,7 @@ export function createIdpMemory() {
         let rest = ids;
         if (after && !filtered) rest = ids.filter((id) => id > after);
         else if (after) rest = ids.includes(after) ? ids.slice(ids.indexOf(after) + 1) : [];
-        const size = first || 100;
+        const size = first && first >= 1 ? Math.trunc(first) : 100;
         const page = rest.slice(0, size);
         // A list without a query has a token after every full page, even when nothing follows.
         const hasToken = filtered ? rest.length > size : page.length === size;
