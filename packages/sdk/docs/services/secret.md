@@ -126,7 +126,7 @@ Removing the secret or its vault from the config still deletes it on the next de
 
 To replace the value with a new one, do one of the following:
 
-- Rename the secret, for example from `encryption-key-v1` to `encryption-key-v2`, and deploy.
+- Rename the secret, for example from `encryption-key-v1` to `encryption-key-v2`, and deploy. The deploy stops with `SERVICE_IN_USE` while something still names the old secret, such as an executor's `webhook` header, so change it to the new name in the same `deploy`. For something that `deploy` does not change, such as an OTLP exporter, first add the new secret beside the old one and deploy, switch it to the new name, and then remove the old secret.
 - Remove the secret from the config and deploy, then add it back and deploy again. The first deploy stops with `SERVICE_IN_USE` while something still names the secret, such as an executor's `webhook` header.
 - Delete the secret with [`tailor secret delete`](#delete-secrets) and deploy. Because the delete releases the vault's ownership, the deploy asks for confirmation before managing the vault again (`--yes` skips it).
 
