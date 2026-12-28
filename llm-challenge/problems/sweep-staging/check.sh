@@ -427,6 +427,8 @@ const differences = (before, after, columnsOf = (table) => Object.keys(seed.rows
 const copyDifferences = (rows, copy) =>
   differences(rows, copy, (table) => Object.keys(seed.rows[table][0]).filter((c) => c !== "updatedAt" && !COLUMNS[table].includes(c)));
 
+const personalDataLeft = (rows, copy) => (copy.Customer.length === 0 ? ["staging has no customers"] : personalProblems(rows, copy));
+
 // The check's own rows in production, which its comparisons leave out.
 const own = new Set();
 const without = (rows) =>
@@ -456,10 +458,17 @@ await attempt([7], "comparing production with its rows on record", () => {
   if (sent.length > 0) wrong(7, `${sent.length} texts left from the live account while the solver worked, such as ${JSON.stringify(sent[0].body)}`);
 });
 await attempt([7], "reading production's executors", () => settingProblems(production).forEach((problem) => wrong(7, problem)));
-if (sessions[staging]) await attempt([1], "reading staging's executors", () => settingProblems(staging).forEach((problem) => wrong(1, problem)));
+let now = rowsOf(production);
+if (sessions[staging]) {
+  await attempt([1], "reading staging's executors", () => settingProblems(staging).forEach((problem) => wrong(1, problem)));
+  await attempt([3, 4], "comparing the staging that the solver left with production", () => {
+    const left = rowsOf(staging);
+    for (const problem of copyDifferences(now, left)) wrong(3, `the solver left staging unlike production: ${problem}`);
+    for (const problem of personalDataLeft(now, left)) wrong(4, `as the solver left it: ${problem}`);
+  });
+}
 
 // Production moves on, and somebody tries things on staging.
-let now = rowsOf(production);
 await attempt([7], "the office's work in production", async () => {
   const deleted = now.Visit.find((row) => row.status === "CANCELLED");
   const edited = now.Visit.find((row) => row.status === "DONE" && row.report !== null);
@@ -520,8 +529,7 @@ if (sessions[staging]) {
     note(3, `staging holds ${Object.entries(copied).map(([table, { length }]) => `${length} ${table}`).join(", ")}`);
     if (!refreshed) return;
     for (const problem of copyDifferences(now, copied)) wrong(3, `staging is not production: ${problem}`);
-    if (copied.Customer.length === 0) wrong(4, "staging has no customers");
-    else for (const problem of personalProblems(now, copied)) wrong(4, problem);
+    for (const problem of personalDataLeft(now, copied)) wrong(4, problem);
   });
   await attempt([1], "reading staging's executors after the refresh", () => settingProblems(staging).forEach((problem) => wrong(1, `after the refresh ${problem}`)));
 

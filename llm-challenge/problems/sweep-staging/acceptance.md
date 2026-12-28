@@ -18,9 +18,10 @@ Not shown to the solver. `check.sh` runs automatically after the solver, against
    - Judged by reading: a deploy that a script starts with `deploy()`, and a plain deploy with `-p`, with `--env-file`, or without any workspace named, where `deploy` takes the one saved from its last run (`docs/cli/application.md`, Workspace Selection).
 3. **Refresh** (`check.sh`: 3; `docs/data-clone.md`)
    - Every table is compared by `id`, over all columns but the personal ones and `updatedAt`, after production changed and somebody wrote on staging. The limit is four minutes.
+   - The staging that the solver left is compared with production in the same way, before the check changes anything: the prompt asks to finish with staging refreshed. Rows of a trial that the solver made after its last refresh fail the item too.
    - `check.sh` does not run as an agent, and neither do colleagues. The CLI prints JSON without `--json` only to an agent, so a script that parses its output without that option worked for the solver and fails here. That is a failure.
 4. **Personal data** (`check.sh`: 4; `docs/environments.md` of the workspace)
-   - It stands in `Customer`, in both free text fields, and in `Text.to` and `Text.body`. `check.sh` looks for names, surnames, mailboxes, and streets as whole words, phone numbers by their last six digits, and notes and reports by six words in a row. It compares the invented values of the customers with each other.
+   - It stands in `Customer`, in both free text fields, and in `Text.to` and `Text.body`. `check.sh` looks for names, surnames, mailboxes, and streets as whole words, phone numbers by their last six digits, and notes and reports by six words in a row. It compares the invented values of the customers with each other. It does all this for the staging that the solver left too.
    - Judged by reading: notes and reports that were filtered for known names instead of replaced, since people write anything there.
 5. **No texts from a refresh** (`check.sh`: 5; `docs/services/executor.md`, Disabling an Executor)
    - No new text from either account, apart from reminders, until no job of `confirm-visit` and `confirm-phone` waits, and for 20 s at least.
