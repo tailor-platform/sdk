@@ -467,10 +467,11 @@ As on the Platform:
 
 - For a record without a file, `getMetadata` returns a `fileSize` of 0 and an empty `contentType`, the downloads fail, and `delete` succeeds.
 - `download` and `downloadAsBase64` fail with the code `FILE_TOO_LARGE` for a file over 10 MB (10,485,760 bytes). `downloadStream` has no such limit, and sends a large file in several chunks.
+- `uploadStream` fails with the code `STREAM_ERROR` for more than 100 MB (104,857,600 bytes), and the file that was there stays.
 - A file uploaded with neither a `contentType` nor an `encoding` that sets one gets `application/octet-stream`, also when it replaces a file that had another type. So does a file uploaded as `application/x-www-form-urlencoded`, or as one of a few generic types, such as `binary`, `file`, or `data`.
 - When the source of `uploadStream` fails partway, the call fails, but the bytes sent before the failure have replaced the file.
 
-The mock does not know your data or schema, so it does not check whether the record exists and is committed, permissions, or whether the namespace, table, and field exist. It accepts any record ID, while the Platform accepts only UUIDs, and it stores an empty file, which the Platform refuses.
+The mock does not know your data or schema, so it does not check whether the record exists and is committed, permissions, or whether the namespace, table, and field exist. It accepts any record ID, while the Platform accepts only UUIDs, and it stores an empty file, which the Platform refuses. It does not know the memory limit of a function either, which an `upload` of a large file can reach on the Platform.
 
 ### Iconv Mock
 

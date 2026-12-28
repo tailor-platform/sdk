@@ -25,6 +25,7 @@ const TYPES_STORED_AS_DEFAULT = new Set([
   "file",
   "data",
 ]);
+const UPLOAD_LIMIT = 100 * 1024 * 1024;
 const BULK_DOWNLOAD_LIMIT = 10 * 1024 * 1024;
 const CHUNK_SIZE = 32 * 1024;
 
@@ -67,7 +68,15 @@ export function createFileMemory() {
 
   const find = (at: FileAddress) => stored(at[0], at[1], at[2]).get(at[3]);
 
-  async function store(address: FileAddress, data: Uint8Array, contentType?: string) {
+  async function store(
+    address: FileAddress,
+    data: Uint8Array,
+    contentType: string | undefined,
+    tooLarge: TailorDBFileErrorCode,
+  ) {
+    if (data.length > UPLOAD_LIMIT) {
+      throw fileError("File size exceeds maximum allowed for upload", tooLarge);
+    }
     const [namespace, tableName, fieldName, recordId] = address;
     const replaced = find(address);
     stored(namespace, tableName, fieldName).set(recordId, {
@@ -91,12 +100,14 @@ export function createFileMemory() {
     async upload(namespace, tableName, fieldName, recordId, data, options) {
       const bytes = typeof data === "string" ? new TextEncoder().encode(data) : data;
       const copy = new Uint8Array(bytes).slice();
-      return store([namespace, tableName, fieldName, recordId], copy, options?.contentType);
+      const address: FileAddress = [namespace, tableName, fieldName, recordId];
+      return store(address, copy, options?.contentType, "OPERATION_FAILED");
     },
     async uploadStream(namespace, tableName, fieldName, recordId, readableStream, options) {
       const chunks: Uint8Array[] = [];
+      const address: FileAddress = [namespace, tableName, fieldName, recordId];
       const storeChunks = () =>
-        store([namespace, tableName, fieldName, recordId], concat(chunks), options?.contentType);
+        store(address, concat(chunks), options?.contentType, "STREAM_ERROR");
       try {
         for await (const chunk of readableStream) chunks.push(new Uint8Array(chunk).slice());
       } catch {

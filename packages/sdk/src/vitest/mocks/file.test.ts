@@ -125,6 +125,26 @@ describe('mockFile({ onUnhandled: "memory" })', () => {
     expect(Buffer.concat(chunks).equals(data)).toBe(true);
   });
 
+  test("refuses an upload over 100 MB and keeps the file there was", async () => {
+    using file = mockFile({ onUnhandled: "memory" });
+    const limit = 100 * 1024 * 1024;
+    const data = new Uint8Array(limit + 1);
+    const kept = { data: new Uint8Array([1]), contentType: "text/csv" };
+    const files = file.stored(...field).set("r-1", kept);
+
+    const name = "TailorDBFileError";
+    const uploaded = fileApi().upload(...at, data);
+    await expect(uploaded).rejects.toMatchObject({ name, code: "OPERATION_FAILED" });
+    for (const source of [sourceOf([data]), sourceOf([data], new Error("source failed"))]) {
+      const streamed = fileApi().uploadStream(...at, source);
+      await expect(streamed).rejects.toMatchObject({ name, code: "STREAM_ERROR" });
+    }
+    expect(files.get("r-1")).toBe(kept);
+
+    const { metadata } = await fileApi().uploadStream(...at, sourceOf([data.subarray(1)]));
+    expect(metadata.fileSize).toBe(limit);
+  });
+
   test("uploadStream joins the chunks, and without a contentType drops the one there was", async () => {
     using file = mockFile({ onUnhandled: "memory" });
     await fileApi().upload(...at, "é", { contentType: "text/plain" });
