@@ -595,6 +595,7 @@ async function restoreTables(
     migrationContext.executorUsedTables,
     migrationContext.workspaceId,
     flow.phaseSettings.restricted,
+    restoration.liveTables,
   );
   flow.timeline?.finish();
   const namespacesWithRecords = new Set([

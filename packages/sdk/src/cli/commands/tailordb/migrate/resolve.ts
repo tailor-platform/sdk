@@ -336,7 +336,15 @@ async function releaseMaintenanceMode(
   );
 
   await assertMigrationStateUnchanged({ client, workspaceId, namespace, before: state });
-  await applySnapshotPlan({ client, workspaceId, namespace, snapshot, manifestOptions, plan });
+  await applySnapshotPlan({
+    client,
+    workspaceId,
+    namespace,
+    snapshot,
+    manifestOptions,
+    plan,
+    keepsRemoteIndexOrder: false,
+  });
   await assertMigrationStateUnchanged({ client, workspaceId, namespace, before: state });
   await clearMaintenanceModeRecord(client, workspaceId, namespace);
 
@@ -564,7 +572,15 @@ async function resolveLocked(params: LockedResolve): Promise<ResolveResult> {
   await assertMigrationStateUnchanged({ client, workspaceId, namespace, before: state });
   await assertNoActiveMigrationExecution(client, workspaceId, namespace, migrationNumber);
   try {
-    await applySnapshotPlan({ client, workspaceId, namespace, snapshot, manifestOptions, plan });
+    await applySnapshotPlan({
+      client,
+      workspaceId,
+      namespace,
+      snapshot,
+      manifestOptions,
+      plan,
+      keepsRemoteIndexOrder: resolution === "rollback",
+    });
   } catch (error) {
     const runAgain = `run the command again${interrupted ? "." : "; the migration stays in progress until the update goes through."}`;
     handlePreconditionViolation(error, {

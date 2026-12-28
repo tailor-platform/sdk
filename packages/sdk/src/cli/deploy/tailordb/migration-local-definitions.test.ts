@@ -39,7 +39,7 @@ import { applyTailorDB, type MaintenanceModeRelease } from "./index";
 import type { LoadedConfig } from "#/cli/config/config-loader";
 import type { OperatorClient } from "#/cli/platform/client";
 import type { DiffChange } from "#/cli/tailordb/migrate/diff-calculator";
-import type { TailorDBSnapshotType } from "#/cli/tailordb/migrate/snapshot";
+import type { SnapshotFieldConfig, TailorDBSnapshotType } from "#/cli/tailordb/migrate/snapshot";
 import type { DeployProgressEvent } from "../progress-events";
 
 vi.mock("./migration", async (importOriginal) => ({
@@ -655,19 +655,22 @@ describe("migration flow: local definitions that no pending migration includes",
     expect(fieldNames(writesOf(client, "Post").at(-1))).toEqual(["title"]);
   });
 
-  test("keeps the recorded script spelling when a local script differs only in how it is printed", async () => {
-    const hooked = (expr: string) =>
-      snapshotTable("Post", {
-        title: { type: "string", required: true, hooks: { create: { expr } } },
-      });
-    const recordedPost = hooked("(_value.trim())");
+  test("keeps the recorded script spelling when local scripts differ only in how they are printed and ordered", async () => {
+    const hooked = (expr: string): SnapshotFieldConfig => ({
+      type: "string",
+      required: true,
+      hooks: { create: { expr } },
+    });
+    const recordedField = hooked("(_value.trim())");
+    const localField = hooked("_value.trim()");
+    const recordedPost = snapshotTable("Post", { title: recordedField, body: recordedField });
     snapshotState.tablesByVersion = {
       0: { User: user, Post: recordedPost },
       1: { User: user, Post: recordedPost },
     };
     const client = createMockClient();
     const planResult = createMockPlanResult({
-      local: [user, hooked("_value.trim()")],
+      local: [user, snapshotTable("Post", { body: localField, title: localField })],
       unchanged: ["User", "Post"],
     });
     planResult.context.pendingMigrations = checkpoint.mockPending([
@@ -680,7 +683,9 @@ describe("migration flow: local definitions that no pending migration includes",
     expect(progress).not.toHaveBeenCalledWith(
       expect.objectContaining({ type: "localDefinitionsApplied" }),
     );
-    const recordedHook = buildSnapshotTableScripts(recordedPost).typeHook?.create?.expr;
+    const recordedHook = buildSnapshotTableScripts(
+      snapshotTable("Post", { body: recordedField, title: recordedField }),
+    ).typeHook?.create?.expr;
     expect(recordedHook).toBeDefined();
     for (const write of writesOf(client, "Post")) {
       expect(write.tailordbType.schema?.typeHook?.create?.expr).toBe(recordedHook);

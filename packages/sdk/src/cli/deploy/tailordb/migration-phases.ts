@@ -28,6 +28,7 @@ import {
   isRollbackSkippedWithRecord,
 } from "./migration";
 import {
+  applyLiveIndexOrder,
   awaitAllSettledOrThrow,
   type ApplyTracking,
   createSnapshotGqlPermission,
@@ -324,6 +325,7 @@ async function executeSingleMigrationPrePhase(
     if (indexChanges && indexChanges.size > 0 && manifest.schema?.indexes) {
       applyPreMigrationIndexAdjustments(manifest.schema.indexes, indexChanges);
     }
+    applyLiveIndexOrder(manifest, migration.namespace, phaseSettings);
     return manifest;
   };
 

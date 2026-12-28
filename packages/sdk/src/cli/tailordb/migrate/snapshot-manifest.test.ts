@@ -59,6 +59,27 @@ describe("snapshot-manifest", () => {
       expect(planned.schema?.settings?.publishRecordEvents).toBe(true);
     });
 
+    test("keeps the recorded spelling in the local field order when the local fields are ordered differently", () => {
+      const hooked = (expr: string) => ({
+        type: "string",
+        required: true,
+        hooks: { create: { expr } },
+      });
+      const table = (fields: TailorDBSnapshotType["fields"]) =>
+        createTestSnapshotType("User", { fields });
+
+      const planned = generateTailorDBTypeManifestFromSnapshot(
+        table({ first: hooked("'a'"), last: hooked("'b'") }),
+        { checkedScriptSource: table({ last: hooked("('b')"), first: hooked("('a')") }) },
+      );
+
+      expect(planned.schema?.typeHook).toEqual(
+        generateTailorDBTypeManifestFromSnapshot(
+          table({ first: hooked("('a')"), last: hooked("('b')") }),
+        ).schema?.typeHook,
+      );
+    });
+
     test("uses the local scripts when they differ from the recorded ones beyond printing", () => {
       const recorded = createTestSnapshotType("User", {
         typeHookExpr: { create: "(({ input })=>({ name: input.name }))({ input: _input })" },

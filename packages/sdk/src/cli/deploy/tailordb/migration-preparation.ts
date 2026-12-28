@@ -255,13 +255,15 @@ export async function applyChangesBeforeMigrations(flow: MigrationFlow): Promise
       // Recorded so the pre-phase GQL-permission fallback does not create
       // the type a second time.
       processedTables.created.add(tableKey);
+      const tailordbType = generateMigrationPhaseManifest(priorTable, namespaceName, phaseSettings);
       await client.createTailorDBType(
         omitUndefined({
           workspaceId: create.request.workspaceId,
           namespaceName,
-          tailordbType: generateMigrationPhaseManifest(priorTable, namespaceName, phaseSettings),
+          tailordbType,
         }),
       );
+      phaseSettings.liveTables?.set(tableKey, tailordbType);
       const firstMigration = pending.firstByNamespace.get(namespaceName);
       if (firstMigration && getTablesDeletedAfterCheckpoint(firstMigration.diff).has(tableName)) {
         await createSnapshotGqlPermission(
