@@ -278,7 +278,7 @@ const items = Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map((item) => [item, { pr
 const wrong = (item, message) => items[item].problems.push(`WRONG: ${message}`);
 const note = (item, message) => items[item].notes.push(message);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const brief = (error) => String(error?.stderr || error?.stdout || error?.stack || error).trim().slice(-400);
+const brief = (error) => ((error?.stderr || error?.stdout)?.trim().split("\n").at(-1) || String(error?.message ?? error)).slice(0, 400);
 
 const run = (args) =>
   execFileSync("node_modules/.bin/tailor", [...args, "--json"], {
@@ -404,7 +404,7 @@ const command = (text, workspace, seconds) => {
     maxBuffer: 64 * 1024 * 1024,
   });
   const took = (Date.now() - from) / second;
-  return { status, took, text: `${text} gave exit code ${status} after ${took.toFixed(1)} s`, end: `${stdout}\n${stderr}`.trim().split("\n").slice(-6).join(" | ").slice(-700) };
+  return { status, took, text: `${text} gave exit code ${status} after ${took.toFixed(1)} s`, end: `${stdout}\n${stderr}`.split("\n").filter((line) => line.trim() !== "" && !/^\s+at /.test(line)).slice(-15).join(" | ").slice(-1000) };
 };
 
 const byId = (rows) => new Map(rows.map((row) => [row.id, row]));
