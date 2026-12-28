@@ -461,19 +461,22 @@ interface ReadJobParams {
   pollInterval: number;
   deadline: number | undefined;
   signal: AbortSignal | undefined;
+  /** How often to try a read that fails with a transient error */
+  attempts?: number | undefined;
 }
 
 export async function readJobExecution(
   params: ReadJobParams,
 ): Promise<FunctionExecution | undefined> {
   const { client, workspaceId, executionId, pollInterval, deadline, signal } = params;
+  const attempts = params.attempts ?? READ_ATTEMPTS;
   const timeoutError = () =>
     CLIError({
       code: "SCRIPT_OUTCOME_READ_TIMEOUT",
       message: `Reading the result of execution '${executionId}' did not finish in time.`,
     });
   const request = { workspaceId, executionId };
-  for (let attempt = 1; attempt <= READ_ATTEMPTS; attempt++) {
+  for (let attempt = 1; attempt <= attempts; attempt++) {
     try {
       const read = await sendUntilAborted(
         () =>
@@ -489,7 +492,7 @@ export async function readJobExecution(
       return read.value.execution;
     } catch (error) {
       if (error instanceof ConnectError && error.code === Code.NotFound) return undefined;
-      if (attempt === READ_ATTEMPTS || !isRetryableWaitError(error)) throw error;
+      if (attempt === attempts || !isRetryableWaitError(error)) throw error;
       const wait =
         deadline === undefined
           ? pollInterval

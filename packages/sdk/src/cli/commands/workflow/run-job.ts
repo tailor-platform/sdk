@@ -88,8 +88,8 @@ export interface RunWorkflowJobAsTemporaryWorkflowOptions {
    */
   signal?: AbortSignal | undefined;
   /**
-   * Receives what happens while the job is run. Following it also reads the jobs of each poll,
-   * which costs a request per job
+   * Receives what happens while the job is run. Following it also reads jobs of the run: each poll
+   * reads the suspended ones, and each finished one until it has been read
    */
   onProgress?: ((event: WorkflowJobRunProgressEvent) => void) | undefined;
 }
@@ -99,7 +99,7 @@ export interface RunWorkflowJobAsTemporaryWorkflowOptions {
  * - `bundling`: the job and the jobs it starts are being bundled.
  * - `started`: the run has started; its ids read it from the Platform.
  * - `running`: a poll found the run still going. A finished job comes with its logs and result,
- *   and a job or wait that another job waits for with its argument.
+ *   a suspended job with its logs, and a job or wait that another job waits for with its argument.
  */
 export type WorkflowJobRunProgressEvent =
   | { type: "bundling"; jobName: string }

@@ -279,7 +279,10 @@ export async function startWorkflowRun(
 export type WorkflowJobRunExecution = WorkflowJobExecutionInfo & {
   /** Name of the workflow job it ran; absent for a wait */
   jobName?: string | undefined;
-  /** What it logged; absent for a wait and for a job that could not be read */
+  /**
+   * What it logged; absent for a wait, for a job that could not be read, and in a `running` event
+   * for a job that has neither finished nor been seen suspended
+   */
   logs?: string | undefined;
   /**
    * What it returned, as JSON text; absent for a wait, for a job that could not be read, and for a
@@ -287,9 +290,9 @@ export type WorkflowJobRunExecution = WorkflowJobExecutionInfo & {
    */
   result?: string | undefined;
   /**
-   * What the job that started it passed to the job or wait, as JSON text. It can be read only
-   * while that job waits for it, so it is absent unless a call given `onProgress` polled in that
-   * time, and for the job the run started with
+   * What the job that started it passed to the job or wait, as JSON text; `"{}"` when it passed
+   * nothing. It is read from that job while it waits, or after it failed waiting, so it is only
+   * there for a call given `onProgress` that polled in time. The job the run started with has none
    */
   arg?: string | undefined;
 };
@@ -321,8 +324,8 @@ export interface AwaitWorkflowRunParams {
   /** Called with each poll that finds the run still going */
   onActive?: ((jobExecutions: WorkflowJobRunExecution[]) => void) | undefined;
   /**
-   * Read the jobs of each such poll, adding the logs and result of the finished ones and the
-   * argument of the ones waited for, which costs a request per job
+   * Read the suspended jobs of each such poll, and each finished job until it has been read,
+   * adding their logs, the result of the finished ones, and the argument of the ones waited for
    */
   readLiveJobs?: boolean | undefined;
   /** Stops waiting when it aborts, rejecting with its reason; the run keeps going */
@@ -447,11 +450,18 @@ export async function awaitWorkflowRun(
       workflowRemoved: false,
     };
   }
+  for (const job of execution.jobExecutions) {
+    const output = outputs.get(job.executionId);
+    if (output) live?.noteCall(job.id, output.result);
+  }
   const jobExecutions = execution.jobExecutions.map((job) => {
     const row = toWorkflowJobExecutionInfo(job);
     const info = withJobName(started.jobNames, live ? live.withArg(row) : row);
     const output = outputs.get(job.executionId);
-    if (!output) return info;
+    if (!output) {
+      const { finished: _, ...last } = live?.output(job.id) ?? {};
+      return { ...info, ...last };
+    }
     const returned =
       output.result !== "" &&
       (job.status === WorkflowJobExecution_Status.SUCCESS || !isSuspendedCallRecord(output.result));

@@ -14,6 +14,8 @@ interface LiveJobReaderParams {
 }
 
 interface JobOutput {
+  /** Whether the job had finished, so it is not read again */
+  finished: boolean;
   logs: string;
   result?: string;
 }
@@ -23,6 +25,9 @@ const FINISHED = new Set([
   WorkflowJobExecution_Status.FAILED,
   WorkflowJobExecution_Status.CANCELED,
 ]);
+
+/** Longest time one poll spends reading a job, so that a slow read does not hide the run ending. */
+const LIVE_READ_TIMEOUT_MS = 5000;
 
 const callKey = (parentId: string, callIndex: number) => `${parentId}:${callIndex}`;
 
@@ -44,42 +49,74 @@ export function createLiveJobReader(params: LiveJobReaderParams) {
     return arg === undefined ? row : { ...row, arg };
   };
 
+  /**
+   * Keep the argument of the call a job was waiting for when it returned `result`.
+   * @param rowId - Job execution of the job
+   * @param result - Result text of its function execution
+   */
+  const noteCall = (rowId: string, result: string) => {
+    const call = parseSuspendedCall(result);
+    if (call?.arg !== undefined) args.set(callKey(rowId, call.callIndex), call.arg);
+  };
+
+  // Half of what is left of the wait, so that the status is still read before it runs out.
+  const readDeadline = () => {
+    const now = Date.now();
+    const remaining = params.deadline === undefined ? Infinity : params.deadline - now;
+    return now + Math.floor(Math.min(LIVE_READ_TIMEOUT_MS, remaining / 2));
+  };
+
   const readRow = async (
     row: WorkflowExecution["jobExecutions"][number],
   ): Promise<JobOutput | undefined> => {
     const finished = FINISHED.has(row.status);
-    if (!finished && row.status !== WorkflowJobExecution_Status.SUSPEND) return undefined;
-    const cached = outputs.get(row.executionId);
-    if (finished && cached) return cached;
-    // A poll that cannot read a job reports it without its output and the next one reads again.
-    const job = await readJobExecution({ ...params, executionId: row.executionId }).catch(
-      () => undefined,
-    );
+    const cached = outputs.get(row.id);
+    const suspended = row.status === WorkflowJobExecution_Status.SUSPEND;
+    // A job that runs again keeps the logs read while it was suspended.
+    if (!finished && !suspended) return cached;
+    if (finished && cached?.finished) return cached;
+    // A poll that cannot read a job reports what it had and the next one reads again.
+    const job = await readJobExecution({
+      ...params,
+      executionId: row.executionId,
+      deadline: readDeadline(),
+      attempts: 1,
+    }).catch(() => undefined);
     params.signal?.throwIfAborted();
-    if (!job) return undefined;
-    const logs = joinFunctionLogMessages(job.logEntries);
-    if (!finished) {
-      const call = parseSuspendedCall(job.result);
-      if (call?.arg !== undefined) args.set(callKey(row.id, call.callIndex), call.arg);
-      return { logs };
-    }
+    if (!job) return cached;
+    noteCall(row.id, job.result);
     const returned =
+      finished &&
       job.result !== "" &&
       (row.status === WorkflowJobExecution_Status.SUCCESS || !isSuspendedCallRecord(job.result));
-    const output = { logs, ...(returned ? { result: job.result } : {}) };
-    outputs.set(row.executionId, output);
+    const output = {
+      finished,
+      logs: joinFunctionLogMessages(job.logEntries),
+      ...(returned ? { result: job.result } : {}),
+    };
+    outputs.set(row.id, output);
     return output;
   };
 
   return {
     withArg,
+    noteCall,
+    /**
+     * What was last read of a job, for one that can no longer be read.
+     * @param rowId - Job execution of the job
+     * @returns What was read, or undefined when nothing was
+     */
+    output: (rowId: string) => outputs.get(rowId),
     async read<T extends WorkflowJobExecutionInfo>(execution: WorkflowExecution, rows: T[]) {
       const read = await Promise.all(
         execution.jobExecutions.map(async (row) =>
           row.kind.case === "jobFunction" ? await readRow(row) : undefined,
         ),
       );
-      return rows.map((row, index) => ({ ...withArg(row), ...read[index] }));
+      return rows.map((row, index) => {
+        const { finished: _, ...output } = read[index] ?? {};
+        return { ...withArg(row), ...output };
+      });
     },
   };
 }

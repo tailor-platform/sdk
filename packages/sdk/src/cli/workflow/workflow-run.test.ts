@@ -680,6 +680,120 @@ describe("awaitWorkflowRun reading the jobs of a run that is still going", () =>
     expect(polls[1]).toMatchObject([{ result: "1" }]);
   });
 
+  test("hands over the argument a failed job had given the job it waited for", async () => {
+    const client = goingClient(
+      [
+        [
+          jobRow("main", "main", WorkflowJobExecution_Status.FAILED),
+          childRow("first", "main", 0, WorkflowJobExecution_Status.FAILED),
+        ],
+      ],
+      { "fn-main": suspendRecord(0, "first", { n: 3 }) },
+    );
+
+    const { polls } = await follow(client);
+
+    expect(polls[0][1]).toMatchObject({ id: "first", arg: '{"n":3}' });
+  });
+
+  test("keeps the argument first read from the finished run", async () => {
+    const client = goingClient([], { "fn-main": suspendRecord(0, "first", { n: 3 }) });
+    client.getWorkflowExecution.mockResolvedValue({
+      execution: {
+        status: WorkflowExecution_Status.FAILED,
+        jobExecutions: [
+          jobRow("main", "main", WorkflowJobExecution_Status.FAILED),
+          childRow("first", "main", 0, WorkflowJobExecution_Status.FAILED),
+        ],
+      },
+    });
+
+    const { outcome } = await follow(client);
+
+    expect(outcome).toMatchObject({ jobExecutions: [{ id: "main" }, { arg: '{"n":3}' }] });
+  });
+
+  test("keeps the logs of a suspended job while it runs again", async () => {
+    const client = goingClient(
+      [
+        [jobRow("main", "main", WorkflowJobExecution_Status.SUSPEND)],
+        [jobRow("main", "main", WorkflowJobExecution_Status.RUNNING)],
+      ],
+      {},
+    );
+
+    const { polls } = await follow(client);
+
+    expect(polls[1]).toMatchObject([{ logs: "log fn-main" }]);
+  });
+
+  test("keeps in the finished run what it read of a job it cannot read again", async () => {
+    const rows = [childRow("a", "main", 0, WorkflowJobExecution_Status.SUCCESS)];
+    const client = goingClient([rows], { "fn-a": "1" });
+    client.getWorkflowExecution.mockResolvedValue({
+      execution: {
+        status: WorkflowExecution_Status.SUCCESS,
+        jobExecutions: [jobRow("main", "main", WorkflowJobExecution_Status.SUCCESS), ...rows],
+      },
+    });
+    let reads = 0;
+    client.getFunctionExecution.mockImplementation(async (request) => {
+      const id = (request as { executionId: string }).executionId;
+      if (id === "fn-a" && ++reads > 1) throw new ConnectError("denied", Code.PermissionDenied);
+      return { execution: { logEntries: [{ message: `log ${id}` }], result: "1" } };
+    });
+
+    const { outcome } = await follow(client);
+
+    expect(outcome).toMatchObject({ jobExecutions: [{}, { logs: "log fn-a", result: "1" }] });
+  });
+
+  test("leaves a failed read for the next poll without retrying it", async () => {
+    const client = goingClient([[jobRow("a", "a", WorkflowJobExecution_Status.SUCCESS)]], {
+      "fn-a": "1",
+    });
+    client.getFunctionExecution.mockRejectedValueOnce(new ConnectError("busy", Code.Unavailable));
+
+    const { polls } = await follow(client);
+
+    expect(polls[0][0]).not.toHaveProperty("result");
+  });
+
+  test("reads a job when an odd number of milliseconds is left of the wait", async () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now.getTime());
+    const client = goingClient([[jobRow("a", "a", WorkflowJobExecution_Status.SUCCESS)]], {
+      "fn-a": "1",
+    });
+    const onActive = vi.fn();
+
+    await awaitWorkflowRun({
+      client,
+      workspaceId: "ws",
+      signal: undefined,
+      profile: undefined,
+      started,
+      pollInterval: 1,
+      timeoutMs: 1001,
+      readLiveJobs: true,
+      onActive,
+    });
+
+    clock.mockRestore();
+    expect(onActive.mock.calls[0]?.[0]).toMatchObject([{ result: "1" }]);
+  });
+
+  test("stops waiting for a read that takes most of the remaining wait", async () => {
+    const client = goingClient([[jobRow("a", "a", WorkflowJobExecution_Status.SUCCESS)]], {});
+    client.getFunctionExecution.mockImplementationOnce(
+      async (_request, options) => await neverAnswers(options?.signal),
+    );
+
+    const { outcome, polls } = await follow(client);
+
+    expect(outcome).toMatchObject({ state: "finished" });
+    expect(polls[0][0]).not.toHaveProperty("logs");
+  });
+
   test("reads no job while the run is going unless asked to", async () => {
     const client = goingClient([[jobRow("a", "a", WorkflowJobExecution_Status.SUCCESS)]], {
       "fn-a": "1",
