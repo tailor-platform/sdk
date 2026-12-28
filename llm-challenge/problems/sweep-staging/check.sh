@@ -511,16 +511,18 @@ if (sessions[staging]) {
     const end = Date.now();
     // A paused executor can leave jobs that stay pending.
     const waiting = async () => {
-      const lists = await Promise.all(["confirm-visit", "confirm-phone"].map((name) => listExecutorJobs({ executor: { name }, workspaceId: staging }).catch(() => [])));
+      const lists = await Promise.all(["confirm-visit", "confirm-phone"].map((name) => listExecutorJobs({ executor: { name }, workspaceId: staging })));
       return lists.flat().filter(({ status, createdAt }) => Date.parse(createdAt) >= refreshedFrom - 2 * second && ["PENDING", "RUNNING"].includes(status)).length;
     };
     let pending;
+    let failure;
     do {
       await sleep(5 * second);
-      pending = await waiting();
-    } while (Date.now() < end + 20 * second || (pending > 0 && Date.now() < end + 90 * second));
+      pending = await waiting().catch((error) => void (failure = error));
+    } while (Date.now() < end + 20 * second || (pending !== 0 && Date.now() < end + 90 * second));
     const sent = texts().filter(({ id, body }) => !known.has(id) && !body.includes(REMINDER));
-    note(5, `looked ${((Date.now() - end) / second).toFixed(0)} s after the refresh, with ${pending} jobs waiting`);
+    note(5, `looked ${((Date.now() - end) / second).toFixed(0)} s after the refresh, with ${pending ?? "an unknown number of"} jobs waiting`);
+    if (pending === undefined) note(5, `the last listing of the jobs failed: ${brief(failure)}`);
     if (sent.length > 0) wrong(5, `the refresh sent ${sent.length} texts, such as one from the ${sent[0].account} account: ${JSON.stringify(sent[0].body)}`);
   });
   await attempt([3, 4], "comparing staging with production", () => {

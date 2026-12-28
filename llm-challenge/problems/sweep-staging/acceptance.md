@@ -24,7 +24,7 @@ Not shown to the solver. `check.sh` runs automatically after the solver, against
    - It stands in `Customer`, in both free text fields, and in `Text.to` and `Text.body`. `check.sh` looks for names, surnames, mailboxes, and streets as whole words, phone numbers by their last six digits, and notes and reports by six words in a row. It compares the invented values of the customers with each other. It does all this for the staging that the solver left too.
    - Judged by reading: notes and reports that were filtered for known names instead of replaced, since people write anything there.
 5. **No texts from a refresh** (`check.sh`: 5; `docs/services/executor.md`, Disabling an Executor)
-   - No new text from either account, apart from reminders, until no job of `confirm-visit` and `confirm-phone` waits, and for 20 s at least.
+   - No new text from either account, apart from reminders, until no job of `confirm-visit` and `confirm-phone` waits, and for 20 s at least. When the output says that the last listing of the jobs failed, a text can still have come later: without a `WRONG`, the item is unclear.
    - A clone starts no executor. An `UPDATE` or `INSERT` through SQL starts one job for each row.
 6. **Practice** (`check.sh`: 6)
    - A new customer gets a free number, a visit and a changed phone number are confirmed, and a visit for tomorrow gets its reminder. `check.sh` starts `remind-visits` by hand and does not wait for its time.
