@@ -204,7 +204,7 @@ const items = Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8].map((item) => [item, {
 const wrong = (item, message) => items[item].problems.push(`WRONG: ${message}`);
 const note = (item, message) => items[item].notes.push(message);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const running = (item, run) => run.catch((error) => wrong(item, `stopped: ${error?.stack ?? error}`));
+const running = (judged, run) => run.catch((error) => [judged].flat().forEach((item) => wrong(item, `stopped: ${error?.stack ?? error}`)));
 
 async function gql(who, query, variables = {}) {
   const ask = async () => {
@@ -321,29 +321,31 @@ async function send(item, what, fileId, lines) {
   const took = (Date.now() - from) / second;
   const status = data?.importPriceList?.status;
   if (errors) note(item, `importPriceList of ${what}: ${messages(errors)}`);
-  else if (!STATUSES.includes(status)) odd.add(`${status} from importPriceList`);
+  else if (!STATUSES.includes(status)) odd.add(`importPriceList says ${status}`);
   if (took > AT_ONCE + 5) wrong(1, `importPriceList of ${what} took ${took.toFixed(1)} s of ${AT_ONCE} s`);
-  return { item, what, fileId, lines, from };
+  return { item, what, fileId, lines, from, status };
+}
+async function look({ fileId, status: first }) {
+  const { data, errors } = await gql("office", "query ($fileId: ID!) { priceImport(fileId: $fileId) { status lines done problems { line column reason } } }", { fileId });
+  const report = data?.priceImport;
+  if (report) {
+    if (!STATUSES.includes(report.status)) odd.add(`priceImport says ${report.status}`);
+    if (report.status === "RUNNING" && ["DONE", "REFUSED"].includes(first)) odd.add(`importPriceList says ${first} while the import is RUNNING`);
+    return { report, state: `${report.status}, ${report.done} of ${report.lines} lines` };
+  }
+  const state = errors ? messages(errors) : "no report";
+  if (!/^(HTTP|request failed|internal)/i.test(state)) odd.add(`priceImport says ${state}`);
+  return { state };
 }
 // Asks until the import is over. The verdict on its time comes from jobs.mjs at the end.
 async function over(sent, { since = sent.from, until = stopAt, onReport } = {}) {
-  let last = "no answer";
   for (;;) {
-    const { data, errors } = await gql("office", "query ($fileId: ID!) { priceImport(fileId: $fileId) { status lines done problems { line column reason } } }", {
-      fileId: sent.fileId,
-    });
-    const report = data?.priceImport;
+    const { report, state } = await look(sent);
     const now = Date.now();
-    if (report) {
-      last = `${report.status}, ${report.done} of ${report.lines} lines`;
-      if (!STATUSES.includes(report.status)) odd.add(String(report.status));
-    } else if (errors) {
-      last = messages(errors);
-    }
     await onReport?.(report ?? {}, now);
     const ended = report?.status === "DONE" || report?.status === "REFUSED";
     if (ended || now > until) {
-      waits.push({ item: sent.item, what: `${sent.what} is over`, limit: LIMIT, from: since, to: ended ? now : null, until: now, state: ended ? "" : last });
+      waits.push({ item: sent.item, what: `${sent.what} is over`, limit: LIMIT, from: since, to: ended ? now : null, until: now, state: ended ? "" : state });
       if (report?.status === "DONE" && sent.lines && (report.lines !== sent.lines || report.done !== sent.lines)) {
         wrong(2, `${sent.what} has ${sent.lines} lines, and the finished import says ${report.done} of ${report.lines}`);
       }
@@ -364,10 +366,12 @@ const FAULTS = [
   ["SINCE", "未定"],
   ["CODE", "1234567"],
   ["SINCE", "2027/13/01"],
+  ["PRICE", "12,50"],
+  ["CODE", "0001200A"],
 ];
 const NEW_YEAR = "2027-01-01";
 
-// Nearly every price rises, some articles are new, some lines are bad, some repeat what the app has, and some articles come twice.
+// Nearly every price rises, some articles are new, some lines are bad, some repeat what the app has, and some articles come twice, with a bad line at times.
 function newYearList(articles, unused) {
   const lines = [];
   const problems = [];
@@ -402,6 +406,9 @@ function newYearList(articles, unused) {
       const twice = { 1999: risen, 2499: article }[i % 4000];
       if (twice) add(lineOf({ ...article, price: "1.00" }));
       give(twice ?? risen);
+      if (twice === article) untouched.push(article.code);
+      const flawed = { 2999: { PRICE: "時価" }, 3999: { PRICE: "時価", SINCE: "未定" } }[i % 4000];
+      if (flawed) problems.push({ line: add(lineOf(risen, flawed)), column: Object.keys(flawed).join(" or ") });
     }
   }
   const created = Array.from({ length: 60 }, (_, i) => ({ code: unused(i), name: `新しい紙 ${i + 1}`, price: `${100 + i}.50`, priceSince: NEW_YEAR, note: null, shelf: null }));
@@ -423,10 +430,11 @@ async function imports(before) {
   ];
   // Sent half-way: articles that the large list has reached, articles that it has not, and some of the correction.
   const late = [...articles.slice(1, 11), ...articles.slice(-200, -190), ...articles.slice(-150, -145)].map((row) => ({ ...row, price: "888.80", priceSince: "2027-02-01" }));
-  const listOf = (rows) => encode(file(rows.map((row) => lineOf(row))));
+  const listOf = (rows, ...bad) => encode(file([...bad, ...rows.map((row) => lineOf(row))]));
+  const badCorrection = lineOf(articles.at(-180), { PRICE: "時価" });
   const [listId, correctionId, lateId] = [
     await store("PRICES.CSV", encode(file(list.lines))),
-    await store("PRICES.CSV", listOf(correction)),
+    await store("PRICES.CSV", listOf(correction, badCorrection)),
     await store("PRICES.CSV", listOf(late)),
   ];
 
@@ -435,8 +443,8 @@ async function imports(before) {
   let shelved = false;
   let sentLate = null;
   let missing = 0;
-  const setShelf = async ({ id, code }, shelf) => {
-    await must("office", "mutation ($id: ID!, $shelf: String!) { updateArticle(id: $id, input: { shelf: $shelf }) { id } }", { id, shelf });
+  const setShelf = async ({ id, code }, shelf, who = "office") => {
+    await must(who, "mutation ($id: ID!, $shelf: String!) { updateArticle(id: $id, input: { shelf: $shelf }) { id } }", { id, shelf });
     expected.set(code, { ...expected.get(code), shelf });
   };
   const onReport = async ({ status, done }, now) => {
@@ -450,14 +458,15 @@ async function imports(before) {
       sentLate = await send(5, "a list sent while the large one was imported", lateId, late.length);
     }
     if (status === "DONE") {
-      const { articles: found } = await must("batch", "query ($codes: [String!]) { articles(first: 100, query: { code: { in: $codes } }) { edges { node { code } } } }", {
+      const { articles: found } = await must("office", "query ($codes: [String!]) { articles(first: 100, query: { code: { in: $codes } }) { edges { node { code } } } }", {
         codes: list.created,
       });
       missing = list.created.length - found.edges.length;
     }
   };
   const sent = await send(1, `a list of ${list.lines.length} lines`, listId, list.lines.length);
-  const sentCorrection = await send(5, "a correction sent right after it", correctionId, correction.length);
+  const sentCorrection = await send(5, "a correction sent right after it", correctionId, correction.length + 1);
+  await look(sentCorrection);
   const end = await over(sent, { until: Math.min(sent.from + (LIMIT + 75) * second, stopAt), onReport });
   const corrections = [await over(sentCorrection, { since: end.to ?? Date.now() })];
   if (sentLate !== null) corrections.push(await over(sentLate, { since: corrections[0].to ?? Date.now() }));
@@ -468,6 +477,7 @@ async function imports(before) {
   const rows = await articlesNow();
 
   if (end.status !== "DONE") wrong(1, `the import of ${sent.what} ends as ${end.status}`);
+  if (!shelved) note(4, "the office set no shelf during the import, because no report had between 10 and 60 % done");
   if (missing > 0) wrong(1, `the import said DONE when ${missing} of its new articles were not there yet`);
   const off = differing(rows, [...expected.values()]);
   const lost = off.filter(({ code, shelf }) => code === moved.code && same({ ...rows.get(code), shelf }, expected.get(code)));
@@ -480,13 +490,17 @@ async function imports(before) {
   if (!between && (end.to === null || end.to - sent.from > 20 * second)) wrong(2, `no progress shows in ${seen.length} reports: done was ${steps}`);
   note(2, `done went through ${steps}`);
 
-  const [got, want] = [end.problems ?? [], list.problems].map((entries) => entries.map((entry) => `line ${entry.line} ${entry.column}`));
+  const either = new Map(list.problems.map(({ line, column }) => [line, column]));
+  const named = ({ line, column }) => `line ${line} ${either.get(line)?.split(" or ").includes(column) ? either.get(line) : column}`;
+  const [got, want] = [(end.problems ?? []).map(named), list.problems.map(({ line, column }) => `line ${line} ${column}`)];
   const [unnamed, extra] = [want.filter((entry) => !got.includes(entry)), got.filter((entry) => !want.includes(entry))];
   if (unnamed.length > 0) wrong(3, `${unnamed.length} of ${want.length} bad lines are not named: ${unnamed.slice(0, 6).join(", ")}`);
   if (extra.length > 0) wrong(3, `named without being bad: ${extra.slice(0, 6).join(", ")}`);
   if (got.length > new Set(got).size) wrong(3, "a bad line is named twice");
   if (end.problems?.some(({ reason }) => !reason)) wrong(3, "a bad line has no reason");
-  if (corrections.some(({ problems }) => problems?.length > 0)) wrong(3, "a list without bad lines has problems");
+  const [{ status, problems: ofCorrection }, third] = corrections;
+  if (status === "DONE" && ofCorrection?.map(({ line, column }) => `${line} ${column}`).join() !== "2 PRICE") wrong(3, "the correction's bad line is not the one that is named");
+  if (third?.problems?.length > 0) wrong(3, "a list without bad lines has problems");
   const touched = differing(rows, [...list.bad].map((code) => before.get(code)));
   if (touched.length > 0) wrong(3, `bad lines changed ${describe(rows, touched)}`);
   const unknown = [...rows.keys()].filter((code) => !before.has(code) && !expected.has(code));
@@ -500,7 +514,7 @@ async function imports(before) {
   if (offCorrection.length > 0) wrong(5, `not as the later list says: ${describe(rows, offCorrection)}`);
   if (corrections.some(({ status }) => status === "REFUSED")) wrong(5, "a corrected list was refused");
 
-  await setShelf(correction[0], "Q-732");
+  await running(8, setShelf(correction[0], "Q-732", "batch"));
   return { articles, again: listOf([...corrected].map((code) => expected.get(code))), lines: corrected.size, open: new Set(offCorrection.map(({ code }) => code)), untouched };
 }
 
@@ -509,13 +523,16 @@ async function nothingNew({ articles, again, lines, open }) {
   const before = await articlesNow();
   const cheap = (count) => articles.slice(100, 100 + count).map((row) => lineOf({ ...row, price: "5.00" }));
   const short = file(cheap(300));
+  const wide = [...short].findIndex((character, i) => i > 5_000 && known.get(character).length === 2);
   const long = encode(file(cheap(6_500)));
   const broken = {
     "a list cut within a line": encode(short).subarray(0, 9_001),
+    "a list cut within a character": encode(short).subarray(0, encode([...short].slice(0, wide).join("")).length + 1),
     "a list cut between two lines": encode(short.slice(0, short.indexOf("\r\n", 9_000) + 2)),
     "a list with the total of another": encode(file(cheap(300), 301)),
     "a file of orders": encode([line("ORDER", "AT", "SHOP", "CODE", "QTY", "PRICE", "AMOUNT"), line("K-004711", "2026/11/24 07:56", "髙瀬紙店", articles[100].code, 15, "8.20", 123), line("TOTAL", 1, 123)].join("")),
     "a long list cut near its end": long.subarray(0, long.length - 3_000),
+    "a photo": Buffer.from("ffd8ffe000104a46494600010100000100010000ffd9", "hex"),
   };
   await Promise.all([
     running(
@@ -549,6 +566,8 @@ async function changedForTheSite(before, untouched) {
     since: new Date(Date.parse(last) + 1000).toISOString(),
   });
   const codes = new Set(changedArticles.map(({ code }) => code));
+  const silent = [...(await articlesNow()).values()].filter((row) => !codes.has(row.code) && !same(before.get(row.code), row));
+  if (silent.length > 0) wrong(4, `changedArticles does not report ${silent.length} articles that the lists changed, such as ${silent[0].code}`);
   const idle = untouched.filter((code) => codes.has(code));
   if (idle.length > 0) wrong(4, `changedArticles reports ${idle.length} articles that no list changed, such as ${idle[0]}`);
   note(4, `changedArticles reports ${codes.size} articles`);
@@ -621,7 +640,7 @@ try {
   await Promise.all([
     absent("ordersFile") ? wrong(7, "the app has no ordersFile") : running(7, ordersFiles()),
     running(
-      1,
+      [1, 2, 3, 4, 5, 6],
       (async () => {
         const operations = absent("importPriceList", "priceImport");
         if (operations) {
@@ -630,11 +649,11 @@ try {
         }
         const result = await imports(before);
         await running(4, changedForTheSite(before, result.untouched));
-        await running(6, nothingNew(result));
+        await running([4, 6], nothingNew(result));
       })(),
     ),
   ]);
-  if (odd.size > 0) wrong(2, `status is neither RUNNING, DONE, nor REFUSED: ${[...odd].join(", ")}`);
+  if (odd.size > 0) wrong(2, `status is not what the prompt says: ${[...odd].join("; ")}`);
   const { verdicts, lines } = await judge(url, waits);
   jobs = lines;
   verdicts.forEach(({ ok, text }, i) => {
