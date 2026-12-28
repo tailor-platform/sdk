@@ -90,6 +90,7 @@ export function createIdpMemory() {
         const { name, password, disabled } = input;
         requireFreeName("createUser", name);
         // Counting down keeps the order of the IDs apart from the order of creation.
+        while (users.has(`user-${nextUserNumber}`)) nextUserNumber--;
         const id = `user-${nextUserNumber--}`;
         const createdAt = new Date().toISOString();
         const passwordUpdatedAt = password === undefined ? null : createdAt;

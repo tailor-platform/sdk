@@ -119,6 +119,18 @@ describe('mockIdp({ onUnhandled: "memory" })', () => {
     expect([...new Set(times)].toSorted()).toEqual(times);
   });
 
+  test("createUser passes over the IDs of the kept users", async () => {
+    using idp = mockIdp({ onUnhandled: "memory" });
+    const users = idp.stored("people");
+    users.set("user-999999", { name: "alice" }).set("user-999998", { name: "bob" });
+
+    const carol = await clientOf("people").createUser({ name: "carol" });
+    const dave = await clientOf("partners").createUser({ name: "dave" });
+
+    expect([...users.values()].map((user) => user.name)).toEqual(["alice", "bob", "carol"]);
+    expect(dave.id < carol.id).toBe(true);
+  });
+
   test("deleteUser frees the name", async () => {
     using _idp = mockIdp({ onUnhandled: "memory" });
     const client = clientOf("people");
