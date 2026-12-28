@@ -412,9 +412,10 @@ interface-typed value is caught only when `tailor deploy` runs the hook.
 A hook that creates a resource inside a service or vault the config declares, such
 as a secret in a declared vault, must put the label `sdk-keep: "true"` on it.
 Otherwise the next deploy deletes the resource, because the config does not have
-it. See Resources
-Managed Outside the Config under [deploy](../cli/application.md#deploy) for how to
-add the label and what it protects.
+it. A table in a TailorDB namespace with migrations (Beta) is deleted only with
+`--no-schema-check`: without it, the next deploy stops with `MIGRATION_REMOTE_DRIFT`
+instead. See Resources Managed Outside the Config under
+[deploy](../cli/application.md#deploy) for how to add the label and what it protects.
 
 A failed hook stops later hooks with `DEPLOYED_HOOK_FAILED`. The same error is
 reported when the deployed information passed to hooks cannot be loaded. Platform
