@@ -864,6 +864,35 @@ describe("awaitWorkflowRun reading the jobs of a run that is still going", () =>
     });
   });
 
+  test.each([
+    ["fails", new ConnectError("denied", Code.PermissionDenied)],
+    ["finds nothing", new ConnectError("gone", Code.NotFound)],
+  ])("reports a removed run from what it read when reading its job %s", async (_, error) => {
+    const rows = [jobRow("main", "main", WorkflowJobExecution_Status.SUCCESS)];
+    const client = goingClient([rows], {});
+    client.getWorkflowExecution.mockReset();
+    client.getWorkflowExecution.mockResolvedValueOnce({
+      execution: { status: WorkflowExecution_Status.RUNNING, jobExecutions: rows },
+    });
+    client.getWorkflowExecution.mockRejectedValue(new ConnectError("removed", Code.NotFound));
+    client.getFunctionExecution.mockReset();
+    client.getFunctionExecution.mockResolvedValueOnce({
+      execution: {
+        status: FunctionExecution_Status.SUCCESS,
+        logEntries: [{ message: "log main" }],
+        result: '"done"',
+      },
+    });
+    client.getFunctionExecution.mockRejectedValue(error);
+
+    const { outcome } = await follow(client);
+
+    expect(outcome).toMatchObject({
+      state: "finished",
+      result: { success: true, logs: "log main", result: '"done"' },
+    });
+  });
+
   test("stops waiting for a read that takes most of the remaining wait", async () => {
     const client = goingClient([[jobRow("a", "a", WorkflowJobExecution_Status.SUCCESS)]], {});
     client.getFunctionExecution.mockImplementationOnce(

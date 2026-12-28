@@ -9,7 +9,11 @@
 import { create } from "@bufbuild/protobuf";
 import { timestampMs } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { FunctionExecution_Status } from "@tailor-platform/tailor-proto/function_resource_pb";
+import {
+  type FunctionExecution,
+  FunctionExecution_Status,
+  type FunctionExecutionSummary,
+} from "@tailor-platform/tailor-proto/function_resource_pb";
 import {
   Condition_Operator,
   ConditionSchema,
@@ -74,7 +78,6 @@ import {
 import { omitUndefined } from "#/utils/omit-undefined";
 import type { ScriptInvoker } from "#/cli/function/script-executor";
 import type { OperatorClient } from "#/cli/platform/client";
-import type { FunctionExecutionSummary } from "@tailor-platform/tailor-proto/function_resource_pb";
 import type { Filter } from "@tailor-platform/tailor-proto/resource_pb";
 import type { WorkflowExecution } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 import type { Jsonifiable } from "type-fest";
@@ -399,6 +402,7 @@ export async function awaitWorkflowRun(
         client,
         workspaceId,
         jobExecutionId,
+        lastRead: jobExecutionId ? live?.finishedExecution(jobExecutionId) : undefined,
         pollInterval,
         deadline,
         signal: params.signal,
@@ -485,6 +489,8 @@ interface OutcomeAfterRemovalParams {
   client: OperatorClient;
   workspaceId: string;
   jobExecutionId: string | undefined;
+  /** The job execution as read after it finished, used when it can no longer be read */
+  lastRead: FunctionExecution | undefined;
   /** Wait between reads in milliseconds */
   pollInterval: number;
   /** Epoch milliseconds after which reading stops; none when the wait is unlimited */
@@ -501,7 +507,7 @@ interface OutcomeAfterRemovalParams {
 async function outcomeAfterWorkflowRemoved(
   params: OutcomeAfterRemovalParams,
 ): Promise<WorkflowRunOutcome> {
-  const { client, workspaceId, jobExecutionId, pollInterval, deadline } = params;
+  const { client, workspaceId, jobExecutionId, lastRead, pollInterval, deadline } = params;
   const unavailable = (reason: string): WorkflowRunOutcome => ({
     state: "outcomeUnavailable",
     reason,
@@ -524,9 +530,15 @@ async function outcomeAfterWorkflowRemoved(
     read: async (signal) => {
       const request = { workspaceId, executionId: jobExecutionId };
       const requestSignal = eitherSignal(signal, params.signal);
-      const { execution: job } = await (requestSignal
-        ? client.getFunctionExecution(request, { signal: requestSignal })
-        : client.getFunctionExecution(request));
+      let job = lastRead;
+      try {
+        const read = await (requestSignal
+          ? client.getFunctionExecution(request, { signal: requestSignal })
+          : client.getFunctionExecution(request));
+        job = read.execution ?? lastRead;
+      } catch (error) {
+        if (!lastRead) throw error;
+      }
       if (!job) return unavailable("the job execution of the run could not be found");
       const logs = joinFunctionLogMessages(job.logEntries);
       const result = job.result;
