@@ -642,14 +642,17 @@ const cases = {
       const entered = await enter(hal.email, next.value.password);
       if (!entered.ok) wrong(3, `Hal cannot sign in with his newest password: ${entered.text}`);
     }
+    const vera = { name: "Vera Holt", email: address("vera.holt"), role: "COORDINATOR", depot: "MILL", active: true };
+    const { id } = await byBatch("create a person", await createPerson(batch, vera));
     await Promise.all(
       [
-        ["Cora", cora, "Ada"],
-        ["Cora", cora, "Elsie"],
-        ["Cora", cora, "Kit"],
-        ["Finn, a volunteer,", finn, "Hal"],
-        ["Ada", ada, "Ivo"],
-      ].map(([who, access, whom]) => refuses(3, `${who} resets the password of ${whom}`, reset(access, person(whom).id))),
+        ["Cora", cora, person("Ada")],
+        ["Cora", cora, person("Elsie")],
+        ["Cora", cora, person("Kit")],
+        ["Cora", cora, { id, name: "Vera, another coordinator of the Mill" }],
+        ["Finn, a volunteer,", finn, hal],
+        ["Ada", ada, person("Ivo")],
+      ].map(([who, access, whom]) => refuses(3, `${who} resets the password of ${whom.name}`, reset(access, whom.id))),
     );
   },
   "4 reading": async () => {
