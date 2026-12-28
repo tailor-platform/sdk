@@ -589,7 +589,7 @@ snapshots:
 				"@enlumine/html": "0.1.0",
 				"@enlumine/json": "0.1.2",
 				"@enlumine/react": "0.1.0",
-				"@tailor-platform/app-shell": "1.24.0",
+				"@tailor-platform/app-shell": "1.25.1",
 				"@tailor-platform/sdk": "workspace:^",
 				"@tailor-platform/shared": "workspace:^",
 				"@types/node": "26.6.12",
@@ -672,7 +672,7 @@ snapshots:
 				"zod": "4.6.7",
 			},
 			"devDependencies": {
-				"@tailor-platform/app-shell": "1.24.0",
+				"@tailor-platform/app-shell": "1.25.1",
 				"@tailor-platform/sdk": "workspace:^",
 				"@tailor-platform/shared": "workspace:^",
 				"@types/node": "26.6.12",
@@ -3954,8 +3954,8 @@ snapshots:
 			},
 		},
 
-		"@tailor-platform/app-shell@1.24.0": {
-			"integrity": "sha512-dHU15GabfnWpl27gKDwYVvS4vy0HRQCeUWsqHv7aAK4QuPzmbjreWtujJNkJK/5f6SSQDdw7jp3hfCSm7agHkA==",
+		"@tailor-platform/app-shell@1.25.1": {
+			"integrity": "sha512-McghWmIiUm2ICB6c3XVaAHz26w2/b5Xkn+xTChkWypC/B2UUl6itp0q6irO+bpR26N+LgnD7WoBsb0HYCxjATA==",
 			"peerDependencies": {
 				"@types/react": {
 					"version": "19.3.4",
