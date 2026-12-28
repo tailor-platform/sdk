@@ -4,6 +4,7 @@ import { protoEnumName } from "#/cli/platform/proto-enum";
 import { executorTargetTypeToString, executorTriggerTypeToString } from "./status";
 import type {
   ExecutorExecutor,
+  ExecutorExecutorSummary,
   ExecutorJob,
   ExecutorJobAttempt,
   ExecutorTriggerEventConfig,
@@ -90,6 +91,8 @@ export function toExecutorJobAttemptInfo(attempt: ExecutorJobAttempt): ExecutorJ
 // Executor (ExecutorExecutor) Transform Functions
 // ============================================================================
 
+type ListedExecutor = Omit<ExecutorExecutorSummary, "$typeName">;
+
 export interface ExecutorListInfo {
   name: string;
   triggerType: string;
@@ -144,7 +147,7 @@ function formatTypedEventTrigger(config: ExecutorTriggerEventConfig): string | n
  * @param executor - Executor from proto
  * @returns Formatted trigger type string
  */
-function formatTriggerType(executor: ExecutorExecutor): string {
+function formatTriggerType(executor: ListedExecutor): string {
   const config = executor.triggerConfig?.config;
   if (!config || config.case === undefined) {
     return executorTriggerTypeToString(executor.triggerType);
@@ -315,11 +318,11 @@ function formatTargetConfig(executor: ExecutorExecutor): Record<string, unknown>
 }
 
 /**
- * Transform ExecutorExecutor to ExecutorListInfo for list display.
+ * Transform a listed executor to ExecutorListInfo for list display.
  * @param executor - Executor from proto
  * @returns Executor list info
  */
-export function toExecutorListInfo(executor: ExecutorExecutor): ExecutorListInfo {
+export function toExecutorListInfo(executor: ListedExecutor): ExecutorListInfo {
   return {
     name: executor.name,
     triggerType: formatTriggerType(executor),

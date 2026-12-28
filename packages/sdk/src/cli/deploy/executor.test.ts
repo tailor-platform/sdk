@@ -1,7 +1,10 @@
 import * as vm from "node:vm";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { ExecutorExecutorSchema } from "@tailor-platform/tailor-proto/executor_resource_pb";
+import {
+  ExecutorExecutorSchema,
+  type ExecutorExecutorSummarySchema,
+} from "@tailor-platform/tailor-proto/executor_resource_pb";
 import * as path from "pathe";
 import { describe, test, expect, vi } from "vitest";
 import { getErrorDiagnostics } from "#/cli/errors/error-diagnostics";
@@ -115,9 +118,9 @@ describe("planExecutor", () => {
         nextPageToken: "",
       },
       listExecutorExecutors: {
-        executors: existingExecutors.map((e): MessageInitShape<typeof ExecutorExecutorSchema> => ({
-          name: e.name,
-        })),
+        executors: existingExecutors.map(
+          (e): MessageInitShape<typeof ExecutorExecutorSummarySchema> => ({ name: e.name }),
+        ),
         nextPageToken: "",
       },
       getExecutorExecutor: (request) => {

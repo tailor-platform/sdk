@@ -61,6 +61,53 @@ export declare type ExecutorExecutor = Message<"tailor.v1.ExecutorExecutor"> & {
 export declare const ExecutorExecutorSchema: GenMessage<ExecutorExecutor>;
 
 /**
+ * ExecutorExecutorSummary is the projection of ExecutorExecutor returned by
+ * ListExecutorExecutors. Field tags are aligned with ExecutorExecutor so either
+ * message decodes the other on the wire. `target_config` (tag 6) is omitted
+ * because it carries the inline function script, which has no size bound;
+ * callers that need it must use GetExecutorExecutor.
+ *
+ * @generated from message tailor.v1.ExecutorExecutorSummary
+ */
+export declare type ExecutorExecutorSummary = Message<"tailor.v1.ExecutorExecutorSummary"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * @generated from field: string description = 2;
+   */
+  description: string;
+
+  /**
+   * @generated from field: tailor.v1.ExecutorTriggerType trigger_type = 3;
+   */
+  triggerType: ExecutorTriggerType;
+
+  /**
+   * @generated from field: tailor.v1.ExecutorTriggerConfig trigger_config = 4;
+   */
+  triggerConfig?: ExecutorTriggerConfig;
+
+  /**
+   * @generated from field: tailor.v1.ExecutorTargetType target_type = 5;
+   */
+  targetType: ExecutorTargetType;
+
+  /**
+   * @generated from field: bool disabled = 7;
+   */
+  disabled: boolean;
+};
+
+/**
+ * Describes the message tailor.v1.ExecutorExecutorSummary.
+ * Use `create(ExecutorExecutorSummarySchema)` to create a new message.
+ */
+export declare const ExecutorExecutorSummarySchema: GenMessage<ExecutorExecutorSummary>;
+
+/**
  * @generated from message tailor.v1.ExecutorTriggerConfig
  */
 export declare type ExecutorTriggerConfig = Message<"tailor.v1.ExecutorTriggerConfig"> & {

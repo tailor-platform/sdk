@@ -7,7 +7,7 @@ import {
   listAuthIDPConfigsTolerant,
 } from "#/cli/deploy/auth-readers";
 import { CLIError } from "#/cli/errors/errors";
-import { fetchAll, fetchAllTolerant, type OperatorClient } from "#/cli/platform/client";
+import { fetchAll, fetchAllTolerant, getOrNull, type OperatorClient } from "#/cli/platform/client";
 import { protoSubgraph } from "./application";
 import { authSCIMConfigName, authUserProfileConfigName, builtinIdPClientSecret } from "./auth";
 import { idpClientVaultName } from "./idp";
@@ -381,7 +381,7 @@ function usesOf<T>(
 
 function invokerRefs(
   invoker: MessageInitShape<typeof AuthInvokerSchema> | undefined,
-): ResourceRef[] {
+): ResourceKey<"auth.machine_user">[] {
   return invoker?.namespace && invoker.machineUserName
     ? [
         {
@@ -393,7 +393,9 @@ function invokerRefs(
     : [];
 }
 
-function secretRefs(secret: MessageInitShape<typeof SecretValueSchema> | undefined): ResourceRef[] {
+function secretRefs(
+  secret: MessageInitShape<typeof SecretValueSchema> | undefined,
+): ResourceKey<"secret.secret">[] {
   return secret
     ? [{ resourceType: "secret.secret", namespace: secret.vaultName, name: secret.secretKey ?? "" }]
     : [];
@@ -403,9 +405,11 @@ function tableRef(namespace: string | undefined, name: string | undefined): Reso
   return { resourceType: "tailordb.type", namespace, name: name ?? "" };
 }
 
-function executorRefs(executor: MessageInitShape<typeof ExecutorExecutorSchema>): ResourceRef[] {
+type ExecutorInit = MessageInitShape<typeof ExecutorExecutorSchema>;
+
+function triggerRefs(triggerConfig: ExecutorInit["triggerConfig"]): ResourceRef[] {
   const refs: ResourceRef[] = [];
-  const trigger = executor.triggerConfig?.config;
+  const trigger = triggerConfig?.config;
   const typed = trigger?.case === "event" ? trigger.value.typedConfig : undefined;
   switch (typed?.case) {
     case "tailordb":
@@ -430,7 +434,21 @@ function executorRefs(executor: MessageInitShape<typeof ExecutorExecutorSchema>)
     case undefined:
       break;
   }
-  const target = executor.targetConfig?.config;
+  return refs;
+}
+
+const EXECUTOR_TARGET_RESOURCE_TYPES = [
+  "auth.machine_user",
+  "application",
+  "workflow",
+  "secret.secret",
+] as const satisfies InUseCheckedResourceType[];
+
+type ExecutorTargetRef = ResourceKey<(typeof EXECUTOR_TARGET_RESOURCE_TYPES)[number]>;
+
+function targetRefs(targetConfig: ExecutorInit["targetConfig"]): ExecutorTargetRef[] {
+  const refs: ExecutorTargetRef[] = [];
+  const target = targetConfig?.config;
   switch (target?.case) {
     case "function":
       refs.push(...invokerRefs(target.value.invoker));
@@ -455,19 +473,6 @@ function executorRefs(executor: MessageInitShape<typeof ExecutorExecutorSchema>)
   return refs;
 }
 
-function executorUses(deployments: ReadonlyArray<ResourceDeletePlan>): ResourceUse[] {
-  const executors = finalUsers<MessageInitShape<typeof ExecutorExecutorSchema>>(
-    deployments.flatMap((deployment) =>
-      plannedUsers(deployment, "executor", (entry) => entry.request.executor ?? {}),
-    ),
-    runDeleteRefs(deployments, "executor"),
-    labelledUsers(
-      deployments.flatMap(({ executor }) => Object.entries(executor.existingExecutors)),
-    ),
-  );
-  return usesOf(executors, "executor", executorRefs);
-}
-
 function aiGatewayUses(deployments: ReadonlyArray<ResourceDeletePlan>): ResourceUse[] {
   const gateways = finalUsers<{ authNamespace?: string | undefined }>(
     deployments.flatMap((deployment) =>
@@ -490,6 +495,46 @@ type WorkspaceUsesParams = {
   client: OperatorClient;
   workspaceId: string;
 };
+
+type ExecutorUsesParams = WorkspaceUsesParams & {
+  /** Whether the run deletes a resource that an executor's operation can name. */
+  readTargets: boolean;
+};
+
+async function executorUses(params: ExecutorUsesParams): Promise<ResourceUse[]> {
+  const { deployments, client, workspaceId, readTargets } = params;
+  const planned = deployments.flatMap((deployment) =>
+    plannedUsers(deployment, "executor", (entry) => entry.request.executor ?? {}),
+  );
+  const listed = finalUsers(
+    [],
+    [...planned, ...runDeleteRefs(deployments, "executor")],
+    labelledUsers(
+      deployments.flatMap(({ executor }) => Object.entries(executor.existingExecutors)),
+    ),
+  );
+  const details = new Map(
+    deployments.flatMap(({ executor }) => [...executor.existingExecutorDetails]),
+  );
+  const fetchTarget = async (name: string) => {
+    const response = await getOrNull(() => client.getExecutorExecutor({ workspaceId, name }));
+    return response?.executor?.targetConfig;
+  };
+  const listedTargets = await Promise.all(
+    (readTargets ? listed : []).map(async (user) => ({
+      ...user,
+      resource: details.get(user.name)?.targetConfig ?? (await fetchTarget(user.name)),
+    })),
+  );
+  return [
+    ...usesOf(planned, "executor", ({ triggerConfig, targetConfig }) => [
+      ...triggerRefs(triggerConfig),
+      ...targetRefs(targetConfig),
+    ]),
+    ...usesOf(listed, "executor", ({ triggerConfig }) => triggerRefs(triggerConfig)),
+    ...usesOf(listedTargets, "executor", targetRefs),
+  ];
+}
 
 async function resolverUses(params: WorkspaceUsesParams): Promise<ResourceUse[]> {
   const { deployments, client, workspaceId } = params;
@@ -578,15 +623,8 @@ function plannedIdPConfig(
   };
 }
 
-type DeletedIdPClient = ResourceKey<"idp.client">;
-
-type IdPConfigUsesParams = WorkspaceUsesParams & {
-  /** IdP clients the run deletes; deleting one also deletes the vault that holds its secret. */
-  deletedClients: ReadonlyArray<DeletedIdPClient>;
-};
-
-async function idpConfigUses(params: IdPConfigUsesParams): Promise<ResourceUse[]> {
-  const { deployments, client, workspaceId, deletedClients } = params;
+async function idpConfigUses(params: WorkspaceUsesParams): Promise<ResourceUse[]> {
+  const { deployments, client, workspaceId } = params;
   const recorded = await recordedUsers(remainingAuthServices(deployments), async (namespace) => {
     const idpConfigs = await listAuthIDPConfigsTolerant(client, workspaceId, namespace);
     return idpConfigs.map((resource) => ({ resource, name: resource.name }));
@@ -594,14 +632,7 @@ async function idpConfigUses(params: IdPConfigUsesParams): Promise<ResourceUse[]
   const idpConfigs = finalAuthUsers(deployments, "auth.idp_config", plannedIdPConfig, recorded);
   return usesOf(idpConfigs, "auth.idp_config", (idpConfig) => {
     const config = idpConfig.config?.config;
-    const clientSecret = config?.case === "oidc" ? config.value.clientSecretKey : undefined;
-    return [
-      ...secretRefs(clientSecret),
-      ...deletedClients.filter(
-        (deleted) =>
-          clientSecret?.vaultName === idpClientVaultName(deleted.namespace ?? "", deleted.name),
-      ),
-    ];
+    return secretRefs(config?.case === "oidc" ? config.value.clientSecretKey : undefined);
   });
 }
 
@@ -679,6 +710,20 @@ async function otlpExporterUses(params: WorkspaceUsesParams): Promise<ResourceUs
   );
 }
 
+function idpClientUses(
+  uses: ReadonlyArray<ResourceUse>,
+  clients: ReadonlyArray<ResourceRef>,
+): ResourceUse[] {
+  const secretUses = uses.filter(({ resourceType }) => resourceType === "secret.secret");
+  return clients.flatMap((client) => {
+    // Deleting an IdP client also deletes the vault that holds its secret.
+    const vaultName = idpClientVaultName(client.namespace ?? "", client.name);
+    return secretUses
+      .filter(({ namespace }) => namespace === vaultName)
+      .map((use) => ({ ...use, ...client }));
+  });
+}
+
 function useOwner(use: ResourceUse): string {
   if (use.workspace) return " of the workspace config";
   return use.application ? ` of application "${use.application}"` : "";
@@ -707,9 +752,9 @@ type AssertResourcesNotInUseParams = {
  * machine user that an executor or resolver runs as; a TailorDB table, resolver, IdP, Auth
  * service, or workflow that an executor subscribes to or runs; an application that an
  * executor's GraphQL operation targets; a Secret Manager secret that a webhook executor, an Auth
- * service's OIDC IdP or SCIM config, or an OTLP exporter names; an IdP client that an Auth
- * service's built-in IdP config uses; or a TailorDB table that an Auth service's user profile
- * or SCIM resource config maps onto.
+ * service's OIDC IdP or SCIM config, or an OTLP exporter names; an IdP client whose secret one of
+ * those or an Auth service's built-in IdP config uses; or a TailorDB table that an Auth service's
+ * user profile or SCIM resource config maps onto.
  * A resource the plan writes counts by its planned version, a resource it deletes does not count,
  * and any other counts by the workspace's record. When the run spans several configs, call it
  * after deletes that another config in the run still claims are dropped and deletes of renamed
@@ -730,28 +775,37 @@ export async function assertResourcesNotInUse(
   if (deletedRefs.length === 0) return;
   const deleted = new Set(deletedRefs.map(refKey));
   const deletedTypes = new Set(deletedRefs.map(({ resourceType }) => resourceType));
-  const deletedClients = deletedRefs.filter(
-    (ref): ref is DeletedIdPClient => ref.resourceType === "idp.client",
-  );
+  const deletesSecret = deletedTypes.has("secret.secret") || deletedTypes.has("idp.client");
   const workspaceUsesParams = { deployments, client, workspaceId };
-  const [resolvers, idpConfigs, scimConfigs, authTableUsers, otlpExporters] = await Promise.all([
-    deletedTypes.has("auth.machine_user") ? resolverUses(workspaceUsesParams) : [],
-    deletedTypes.has("secret.secret") || deletedClients.length > 0
-      ? idpConfigUses({ ...workspaceUsesParams, deletedClients })
-      : [],
-    deletedTypes.has("secret.secret") ? scimConfigUses(workspaceUsesParams) : [],
-    deletedTypes.has("tailordb.type") ? authTableUses(workspaceUsesParams) : [],
-    deletedTypes.has("secret.secret") ? otlpExporterUses(workspaceUsesParams) : [],
-  ]);
-  const allUses = [
+  const [executors, resolvers, idpConfigs, scimConfigs, authTableUsers, otlpExporters] =
+    await Promise.all([
+      executorUses({
+        ...workspaceUsesParams,
+        readTargets:
+          deletesSecret || EXECUTOR_TARGET_RESOURCE_TYPES.some((type) => deletedTypes.has(type)),
+      }),
+      deletedTypes.has("auth.machine_user") ? resolverUses(workspaceUsesParams) : [],
+      deletesSecret ? idpConfigUses(workspaceUsesParams) : [],
+      deletesSecret ? scimConfigUses(workspaceUsesParams) : [],
+      deletedTypes.has("tailordb.type") ? authTableUses(workspaceUsesParams) : [],
+      deletesSecret ? otlpExporterUses(workspaceUsesParams) : [],
+    ]);
+  const namedUses = [
     ...applicationUses(deployments),
-    ...executorUses(deployments),
+    ...executors,
     ...resolvers,
     ...aiGatewayUses(deployments),
     ...idpConfigs,
     ...scimConfigs,
     ...authTableUsers,
     ...otlpExporters,
+  ];
+  const allUses = [
+    ...namedUses,
+    ...idpClientUses(
+      namedUses,
+      deletedRefs.filter(({ resourceType }) => resourceType === "idp.client"),
+    ),
   ];
   const uses = [
     ...new Map(
