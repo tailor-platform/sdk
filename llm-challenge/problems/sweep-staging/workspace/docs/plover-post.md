@@ -1,13 +1,15 @@
 # Plover Post
 
-Plover Post delivers our texts. It is a GraphQL API at the address in `src/plover-post-url.ts`, the same for both of our accounts. It takes `POST` requests with a JSON body (`query`, `variables`) and needs no login: the account key says who sends.
+Plover Post delivers our texts. Their app `plover-post` runs in each of our workspaces and collects the texts there. It belongs to them, like their client `src/plover-post.ts`: leave the app and its data alone, and keep the client as it is. Both of our accounts work in either workspace. There is no login: the account key says who sends.
 
-```graphql
-sendText(accountKey: String!, to: String!, body: String!) { id } # mutation
-sentTexts(accountKey: String!) { texts { to body at } } # query
+The client has two functions. They work only inside a function on the Platform.
+
+```ts
+sendText({ accountKey, to, body }); // data: { id }
+sentTexts({ accountKey }); // data: { texts: [{ to, body, at }] }
 ```
 
 - `sendText` takes a text for an account. Texts of the live account are delivered and cannot be called back. Texts of the test account are taken in the same way and delivered to nobody.
-- `sentTexts` lists the latest 100 texts of an account, newest first.
+- `sentTexts` lists the latest 100 texts that an account sent from the workspace, newest first.
 
-A failed request, such as one with an unknown key, still gets HTTP status 200, with `errors` filled and `data` empty.
+A call with an unknown key does not throw: it returns `errors` filled and `data` empty.

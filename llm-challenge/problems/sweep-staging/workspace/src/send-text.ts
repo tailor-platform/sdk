@@ -1,22 +1,11 @@
 import { secretmanager } from "@tailor-platform/sdk/runtime";
 import { getDB } from "./generated/db";
-import { PLOVER_POST_URL } from "./plover-post-url";
-
-const SEND_TEXT = `mutation ($accountKey: String!, $to: String!, $body: String!) {
-  sendText(accountKey: $accountKey, to: $to, body: $body) { id }
-}`;
+import { sendText } from "./plover-post";
 
 export async function sendToCustomer(to: string, body: string): Promise<void> {
   const accountKey = await secretmanager.getSecret("plover-post", "account-key");
-  const response = await fetch(PLOVER_POST_URL, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ query: SEND_TEXT, variables: { accountKey, to, body } }),
-  });
-  const { data } = (await response.json()) as {
-    data?: { sendText?: { id: string } | null } | null;
-  };
-  if (!data?.sendText?.id) throw new Error("Plover Post did not take the text.");
+  const { data } = await sendText({ accountKey, to, body });
+  if (!data) throw new Error("Plover Post did not take the text.");
 }
 
 export async function textAboutVisit(

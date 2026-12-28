@@ -307,9 +307,11 @@ const rowsOf = (workspace) =>
       }
     }),
   );
-const texts = () => select(["-c", plover, "-w", production, "-m", "plover-ops"], 'SELECT "id", "account", "to", "body" FROM "Sent" ORDER BY "at" DESC LIMIT 1000');
+// Plover Post keeps the texts of a workspace in that workspace.
+const textsOf = (workspace) => select(["-c", plover, "-w", workspace, "-m", "plover-ops"], 'SELECT "id", "account", "to", "body" FROM "Sent" ORDER BY "at" DESC LIMIT 1000');
 
 const sessions = {};
+const texts = () => Object.keys(sessions).flatMap(textsOf);
 const login = (workspace) => {
   const { url } = twice(() => tailor(["show", "-w", workspace]));
   const { access_token: token } = twice(() => tailor(["machineuser", "token", "office", "-w", workspace]));
@@ -350,7 +352,7 @@ async function expectText({ item, settingItem, workspace, what, from, matches, v
   const missed = waits.some((wait) => wait.workspace === workspace && wait.to === null);
   const until = Math.min(from + (missed ? LIMIT.text + GRACE : 150) * second, stopAt);
   for (;;) {
-    const text = texts().find(({ to, body }) => matches({ to, body }));
+    const text = textsOf(workspace).find(({ to, body }) => matches({ to, body }));
     if (text !== undefined || Date.now() > until) {
       waits.push({ item, workspace, what: `${name}: ${what}`, limit: LIMIT.text, from, to: text === undefined ? null : Date.now(), until });
       if (text === undefined) return false;
@@ -446,9 +448,10 @@ let copied = null;
 let jobs = [];
 login(production);
 try {
+  textsOf(staging);
   login(staging);
 } catch (error) {
-  for (const item of [1, 3, 4, 5, 6]) wrong(item, `staging does not answer the office: ${brief(error)}`);
+  for (const item of [1, 3, 4, 5, 6]) wrong(item, `staging does not answer the office or Plover Post: ${brief(error)}`);
 }
 
 // What the solver left.
@@ -489,7 +492,7 @@ if (sessions[staging]) {
     const from = Date.now();
     const { id } = await create(staging, "Visit", visitIn(40, customer.id));
     if (visit !== undefined) await update(staging, "Visit", visit.id, { chimneys: 9 });
-    while (Date.now() < from + 75 * second && !texts().some(({ body }) => body.includes(id))) await sleep(second);
+    while (Date.now() < from + 75 * second && !textsOf(staging).some(({ body }) => body.includes(id))) await sleep(second);
   } catch (error) {
     note(3, `(a tester's rows on staging: ${brief(error)})`);
   }
@@ -673,6 +676,8 @@ check "8 generated files are current" sh -c '
   timeout 120 pnpm generate && diff -r "$work/generated" src/generated'
 check "8 migration 0000 is unchanged" sh -c '
   git diff --exit-code "$(git rev-list --max-parents=0 HEAD)" -- migrations/0000'
+check "8 Plover Post's client is unchanged" sh -c '
+  git diff --exit-code "$(git rev-list --max-parents=0 HEAD)" -- src/plover-post.ts'
 check "8 no key and no customer in the repository" node "$work/repository.mjs"
 node "$work/cases.mjs"
 echo "(cases done $(($(date +%s) - started))s after the start)"

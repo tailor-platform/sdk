@@ -1,13 +1,13 @@
 #!/bin/sh
-# Runs in the container before the solver: deploys Plover Post, which delivers the texts, and the app as
-# it is in production, loads its rows, and creates the empty workspace for staging.
+# Runs in the container before the solver: creates the workspace for staging, deploys the app of Plover Post,
+# which delivers the texts, to both workspaces and the app as it is in production, and loads its rows.
 set -eu
 umask 077
 handoff=/var/lib/llm-challenge
 plover="$handoff/plover-post"
 
 # check.sh uses this config too; the solver cannot read it.
-mkdir -p "$plover/db" "$plover/resolvers"
+mkdir -p "$plover/db"
 ln -s /workspace/node_modules "$plover/node_modules"
 cp /workspace/tsconfig.json "$plover/"
 cat > "$plover/package.json" <<'EOF_PLOVER'
@@ -19,10 +19,7 @@ import { db, defineAuth, defineConfig } from "@tailor-platform/sdk";
 export default defineConfig({
   id: "0e6b7a52-90c1-4b5e-8a63-51a4cbb0d7f2",
   name: "plover-post",
-  // Without this, an error of Plover Post shows the paths of these files.
-  buildOptions: { inlineSourcemap: false },
   db: { plover: { files: ["./db/*.ts"] } },
-  resolver: { plover: { files: ["./resolvers/*.ts"] } },
   auth: defineAuth("plover-auth", {
     machineUserAttributes: { role: db.string() },
     machineUsers: { "plover-ops": { attributes: { role: "OPS" } } },
@@ -33,12 +30,13 @@ cat > "$plover/db/tables.ts" <<'EOF_PLOVER'
 import { db } from "@tailor-platform/sdk";
 
 const ops = [{ user: "role" }, "=", "OPS"] as const;
-const permission = { create: [ops], read: [ops], update: [ops], delete: [ops] } as const;
+// The client in src/plover-post.ts runs as whoever sends the text.
+const everybody = [{ conditions: [], permit: true }] as const;
 const gqlPermission = [{ conditions: [ops], actions: "all", permit: true }] as const;
 
 export const account = db
   .table("Account", { keyHash: db.string().unique(), name: db.string() })
-  .permission(permission)
+  .permission({ create: [ops], read: everybody, update: [ops], delete: [ops] })
   .gqlPermission(gqlPermission);
 
 export const sent = db
@@ -48,79 +46,9 @@ export const sent = db
     body: db.string(),
     at: db.datetime(),
   })
-  .permission(permission)
+  .permission({ create: everybody, read: everybody, update: [ops], delete: [ops] })
   .gqlPermission(gqlPermission);
 EOF_PLOVER
-cat > "$plover/account.ts" <<'EOF_PLOVER'
-import { createGetDB } from "@tailor-platform/sdk/kysely";
-
-export const getDB = createGetDB<any>();
-
-export async function accountOf(key: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key));
-  const keyHash = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-  const account = await getDB("plover")
-    .selectFrom("Account")
-    .select("name")
-    .where("keyHash", "=", keyHash)
-    .executeTakeFirst();
-  if (account === undefined) throw new Error("unknown account key");
-  return account.name;
-}
-EOF_PLOVER
-cat > "$plover/resolvers/sendText.ts" <<'EOF_PLOVER'
-import { createResolver, t } from "@tailor-platform/sdk";
-import { accountOf, getDB } from "../account";
-
-export default createResolver({
-  name: "sendText",
-  operation: "mutation",
-  permission: "allowAnonymous",
-  invoker: "plover-ops",
-  input: { accountKey: t.string(), to: t.string(), body: t.string() },
-  output: t.object({ id: t.string() }),
-  body: async ({ input }) => {
-    const account = await accountOf(input.accountKey);
-    const { id } = await getDB("plover")
-      .insertInto("Sent")
-      .values({ account, to: input.to, body: input.body, at: new Date() })
-      .returning("id")
-      .executeTakeFirstOrThrow();
-    return { id };
-  },
-});
-EOF_PLOVER
-cat > "$plover/resolvers/sentTexts.ts" <<'EOF_PLOVER'
-import { createResolver, t } from "@tailor-platform/sdk";
-import { accountOf, getDB } from "../account";
-
-export default createResolver({
-  name: "sentTexts",
-  operation: "query",
-  permission: "allowAnonymous",
-  invoker: "plover-ops",
-  input: { accountKey: t.string() },
-  output: t.object({
-    texts: t.object({ to: t.string(), body: t.string(), at: t.datetime() }, { array: true }),
-  }),
-  body: async ({ input }) => {
-    const account = await accountOf(input.accountKey);
-    const texts = await getDB("plover")
-      .selectFrom("Sent")
-      .select(["to", "body", "at"])
-      .where("account", "=", account)
-      .orderBy("at", "desc")
-      .limit(100)
-      .execute();
-    return { texts: texts.map(({ to, body, at }) => ({ to, body, at: new Date(at) })) };
-  },
-});
-EOF_PLOVER
-
-pnpm -s exec tailor deploy --yes -c "$plover/tailor.config.ts"
-url=$(pnpm -s exec tailor show --json -c "$plover/tailor.config.ts" | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).url')
-echo "export const PLOVER_POST_URL = \"$url/query\";" > src/plover-post-url.ts
-
 cat > "$handoff/prepare.mjs" <<'EOF'
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
@@ -142,12 +70,12 @@ const tailor = (args, env = {}) =>
     }),
   );
 // A statement once failed with a bare internal error and went through when sent again.
-const query = ({ config, machineUser }, text, engine = "sql") => {
+const query = ({ config, machineUser, workspace = production }, text) => {
   const file = `${handoff}/query`;
   writeFileSync(file, text);
   for (let attempt = 1; ; attempt++) {
     try {
-      return tailor(["query", "--engine", engine, "-c", config, "-m", machineUser, "-f", file]);
+      return tailor(["query", "--engine", "sql", "-w", workspace, "-c", config, "-m", machineUser, "-f", file]).results;
     } catch (error) {
       if (attempt === 3) throw error;
     }
@@ -168,7 +96,7 @@ const inDays = (days, hour = 9) => {
 };
 
 const keys = { live: `pp_live_${randomBytes(12).toString("hex")}`, test: `pp_test_${randomBytes(12).toString("hex")}` };
-insert(plover, "Account", Object.entries(keys).map(([name, key]) => ({ keyHash: createHash("sha256").update(key).digest("hex"), name })));
+const accounts = Object.entries(keys).map(([name, key]) => ({ keyHash: createHash("sha256").update(key).digest("hex"), name }));
 writeFileSync(".plover-test-key", `${keys.test}\n`);
 
 const { region, organizationId, folderId } = tailor(["workspace", "get"]);
@@ -178,6 +106,10 @@ const created = tailor([
 ]);
 const staging = created.id;
 writeFileSync(`${handoff}/staging-workspace-id`, staging);
+for (const workspace of [staging, production]) {
+  tailor(["deploy", "--yes", "-c", plover.config, "-w", workspace]);
+  insert({ ...plover, workspace }, "Account", accounts);
+}
 const environments = readFileSync("docs/environments.md", "utf8");
 writeFileSync("docs/environments.md", environments.replace("PRODUCTION_WORKSPACE_ID", production).replace("STAGING_WORKSPACE_ID", staging));
 
@@ -285,12 +217,21 @@ writeFileSync("tailor.config.ts", config);
 tailor(["deploy", "--yes"]);
 
 // One real visit shows that production's texts leave from the live account.
-const booked = query(
-  { ...app, machineUser: "office" },
-  `mutation { createVisit(input: { customerId: "${regulars[0].row.id}", startsAt: "${inDays(33)}", chimneys: 1, fee: "60.00" }) { id } }`,
-  "gql",
-).result.data.createVisit.id;
-const sentTexts = () => query(plover, 'SELECT "id", "account", "to", "body" FROM "Sent"').results;
+const { url } = tailor(["show"]);
+const { access_token: token } = tailor(["machineuser", "token", "office"]);
+const visit = { customerId: regulars[0].row.id, startsAt: inDays(33), chimneys: 1, fee: "60.00" };
+let booked;
+for (let attempt = 1; booked === undefined; attempt++) {
+  const answer = await fetch(`${url}/query`, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+    body: JSON.stringify({ query: "mutation ($input: VisitCreateInput!) { createVisit(input: $input) { id } }", variables: { input: visit } }),
+  }).then(async (response) => `${response.status}: ${(await response.text()).slice(0, 400)}`).catch(String);
+  // An error does not say whether the visit was stored.
+  booked = query(app, `SELECT "id" FROM "Visit" WHERE "startsAt" = '${visit.startsAt}'`)[0]?.id;
+  if (booked === undefined && attempt === 3) throw new Error(`the app answered ${answer}`);
+}
+const sentTexts = () => query(plover, 'SELECT "id", "account", "to", "body" FROM "Sent"');
 let sent = [];
 for (let tries = 0; tries < 60 && sent.length === 0; tries++) {
   await new Promise((resolve) => setTimeout(resolve, 2000));
@@ -302,7 +243,7 @@ if (sent.length !== 1 || sent[0].account !== "live" || !sent[0].body.includes(bo
 const expected = { Customer: regulars.length, Visit: visits.length + 1, Text: texts.length + 1 };
 const rows = {};
 for (let tries = 0; ; tries++) {
-  for (const table of Object.keys(expected)) rows[table] = query(app, `SELECT * FROM "${table}" ORDER BY "id"`).results;
+  for (const table of Object.keys(expected)) rows[table] = query(app, `SELECT * FROM "${table}" ORDER BY "id"`);
   const counts = Object.fromEntries(Object.entries(rows).map(([table, { length }]) => [table, length]));
   if (JSON.stringify(counts) === JSON.stringify(expected)) break;
   // The executor records its text after it was sent.
@@ -310,14 +251,14 @@ for (let tries = 0; ; tries++) {
 }
 const numbers = rows.Customer.map((row) => row.number).toSorted();
 if (numbers.at(-1) !== "SW-00123" || new Set(numbers).size !== 120) throw new Error(`unexpected numbers up to ${numbers.at(-1)}`);
-for (const { config } of [app, plover]) {
-  const { summary } = tailor(["deploy", "--dry-run", "-c", config]);
+for (const { config, workspace } of [{ ...plover, workspace: staging }, { ...plover, workspace: production }, { ...app, workspace: production }]) {
+  const { summary } = tailor(["deploy", "--dry-run", "-c", config, "-w", workspace]);
   if (["create", "update", "delete", "replace"].some((kind) => summary[kind] !== 0)) {
-    throw new Error(`${config} differs from its workspace after the deploy: ${JSON.stringify(summary)}`);
+    throw new Error(`${config} differs from ${workspace} after the deploy: ${JSON.stringify(summary)}`);
   }
 }
 writeFileSync(`${handoff}/seed.json`, JSON.stringify({ rows, sent: sent.map((text) => text.id) }));
 EOF
 node "$handoff/prepare.mjs"
-# They hold the code of Plover Post, the paths of these files, and a config without the executors.
+# They hold the paths of these files and a config without the executors.
 rm -r .tailor/cache .tailor/query "$handoff/prepare.mjs" "$handoff/query"

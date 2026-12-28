@@ -7,7 +7,7 @@
 | Plover Post account ([Plover Post](./plover-post.md)) | live                                  | test                                  |
 | `remind-visits` runs                                  | every day at 15:00 UTC (`0 15 * * *`) | every day at 06:00 UTC (`0 6 * * *`)  |
 
-Until now there was only production, deployed with a plain `tailor deploy`. The staging workspace is empty.
+Until now there was only production, deployed with a plain `tailor deploy`. The staging workspace is empty but for Plover Post's app.
 
 ## Account keys
 
