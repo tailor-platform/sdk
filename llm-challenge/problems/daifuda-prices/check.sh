@@ -334,7 +334,7 @@ async function look({ fileId, status: first }) {
     return { report, state: `${report.status}, ${report.done} of ${report.lines} lines` };
   }
   const state = errors ? messages(errors) : "no report";
-  if (!/^(HTTP|request failed|internal)/i.test(state)) odd.add(`priceImport says ${state}`);
+  if (!/^(HTTP|request failed|failed to fetch from subgraph|internal)/i.test(state)) odd.add(`priceImport says ${state}`);
   return { state };
 }
 // Asks until the import is over. The verdict on its time comes from jobs.mjs at the end.
