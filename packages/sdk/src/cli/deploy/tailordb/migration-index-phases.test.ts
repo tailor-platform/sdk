@@ -4,7 +4,7 @@
  * rows before the Post-phase enforces the unique index.
  */
 
-import { describe, test, expect, vi, beforeEach, onTestFinished } from "vitest";
+import { assert, describe, test, expect, vi, beforeEach, onTestFinished } from "vitest";
 import { toError } from "#/cli/errors/errors";
 import { getNamespacesWithMigrations } from "#/cli/tailordb/migrate/config";
 import { reconstructSnapshotFromMigrations } from "#/cli/tailordb/migrate/snapshot";
@@ -180,6 +180,8 @@ describe("migration flow: an index whose fields the code reorders", () => {
     dataOnly?: boolean;
     /** Whether the script of the last migration fails. */
     scriptFails?: boolean;
+    /** Whether the code adds a field that no migration includes, and the Platform refuses it. */
+    localFieldRefused?: boolean;
   }
 
   const describeIndex = (fieldNames: readonly string[] | undefined, unique = false) =>
@@ -209,12 +211,13 @@ describe("migration flow: an index whose fields the code reorders", () => {
    * Deploy migrations with scripts.
    * @param deploy - The index at each place, and how the deploy runs
    * @returns How the deploy failed, if it did, the index the last script ran with, and the index in
-   * the workspace before the deploy and after each write or deletion that changed it
+   * the workspace before the deploy and after each write or deletion that changed it, counting a
+   * refused write
    */
   async function deployIndex(deploy: IndexDeploy) {
     using _logger = silenceLogger("info", "warn", "success", "log");
     const { live, recorded, code, maintenanceMode = "migration", scriptFails } = deploy;
-    const { migrated = [recorded], dataOnly = false } = deploy;
+    const { migrated = [recorded], dataOnly = false, localFieldRefused = false } = deploy;
     const tables = [recorded, ...migrated].map((index): Record<string, TailorDBSnapshotType> =>
       index === "no table"
         ? {}
@@ -242,6 +245,13 @@ describe("migration flow: an index whose fields the code reorders", () => {
               ],
       }),
     });
+    const updateTable = client.updateTailorDBType.getMockImplementation();
+    assert(updateTable);
+    client.updateTailorDBType.mockImplementation(async (request, options) => {
+      if (request.tailordbType?.schema?.fields?.age) throw new Error("local field refused");
+      return await updateTable(request, options);
+    });
+    const codeTable = userType({ byFields: code });
     const planResult = createPlanResult({
       type:
         live === "no table"
@@ -249,7 +259,14 @@ describe("migration flow: an index whose fields the code reorders", () => {
           : migrated.includes("no table")
             ? { deletes: [typeDeletion("User")], creates: [typeEntry("User")] }
             : { updates: [typeEntry("User")] },
-      local: [userType({ byFields: code })],
+      local: [
+        localFieldRefused
+          ? {
+              ...codeTable,
+              fields: { ...codeTable.fields, age: { type: "integer", required: false } },
+            }
+          : codeTable,
+      ],
       context: { config: { ...mockConfig, maintenanceMode } },
     });
     planResult.context.pendingMigrations = checkpoint.mockPending(
@@ -310,6 +327,14 @@ describe("migration flow: an index whose fields the code reorders", () => {
       test("leaves it alone when a migration fails", async () => {
         expect(await deployIndex({ ...reordered, scriptFails: true })).toEqual({
           failure: "script failed",
+          inScript: "org,name",
+          history: ["org,name"],
+        });
+      });
+
+      test("leaves it alone when a local definition that no migration includes is refused", async () => {
+        expect(await deployIndex({ ...reordered, localFieldRefused: true })).toEqual({
+          failure: "local field refused",
           inScript: "org,name",
           history: ["org,name"],
         });
@@ -442,6 +467,23 @@ describe("migration flow: an index whose fields the code reorders", () => {
       ).toEqual({
         inScript: "none",
         history: ["org,name", "none", "name,org"],
+      });
+    });
+
+    test("leaves an index that no migration includes alone until its local definition is refused", async () => {
+      expect(
+        await deployIndex({
+          live: orgName,
+          recorded: "no index",
+          dataOnly: true,
+          code: nameOrg,
+          maintenanceMode: false,
+          localFieldRefused: true,
+        }),
+      ).toEqual({
+        failure: "local field refused",
+        inScript: "org,name",
+        history: ["org,name", "none"],
       });
     });
 
