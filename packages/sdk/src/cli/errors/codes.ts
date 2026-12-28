@@ -1462,7 +1462,7 @@ export const cliErrorCodes = {
   },
   RPC_UNAVAILABLE: {
     description:
-      "a request to the Platform failed with status `unavailable`, or its connection could not be opened or was lost, and no more specific code covers the failure. `error.message` starts with `[unavailable]` and carries the Platform's message or the connection error, such as `PING timed out`. A request whose connection was lost may still have taken effect.",
+      "a request to the Platform failed with status `unavailable`, or with a connection error such as a refused or reset connection, a host name that does not resolve, or `PING timed out`, and no more specific code covers the failure. `error.message` starts with `[unavailable]` and carries the Platform's message or the connection error. A request whose connection was reset or stopped answering may still have taken effect.",
   },
   RPC_UNIMPLEMENTED: {
     description:
