@@ -19,7 +19,7 @@ import {
   operatorMethodsCalledUnder,
 } from "#/cli/test-helpers/operator-methods";
 import { logger } from "#/cli/ui/logger";
-import { resendGate, sendGate } from "./call-signal";
+import { sendGate } from "./call-signal";
 import {
   alreadyExistsExpected,
   closeConnectionPool,
@@ -56,6 +56,10 @@ import {
 
 vi.mock("@connectrpc/connect-node", () => ({
   createConnectTransport: vi.fn(() => ({ type: "node-transport" })),
+  Http2SessionManager: class {
+    connect = async () => "idle";
+    error = () => undefined;
+  },
 }));
 
 vi.mock("#/cli/crashreport/index", () => ({
@@ -153,11 +157,12 @@ describe("createTransport", () => {
   test("uses connect-node transport with HTTP/2", async () => {
     const transport = await createTransport("https://example.com", []);
     const connectNode = await import("@connectrpc/connect-node");
-    expect(connectNode.createConnectTransport).toHaveBeenCalledWith({
-      httpVersion: "2",
-      baseUrl: "https://example.com",
-      interceptors: [],
-    });
+    expect(connectNode.createConnectTransport).toHaveBeenCalledWith(
+      expect.objectContaining({
+        httpVersion: "2",
+        baseUrl: "https://example.com",
+      }),
+    );
     expect(transport).toEqual({ type: "node-transport" });
   });
 });
@@ -1474,47 +1479,6 @@ describe("retryInterceptor", () => {
       expect(next).toHaveBeenCalledTimes(2);
     },
   );
-
-  test("stops waiting to retry a request no attempt of which reached the server once its resend signal aborts", async () => {
-    const stop = new AbortController();
-    const next = vi
-      .fn()
-      .mockRejectedValueOnce(connectionRefused())
-      .mockResolvedValueOnce(okResponse);
-    const req = makeUnaryReq(
-      OperatorService.method.deleteWorkspace,
-      createContextValues().set(resendGate, () => stop.signal),
-    );
-    let settled: unknown = "pending";
-    void retryInterceptor()(next)(req).then(
-      () => (settled = "resolved"),
-      (error: unknown) => (settled = error),
-    );
-
-    await vi.advanceTimersByTimeAsync(100);
-    stop.abort("stopped");
-    await vi.advanceTimersByTimeAsync(1);
-
-    expect(settled).toBe("stopped");
-    expect(next).toHaveBeenCalledOnce();
-  });
-
-  test("retries without its resend gate once an attempt may have reached the server", async () => {
-    const resend = vi.fn(() => AbortSignal.abort("stopped"));
-    const next = vi
-      .fn()
-      .mockRejectedValueOnce(new ConnectError("unavailable", Code.Unavailable))
-      .mockRejectedValueOnce(connectionRefused())
-      .mockResolvedValueOnce(okResponse);
-    const req = makeUnaryReq(
-      OperatorService.method.createTailorDBType,
-      createContextValues().set(resendGate, resend),
-    );
-
-    await expect(settle(retryInterceptor()(next)(req))).resolves.toBe(okResponse);
-    expect(resend).not.toHaveBeenCalled();
-    expect(next).toHaveBeenCalledTimes(3);
-  });
 
   test("retries ExecScript when a refused connection is nested deeper in the cause chain", async () => {
     const refused = Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:443"), {

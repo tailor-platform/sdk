@@ -567,7 +567,9 @@ export async function withDeployLock<T>(
   stoppable.add(stopAcquiring);
   try {
     const accessToken = await loadAccessToken({ profile, signal: waitSignal });
-    const client = await deps.initOperatorClient(accessToken);
+    const client = await deps.initOperatorClient(accessToken, undefined, {
+      pingTimeoutMs: CALL_TIMEOUT_MS,
+    });
     const request = { client, workspaceId, profile, requestId: randomUUID(), operation };
     owned = own(request, await acquire(request, waitUntil, waitSignal, onWaiting), waitUntil);
     if (waitSignal.aborted) {

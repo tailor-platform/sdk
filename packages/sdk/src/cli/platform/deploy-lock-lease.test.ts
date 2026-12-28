@@ -7,7 +7,7 @@ import { UploadFileResponseSchema } from "@tailor-platform/tailor-proto/staticwe
 import * as path from "pathe";
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { CLIError, isCLIError } from "#/cli/errors/errors";
-import { type FakePlatform, startFakePlatform } from "#/cli/test-helpers/fake-platform";
+import { type FakePlatform, startFakePlatform, startRelay } from "#/cli/test-helpers/fake-platform";
 import { initOperatorClient, isRequestFailure, type OperatorClient } from "./client";
 import {
   createDeployLease,
@@ -149,6 +149,30 @@ describe("requests sent while a deploy lock is held", () => {
 
     expect(refused).toMatchObject({ code: "DEPLOY_LOCK_LOST" });
     expect(platform.received).toEqual(["GetWorkspace"]);
+  });
+
+  test("are refused when the lease runs out while their idle connection proves dead", async () => {
+    await using relay = await startRelay(platform.url);
+    const idle = await initOperatorClient(
+      "lease-idle",
+      { platformUrl: relay.url },
+      { pingTimeoutMs: 100 },
+    );
+    await idle.getWorkspace({ workspaceId });
+    await relay.silenceIdle();
+    let remaining = 60_000;
+    setTimeout(() => {
+      remaining = 0;
+    }, 50);
+    const held = lease(() => remaining);
+
+    const refused = await runWithDeployLease(held, async () =>
+      refusal(idle.deleteWorkspace({ workspaceId })),
+    );
+
+    expect(refused).toMatchObject({ code: "DEPLOY_LOCK_LOST" });
+    expect(platform.received).toEqual(["GetWorkspace"]);
+    expect(held.wrote()).toBe(false);
   });
 
   test("keep the lease waiting until they are answered", async () => {

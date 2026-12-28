@@ -1246,9 +1246,8 @@ describe("the deploy lock", () => {
 
     await deploy({ confirm: () => true, validate: false, profile: "ci" });
 
-    expect(defaultCliDeps.initOperatorClient).toHaveBeenCalledExactlyOnceWith(
-      testProfileToken("ci"),
-    );
+    const tokens = vi.mocked(defaultCliDeps.initOperatorClient).mock.calls.map(([token]) => token);
+    expect(tokens).toEqual([testProfileToken("ci")]);
     expect(order).toEqual(["workspace", "acquire", "build", "hook", "release"]);
     expect(client.acquireDeployLock).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ workspaceId: "ws", operation: "deploy", waiting: false }),

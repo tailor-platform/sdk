@@ -25,7 +25,7 @@ import {
 import { invalidDataError } from "#/cli/errors/validation-errors";
 import { logger } from "#/cli/ui/logger";
 import { createApplyLimiter } from "./apply-concurrency";
-import { markGated, resendGate, sendGateInterceptor } from "./call-signal";
+import { markGated, sendGateInterceptor } from "./call-signal";
 import {
   currentDeployLease,
   type DeployLease,
@@ -34,6 +34,7 @@ import {
 } from "./deploy-lock-lease";
 import { userAgent } from "./user-agent";
 import { sleep, untilAborted } from "./wait-error";
+import type { Http2SessionManager } from "@connectrpc/connect-node";
 import type { OperatorService } from "@tailor-platform/tailor-proto/service_pb";
 
 export const defaultPlatformBaseUrl = "https://api.tailor.tech";
@@ -42,6 +43,9 @@ export const defaultConsoleBaseUrl = "https://console.tailor.tech";
 const defaultOAuth2ClientId = "cpoc_0Iudir72fqSpqC6GQ58ri1cLAqcq5vJl";
 const oauth2DiscoveryEndpoint = "/.well-known/oauth-authorization-server/oauth2/platform";
 const OAUTH2_REQUEST_TIMEOUT_MS = 30_000;
+const PING_INTERVAL_MS = 10_000;
+// A PING waits behind the upload data already queued, which takes minutes to send on a slow uplink.
+const PING_TIMEOUT_MS = 180_000;
 
 export type PlatformClientConfig = {
   platformUrl?: string | undefined;
@@ -219,6 +223,12 @@ export interface OperatorClientOptions {
    * fails, unless crash reports are turned off.
    */
   createsPlannedResources?: boolean | undefined;
+  /**
+   * How long the Platform may take to answer a check of the connection before the client gives the
+   * connection up (default 180 seconds, for uploads over a slow uplink that delay the answer).
+   * @internal
+   */
+  pingTimeoutMs?: number | undefined;
 }
 
 /**
@@ -256,16 +266,13 @@ export async function initOperatorClient(
     createTracingInterceptor(),
     // Gates each network attempt, so a retry re-acquires a slot and backoff waits happen outside the cap.
     concurrencyLimitInterceptor(),
-    // Before the send gate, which counts a request that passes it as sent.
-    deployLockInterceptor(),
-    sendGateInterceptor(),
   ];
 
   const baseUrl = getPlatformBaseUrl(platformConfig);
-  const primary = await createTransport(baseUrl, interceptors);
+  const newTransport = () => createTransport(baseUrl, interceptors, options.pingTimeoutMs);
   const transport = createPooledStreamTransport(
-    primary,
-    () => createTransport(baseUrl, interceptors),
+    await newTransport(),
+    newTransport,
     UPLOAD_POOL_MAX_CONNECTIONS,
   );
   return markGated(createClient(OperatorService, transport));
@@ -277,15 +284,50 @@ export async function initOperatorClient(
  * connect-node works on both Node.js and Bun. connect-web is not used because
  * it does not support client_streaming, which is required for function uploads.
  * @param baseUrl - Base URL for the transport
- * @param interceptors - Request interceptors
+ * @param interceptors - Request interceptors; opening the connection, the deploy lock, and the send gate come after them
+ * @param pingTimeoutMs - How long an unanswered PING may take before the connection counts as dead
  * @returns Configured transport
  */
 export async function createTransport(
   baseUrl: string,
   interceptors: Interceptor[],
+  pingTimeoutMs = PING_TIMEOUT_MS,
 ): Promise<Transport> {
-  const { createConnectTransport } = await import("@connectrpc/connect-node");
-  return createConnectTransport({ httpVersion: "2", baseUrl, interceptors });
+  const { createConnectTransport, Http2SessionManager } = await import("@connectrpc/connect-node");
+  const sessionManager = new Http2SessionManager(baseUrl, {
+    pingIntervalMs: PING_INTERVAL_MS,
+    pingTimeoutMs,
+  });
+  return createConnectTransport({
+    httpVersion: "2",
+    baseUrl,
+    interceptors: [
+      ...interceptors,
+      // Before the lock and the send gate: opening a connection can outlast the deploy lock.
+      openConnectionInterceptor(sessionManager),
+      // Before the send gate, which counts a request that passes it as sent.
+      deployLockInterceptor(),
+      sendGateInterceptor(),
+    ],
+    sessionManager,
+  });
+}
+
+/**
+ * Create an interceptor that opens the connection, or checks an idle one, before it passes a
+ * request on.
+ * @param connection - Connection the request is sent on
+ * @returns Open connection interceptor
+ */
+function openConnectionInterceptor(
+  connection: Pick<Http2SessionManager, "connect" | "error">,
+): Interceptor {
+  return (next) => async (req) => {
+    await untilAborted(connection.connect(), req.signal);
+    const failure = connection.error();
+    if (failure !== undefined) throw toError(failure);
+    return await next(req);
+  };
 }
 
 /**
@@ -592,7 +634,7 @@ async function currentAccessToken(source: AccessTokenSource, signal: AbortSignal
  * `REPEATABLE_METHODS`, and on `Aborted`/`Internal` only when declared
  * side-effect-free or idempotent.
  * A request that never reached the server (see `isUnsentRequest`) is retried for
- * every unary method; its backoff also ends when its `resendGate` signal aborts.
+ * every unary method.
  * When `createsPlannedResources` is set, a post-retry `AlreadyExists` from an
  * allowlisted Create (see `RETRY_SAFE_CREATE_METHODS`) is treated as success,
  * since it means a prior attempt already committed the resource server-side, and
@@ -613,10 +655,9 @@ export function retryInterceptor(
 
     let lastError: unknown;
     let priorAttemptMayHaveCommitted = false;
-    let resend: AbortSignal | undefined;
     for (let i = 0; i < MAX_RETRY_ATTEMPTS; i++) {
       if (i > 0) {
-        await waitRetryBackoff(i, resend ? AbortSignal.any([req.signal, resend]) : req.signal);
+        await waitRetryBackoff(i, req.signal);
       }
 
       try {
@@ -643,7 +684,6 @@ export function retryInterceptor(
         if (unsentRequest || isRetriable(error, req.method)) {
           lastError = error;
           priorAttemptMayHaveCommitted ||= !unsentRequest;
-          resend = priorAttemptMayHaveCommitted ? undefined : req.contextValues.get(resendGate)?.();
           logger.debug(
             `retry: ${req.method.name} attempt ${i + 1} failed with ` +
               `${retryErrorCodeName(error)}; retrying`,

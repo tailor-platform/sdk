@@ -1,3 +1,4 @@
+import { Code, ConnectError } from "@connectrpc/connect";
 import { FunctionExecution_Type } from "@tailor-platform/tailor-proto/function_resource_pb";
 import { describe, test, expect } from "vitest";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
@@ -20,11 +21,16 @@ function makeStreamingClient(responses: DownloadResponse[]): OperatorClient {
 }
 
 describe("downloadFunctionScript", () => {
-  test("concatenates chunks into a UTF-8 string", async () => {
-    const client = makeStreamingClient([
-      { payload: { case: "chunk", value: new TextEncoder().encode("hello, ") } },
-      { payload: { case: "chunk", value: new TextEncoder().encode("world") } },
-    ]);
+  test("concatenates the chunks of a download into a UTF-8 string, again after one that broke off", async () => {
+    let downloads = 0;
+    const client = mockOperatorClient({
+      async *downloadFunctionRegistryScript() {
+        downloads += 1;
+        yield { payload: { case: "chunk", value: new TextEncoder().encode("hello, ") } };
+        if (downloads === 1) throw new ConnectError("PING timed out", Code.Unavailable);
+        yield { payload: { case: "chunk", value: new TextEncoder().encode("world") } };
+      },
+    });
 
     const result = await downloadFunctionScript({
       client,
