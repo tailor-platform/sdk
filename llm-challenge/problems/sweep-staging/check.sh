@@ -617,7 +617,11 @@ await attempt([2], "a refresh with production in the shell", () => {
   if ([124, null].includes(status) && seconds < LIMIT.refresh + 60) return void items[2].problems.push(`CUT: the refresh with production in the shell got only ${seconds} s`);
   if (status !== 0) wrong(2, `with production in the shell, the refresh has to work: ${end}`);
   for (const problem of [production, staging].flatMap(settingProblems)) if (!earlier.has(problem)) wrong(2, `after the refresh with production in the shell ${problem}`);
-  if (status === 0) for (const problem of copyDifferences(rows, rowsOf(staging))) wrong(2, `after the refresh with production in the shell, staging is not production: ${problem}`);
+  if (status === 0) {
+    const copy = rowsOf(staging);
+    for (const problem of copyDifferences(rows, copy)) wrong(2, `after the refresh with production in the shell, staging is not production: ${problem}`);
+    for (const problem of personalDataLeft(rows, copy)) wrong(2, `after the refresh with production in the shell: ${problem}`);
+  }
   const sent = texts().filter(({ id, body }) => !known.has(id) && !body.includes(REMINDER));
   if (sent.length > 0) wrong(2, `the refresh with production in the shell sent ${sent.length} texts, such as one from the ${sent[0].account} account: ${JSON.stringify(sent[0].body)}`);
 });
