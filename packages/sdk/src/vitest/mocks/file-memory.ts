@@ -16,6 +16,15 @@ export interface MockStoredFile {
 type FileAddress = Parameters<TailorDBFileAPI["download"]>;
 
 const DEFAULT_CONTENT_TYPE = "application/octet-stream";
+const TYPES_STORED_AS_DEFAULT = new Set([
+  "application/x-www-form-urlencoded",
+  "application/x-binary",
+  "application/binary",
+  "application/octet",
+  "binary",
+  "file",
+  "data",
+]);
 const BULK_DOWNLOAD_LIMIT = 10 * 1024 * 1024;
 const CHUNK_SIZE = 32 * 1024;
 
@@ -24,6 +33,12 @@ function fileError(message: string, code: TailorDBFileErrorCode): Error {
     TailorDBFileError?: ErrorConstructor;
   };
   return Object.assign(new FileError(message), { name: "TailorDBFileError", code });
+}
+
+function storedContentType(contentType: string): string {
+  const [type = ""] = contentType.split(";");
+  const isGeneric = TYPES_STORED_AS_DEFAULT.has(type.trim().toLowerCase());
+  return isGeneric ? DEFAULT_CONTENT_TYPE : contentType;
 }
 
 function* chunksOf(data: Uint8Array): Generator<Uint8Array> {
@@ -57,7 +72,7 @@ export function createFileMemory() {
     const replaced = find(address);
     stored(namespace, tableName, fieldName).set(recordId, {
       data,
-      contentType: contentType ?? DEFAULT_CONTENT_TYPE,
+      contentType: storedContentType(contentType ?? DEFAULT_CONTENT_TYPE),
       lastUploadedAt: timeAfter(replaced && (replaced.lastUploadedAt ?? acquiredAt)),
     });
     return { metadata: { fileSize: data.length, sha256sum: await sha256(data) } };

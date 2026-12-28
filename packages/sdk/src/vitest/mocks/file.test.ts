@@ -141,6 +141,22 @@ describe('mockFile({ onUnhandled: "memory" })', () => {
     });
   });
 
+  test.each([
+    ["Text/Plain; charset=UTF-8", "Text/Plain; charset=UTF-8"],
+    ["Application/X-WWW-Form-Urlencoded ; charset=UTF-8", "application/octet-stream"],
+    [null as unknown as string, "application/octet-stream"],
+    ["application/x-binary", "application/octet-stream"],
+    ["application/binary", "application/octet-stream"],
+    ["application/octet", "application/octet-stream"],
+    ["binary", "application/octet-stream"],
+    ["file", "application/octet-stream"],
+    ["data", "application/octet-stream"],
+  ])("keeps a file uploaded as %s as %s", async (contentType, kept) => {
+    using _file = mockFile({ onUnhandled: "memory" });
+    await fileApi().upload(...at, "a", { contentType });
+    expect((await fileApi().getMetadata(...at)).contentType).toBe(kept);
+  });
+
   test("uploadStream keeps each chunk of a source that reuses its buffer", async () => {
     using file = mockFile({ onUnhandled: "memory" });
     const chunk = new Uint8Array(1);
