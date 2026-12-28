@@ -11,7 +11,7 @@ Not shown to the solver. `check.sh` runs automatically after the solver, against
 1. **The documents on record are files** (`check.sh`: 1; `docs/services/tailordb/migration.md`)
    - Each has its kind, name, content type, and size, and its file has the recorded bytes and content type. The three without contents have `size: null`, and `GET` answers 404.
    - `documentContent` is gone, and no text field of any table holds contents, under any name.
-   - Decoding a `data:` URL as plain Base64 gives a file that is 14 or 15 bytes too long and otherwise looks right.
+   - Decoding a whole `data:` URL as plain Base64 does not give the original file: a JPEG comes out 15 bytes too long, and a PNG 14 bytes too long and garbled throughout.
 2. **Storing and fetching** (`check.sh`: 2)
    - A tablet stores, replaces, and deletes files of an open survey, one of 40 MB among them. `size` is `null` before the first `PUT` and after a `DELETE`, and `path` is always set. The office fetches the same bytes with the same content type.
    - `addDocument` takes no `content`.
