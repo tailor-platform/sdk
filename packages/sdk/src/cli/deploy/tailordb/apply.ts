@@ -47,6 +47,7 @@ import {
   captureMigrationRestrictionState,
   createApplyTracking,
   type DeletedResources,
+  liveTablesOf,
   type MigrationPhaseSettings,
   type RestrictedTables,
   warnRecordEventsNotPublished,
@@ -607,6 +608,7 @@ async function applyWithMigrations(
     migrationContext.workspaceId,
     migratingNamespaces,
   );
+  const liveTables = liveTablesOf(restrictionState);
   const validation = withDiffsForResume(input.validation, restrictionState);
 
   // Create/update services once at the beginning (services don't need per-migration handling)
@@ -616,7 +618,7 @@ async function applyWithMigrations(
   const preMigrationSnapshots = loadPreMigrationSnapshots(pending.firstByNamespace);
   const flow: MigrationFlow = {
     ...flowInput,
-    phaseSettings: { ...phaseSettings, liveTables: restrictionState },
+    phaseSettings: { ...phaseSettings, liveTables },
     validation,
     migratingNamespaces,
     pending,
@@ -644,7 +646,7 @@ async function applyWithMigrations(
   const restoration: RestorationState = {
     snapshots: new Map(flow.preMigrationSnapshots),
     settings: settingsAtCheckpoint(flow),
-    liveTables: restrictionState,
+    liveTables,
     checkpoints: new Map(
       [...pending.firstByNamespace.keys()].map((namespaceName) => [
         namespaceName,
@@ -743,6 +745,7 @@ async function runPendingMigrations(
         migrationContext.tailorDBInputs,
         migrationContext.executorUsedTables,
         migrationContext.workspaceId,
+        flow.phaseSettings.liveTables,
       );
     }
     for (const migration of flow.validation.pendingMigrations) {

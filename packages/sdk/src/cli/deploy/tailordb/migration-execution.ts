@@ -39,6 +39,12 @@ type MigrationTableSettings = {
 export type MigrationRestrictionState = Map<string, Map<string, MigrationTableSettings>>;
 
 /**
+ * Tables as the workspace had them when the running or next migration starts, keyed by
+ * {@link namespacedTableKey}.
+ */
+export type LiveTables = Map<string, MessageInitShape<typeof TailorDBTypeSchema>>;
+
+/**
  * Capture the settings and table names active immediately before migration writes.
  * @param client - Operator client instance
  * @param workspaceId - Target workspace ID
@@ -88,6 +94,21 @@ export async function captureMigrationRestrictionState(
     state.set(namespaceName, settingsByTable);
   }
   return state;
+}
+
+/**
+ * List the captured tables as the workspace has them.
+ * @param captured - Settings and tables active before migration writes
+ * @returns The tables, for the steps of the deploy to keep up to date
+ */
+export function liveTablesOf(captured: MigrationRestrictionState): LiveTables {
+  const liveTables: LiveTables = new Map();
+  for (const [namespaceName, tables] of captured) {
+    for (const [tableName, { tailordbType }] of tables) {
+      if (tailordbType) liveTables.set(namespacedTableKey(namespaceName, tableName), tailordbType);
+    }
+  }
+  return liveTables;
 }
 
 /**
@@ -215,8 +236,8 @@ export type MigrationPhaseSettings = {
   executorUsedTables: NamespacedNames;
   /** Whether the migrating namespaces are in maintenance mode */
   restricted: boolean;
-  /** Tables as the workspace had them before the migrations, whose index field order is kept */
-  liveTables: MigrationRestrictionState | undefined;
+  /** Tables whose index field order is kept */
+  liveTables: LiveTables | undefined;
 };
 
 /**
@@ -230,8 +251,8 @@ export function applyLiveIndexOrder(
   namespaceName: string,
   phaseSettings: MigrationPhaseSettings,
 ): void {
-  const live = phaseSettings.liveTables?.get(namespaceName)?.get(manifest.name ?? "");
-  applyDeployedIndexOrder(manifest, live?.tailordbType);
+  const key = namespacedTableKey(namespaceName, manifest.name ?? "");
+  applyDeployedIndexOrder(manifest, phaseSettings.liveTables?.get(key));
 }
 
 /**
@@ -262,6 +283,31 @@ export function generateMigrationPhaseManifest(
   });
   applyLiveIndexOrder(manifest, namespaceName, phaseSettings);
   return manifest;
+}
+
+/**
+ * Update the live tables with those a committed migration wrote or deleted.
+ * @param phaseSettings - How this deploy's migration phases write table settings, updated in place
+ * @param namespaceName - Namespace of the migration
+ * @param snapshot - Schema state the migration produced
+ * @param tableNames - Tables the migration wrote or deleted
+ */
+export function recordMigratedTables(
+  phaseSettings: MigrationPhaseSettings,
+  namespaceName: string,
+  snapshot: SchemaSnapshot,
+  tableNames: ReadonlySet<string>,
+): void {
+  for (const tableName of tableNames) {
+    const key = namespacedTableKey(namespaceName, tableName);
+    const table = snapshot.tables[tableName];
+    if (table) {
+      const manifest = generateMigrationPhaseManifest(table, namespaceName, phaseSettings);
+      phaseSettings.liveTables?.set(key, manifest);
+    } else {
+      phaseSettings.liveTables?.delete(key);
+    }
+  }
 }
 
 /**
@@ -332,7 +378,7 @@ type RewriteRestrictedTablesParams = {
   executorUsedTables: NamespacedNames;
   settingsState?: ReadonlyMap<string, MigrationTableSettings> | undefined;
   restricted: boolean;
-  liveTables: MigrationRestrictionState | undefined;
+  liveTables: LiveTables | undefined;
   continueOnError?: boolean | undefined;
 };
 
@@ -501,6 +547,7 @@ async function rewriteRestrictedTables(
         }
       }
       await client.updateTailorDBType({ workspaceId, namespaceName, tailordbType });
+      liveTables?.set(namespacedTableKey(namespaceName, tableName), tailordbType);
     } catch (error) {
       if (!continueOnError) throw error;
       failedTables.push(tableName);
@@ -616,6 +663,7 @@ export function warnRecordEventsNotPublished(
  * @param tailorDBInputs - TailorDB deploy inputs for the run
  * @param executorUsedTables - Tables an enabled executor subscribes to
  * @param workspaceId - Target workspace ID
+ * @param liveTables - Tables whose index field order is kept, updated in place
  */
 export async function applyMigrationRestrictions(
   client: OperatorClient,
@@ -624,6 +672,7 @@ export async function applyMigrationRestrictions(
   tailorDBInputs: ReadonlyArray<TailorDBDeployInput>,
   executorUsedTables: NamespacedNames,
   workspaceId: string,
+  liveTables: LiveTables | undefined,
 ): Promise<void> {
   for (const [namespaceName, snapshot] of snapshots) {
     const input = tailorDBInputs.find((entry) => entry.namespace === namespaceName);
@@ -636,7 +685,7 @@ export async function applyMigrationRestrictions(
       executorUsedTables,
       settingsState: restrictionState.get(namespaceName) ?? new Map(),
       restricted: true,
-      liveTables: restrictionState,
+      liveTables,
     });
   }
 }
@@ -658,7 +707,7 @@ export async function applyMigrationRestrictions(
  * @param executorUsedTables - Tables an enabled executor subscribes to
  * @param workspaceId - Target workspace ID
  * @param maintenanceMode - Whether this deploy restricted the migrating namespaces
- * @param liveTables - Tables as the workspace had them before the migrations, whose index field order is kept, or `undefined` for the order of the code
+ * @param liveTables - Tables whose index field order is kept, or `undefined` for the order of the code
  */
 export async function restoreMigrationRestrictions(
   client: OperatorClient,
@@ -668,7 +717,7 @@ export async function restoreMigrationRestrictions(
   executorUsedTables: NamespacedNames,
   workspaceId: string,
   maintenanceMode: boolean,
-  liveTables: MigrationRestrictionState | undefined,
+  liveTables: LiveTables | undefined,
 ): Promise<void> {
   let firstError: Error | undefined;
   const unrestored: RestrictedTables[] = [];
