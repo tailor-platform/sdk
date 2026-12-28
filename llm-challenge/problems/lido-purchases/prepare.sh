@@ -31,9 +31,14 @@ const ask = async (who, query, variables = {}) => {
   return JSON.parse(await response.text());
 };
 const send = async (who, query, variables) => {
-  const { data, errors } = await ask(who, query, variables);
-  if (errors) throw new Error(`${who}: ${JSON.stringify(errors).slice(0, 600)}`);
-  return data;
+  for (let attempt = 1; ; attempt++) {
+    const { data, errors } = await ask(who, query, variables);
+    if (!errors) return data;
+    // This error leaves open whether a write was carried out: the counts at the end stop the script when a row came twice.
+    const unreached = errors.some(({ message }) => message.startsWith("failed to fetch from subgraph"));
+    if (!unreached || attempt === 3) throw new Error(`${who}: ${JSON.stringify(errors).slice(0, 600)}`);
+    await sleep(2000);
+  }
 };
 const create = (table, input) => send("batch", `mutation ($input: ${table}CreateInput!) { create${table}(input: $input) { id } }`, { input });
 const update = (table, id, input) =>

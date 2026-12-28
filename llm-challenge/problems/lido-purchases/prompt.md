@@ -11,7 +11,7 @@ These use the app:
 
 1. **Steps.** The rules of a purchase's lido whose `fromAmount` is at most its amount are its steps, in the order of `step`. The `approverId` of a step decides on it, and the next step begins when they approve. A purchase keeps the steps and approvers it had when it was submitted, whatever the office does to the rules later.
 
-2. **Deputies.** While an approver is `away`, and whenever the approver requested the purchase, their deputy decides instead of them. The current value of `away` counts. Nobody stands in for a deputy.
+2. **Deputies.** While an approver is `away`, and whenever the approver requested the purchase, their deputy decides instead of them. The current values of `away` and `deputyId` count. Nobody stands in for a deputy.
 
 3. **Decisions.** `decidePurchase(purchaseId: ID!, decision: String!, comment: String)` takes `APPROVE`, `REJECT`, or `RETURN`, and returns an object with the field `result`: `DECIDED`; `NOT_YOURS` when the purchase waits for somebody else; or `CLOSED` when it waits for nobody. Only `DECIDED` changes anything. The `status` becomes `REJECTED`, `RETURNED`, or, after the last step, `APPROVED`. When two answers to one step arrive together, one counts. `waitingPurchases` lists what its caller can decide now.
 
