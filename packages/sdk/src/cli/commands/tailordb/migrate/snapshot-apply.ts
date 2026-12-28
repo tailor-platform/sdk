@@ -7,6 +7,7 @@ import {
 import {
   fetchProtectedResources,
   type KeptResource,
+  sdkKeepLabelKey,
   tailorDBGqlPermissionPath,
   tailorDBTablePath,
 } from "#/cli/deploy/protection-label";
@@ -149,8 +150,9 @@ export async function planSnapshotApply(
   const isTableProtected = (name: string) => protection.has(tailorDBTablePath(namespace, name));
   const isPermissionProtected = (name: string) =>
     protection.has(tailorDBGqlPermissionPath(namespace, name));
+  const isNamespaceProtected = protection.has(`tailordb:${namespace}`);
   const conflicts: KeptResource[] = [
-    ...(protection.has(`tailordb:${namespace}`)
+    ...(isNamespaceProtected
       ? [{ resourceType: "tailordb.service" as const, name: namespace }]
       : []),
     ...updates
@@ -164,7 +166,14 @@ export async function planSnapshotApply(
         namespace,
       })),
   ];
-  if (conflicts.length > 0) throw protectedResourceConflictError(conflicts);
+  if (conflicts.length > 0) {
+    throw protectedResourceConflictError(
+      conflicts,
+      isNamespaceProtected
+        ? `The label of the namespace also protects its tables, so first put the label on each table to keep that the migration does not have: the command deletes the ones without it. Then remove the "${sdkKeepLabelKey}" label of the namespace, leaving its other labels, and run the command again. Before the next deploy, also label each table that another tool manages and the migration has.`
+        : `Remove the "${sdkKeepLabelKey}" label and run the command again, which writes the schema of the migration to the resource. If another tool manages the resource, add the label again before the next deploy: without it, that deploy can delete the resource.`,
+    );
+  }
   const [keptTables, tableDeletes] = partition(deletes, (name) =>
     protection.covers(tailorDBTablePath(namespace, name)),
   );

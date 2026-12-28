@@ -390,29 +390,47 @@ describe("tailordb migration commands with a workspace config", () => {
     });
 
     test.for([
-      { resource: { resourceType: "tailordb.service", name: LEDGER }, trn: LEDGER_TRN },
+      {
+        resource: { resourceType: "tailordb.service", name: LEDGER },
+        trn: LEDGER_TRN,
+        suggestion:
+          /first put the label on each table to keep .+ leaving its other labels.+ Before the next deploy, also label/,
+      },
       {
         resource: { resourceType: "tailordb.type", name: "Entry", namespace: LEDGER },
         trn: `${LEDGER_TRN}:type:Entry`,
+        suggestion: /add the label again before the next deploy/,
       },
       {
         resource: { resourceType: "tailordb.gql_permission", name: "Entry", namespace: LEDGER },
         trn: `${LEDGER_TRN}:type:Entry:gql_permission`,
+        suggestion: /add the label again before the next deploy/,
       },
     ])(
       "stops a sync that would write the protected $resource.resourceType",
-      async ({ resource, trn }) => {
+      async ({ resource, trn, suggestion }) => {
         await deployLedger(0, { "sdk-migration": "m0000" });
         remote.labels.set(trn, { ...remote.labels.get(trn), "sdk-keep": "true" });
 
         await expect(run(syncCommand, ["1", "--yes"])).rejects.toMatchObject({
           code: "PROTECTED_RESOURCE_CONFLICT",
-          suggestion: expect.stringMatching(/^To let the SDK manage/),
+          suggestion: expect.stringMatching(suggestion),
           context: { resources: [resource] },
         });
         expect(entryFields()).toEqual(["title"]);
       },
     );
+
+    test("stops a rollback to a schema that has a protected table, saying to add the label again", async () => {
+      await deployLedger(1, { "sdk-migration": "m0000", "sdk-migration-in-progress": "m0001" });
+      remote.labels.set(`${LEDGER_TRN}:type:Entry`, { "sdk-keep": "true" });
+
+      await expect(run(resolveCommand, ["--rollback", "--yes"])).rejects.toMatchObject({
+        code: "PROTECTED_RESOURCE_CONFLICT",
+        suggestion: expect.stringMatching(/add the label again before the next deploy/),
+      });
+      expect(entryFields()).toEqual(["note", "title"]);
+    });
 
     test("stops a sync that would delete the table holding a protected GraphQL permission", async () => {
       await deployLedger(0, { "sdk-migration": "m0000" });

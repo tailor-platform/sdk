@@ -47,12 +47,12 @@ export function keptResourceLines(kept: ReadonlyArray<KeptResource>): string[] {
 /**
  * Build the error for protected resources that a command would write.
  * @param resources - The resources that carry the label
- * @param suggestion - How to go on without removing the label, when there is a way
+ * @param suggestion - How to go on
  * @returns The error to throw
  */
 export function protectedResourceConflictError(
   resources: KeptResource[],
-  suggestion?: string,
+  suggestion: string,
 ): CLIError {
   return CLIError({
     code: "PROTECTED_RESOURCE_CONFLICT",
@@ -60,12 +60,7 @@ export function protectedResourceConflictError(
       `This command would manage resources that the "${sdkKeepLabelKey}" label protects:`,
       ...resources.map((resource) => `- ${describeKeptResource(resource)}`),
     ].join("\n"),
-    suggestion: [
-      suggestion,
-      `To let the SDK manage a resource instead, remove its "${sdkKeepLabelKey}" label.`,
-    ]
-      .filter(Boolean)
-      .join(" "),
+    suggestion,
     context: { resources },
   });
 }
@@ -109,7 +104,7 @@ export function keepProtectedResources(
   if (conflicts.length > 0) {
     throw protectedResourceConflictError(
       conflicts,
-      "Rename each one in the config, or remove it from the config and the pending migrations.",
+      `Rename each one in the config, or remove it from the config and the pending migrations. To let the SDK manage a resource instead, remove its "${sdkKeepLabelKey}" label.`,
     );
   }
   const parents = checked.flatMap((plan) => plan.parents);
