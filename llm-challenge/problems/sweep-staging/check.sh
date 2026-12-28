@@ -171,7 +171,7 @@ export function personalData({ Customer, Visit }) {
     known.set(words(name), "name");
     known.set(words(name.split(" ").at(-1)), "surname");
     known.set(words(email.split("@")[0]), "email address");
-    known.set(words(address.split(",")[0]), "street address");
+    known.set(words(address.split(",")[0].replace(/^\d+\s*/, "")), "street address");
     for (const run of runs(note ?? "")) known.set(run, "note");
   }
   for (const { report } of Visit) for (const run of runs(report ?? "")) known.set(run, "report");
