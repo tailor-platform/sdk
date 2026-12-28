@@ -420,6 +420,7 @@ export async function awaitWorkflowRun(
         (name.startsWith(jobPrefix) ? name.slice(jobPrefix.length) : name),
       deadline: Date.now() + (params.outcomeTimeoutMs ?? OUTCOME_READ_TIMEOUT_MS),
       signal: params.signal,
+      lastRead: live?.finishedExecution,
       onJobRead: (executionId, output) => outputs.set(executionId, output),
       onJobReadFailed: (functionExecutionId, error) => {
         reportWarning({
@@ -452,7 +453,7 @@ export async function awaitWorkflowRun(
   }
   for (const job of execution.jobExecutions) {
     const output = outputs.get(job.executionId);
-    if (output) live?.noteCall(job.id, output.result);
+    if (output) live?.noteCall(job, output.result);
   }
   const jobExecutions = execution.jobExecutions.map((job) => {
     const row = toWorkflowJobExecutionInfo(job);

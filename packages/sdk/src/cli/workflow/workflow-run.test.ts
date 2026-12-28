@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { FunctionExecution_Status } from "@tailor-platform/tailor-proto/function_resource_pb";
@@ -780,6 +781,87 @@ describe("awaitWorkflowRun reading the jobs of a run that is still going", () =>
 
     clock.mockRestore();
     expect(onActive.mock.calls[0]?.[0]).toMatchObject([{ result: "1" }]);
+  });
+
+  test("checks the run again after a read, however long the poll pause is", async () => {
+    const client = goingClient([[jobRow("a", "a", WorkflowJobExecution_Status.SUCCESS)]], {});
+    client.getFunctionExecution.mockImplementationOnce(
+      async (_request, options) => await neverAnswers(options?.signal),
+    );
+
+    await client.getWorkflowExecution({});
+    const finished = await client.getWorkflowExecution({});
+    client.getWorkflowExecution.mockReset();
+    client.getWorkflowExecution.mockResolvedValueOnce({
+      execution: {
+        status: WorkflowExecution_Status.RUNNING,
+        jobExecutions: [jobRow("a", "a", WorkflowJobExecution_Status.SUCCESS)],
+      },
+    });
+    // A status check takes time, so the one after the pause must be left some.
+    client.getWorkflowExecution.mockImplementation(
+      async (_request, options) => await delay(50, finished, { signal: options?.signal }),
+    );
+
+    const outcome = await awaitWorkflowRun({
+      client,
+      workspaceId: "ws",
+      signal: undefined,
+      profile: undefined,
+      started,
+      pollInterval: 600,
+      timeoutMs: 1000,
+      readLiveJobs: true,
+      onActive: () => {},
+    });
+
+    expect(outcome).toMatchObject({ state: "finished" });
+  });
+
+  test("takes no argument from what a successful job returned", async () => {
+    const rows = [
+      jobRow("main", "main", WorkflowJobExecution_Status.SUCCESS),
+      childRow("first", "main", 0, WorkflowJobExecution_Status.SUCCESS),
+    ];
+    const client = goingClient([rows], { "fn-main": suspendRecord(0, "first", { n: 3 }) });
+    client.getWorkflowExecution.mockResolvedValueOnce({
+      execution: { status: WorkflowExecution_Status.RUNNING, jobExecutions: rows },
+    });
+    client.getWorkflowExecution.mockResolvedValue({
+      execution: { status: WorkflowExecution_Status.SUCCESS, jobExecutions: rows },
+    });
+
+    const { outcome, polls } = await follow(client);
+
+    expect(polls[0][1]).not.toHaveProperty("arg");
+    expect(outcome).not.toHaveProperty("jobExecutions.1.arg");
+  });
+
+  test.each([
+    ["fails", new ConnectError("denied", Code.PermissionDenied)],
+    ["finds nothing", new ConnectError("gone", Code.NotFound)],
+  ])("reports the run from what it read when the last read of its job %s", async (_, error) => {
+    const rows = [jobRow("main", "main", WorkflowJobExecution_Status.SUCCESS)];
+    const client = goingClient([rows], { "fn-main": '"done"' });
+    client.getWorkflowExecution.mockResolvedValueOnce({
+      execution: { status: WorkflowExecution_Status.RUNNING, jobExecutions: rows },
+    });
+    client.getWorkflowExecution.mockResolvedValue({
+      execution: { status: WorkflowExecution_Status.SUCCESS, jobExecutions: rows },
+    });
+    let reads = 0;
+    client.getFunctionExecution.mockImplementation(async () => {
+      if (++reads > 1) throw error;
+      return { execution: { logEntries: [{ message: "log main" }], result: '"done"' } };
+    });
+
+    const { outcome } = await follow(client);
+
+    expect(outcome).toMatchObject({
+      state: "finished",
+      result: { success: true, logs: "log main", result: '"done"' },
+      jobExecutions: [{ logs: "log main", result: '"done"' }],
+    });
   });
 
   test("stops waiting for a read that takes most of the remaining wait", async () => {

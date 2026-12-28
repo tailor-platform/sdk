@@ -3,6 +3,7 @@ import { joinFunctionLogMessages } from "#/cli/function/function-execution";
 import { isSuspendedCallRecord, readJobExecution } from "#/cli/workflow/script-workflow";
 import type { OperatorClient } from "#/cli/platform/client";
 import type { WorkflowJobExecutionInfo } from "#/cli/workflow/transform";
+import type { FunctionExecution } from "@tailor-platform/tailor-proto/function_resource_pb";
 import type { WorkflowExecution } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 
 interface LiveJobReaderParams {
@@ -41,6 +42,7 @@ const callKey = (parentId: string, callIndex: number) => `${parentId}:${callInde
 export function createLiveJobReader(params: LiveJobReaderParams) {
   const outputs = new Map<string, JobOutput>();
   const args = new Map<string, string>();
+  const finishedExecutions = new Map<string, FunctionExecution>();
 
   const withArg = <T extends WorkflowJobExecutionInfo>(row: T): T & { arg?: string } => {
     const { parentJobExecutionId, callIndex } = row.position ?? {};
@@ -51,19 +53,22 @@ export function createLiveJobReader(params: LiveJobReaderParams) {
 
   /**
    * Keep the argument of the call a job was waiting for when it returned `result`.
-   * @param rowId - Job execution of the job
+   * @param row - Job execution of the job
    * @param result - Result text of its function execution
    */
-  const noteCall = (rowId: string, result: string) => {
+  const noteCall = (row: WorkflowExecution["jobExecutions"][number], result: string) => {
+    // What a successful job returned is the user's own value, however it is shaped.
+    if (row.status === WorkflowJobExecution_Status.SUCCESS) return;
     const call = parseSuspendedCall(result);
-    if (call?.arg !== undefined) args.set(callKey(rowId, call.callIndex), call.arg);
+    if (call?.arg !== undefined) args.set(callKey(row.id, call.callIndex), call.arg);
   };
 
-  // Half of what is left of the wait, so that the status is still read before it runs out.
+  // Half of what the pause to the next status check leaves of the wait, so that check still runs.
   const readDeadline = () => {
     const now = Date.now();
     const remaining = params.deadline === undefined ? Infinity : params.deadline - now;
-    return now + Math.floor(Math.min(LIVE_READ_TIMEOUT_MS, remaining / 2));
+    const spare = Math.max(0, remaining - params.pollInterval);
+    return now + Math.floor(Math.min(LIVE_READ_TIMEOUT_MS, spare / 2));
   };
 
   const readRow = async (
@@ -84,7 +89,8 @@ export function createLiveJobReader(params: LiveJobReaderParams) {
     }).catch(() => undefined);
     params.signal?.throwIfAborted();
     if (!job) return cached;
-    noteCall(row.id, job.result);
+    if (finished) finishedExecutions.set(row.executionId, job);
+    noteCall(row, job.result);
     const returned =
       finished &&
       job.result !== "" &&
@@ -107,6 +113,12 @@ export function createLiveJobReader(params: LiveJobReaderParams) {
      * @returns What was read, or undefined when nothing was
      */
     output: (rowId: string) => outputs.get(rowId),
+    /**
+     * The function execution read of a finished job, which holds all the job will ever report.
+     * @param executionId - Function execution of the job
+     * @returns What was read, or undefined when the job was not read after it finished
+     */
+    finishedExecution: (executionId: string) => finishedExecutions.get(executionId),
     async read<T extends WorkflowJobExecutionInfo>(execution: WorkflowExecution, rows: T[]) {
       const read = await Promise.all(
         execution.jobExecutions.map(async (row) =>

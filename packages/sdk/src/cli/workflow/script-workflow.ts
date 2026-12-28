@@ -433,6 +433,8 @@ export interface ReadOutcomeParams {
   deadline?: number | undefined;
   /** Names a job function in the logs of a run that started other jobs (default: its name) */
   jobLabel?: ((jobFunctionName: string) => string) | undefined;
+  /** What an earlier read found, used for a job execution that can no longer be read */
+  lastRead?: ((executionId: string) => FunctionExecution | undefined) | undefined;
   /** Receives each job execution that was read */
   onJobRead?: ((executionId: string, job: JobOutput) => void) | undefined;
   /** Receives each job execution whose read failed, apart from the one the outcome is read from */
@@ -518,8 +520,17 @@ export async function readOutcome(params: ReadOutcomeParams): Promise<ScriptWork
   const { client, workspaceId, execution, pollInterval, deadline, signal } = params;
   signal?.throwIfAborted();
   const executionId = outcomeJobExecutionId(execution);
-  const read = (id: string) =>
-    readJobExecution({ client, workspaceId, executionId: id, pollInterval, deadline, signal });
+  const read = async (id: string) => {
+    const request = { client, workspaceId, executionId: id, pollInterval, deadline, signal };
+    try {
+      return (await readJobExecution(request)) ?? params.lastRead?.(id);
+    } catch (error) {
+      signal?.throwIfAborted();
+      const last = params.lastRead?.(id);
+      if (last) return last;
+      throw error;
+    }
+  };
   const job = executionId ? await read(executionId) : undefined;
   const outcomeRow = execution.jobExecutions.find((row) => row.executionId === executionId);
   const jobFunctionName =
