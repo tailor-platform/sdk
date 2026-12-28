@@ -125,6 +125,26 @@ describe('mockFile({ onUnhandled: "memory" })', () => {
     expect(Buffer.concat(chunks).equals(data)).toBe(true);
   });
 
+  test("a byte stream can pass on every chunk of a downloadStream", async () => {
+    using file = mockFile({ onUnhandled: "memory" });
+    const data = new Uint8Array(100 * 1024).map((_, i) => i % 251);
+    file.stored(...field).set("r-1", { data });
+    const reader = (await fileApi().downloadStream(...at)).body.getReader();
+    const passedOn = new ReadableStream({
+      type: "bytes",
+      async pull(controller) {
+        const { done, value } = await reader.read();
+        if (done) controller.close();
+        else controller.enqueue(value as Uint8Array<ArrayBuffer>);
+      },
+    });
+
+    const chunks = await readChunks(passedOn);
+
+    expect(chunks.length).toBeGreaterThan(1);
+    expect(Buffer.concat(chunks).equals(data)).toBe(true);
+  });
+
   test("refuses an upload over 100 MB and keeps the file there was", async () => {
     using file = mockFile({ onUnhandled: "memory" });
     const limit = 100 * 1024 * 1024;

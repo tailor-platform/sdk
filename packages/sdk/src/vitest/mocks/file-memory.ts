@@ -134,10 +134,10 @@ export function createFileMemory() {
     async downloadStream(...address) {
       const file = find(address);
       if (!file) throw fileError("Failed to retrieve file metadata from stream", "STREAM_ERROR");
-      const chunks = chunksOf(new Uint8Array(file.data));
+      const chunks = chunksOf(file.data);
       const body = new ReadableStream<Uint8Array>({
         start(controller) {
-          for (const chunk of chunks) controller.enqueue(chunk);
+          for (const chunk of chunks) controller.enqueue(new Uint8Array(chunk));
           controller.close();
         },
       });
