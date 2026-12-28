@@ -3,7 +3,7 @@ import { create } from "@bufbuild/protobuf";
 import { runCommand } from "@politty/zod";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { Subgraph_ServiceType } from "@tailor-platform/tailor-proto/application_resource_pb";
-import { ExecutorExecutorSchema } from "@tailor-platform/tailor-proto/executor_resource_pb";
+import { ExecutorExecutorSummarySchema } from "@tailor-platform/tailor-proto/executor_resource_pb";
 import * as path from "pathe";
 import { beforeEach, describe, expect, type Mock, onTestFinished, test, vi } from "vitest";
 import { loadConfigFile } from "#/cli/config/config-loader";
@@ -475,7 +475,7 @@ describe("remove command", () => {
   });
 
   test("stops before listing or deleting anything when another application's executor subscribes to a workflow it deletes", async () => {
-    const client = mockClient();
+    const client = mockClient({ getExecutorExecutor: { executor: { name: "notify" } } });
     mocks.plans.workflow.changeSet.deletes.push({
       name: "order-flow",
       workspaceId: "ws",
@@ -484,7 +484,7 @@ describe("remove command", () => {
     });
     mocks.plans.executor.existingExecutors = {
       notify: {
-        resource: create(ExecutorExecutorSchema, {
+        resource: create(ExecutorExecutorSummarySchema, {
           name: "notify",
           triggerConfig: {
             config: {

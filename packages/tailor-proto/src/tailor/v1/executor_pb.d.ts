@@ -4,7 +4,7 @@
 
 import type { GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import type { JsonObject, Message } from "@bufbuild/protobuf";
-import type { ExecutorExecutor, ExecutorIncomingWebhook, ExecutorJob, ExecutorJobAttempt } from "./executor_resource_pb";
+import type { ExecutorExecutor, ExecutorExecutorSummary, ExecutorIncomingWebhook, ExecutorJob, ExecutorJobAttempt } from "./executor_resource_pb";
 import type { Filter, PageDirection } from "./resource_pb";
 
 /**
@@ -192,9 +192,9 @@ export declare const ListExecutorExecutorsRequestSchema: GenMessage<ListExecutor
  */
 export declare type ListExecutorExecutorsResponse = Message<"tailor.v1.ListExecutorExecutorsResponse"> & {
   /**
-   * @generated from field: repeated tailor.v1.ExecutorExecutor executors = 1;
+   * @generated from field: repeated tailor.v1.ExecutorExecutorSummary executors = 1;
    */
-  executors: ExecutorExecutor[];
+  executors: ExecutorExecutorSummary[];
 
   /**
    * @generated from field: string next_page_token = 2;
