@@ -1478,10 +1478,11 @@ describe("countOpenExecutions", () => {
     usedJobNames: [],
   });
 
-  test("asks once per deleted workflow, except a migration's, for the executions that have not ended", async () => {
+  test("asks once per deleted workflow, except a migration's, for the executions that have not ended, and warns when it cannot count them", async () => {
     const client = mockOperatorClient({
       listWorkflowExecutions: ({ workflowName }) => {
         if (workflowName === "gone") throw new ConnectError("workflow not found", Code.NotFound);
+        if (workflowName === "unread") throw new ConnectError("denied", Code.PermissionDenied);
         return { totalCount: workflowName === "approval" ? 2n : 0n };
       },
     });
@@ -1490,27 +1491,42 @@ describe("countOpenExecutions", () => {
       "nightly",
       "gone",
       "tailordb-migration--main-db--0002-cleanup",
+      "unread",
       "tailordb-migration--main-db--0002",
     ].map(workflowDelete);
 
-    await countOpenExecutions(client, deletes);
+    const { warnings } = await collectWarnings(() => countOpenExecutions(client, deletes));
 
     expect(deletes).toMatchObject([
       { name: "approval", openExecutions: 2 },
       { name: "nightly", openExecutions: 0 },
       { name: "gone", openExecutions: 0 },
       { name: "tailordb-migration--main-db--0002-cleanup", openExecutions: 0 },
+      { name: "unread", openExecutions: "unknown" },
       { name: "tailordb-migration--main-db--0002" },
     ]);
-    expect(deletes[4]).not.toHaveProperty("openExecutions");
+    expect(deletes[5]).not.toHaveProperty("openExecutions");
     expect(client.listWorkflowExecutions.mock.calls.map(([request]) => request)).toEqual(
-      deletes.slice(0, 4).map(({ name }) => ({
+      deletes.slice(0, 5).map(({ name }) => ({
         workspaceId: "ws",
         workflowName: name,
         pageSize: 1,
         filter: activeWorkflowExecutionFilter(),
       })),
     );
+    expect(warnings).toEqual([
+      {
+        type: "workflowExecutionsNotCounted",
+        message: 'Could not count the executions of workflow "unread": [permission_denied] denied',
+        context: {
+          name: "unread",
+          error: expect.objectContaining({
+            code: "RPC_PERMISSION_DENIED",
+            message: "[permission_denied] denied",
+          }),
+        },
+      },
+    ]);
   });
 
   test("rejects with an error that is not a failed request", async () => {

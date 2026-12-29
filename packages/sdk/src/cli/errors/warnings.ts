@@ -226,6 +226,7 @@ type WarningContexts = CheckedWarningContexts<{
   typeDefinitionsFailed: { configPath: string; error: WarningError };
   typeDefinitionsStale: { configPath: string; path: string };
   unlabeledRunResourcesKept: { resources: { kind: string; name: string }[] };
+  workflowExecutionsNotCounted: { name: string; error: WarningError };
   workflowFileNotParsed: { file: string; errors: string[] };
   workflowRunStartUnconfirmed: { runId: string };
   workflowLogsNotFetched: {

@@ -10,11 +10,11 @@ import {
   ConcurrencyPolicySchema,
   type WorkflowJobFunctionSummary,
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
+import { errorToJson } from "#/cli/errors/error-json";
 import { CLIError, toError } from "#/cli/errors/errors";
 import { reportWarning } from "#/cli/errors/warnings";
 import { type OperatorClient, fetchAll, getOrNull, isRequestFailure } from "#/cli/platform/client";
 import { publishEventsConflict, resolvePublishEvents } from "#/cli/tailordb/publish-events";
-import { logger } from "#/cli/ui/logger";
 import { activeWorkflowExecutionFilter } from "#/cli/workflow/temporary-workflow";
 import { retryPolicyMessage } from "#/parser/service/workflow/retry-policy";
 import { assertDefined } from "#/utils/assert";
@@ -739,7 +739,11 @@ async function fetchOpenExecutions(
     return Number(response?.totalCount ?? 0);
   } catch (error) {
     if (!isRequestFailure(error)) throw error;
-    logger.debug(`Could not count the executions of workflow "${del.name}": ${error.message}`);
+    reportWarning({
+      type: "workflowExecutionsNotCounted",
+      message: `Could not count the executions of workflow "${del.name}": ${error.message}`,
+      context: { name: del.name, error: errorToJson(error).error },
+    });
     return "unknown";
   }
 }

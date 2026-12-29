@@ -340,6 +340,10 @@ export const cliWarningTypes = {
     description:
       'the deploy plan found a resource that no application or workspace config manages, which applying takes over. The warning has `resourceType` and `name` instead of a `message`, and `managedBy: "workspace"` when a workspace config manages the resource.',
   },
+  workflowExecutionsNotCounted: {
+    description:
+      "`tailor deploy` or `tailor tailordb migration test` could not count the executions that have not ended of a workflow that it deletes, so the deletion needs confirmation as if there were some. `context.name` names the workflow, and `context.error` holds the failure in the form `--json` prints an error.",
+  },
   workflowFileNotParsed: {
     description:
       "a workflow file could not be read or parsed, so `.start()` calls cannot use the workflows and jobs it defines. `context.file` names the file and `context.errors` holds the failures.",
