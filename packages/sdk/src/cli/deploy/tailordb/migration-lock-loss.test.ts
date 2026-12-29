@@ -588,9 +588,10 @@ describe("losing the deploy lock", () => {
     },
     { form: "main", suggestion: settleFirst(": once it finishes") },
     { form: "main", maintenanceMode: false as const, suggestion: settleFirst("\\.$") },
+    { form: "main", testAgain: "Test again.", suggestion: /^Test again\.$/ },
   ])(
-    "says how to go on with a migration it lost the lock in: $form, maintenance mode $maintenanceMode",
-    async ({ form, maintenanceMode, inProgress, suggestion }) => {
+    "says how to go on with a migration it lost the lock in: $form, maintenance mode $maintenanceMode, test advice $testAgain",
+    async ({ form, maintenanceMode, inProgress, testAgain, suggestion }) => {
       vi.mocked(migrationModule.executeMigrations).mockImplementationOnce(loseLock);
       const migration = mkPendingMigration(
         [{ kind: "field_added", tableName: "User", fieldName: "nickname", after: optional }],
@@ -612,6 +613,7 @@ describe("losing the deploy lock", () => {
         migrations: [migration],
         maintenanceMode,
         inProgress,
+        testAgain,
       });
 
       expect(warnings).toEqual([

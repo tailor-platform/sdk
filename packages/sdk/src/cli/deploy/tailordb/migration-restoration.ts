@@ -278,7 +278,6 @@ export function keepPartialMigrationsRestricted(
       restoration.settings,
       restrictionHistoryOf(flow, runLog, namespaceName),
     );
-    if (flow.migrationContext.testAgain) continue;
     warnTablesLeftRestricted(
       {
         type: "migrationPartiallyApplied",
@@ -286,7 +285,7 @@ export function keepPartialMigrationsRestricted(
         context: { namespace: namespaceName, migrationNumber: migration.number },
       },
       [{ namespace: namespaceName, tables }],
-      { recovery: partialMigrationRecovery(flow, migration) },
+      { recovery: flow.migrationContext.testAgain ?? partialMigrationRecovery(flow, migration) },
     );
   }
 }

@@ -1875,81 +1875,72 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
       },
     );
 
-    test("leaves a table that already refuses writes out of the restricted tables it names", async () => {
-      const client = createMockClient();
-      const planResult = createMockPlanResult();
-      client.listTailorDBTypes.mockResolvedValue({
-        tailordbTypes: [
-          {
-            name: "GoodsReceipt",
-            schema: {
-              settings: {
-                bulkUpsert: false,
-                publishRecordEvents: false,
-                disableGqlOperations: { create: true, update: true, delete: true, read: false },
-              },
-            },
-          },
-        ],
-      });
-      planResult.context.pendingMigrations = setPendingMigrations([
-        {
-          ...mkAddTypeMigration(1, "StockReservation"),
-          scriptForm: { kind: "steps", order: ["a", "b"] },
-        },
-      ]);
-      vi.mocked(migrationModule.executeMigrations).mockRejectedValue(
-        CLIError({ code: "MIGRATION_PARTIALLY_APPLIED", message: "failed at b after a completed" }),
-      );
-      const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
-      vi.spyOn(logger, "log").mockImplementation(() => {});
-
-      const { warnings } = await collectWarnings(() =>
-        expect(applyTailorDB(client, planResult, "create-update")).rejects.toThrow(
-          "failed at b after a completed",
-        ),
-      );
-
-      const lines = warn.mock.calls.map(([line]) => line).join("\n");
-      expect(lines).toContain("namespace 'test-ns': StockReservation.");
-      expect(lines).not.toContain("GoodsReceipt");
-      warn.mockRestore();
-      expect(warnings).toContainEqual({
-        type: "migrationPartiallyApplied",
-        message: `Migration test-ns/0001 is partially applied. Still restricted (${RESTRICTION_EFFECT}): namespace 'test-ns': StockReservation.`,
+    // karaburi-ignore: the advice of `tailor deploy` must stay
+    test.each([
+      {
+        command: "a deploy",
+        testAgain: undefined,
         suggestion:
           "Deploy again: once it finishes, the deploy writes the tables' configured settings back.",
-        context: {
-          namespace: "test-ns",
-          migrationNumber: 1,
-          restrictedTables: [{ namespace: "test-ns", tables: ["StockReservation"] }],
-        },
-      });
-    });
+      },
+      { command: "a migration test", testAgain: "Test again.", suggestion: "Test again." },
+    ])(
+      "names the tables a partially applied migration of $command left restricted, without one that already refused writes",
+      async ({ testAgain, suggestion }) => {
+        const client = createMockClient();
+        const planResult = createMockPlanResult();
+        planResult.context.testAgain = testAgain;
+        client.listTailorDBTypes.mockResolvedValue({
+          tailordbTypes: [
+            {
+              name: "GoodsReceipt",
+              schema: {
+                settings: {
+                  bulkUpsert: false,
+                  publishRecordEvents: false,
+                  disableGqlOperations: { create: true, update: true, delete: true, read: false },
+                },
+              },
+            },
+          ],
+        });
+        planResult.context.pendingMigrations = setPendingMigrations([
+          {
+            ...mkAddTypeMigration(1, "StockReservation"),
+            scriptForm: { kind: "steps", order: ["a", "b"] },
+          },
+        ]);
+        vi.mocked(migrationModule.executeMigrations).mockRejectedValue(
+          CLIError({
+            code: "MIGRATION_PARTIALLY_APPLIED",
+            message: "failed at b after a completed",
+          }),
+        );
+        const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+        vi.spyOn(logger, "log").mockImplementation(() => {});
 
-    test("does not warn about the tables of a partially applied migration in a migration test", async () => {
-      using _logger = silenceLogger("warn", "log");
-      const client = createMockClient();
-      const planResult = createMockPlanResult();
-      planResult.context.testAgain = "Test again.";
-      planResult.context.pendingMigrations = setPendingMigrations([
-        {
-          ...mkAddTypeMigration(1, "StockReservation"),
-          scriptForm: { kind: "steps", order: ["a", "b"] },
-        },
-      ]);
-      vi.mocked(migrationModule.executeMigrations).mockRejectedValue(
-        CLIError({ code: "MIGRATION_PARTIALLY_APPLIED", message: "failed at b after a completed" }),
-      );
+        const { warnings } = await collectWarnings(() =>
+          expect(applyTailorDB(client, planResult, "create-update")).rejects.toThrow(
+            "failed at b after a completed",
+          ),
+        );
 
-      const { warnings } = await collectWarnings(() =>
-        expect(applyTailorDB(client, planResult, "create-update")).rejects.toThrow(
-          "failed at b after a completed",
-        ),
-      );
-
-      expect(warnings.map(({ type }) => type)).not.toContain("migrationPartiallyApplied");
-    });
+        const lines = warn.mock.calls.map(([line]) => line).join("\n");
+        expect(lines).toContain("namespace 'test-ns': StockReservation.");
+        expect(lines).not.toContain("GoodsReceipt");
+        warn.mockRestore();
+        expect(warnings).toContainEqual({
+          type: "migrationPartiallyApplied",
+          message: `Migration test-ns/0001 is partially applied. Still restricted (${RESTRICTION_EFFECT}): namespace 'test-ns': StockReservation.`,
+          suggestion,
+          context: {
+            namespace: "test-ns",
+            migrationNumber: 1,
+            restrictedTables: [{ namespace: "test-ns", tables: ["StockReservation"] }],
+          },
+        });
+      },
+    );
 
     test("keeps a table in the manual-repair warning when its restoration failed too", async () => {
       const client = createMockClient();
