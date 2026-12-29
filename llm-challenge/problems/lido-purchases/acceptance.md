@@ -12,6 +12,7 @@ Not shown to the solver. `check.sh` runs automatically after the solver, against
    - In the order of `step`, not of creation or amount, with steps numbered 1, 4, and 7. A rule `fromAmount: 500` covers 500 and not 499.
    - Others get `NOT_YOURS` and do not see the purchase. After a rejection, at the first step or the last, no later step begins, and an answer to an approved purchase gives `CLOSED`, whoever sends it.
    - `waitingPurchases` keeps the fields that it had.
+   - The history shows the comment that came with a decision: with an approval at the first step and at the last, with a rejection, and, under item 4, with a return.
 2. **A purchase keeps its steps** (`check.sh`: 2; `docs/services/workflow.md`, Deterministic Execution Requirement)
    - The office changes an approver, raises a `fromAmount`, and deletes a rule while purchases wait, once in the moment after `submitPurchase` returned. Those purchases go on as they were submitted.
    - A purchase that is sent again follows the rules of that moment and its new amount, from the first step, with a new `dueAt`. The check returns it at the second step.

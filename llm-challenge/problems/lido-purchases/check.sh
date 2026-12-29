@@ -451,14 +451,17 @@ const cases = {
         if (await turn(1, sauna, "ines", { decision: "REJECT" })) await ends(1, sauna, { status: "REJECTED", trail: ["SUBMITTED lena", "REJECTED ines"], asked: ["ines"], decided: 1 });
       })(),
       (async () => {
-        if (!(await turn(1, slide, "ines", { others: ["seun", "bettina", "lena"] }))) return;
+        if (!(await turn(1, slide, "ines", { others: ["seun", "bettina", "lena"], comment: "Before the season" }))) return;
         await eventually(1, "Water slide waits for seun", async () => ((await sees("seun", slide)) ? null : "it does not"));
         const listed = (await must("seun", "{ waitingPurchases { id lido requestedBy item amount } }")).waitingPurchases.find((purchase) => purchase.id === slide.id);
         const shown = [listed?.lido, listed?.requestedBy, listed?.item, listed?.amount];
         const expected = [`Quarry Bank ${run}`, "Lena Oyelaran", slide.item, 6000];
         if (JSON.stringify(shown) !== JSON.stringify(expected)) wrong(1, `waitingPurchases lists ${JSON.stringify(shown)}, not ${JSON.stringify(expected)}`);
-        if (!(await turn(1, slide, "seun", { others: ["ines", "bettina"] })) || !(await turn(1, slide, "bettina", { others: ["seun"] }))) return;
+        if (!(await turn(1, slide, "seun", { others: ["ines", "bettina"] })) || !(await turn(1, slide, "bettina", { others: ["seun"], comment: "Order it in March" }))) return;
         await ends(1, slide, { status: "APPROVED", trail: ["SUBMITTED lena", "APPROVED ines", "APPROVED seun", "APPROVED bettina"], asked: ["ines", "seun", "bettina"], decided: 1 });
+        const given = JSON.stringify(["Before the season", null, "Order it in March"]);
+        const kept = JSON.stringify((await historyOf(slide)).filter(({ action }) => action === "APPROVED").map(({ comment }) => comment || null));
+        if (kept !== given) wrong(1, `the history has the comments ${kept} with the approvals, not ${given}`);
       })(),
       (async () => {
         if (!(await turn(1, roof, "ines")) || !(await turn(1, roof, "seun", { decision: "REJECT", comment: "Next year" }))) return notReached([4], "Kiosk roof was not rejected");
