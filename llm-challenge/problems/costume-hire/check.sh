@@ -958,7 +958,8 @@ EOF
 
 cat > "$work/later.mjs" <<'EOF'
 // Adds a table to this copy as a colleague would, once as the tables were written before the solver and once as Branch is
-// written now. Either a command fails and names it, or its rows have a history after a deploy.
+// written now, also when that is the same: the first one can fail only because it imports a name that the solver changed.
+// Either a command fails and names the table, or its rows have a history after a deploy.
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { faulty, gql, history, LIMIT, reason, second, sleep, stopAt, url } from "./api.mjs";
@@ -1003,8 +1004,6 @@ const branchFile = readdirSync("src/db").find((file) => /\.table\(\s*\[?\s*["']B
 const source = branchFile && readFileSync(`src/db/${branchFile}`, "utf8");
 if (!source || /["'](?:Costume|Hire|Agreement)["']/.test(source)) {
   console.log("no file in src/db has `.table(\"Branch\"` and no other table: read how a table is written now, and judge that case by hand");
-} else if (source === git("show", `${git("rev-list", "--max-parents=0", "HEAD").trim()}:./src/db/branch.ts`)) {
-  console.log("Branch is written as before, so one later table covers both");
 } else {
   const imports = /^import[\s\S]*?from\s+["'][^"']+["'];?/gm;
   const kept = source.match(imports) ?? [];
