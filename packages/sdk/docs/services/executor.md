@@ -163,7 +163,7 @@ Fires when a resolver is executed:
 
 ```typescript
 resolverExecutedTrigger({
-  resolver: createOrderResolver,
+  resolver: placeOrderResolver,
   condition: (args) => args.success && !!args.result.order,
 });
 ```
@@ -587,12 +587,12 @@ Narrow `ResolverExecutedArgs` on `success`: `result` holds the resolver's output
 
 ```typescript
 import { createExecutor, resolverExecutedTrigger } from "@tailor-platform/sdk";
-import { createOrderResolver } from "../resolvers/create-order";
+import { placeOrderResolver } from "../resolvers/place-order";
 
 export default createExecutor({
   name: "order-created-notification",
   trigger: resolverExecutedTrigger({
-    resolver: createOrderResolver,
+    resolver: placeOrderResolver,
     condition: (args) => args.success && !!args.result.order,
   }),
   operation: {

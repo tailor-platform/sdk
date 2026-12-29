@@ -226,11 +226,11 @@ A resolver bundle only includes decimal.js when its `input` or `output` declares
 
 ### Custom Type Name (`typeName`)
 
-Enum and nested object fields in input/output schemas generate type names automatically: `{ResolverName}Input{FieldName}` and `{ResolverName}Output{FieldName}`, such as `CreateOrderInputStatus`. Use `typeName()` to set a custom name:
+Enum and nested object fields in input/output schemas generate type names automatically: `{ResolverName}Input{FieldName}` and `{ResolverName}Output{FieldName}`, such as `PlaceOrderInputStatus`. Use `typeName()` to set a custom name:
 
 ```typescript
 createResolver({
-  name: "createOrder",
+  name: "placeOrder",
   operation: "mutation",
   input: {
     address: t
