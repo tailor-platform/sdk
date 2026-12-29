@@ -33,9 +33,12 @@ export type Answer<T> =
   | { data: null; errors: { message: string }[] };
 
 const getDB = createGetDB<TernParts>();
+// One connection for all calls: a workspace takes 200 at a time.
+let shared: ReturnType<typeof getDB<"tern">> | undefined;
+const tern = () => (shared ??= getDB("tern"));
 
 const partOf = (code: string) =>
-  getDB("tern").selectFrom("Part").selectAll().where("code", "=", code).executeTakeFirst();
+  tern().selectFrom("Part").selectAll().where("code", "=", code).executeTakeFirst();
 
 const log = (request: {
   operation: string;
@@ -43,14 +46,14 @@ const log = (request: {
   orderKey?: string;
   outcome: string;
 }) =>
-  getDB("tern")
+  tern()
     .insertInto("Request")
     .values({ ...request, at: new Date() })
     .execute();
 
 async function failing(part: TernParts["tern"]["Part"], faults: Fault[]): Promise<boolean> {
   if (part.fault === null || !faults.includes(part.fault)) return false;
-  const first = await getDB("tern")
+  const first = await tern()
     .selectFrom("Request")
     .select("at")
     .where("partCode", "=", part.code)
@@ -104,7 +107,7 @@ export const placeOrder = (order: { orderKey: string; part: string; quantity: nu
       await log({ ...request, outcome: "REFUSED" });
       return { status: "REFUSED", orderId: null };
     }
-    const db = getDB("tern");
+    const db = tern();
     let failure: unknown;
     await db
       .insertInto("PartOrder")
