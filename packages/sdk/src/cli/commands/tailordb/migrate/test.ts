@@ -53,7 +53,7 @@ const TEST_AGAIN =
 const TEST_AGAIN_IN_EMPTY_TARGET =
   "Fix the failure and run `tailor tailordb migration test` again, with an empty workspace as `--target-workspace-id` and the other options unchanged.";
 
-/** Failures of a test's deploys that `tailor deploy` says to deploy again after, or gives no suggestion for. */
+/** Failures of a test's deploys whose suggestion is replaced unless it already says to test again. */
 const TEST_AGAIN_AFTER = new Set<CLIErrorCode>([
   "DEPLOY_PLAN_STALE",
   "MIGRATION_CHECKPOINT_CONFLICT",
@@ -61,7 +61,6 @@ const TEST_AGAIN_AFTER = new Set<CLIErrorCode>([
   "MIGRATION_FAILED",
   "MIGRATION_OUTCOME_UNKNOWN",
   "MIGRATION_PARTIALLY_APPLIED",
-  "MIGRATION_ROLLED_BACK",
 ]);
 
 function testAgainAdvice(error: Error, testAgain: string): string | undefined {
@@ -251,9 +250,7 @@ export async function runMigrationTest(
     throw suggestTestingAgain(
       toError(primaryError),
       testAgain,
-      deleted
-        ? ""
-        : `Workspace ${label} stays as this test left it. Unless maintenance mode is off, its tables can still refuse GraphQL writes.`,
+      deleted ? "" : `Workspace ${label} stays as this test left it.`,
     );
   }
 

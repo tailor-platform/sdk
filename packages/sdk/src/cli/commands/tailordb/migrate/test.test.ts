@@ -601,14 +601,13 @@ describe("tailordb migration test", () => {
       options: { keep: true },
       next: testAgain,
       stays:
-        " Workspace migration-test (44444444-4444-4444-8444-444444444444) stays as this test left it. Unless maintenance mode is off, its tables can still refuse GraphQL writes.",
+        " Workspace migration-test (44444444-4444-4444-8444-444444444444) stays as this test left it.",
     },
     {
       workspace: "a designated",
       options: { targetWorkspaceId: "55555555-5555-4555-8555-555555555555", yes: true },
       next: testAgainWithEmptyTarget,
-      stays:
-        " Workspace 55555555-5555-4555-8555-555555555555 stays as this test left it. Unless maintenance mode is off, its tables can still refuse GraphQL writes.",
+      stays: " Workspace 55555555-5555-4555-8555-555555555555 stays as this test left it.",
     },
     {
       workspace: "an undeletable",
@@ -616,7 +615,7 @@ describe("tailordb migration test", () => {
       deleteError: new Error("delete failed"),
       next: testAgain,
       stays:
-        " Workspace migration-test (44444444-4444-4444-8444-444444444444) stays as this test left it. Unless maintenance mode is off, its tables can still refuse GraphQL writes.",
+        " Workspace migration-test (44444444-4444-4444-8444-444444444444) stays as this test left it.",
     },
   ])(
     "says to test again after a migration fails in $workspace workspace",
@@ -688,7 +687,7 @@ describe("tailordb migration test", () => {
       );
 
       expect(getErrorDiagnostics(failure)).toEqual({
-        suggestion: `${advice}${testAgain} Workspace migration-test (44444444-4444-4444-8444-444444444444) stays as this test left it. Unless maintenance mode is off, its tables can still refuse GraphQL writes.`,
+        suggestion: `${advice}${testAgain} Workspace migration-test (44444444-4444-4444-8444-444444444444) stays as this test left it.`,
       });
     },
   );
@@ -712,6 +711,24 @@ describe("tailordb migration test", () => {
       }),
       advice: unrestored,
     },
+    {
+      failed: "a rolled-back migration",
+      failure: CLIError({
+        code: "MIGRATION_ROLLED_BACK",
+        message: "failed",
+        suggestion: `Migration tailordb/0001 was rolled back. ${testAgain}`,
+      }),
+      advice: `Migration tailordb/0001 was rolled back. ${testAgain}`,
+    },
+    {
+      failed: "a checkpoint that another deploy changed",
+      failure: CLIError({
+        code: "MIGRATION_CHECKPOINT_CONFLICT",
+        message: "conflict",
+        suggestion: `Restricted tables: User. ${testAgain}`,
+      }),
+      advice: `Restricted tables: User. ${testAgain}`,
+    },
   ])("adds only the workspace to the advice of $failed", async ({ failure, advice }) => {
     const dependencies = createDependencies([]);
     vi.mocked(dependencies.deployMigrations).mockRejectedValueOnce(failure);
@@ -720,16 +737,16 @@ describe("tailordb migration test", () => {
       failure,
     );
 
-    const suggestion = `${advice} Workspace migration-test (44444444-4444-4444-8444-444444444444) stays as this test left it. Unless maintenance mode is off, its tables can still refuse GraphQL writes.`;
+    const suggestion = `${advice} Workspace migration-test (44444444-4444-4444-8444-444444444444) stays as this test left it.`;
     expect(errorToJson(failure).error.suggestion).toBe(suggestion);
     expect(errorSuggestion(failure)).toBe(suggestion);
   });
 
-  test("keeps the advice of the failure that a migration was rolled back after", async () => {
+  test("keeps the advice of the failure behind a partially applied migration", async () => {
     const dependencies = createDependencies([]);
     vi.mocked(dependencies.deployMigrations).mockRejectedValueOnce(
       CLIError({
-        code: "MIGRATION_ROLLED_BACK",
+        code: "MIGRATION_PARTIALLY_APPLIED",
         message: "failed",
         suggestion: "Deploy again. Check your migration script.",
         cause: withErrorDiagnostics(new Error("null values"), {

@@ -129,7 +129,7 @@ export async function rollbackMigration(
   }
   if (isMigrationStartRefused(error)) return error;
   if (resumesPrePhase) settleRolledBackRestorationSettings(flow, migration, restoration);
-  return rollsBackOnFailure ? rolledBackError(migration, error) : error;
+  return rollsBackOnFailure ? rolledBackError(migration, error, migrationContext.testAgain) : error;
 }
 
 /**

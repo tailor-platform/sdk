@@ -1634,6 +1634,50 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
       );
     });
 
+    const keptRestrictions = `tables of namespace 'test-ns' keep the restrictions this deploy set (${RESTRICTION_EFFECT}). Restricted tables: GoodsReceipt, StockReservation.`;
+
+    test.each([
+      {
+        checkpoint: "cannot be read",
+        read: () => new Error("metadata unavailable"),
+        maintenanceMode: "migration",
+        code: "MIGRATION_CHECKPOINT_UNVERIFIED",
+        state: `The ${keptRestrictions}`,
+      },
+      {
+        checkpoint: "cannot be read",
+        read: () => new Error("metadata unavailable"),
+        maintenanceMode: false,
+        code: "MIGRATION_CHECKPOINT_UNVERIFIED",
+        state: "The table settings of namespace 'test-ns' are left unchanged.",
+      },
+      {
+        checkpoint: "was advanced by another deploy",
+        read: () => ({ number: 2 }),
+        maintenanceMode: "migration",
+        code: "MIGRATION_CHECKPOINT_CONFLICT",
+        state: `Another deploy changed the checkpoint, so the ${keptRestrictions}`,
+      },
+    ] as const)(
+      "says what stays restricted and to test again when the checkpoint $checkpoint in a migration test (maintenanceMode: $maintenanceMode)",
+      async ({ read, maintenanceMode, code, state }) => {
+        const client = createMockClient();
+        checkpointReadsAfterCommit(client, read);
+        vi.mocked(migrationModule.executeMigrations).mockResolvedValue(undefined);
+        const planResult = withRestorableGoodsReceipt();
+        planResult.context.config = { ...mockConfig, maintenanceMode };
+        planResult.context.testAgain = "Test again.";
+        planResult.context.pendingMigrations = setPendingMigrations([
+          mkAddTypeMigration(1, "StockReservation"),
+        ]);
+
+        await expect(applyTailorDB(client, planResult, "create-update")).rejects.toMatchObject({
+          code,
+          suggestion: `${state} Test again.`,
+        });
+      },
+    );
+
     test("keeps a failed restoration as structured context of the original failure", async () => {
       const client = createMockClient();
       const planResult = withRestorableGoodsReceipt();
@@ -2931,22 +2975,36 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
         expect(migrationModule.clearMigrationInProgress).not.toHaveBeenCalled();
       });
 
-      test("raises an error that says the migration was rolled back and what the next deploy does", async () => {
-        const client = createMockClient();
-        const planResult = withInputs(createMockPlanResult());
-        planResult.context.pendingMigrations = setPendingMigrations([mkRollbackMigration()]);
-        vi.mocked(migrationModule.executeMigrations).mockRejectedValue(runEndedPartiallyApplied());
+      // karaburi-ignore: the advice of `tailor deploy` must stay
+      test.each([
+        {
+          command: "deploy",
+          testAgain: undefined,
+          next: "Fix the failure in migrate.ts and deploy again: the next deploy runs every step again from the beginning.",
+        },
+        { command: "migration test", testAgain: "Test again.", next: "Test again." },
+      ])(
+        "raises an error that says the migration was rolled back and what to do next in a $command",
+        async ({ testAgain, next }) => {
+          const client = createMockClient();
+          const planResult = withInputs(createMockPlanResult());
+          planResult.context.testAgain = testAgain;
+          planResult.context.pendingMigrations = setPendingMigrations([mkRollbackMigration()]);
+          vi.mocked(migrationModule.executeMigrations).mockRejectedValue(
+            runEndedPartiallyApplied(),
+          );
 
-        const error = await applyTailorDB(client, planResult, "create-update").catch(
-          (caught: unknown) => caught,
-        );
+          const error = await applyTailorDB(client, planResult, "create-update").catch(
+            (caught: unknown) => caught,
+          );
 
-        expect(error).toMatchObject({
-          code: "MIGRATION_ROLLED_BACK",
-          message: expect.stringContaining("failed at recompute"),
-          suggestion: expect.stringContaining("runs every step again from the beginning"),
-        });
-      });
+          expect(error).toMatchObject({
+            code: "MIGRATION_ROLLED_BACK",
+            message: expect.stringContaining("failed at recompute"),
+            suggestion: `Migration test-ns/0001 was rolled back to migration 0000 and is no longer in progress; any table the rollback could not revert is listed in a warning above. ${next}`,
+          });
+        },
+      );
 
       const checkpointReadFailure = new ConnectError("lost", Code.Unavailable);
 
