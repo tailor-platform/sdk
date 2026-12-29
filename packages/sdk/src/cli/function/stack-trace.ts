@@ -100,7 +100,7 @@ interface MappedSourcePosition {
 export interface MappedStackFrame {
   /** The original parsed frame */
   original: StackFrame;
-  /** Mapped source position, or null if mapping failed */
+  /** Mapped source position, or null unless exactly one source matches the frame */
   mapped: MappedSourcePosition | null;
 }
 
@@ -136,10 +136,26 @@ function sourceUrl(value: string): string | undefined {
 }
 
 /**
+ * Find the sourcemap's sources that a frame names. Sources in different parent
+ * directories can share a URL, because `..` stops at the root.
+ * @param frame - Parsed stack frame
+ * @param traceMap - TraceMap from inline sourcemap
+ * @returns Distinct sources with the frame's URL
+ */
+function sourcesNamedBy(frame: StackFrame, traceMap: TraceMap): string[] {
+  const frameUrl = sourceUrl(frame.file);
+  return [...new Set(traceMap.sources)].filter(
+    (source): source is string => source != null && sourceUrl(source) === frameUrl,
+  );
+}
+
+/**
  * Map parsed stack frames to the sourcemap's source that each frame names.
  *
  * A frame of code that the sourcemap leaves out, such as a deployed
- * function's generated entry, names no source and stays unmapped.
+ * function's generated entry, names no source and stays unmapped. A frame that
+ * two sources with the same URL match stays unmapped too, since either can be
+ * its file.
  * @param frames - Parsed stack frames (positions are already original source positions)
  * @param traceMap - TraceMap from inline sourcemap, or null
  * @returns Frames with identified source files
@@ -154,10 +170,8 @@ export function mapStackFrames(
     }
 
     try {
-      const frameUrl = sourceUrl(frame.file);
-      for (const source of traceMap.sources) {
-        if (source == null || sourceUrl(source) !== frameUrl) continue;
-
+      const matches: string[] = [];
+      for (const source of sourcesNamedBy(frame, traceMap)) {
         const genPos = generatedPositionFor(traceMap, {
           source,
           line: frame.line,
@@ -166,8 +180,8 @@ export function mapStackFrames(
 
         if (genPos.line == null) continue;
 
-        // Sources in different parent directories can share a URL, because `..`
-        // stops at the root: accept only the one mapped at this exact position.
+        // generatedPositionFor also returns an earlier column of the line:
+        // accept only a source mapped at this exact position.
         const origPos = originalPositionFor(traceMap, {
           line: genPos.line,
           column: genPos.column,
@@ -180,18 +194,21 @@ export function mapStackFrames(
           continue;
         }
 
-        return {
-          original: frame,
-          mapped: {
-            source,
-            line: frame.line,
-            column: frame.column,
-            name: null,
-          },
-        };
+        matches.push(source);
       }
 
-      return { original: frame, mapped: null };
+      const [source] = matches;
+      if (source === undefined || matches.length > 1) return { original: frame, mapped: null };
+
+      return {
+        original: frame,
+        mapped: {
+          source,
+          line: frame.line,
+          column: frame.column,
+          name: null,
+        },
+      };
     } catch {
       return { original: frame, mapped: null };
     }
@@ -369,13 +386,9 @@ export function formatErrorWithSourcemap(
     const traceMap = extractInlineSourcemap(bundledCode);
     if (!traceMap) return null;
 
-    const mappedFrames = mapStackFrames(frames, traceMap);
+    if (!frames.some((frame) => sourcesNamedBy(frame, traceMap).length > 0)) return null;
 
-    if (mappedFrames.some((f) => f.mapped !== null)) {
-      return formatMappedError(errorMessage, mappedFrames, traceMap, bundleDir);
-    }
-
-    return null;
+    return formatMappedError(errorMessage, mapStackFrames(frames, traceMap), traceMap, bundleDir);
   } catch {
     return null;
   }

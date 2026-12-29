@@ -249,8 +249,16 @@ describe("mapStackFrames", () => {
       source: ".tailor/test-run/test-run--rates.entry.js",
       file: "file:///.tailor/test-run/test-run--rates.entry.js",
     },
-  ])("maps a frame to the source it names: $name", ({ source, file }) => {
-    const traceMap = new TraceMap(overlappingSourcemap([source, "../src/later.ts"], [[4, 37]]));
+    {
+      name: "a file that the sourcemap lists twice, both times with the position",
+      source: "../src/shared.ts",
+      file: "file:///src/shared.ts",
+      sources: ["../src/shared.ts", "../src/shared.ts"],
+    },
+  ])("maps a frame to the source it names: $name", ({ source, file, sources }) => {
+    const traceMap = new TraceMap(
+      overlappingSourcemap(sources ?? [source, "../src/later.ts"], [[4, 37]]),
+    );
 
     const [frame] = mapStackFrames(
       [{ functionName: "rateOf", file, line: 4, column: 37 }],
@@ -540,6 +548,33 @@ describe("formatErrorWithSourcemap", () => {
     const error = "Error: test\n    at $tailor_resolver_body (file:///app.fail.body.js:13:2)";
 
     expect(formatErrorWithSourcemap(error, bundledCode, "/output")).toBeNull();
+  });
+
+  test("shows no file of the app when two sources with the same URL match every frame", () => {
+    const bundledCode = makeInlineSourcemapBundle(
+      overlappingSourcemap(
+        ["node_modules/frames-dup/index.js", "../../node_modules/frames-dup/index.js"],
+        [
+          [2, 22],
+          [4, 1],
+        ],
+      ),
+    );
+    const error = [
+      "rpc error: code = Aborted desc = Error: from 1.0.0",
+      "    at file:///node_modules/frames-dup/index.js:2:22",
+      "    at main (file:///node_modules/frames-dup/index.js:4:1)",
+    ].join("\n");
+
+    const result = formatErrorWithSourcemap(error, bundledCode, process.cwd());
+
+    expect(stripVTControlCharacters(result ?? "").split("\n")).toEqual([
+      "  Error: from 1.0.0",
+      "",
+      "  at <anonymous> (node_modules/frames-dup/index.js:2:22)",
+      "",
+      "  at main (node_modules/frames-dup/index.js:4:1)",
+    ]);
   });
 
   test("returns null when bundled code has no inline sourcemap", () => {
