@@ -384,7 +384,6 @@ describe("losing the deploy lock", () => {
     });
   });
 
-  // karaburi-ignore: the advice of `tailor deploy` must stay
   test.each<{ command: string; options: DeployOptions; next: RegExp }>([
     { command: "a deploy", options: {}, next: /^Deploy again: once it finishes, [^.]+\./ },
     {
@@ -423,7 +422,6 @@ describe("losing the deploy lock", () => {
     },
   );
 
-  // karaburi-ignore: the advice of `tailor deploy` must stay
   test.each<{ command: string; options: DeployOptions; next: string }>([
     { command: "a deploy", options: {}, next: "Deploy again" },
     {

@@ -1919,7 +1919,6 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
       },
     );
 
-    // karaburi-ignore: the advice of `tailor deploy` must stay
     test.each([
       {
         command: "a deploy",
@@ -2975,7 +2974,6 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
         expect(migrationModule.clearMigrationInProgress).not.toHaveBeenCalled();
       });
 
-      // karaburi-ignore: the advice of `tailor deploy` must stay
       test.each([
         {
           command: "deploy",
