@@ -32,6 +32,7 @@ interface FixtureOptions {
   migrationScript?: boolean;
   extraSeedNamespace?: boolean;
   appConfig?: boolean;
+  resolvers?: boolean;
 }
 
 function fixture(directory: string, options: FixtureOptions = {}) {
@@ -65,6 +66,12 @@ function fixture(directory: string, options: FixtureOptions = {}) {
     );
     fs.writeFileSync(path.join(dataDir, "Audit.jsonl"), '{"name":"Created"}\n');
   }
+  if (options.resolvers) {
+    fs.writeFileSync(
+      path.join(directory, "create-user.ts"),
+      'import { createResolver, t } from "@tailor-platform/sdk"; export default createResolver({ name: "createUser", operation: "mutation", body: () => true, output: t.bool() });\n',
+    );
+  }
   const config = {
     name: "migration-test",
     db: {
@@ -79,13 +86,19 @@ function fixture(directory: string, options: FixtureOptions = {}) {
           auth: { name: "auth", machineUsers: options.machineUsers ?? { admin: {}, migrator: {} } },
         }
       : {}),
+    ...(options.resolvers ? { resolver: { api: { files: ["./create-user.ts"] } } } : {}),
   };
   const configPath = path.join(directory, "tailor.config.ts");
   fs.writeFileSync(
     configPath,
     `${options.appConfig ? brandedDefault("app-config", JSON.stringify(config)) : `export default ${JSON.stringify(config)};`}
      export const plugins = [{ id: "@tailor-platform/seed", description: "Seed data",
-       pluginConfig: ${JSON.stringify({ distPath: path.join(directory, "seed"), machineUserName: options.seedMachineUser })} }];`,
+       pluginConfig: ${JSON.stringify({ distPath: path.join(directory, "seed"), machineUserName: options.seedMachineUser })} }${
+         options.resolvers
+           ? `, { id: "greeting", description: "Mutation", importPath: "@example/greeting", onTailorDBNamespaceLoaded: () => ({
+       resolvers: [{ name: "deleteUser", operation: "mutation", outputFields: {}, body: "return {};" }] }) }`
+           : ""
+       }];`,
   );
   const assertionPath = path.join(directory, "assert.ts");
   fs.writeFileSync(assertionPath, "export async function main() {}\n");
@@ -495,4 +508,18 @@ test("changes nothing in a target where the script of a migration still runs", a
 
   expect(client.getUserProfileConfig).not.toHaveBeenCalled();
   expect(client.releaseDeployLock).toHaveBeenCalledOnce();
+});
+
+test("reports resolvers named like generated operations before creating a workspace", async () => {
+  using _logger = silenceLogger("warn");
+  using tmp = tempDir("migration-test-resolver-names-");
+  vi.stubEnv("TAILOR_BUILD_OUTPUT_DIR", path.join(tmp.dir, ".tailor"));
+  const { client, dependencies, options } = fixture(tmp.dir, { resolvers: true });
+
+  await expect(runMigrationTest(options, dependencies)).rejects.toMatchObject({
+    code: "RESOLVER_NAME_CONFLICT",
+    context: { conflicts: [{ name: "createUser" }, { name: "deleteUser", pluginId: "greeting" }] },
+  });
+  expect(client.getWorkspace).not.toHaveBeenCalled();
+  expect(client.createWorkspace).not.toHaveBeenCalled();
 });

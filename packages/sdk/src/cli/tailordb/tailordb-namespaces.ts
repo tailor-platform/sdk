@@ -200,6 +200,8 @@ export interface LoadedConfigFileNamespaces {
   loaded: LoadedConfigFile;
   /** The services the config defines. */
   services: ConfigServices;
+  /** The plugin manager the services process plugins through; undefined without plugins. */
+  pluginManager: PluginManager | undefined;
   /** Every TailorDB namespace the config owns, loaded, in config order. */
   namespaces: TailorDBNamespaceData[];
   /** What generating the user type definitions of a `defineConfig()` config before loading did. */
@@ -220,11 +222,12 @@ export async function loadConfigFileNamespaces(
     loaded.kind === "config"
       ? await generateUserTypes({ config: loaded.config, configPath: loaded.config.path })
       : undefined;
-  const { services } = await defineConfigFileServices(loaded);
+  const { services, pluginManager } = await defineConfigFileServices(loaded);
   const namespaces = await loadNamespaceData(services.tailorDBServices);
   return {
     loaded,
     services,
+    pluginManager,
     namespaces,
     ...(typeDefinitions !== undefined && { typeDefinitions }),
   };
