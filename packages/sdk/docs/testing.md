@@ -1224,6 +1224,8 @@ describe("user-profile-sync workflow", () => {
 });
 ```
 
+**Use when:** verifying actual deployments, auth flows, schema migrations, and anything that depends on runtime platform behavior you cannot mock.
+
 ### Run E2E tests in a preview workflow (Beta)
 
 To run the tests against each pull request's [preview workspace](./github-actions.md#preview-target-per-pull-request-workspace), add a step of your own at the end of the `tailor-preview-deploy` job. The job is already logged in and targets that workspace:
@@ -1233,5 +1235,3 @@ To run the tests against each pull request's [preview workspace](./github-action
 ```
 
 This assumes an `e2e` [Vitest project](https://vitest.dev/guide/projects) whose `globalSetup` is the [one above](#global-setup). The `workflow` template's `globalSetup.ts` instead creates a workspace of its own when `CI` is `true`, so it does not test the preview. Re-running `setup` [keeps your step](./github-actions.md#customizing-the-generated-workflow).
-
-**Use when:** verifying actual deployments, auth flows, schema migrations, and anything that depends on runtime platform behavior you cannot mock.
