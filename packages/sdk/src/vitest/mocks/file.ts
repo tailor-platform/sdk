@@ -1,4 +1,5 @@
 import { type Mock, vi } from "vitest";
+import { createFileMemory, type MockStoredFile } from "./file-memory";
 import { tailordbRoot, withDispose } from "./shared";
 import type {
   FileDownloadAsBase64Response,
@@ -26,8 +27,8 @@ interface FileCall {
  * **Beta:** This API may change in future releases.
  */
 export interface MockFileOptions {
-  /** Return a type-compatible fixture or throw when no behavior is configured. */
-  onUnhandled?: "fallback" | "error";
+  /** Return a type-compatible fixture, throw, or answer from the files that `stored()` returns. */
+  onUnhandled?: "fallback" | "error" | "memory";
 }
 
 type FileMocks = {
@@ -84,29 +85,30 @@ export function mockFile(options: MockFileOptions = {}) {
   const queue: unknown[] = [];
   const calls: FileCall[] = [];
   let resolver: FileResolver = () => null;
+  const memory = onUnhandled === "memory" ? createFileMemory() : undefined;
 
-  function handle(
-    method: FileMethod,
-    namespace: string,
-    tableName: string,
-    fieldName: string,
-    recordId: string,
+  function handle<Method extends FileMethod>(
+    method: Method,
+    ...args: Parameters<TailorDBFileAPI[Method]>
   ): unknown {
     if (queue.length > 0) return queue.shift();
+    const [namespace, tableName, fieldName, recordId] = args;
     const call: FileCall = { method, namespace, tableName, fieldName, recordId };
     const resolved = resolver(method, call);
     if (resolved != null) return resolved;
     if (onUnhandled === "error") {
       throw new Error(`No File mock configured for "${method}"`);
     }
+    if (memory) {
+      return (memory.api[method] as (...call: typeof args) => Promise<unknown>)(...args);
+    }
     const fallback = FILE_DEFAULTS[method];
     return fallback === undefined ? undefined : structuredClone(fallback);
   }
 
-  const upload = vi.fn<TailorDBFileAPI["upload"]>(async (...args) => {
-    const [namespace, tableName, fieldName, recordId] = args;
-    return handle("upload", namespace, tableName, fieldName, recordId) as FileUploadResponse;
-  });
+  const upload = vi.fn<TailorDBFileAPI["upload"]>(
+    async (...args) => handle("upload", ...args) as FileUploadResponse,
+  );
   const download = vi.fn<TailorDBFileAPI["download"]>(
     async (...args) => handle("download", ...args) as FileDownloadResponse,
   );
@@ -131,10 +133,9 @@ export function mockFile(options: MockFileOptions = {}) {
       metadata: { contentType: "", fileSize: 0, sha256sum: "", lastUploadedAt: "" },
     };
   });
-  const uploadStream = vi.fn<TailorDBFileAPI["uploadStream"]>(async (...args) => {
-    const [namespace, tableName, fieldName, recordId] = args;
-    return handle("uploadStream", namespace, tableName, fieldName, recordId) as FileUploadResponse;
-  });
+  const uploadStream = vi.fn<TailorDBFileAPI["uploadStream"]>(
+    async (...args) => handle("uploadStream", ...args) as FileUploadResponse,
+  );
 
   const mocks: FileMocks = {
     upload,
@@ -183,6 +184,19 @@ export function mockFile(options: MockFileOptions = {}) {
   const facade = {
     ...mocks,
 
+    /**
+     * The files that `onUnhandled: "memory"` keeps for one file field, by record ID.
+     * Mutating the returned map changes them; `reset()` removes them, `clear()` does not.
+     * @param namespace - TailorDB namespace
+     * @param tableName - TailorDB table name
+     * @param fieldName - File field name on the table
+     * @returns The kept files
+     */
+    stored(namespace: string, tableName: string, fieldName: string): Map<string, MockStoredFile> {
+      if (!memory) throw new Error('mockFile() keeps files only with onUnhandled: "memory"');
+      return memory.stored(namespace, tableName, fieldName);
+    },
+
     setResolver(value: FileResolver): void {
       resolver = value;
     },
@@ -218,6 +232,7 @@ export function mockFile(options: MockFileOptions = {}) {
       queue.length = 0;
       calls.length = 0;
       resolver = () => null;
+      memory?.clear();
       for (const mock of allMocks()) mock.mockReset();
     },
   };
