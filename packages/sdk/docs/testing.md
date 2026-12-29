@@ -1141,7 +1141,7 @@ Unit tests call `body()` directly, so they never evaluate a resolver's [`permiss
 permission: [{ conditions: [[{ user: "role" }, "=", "admin"]], permit: true }],
 ```
 
-Add a machine user without that role to `machineUsers` in `tailor.config.ts`:
+Add a machine user without that role to `machineUsers` in `tailor.config.ts`, with any other attributes your app requires:
 
 ```typescript
 member: { attributes: { role: "member" } },
@@ -1185,6 +1185,8 @@ describe("incrementUserAge permission", () => {
   });
 
   test("rejects a caller without the admin role", async () => {
+    // An invalid token is treated as anonymous, which would also be rejected.
+    expect(inject("memberToken")).toBeDefined();
     const res = await incrementUserAge({ Authorization: `Bearer ${inject("memberToken")}` });
     expect(res.errors?.[0]?.message).toContain("access denied");
   });
@@ -1234,4 +1236,6 @@ To run the tests against each pull request's [preview workspace](./github-action
 - run: pnpm exec vitest run --project e2e
 ```
 
-This assumes an `e2e` [Vitest project](https://vitest.dev/guide/projects) whose `globalSetup` is the [one above](#global-setup). The `workflow` template's `globalSetup.ts` instead creates a workspace of its own when `CI` is `true`, so it does not test the preview. Re-running `setup` [keeps your step](./github-actions.md#customizing-the-generated-workflow).
+This assumes pnpm, an app at the repository root, and an `e2e` [Vitest project](https://vitest.dev/guide/projects) whose `globalSetup` is the [one above](#global-setup). With another package manager, use its runner; in a monorepo, set `working-directory` on the step to the app's directory, and in a workflow that deploys several apps, also set `TAILOR_CONFIG_PATH` to the config under test. The `workflow` template's `globalSetup.ts` cannot be used for this as is: when `CI` is `true`, it creates a workspace of its own and requires `TAILOR_PLATFORM_WORKSPACE_NAME` and `TAILOR_PLATFORM_WORKSPACE_REGION`.
+
+The step runs after the preview comment is posted, so the comment reports the deployment, not the test result; a failing test fails the job. Re-running `setup` [keeps your step](./github-actions.md#customizing-the-generated-workflow).
