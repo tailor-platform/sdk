@@ -1132,6 +1132,65 @@ describe("incrementUserAge", () => {
 });
 ```
 
+### Resolver permission E2E test
+
+Unit tests call `body()` directly, so they never evaluate a resolver's [`permission`](./services/resolver.md#access-requirement-permission). To check who is rejected, call the deployed resolver. This example assumes `incrementUserAge` allows only the `admin` role:
+
+```typescript
+// src/resolver/incrementUserAge.ts
+permission: [{ conditions: [[{ user: "role" }, "=", "admin"]], permit: true }],
+```
+
+Add a machine user without that role to `machineUsers` in `tailor.config.ts`:
+
+```typescript
+member: { attributes: { role: "member" } },
+```
+
+Provide its token from `e2e/globalSetup.ts`, and add `memberToken: string` to `ProvidedContext`:
+
+```typescript
+const member = await getMachineUserToken({ name: "member" });
+project.provide("memberToken", member.accessToken);
+```
+
+A rejected call fails before `body` runs, so the test needs no records:
+
+```typescript
+// e2e/resolver-permission.test.ts
+import { gql, GraphQLClient } from "graphql-request";
+import { describe, expect, inject, test } from "vitest";
+
+async function incrementUserAge(headers: Record<string, string>) {
+  const client = new GraphQLClient(new URL("/query", inject("url")).href, {
+    headers,
+    errorPolicy: "all",
+  });
+  return client.rawRequest(
+    gql`
+      mutation ($email: String!) {
+        incrementUserAge(email: $email) {
+          newAge
+        }
+      }
+    `,
+    { email: "nobody@example.com" },
+  );
+}
+
+describe("incrementUserAge permission", () => {
+  test("rejects an anonymous caller", async () => {
+    const res = await incrementUserAge({});
+    expect(res.errors?.[0]?.message).toContain("access denied");
+  });
+
+  test("rejects a caller without the admin role", async () => {
+    const res = await incrementUserAge({ Authorization: `Bearer ${inject("memberToken")}` });
+    expect(res.errors?.[0]?.message).toContain("access denied");
+  });
+});
+```
+
 ### Workflow E2E test
 
 Use `startWorkflow` from the CLI helpers. It starts the workflow on the deployed platform and returns an `executionId` plus a `wait()` that blocks until the run completes:
@@ -1164,5 +1223,15 @@ describe("user-profile-sync workflow", () => {
   });
 });
 ```
+
+### Run E2E tests in a preview workflow (Beta)
+
+To run the tests against each pull request's [preview workspace](./github-actions.md#preview-target-per-pull-request-workspace), add a step of your own at the end of the `tailor-preview-deploy` job. The job is already logged in and targets that workspace:
+
+```yaml
+- run: pnpm exec vitest run --project e2e
+```
+
+This assumes an `e2e` [Vitest project](https://vitest.dev/guide/projects) whose `globalSetup` is the [one above](#global-setup). The `workflow` template's `globalSetup.ts` instead creates a workspace of its own when `CI` is `true`, so it does not test the preview. Re-running `setup` [keeps your step](./github-actions.md#customizing-the-generated-workflow).
 
 **Use when:** verifying actual deployments, auth flows, schema migrations, and anything that depends on runtime platform behavior you cannot mock.
