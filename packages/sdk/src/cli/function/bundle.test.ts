@@ -146,6 +146,30 @@ export default function() {
       expect(result.bundledCode).toContain("OWN_SOURCE");
     });
 
+    test("rejects a Node built-in only when the function uses it", async () => {
+      fs.writeFileSync(
+        path.join(testDir, "dep.ts"),
+        `import * as fs from "node:fs";\nexport const read = () => fs.readFileSync("a");\nexport const id = (value: string) => value;\n`,
+      );
+
+      const result = await bundle(
+        "uses-dep.ts",
+        `import { id } from "./dep";\nexport default function() { return id("OWN_SOURCE"); }\n`,
+        { type: "plain", name: "uses-dep" },
+      );
+
+      expect(result.bundledCode).not.toContain("node:fs");
+      const main = await expectMainExport(result.bundledCode);
+      expect(main({})).toBe("OWN_SOURCE");
+      await expect(
+        bundle(
+          "reads.ts",
+          `import { read } from "./dep";\nexport default function() { return read(); }\n`,
+          { type: "plain", name: "reads" },
+        ),
+      ).rejects.toThrow(/Could not resolve "node:fs"/);
+    });
+
     test("bundles a named-exported main function", async () => {
       const detected: DetectedFunction = { type: "plain", name: "named-main", namedMain: true };
       const result = await bundle(

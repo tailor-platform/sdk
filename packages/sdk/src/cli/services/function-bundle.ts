@@ -224,9 +224,9 @@ export async function buildFunctionBundle(options: BuildFunctionBundleOptions): 
         ...bundleLog.options,
       } as rolldown.BuildOptions;
       const result = await hookFailures.run(() => rolldown.build(buildOptions));
-      bundleLog.assertAllResolved();
-
       const [chunk] = result.output;
+      bundleLog.assertAllResolved(chunk);
+
       return {
         code: chunkCodeWithSourcemap({
           chunk,

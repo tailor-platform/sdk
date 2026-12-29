@@ -1,8 +1,9 @@
 import { basename } from "pathe";
 import { formatDuration, recoveryContextArgs } from "#/cli/args/args";
-import { readStringEnv } from "#/cli/args/env-vars";
+import { readStringEnv, withStringEnv, withTargetWorkspaceEnv } from "#/cli/args/env-vars";
 import { formatCommandHint } from "#/cli/errors/errors";
 import { printTypeDefinitions } from "#/cli/generate/type-definitions-output";
+import { getPlatformBaseUrl } from "#/cli/platform/client";
 import {
   renderUploadProgress,
   type StaticWebsiteDeployProgressEvent,
@@ -24,13 +25,14 @@ import {
 } from "./confirm";
 import { type DeployAdapter, type DeployResult, type DeployRunOptions, runDeploy } from "./deploy";
 import { printDeployLockWait } from "./deploy-lock-output";
-import { sourceApplicationName } from "./deployment-target";
+import { beginConfigEvaluation, sourceApplicationName } from "./deployment-target";
 import { printDeploymentPlanTexts } from "./plan-report";
 import {
   createMigrationProgressRenderer,
   isTailorDBMigrationProgressEvent,
 } from "./tailordb/migration-presenter";
 import { formatMigrationSkipSteps } from "./tailordb/migration-skip-steps";
+import { findSavedWorkspaceId } from "./workspace-context";
 import type { CliDeps } from "#/cli/platform/deps";
 import type { PendingConfirmations } from "./pending-confirmations";
 import type { DeployProgressEvent, DeployWorkspaceSummary } from "./progress-events";
@@ -367,15 +369,45 @@ export function deployFromCLI(
   options: DeployCLIOptions,
   cliContext: DeployCLIContext,
 ) {
-  return runDeploy(deps, options, terminalAdapter(options, cliContext), {
-    loadApplications: logger.jsonMode,
+  return withTargetWorkspaceEnv((setTarget) => {
+    let evaluatedFor: string | undefined;
+    const adapter: DeployAdapter = {
+      ...terminalAdapter(options, cliContext),
+      evaluateConfigs: async (configPaths, evaluate) => {
+        const evaluateForVariable = async () => {
+          const configs = await evaluate();
+          evaluatedFor = readStringEnv("TAILOR_PLATFORM_WORKSPACE_ID");
+          return configs;
+        };
+        const saved = readStringEnv("TAILOR_PLATFORM_WORKSPACE_ID")
+          ? undefined
+          : await findSavedWorkspaceId(getPlatformBaseUrl(), configPaths);
+        if (!saved) return await evaluateForVariable();
+        try {
+          return await withStringEnv("TAILOR_PLATFORM_WORKSPACE_ID", saved, evaluateForVariable);
+        } catch {
+          // The saved workspace can be a deleted one that the config no longer knows.
+          beginConfigEvaluation();
+          return await evaluateForVariable();
+        }
+      },
+      onWorkspaceResolved: (workspaceId) => {
+        setTarget(workspaceId);
+        return evaluatedFor !== workspaceId;
+      },
+    };
+    return runDeploy(deps, options, adapter, { loadApplications: logger.jsonMode });
   });
+}
+
+interface MigrationTestDeployInputs extends MigrationTestPlanInputs {
+  testAgain: string;
 }
 
 async function deployMigrationTest(
   deps: CliDeps,
   options: DeployCLIOptions,
-  migrationTest: MigrationTestPlanInputs,
+  migrationTest: MigrationTestDeployInputs,
 ) {
   const result = await runDeploy(deps, options, terminalAdapter(options), {
     migrationTest,
@@ -391,6 +423,7 @@ async function deployMigrationTest(
  * @param options - Deploy execution options
  * @param baselines - Baseline snapshots keyed by TailorDB namespace
  * @param baselineSnapshots - All schema snapshots that must match the source before data loading
+ * @param testAgain - What to do after a failure, in place of deploying again
  * @returns Deploy result
  */
 export function deployMigrationTestBaseline(
@@ -398,10 +431,12 @@ export function deployMigrationTestBaseline(
   options: DeployCLIOptions,
   baselines: ReadonlyMap<string, TailorDBMigrationTestBaseline>,
   baselineSnapshots: TailorDBMigrationTestSnapshots,
+  testAgain: string,
 ) {
   return deployMigrationTest(deps, options, {
     migrationTestBaselines: baselines,
     migrationTestSnapshots: baselineSnapshots,
+    testAgain,
   });
 }
 
@@ -410,6 +445,7 @@ export function deployMigrationTestBaseline(
  * @param deps - Platform access
  * @param options - Deploy execution options
  * @param snapshots - Final committed snapshots keyed by TailorDB namespace
+ * @param testAgain - What to do after a failure, in place of deploying again
  * @param machineUser - Machine user that runs the migration scripts in place of the configured one
  * @returns Deploy result
  */
@@ -417,10 +453,12 @@ export function deployMigrationTestTarget(
   deps: CliDeps,
   options: DeployCLIOptions,
   snapshots: TailorDBMigrationTestSnapshots,
+  testAgain: string,
   machineUser?: string,
 ) {
   return deployMigrationTest(deps, options, {
     migrationTestSnapshots: snapshots,
+    testAgain,
     migrationMachineUserOverride: machineUser,
   });
 }

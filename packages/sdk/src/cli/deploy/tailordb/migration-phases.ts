@@ -28,6 +28,7 @@ import {
   isRollbackSkippedWithRecord,
 } from "./migration";
 import {
+  applyLiveIndexOrder,
   awaitAllSettledOrThrow,
   type ApplyTracking,
   createSnapshotGqlPermission,
@@ -181,6 +182,7 @@ export async function runPostMigrationPhase(
         attemptedTables,
         gqlPermissionUndo,
       );
+      if (flow.migrationContext.testAgain) throw error;
       handlePreconditionViolation(error, completedStepsSuggestions(migration));
     }
     const failure = await rollbackMigration(flow, attempt, restoration, runLog, error, true);
@@ -324,6 +326,7 @@ async function executeSingleMigrationPrePhase(
     if (indexChanges && indexChanges.size > 0 && manifest.schema?.indexes) {
       applyPreMigrationIndexAdjustments(manifest.schema.indexes, indexChanges);
     }
+    applyLiveIndexOrder(manifest, migration.namespace, phaseSettings);
     return manifest;
   };
 

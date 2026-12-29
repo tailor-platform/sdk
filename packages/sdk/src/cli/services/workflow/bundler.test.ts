@@ -18,7 +18,7 @@ import {
 
 describe("bundleWorkflowJobs", () => {
   test.each([false, true])(
-    "preserves error positions after job removal with start calls %s",
+    "preserves error positions and drops a job nothing reads, with start calls %s",
     async (withStart) => {
       using tmp = tempDir("workflow-sourcemap-");
       const sourceFile = path.join(tmp.dir, "workflow.ts");
@@ -77,6 +77,7 @@ export default createWorkflow({ name: "flow", mainJob });
           column,
         });
       }
+      expect(result.bundledCode.get("step")).not.toContain("main-job");
     },
   );
 
@@ -488,6 +489,111 @@ export const mainJob = createWorkflowJob({
       baseDir: tmpDir,
     });
     expect(result.bundledCode.get("main-job")).toBeDefined();
+  });
+
+  describe("statements that read another job of the file", () => {
+    async function bundleFile(source: string, mainJobName = "main-job") {
+      const dir = tempDirForTest("job-statements-test-");
+      const sourceFile = path.join(dir, "workflow.ts");
+      fs.writeFileSync(sourceFile, source);
+      const { bundledCode } = await bundleWorkflowJobs({
+        allJobs: [
+          { name: "step", exportName: "step", sourceFile },
+          { name: "main-job", exportName: "mainJob", sourceFile },
+        ],
+        mainJobNames: [mainJobName],
+        startContext: await buildStartContext({ files: [sourceFile] }),
+        baseDir: dir,
+      });
+      return bundledCode;
+    }
+
+    async function runJob(bundledCode: Map<string, string>, name: string) {
+      vi.stubGlobal("tailor", {
+        context: { getInvoker: () => null },
+        workflow: { execJobFunction: (jobName: string) => `started ${jobName}` },
+      });
+      try {
+        const code = assertDefined(bundledCode.get(name), `job ${name} missing`);
+        const moduleUrl = `data:text/javascript;base64,${Buffer.from(code).toString("base64")}`;
+        const module = (await import(moduleUrl)) as { main: (input: unknown) => Promise<unknown> };
+        return await module.main({});
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    }
+
+    test.each([
+      [
+        "a const holds the workflow and a list reads the jobs",
+        `
+import { createWorkflow, createWorkflowJob as job } from "@tailor-platform/sdk";
+export const step = job({ name: "step", publishEvents: true, body: () => "done" });
+const published = [step].filter((it) => it.publishEvents).map((it) => it.name);
+export const mainJob = job({ name: "main-job", body: () => [step.start(), ...published] });
+const flow = createWorkflow({ name: "flow", mainJob });
+export default flow;
+`,
+        ["started step", "step"],
+      ],
+      [
+        "a helper function creates the workflow and a job's body is a method",
+        `
+import { createWorkflow, createWorkflowJob } from "@tailor-platform/sdk";
+export const step = createWorkflowJob({ name: "step", async body() { return "done"; } });
+export const mainJob = createWorkflowJob({ name: "main-job", body: () => step.start() });
+const defineFlow = (job: typeof mainJob) => createWorkflow({ name: "flow", mainJob: job });
+export default defineFlow(mainJob);
+`,
+        "started step",
+      ],
+      [
+        "one statement declares both jobs",
+        `
+import { createWorkflow, createWorkflowJob } from "@tailor-platform/sdk";
+export const step = createWorkflowJob({ name: "step", body: () => "done" }),
+  mainJob = createWorkflowJob({ name: "main-job", body: () => step.start() });
+export default createWorkflow({ name: "flow", mainJob });
+`,
+        "started step",
+      ],
+    ])("runs every job when %s", async (_form, source, mainJobResult) => {
+      const bundledCode = await bundleFile(source);
+
+      await expect(runJob(bundledCode, "main-job")).resolves.toEqual(mainJobResult);
+      await expect(runJob(bundledCode, "step")).resolves.toBe("done");
+    });
+
+    test("fails a job that calls another job's body, naming that job", async () => {
+      const bundledCode = await bundleFile(`
+import { createWorkflowJob } from "@tailor-platform/sdk";
+export const step = createWorkflowJob({ name: "step", body: () => "done" });
+export const mainJob = createWorkflowJob({
+  name: "main-job",
+  body: async (input, context) => await step.body(input, context),
+});
+`);
+
+      await expect(runJob(bundledCode, "main-job")).rejects.toThrow(
+        '.body() of workflow job "step" is not in the bundle of another job; call .start() instead.',
+      );
+    });
+
+    test("bundles a job of a file whose workflow holds its main job inline", async () => {
+      const bundledCode = await bundleFile(
+        `
+import { createWorkflow, createWorkflowJob } from "@tailor-platform/sdk";
+export const step = createWorkflowJob({ name: "step", body: () => "done" });
+export default createWorkflow({
+  name: "flow",
+  mainJob: createWorkflowJob({ name: "main-job", body: () => step.start() }),
+});
+`,
+        "step",
+      );
+
+      await expect(runJob(bundledCode, "step")).resolves.toBe("done");
+    });
   });
 
   describe("job start binding resolution", () => {

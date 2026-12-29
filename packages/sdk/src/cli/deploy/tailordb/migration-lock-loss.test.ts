@@ -25,6 +25,7 @@ import {
   typeEntry,
 } from "./test-helpers/migration-apply";
 import { applyTailorDB, type MaintenanceModeRelease } from "./index";
+import type { TailorDBSnapshotType } from "#/cli/tailordb/migrate/snapshot-types";
 import type { MigrationInProgress, PendingMigration } from "#/cli/tailordb/migrate/types";
 import type { DeployProgressEvent } from "../progress-events";
 
@@ -62,15 +63,19 @@ const addField = (number: number, fieldName: string, namespace = "test-ns") =>
   });
 
 type DeployOptions = {
+  testAgain?: string;
   maintenanceMode?: "migration" | "deploy" | false;
   migrations?: PendingMigration[];
   inProgress?: MigrationInProgress;
+  local?: TailorDBSnapshotType[];
   /** Runs between the deploy's TailorDB changes and the end of a held maintenance mode. */
   beforeRelease?: () => Promise<void>;
 };
 
-const isRestricted = (write: ReturnType<typeof tailordbTypeWrites>[number] | undefined) =>
-  write?.tailordbType.schema?.settings?.disableGqlOperations?.create === true;
+type TableWrite = Partial<Pick<ReturnType<typeof tailordbTypeWrites>[number], "tailordbType">>;
+
+const isRestricted = (write: TableWrite | undefined) =>
+  write?.tailordbType?.schema?.settings?.disableGqlOperations?.create === true;
 
 describe("losing the deploy lock", () => {
   let checkpoint: RemoteCheckpoint;
@@ -115,9 +120,11 @@ describe("losing the deploy lock", () => {
   }
 
   async function deployWithLock({
+    testAgain,
     maintenanceMode = "migration",
     migrations = [addField(1, "nickname"), addField(2, "email")],
     inProgress,
+    local = userTables.slice(-1),
     beforeRelease = async () => {},
   }: DeployOptions = {}) {
     using _logger = silenceLogger("info", "warn", "success", "log");
@@ -126,13 +133,14 @@ describe("losing the deploy lock", () => {
     const namespaces = namespacesWithMigrations.map(({ namespace }) => namespace);
     const planResult = createPlanResult({
       type: { updates: namespaces.map((namespace) => typeEntry("User", { namespace })) },
-      local: userTables.slice(-1),
+      local,
       context: {
         config: { ...mockConfig, maintenanceMode },
         namespacesWithMigrations,
       },
     });
     const { context } = planResult;
+    if (testAgain) context.testAgain = testAgain;
     context.tailorDBInputs = namespaces.flatMap((namespace) =>
       context.tailorDBInputs.map((input) => ({ ...input, namespace })),
     );
@@ -376,47 +384,77 @@ describe("losing the deploy lock", () => {
     });
   });
 
-  test("names the tables it could not release after taking the lock back", async () => {
-    loseLockAfterCommitOf(2, () =>
-      client.updateTailorDBType.mockRejectedValue(
-        new ConnectError("denied", Code.PermissionDenied),
-      ),
-    );
-
-    const { warnings } = await deployWithLock();
-
-    expect(warnings).toEqual([
-      expect.objectContaining({
-        type: "migrationRestorationFailed",
-        message: expect.stringContaining("denied"),
-        context: expect.objectContaining({
-          restrictedTables: [{ namespace: "test-ns", tables: ["User"] }],
+  // karaburi-ignore: the advice of `tailor deploy` must stay
+  test.each<{ command: string; options: DeployOptions; next: RegExp }>([
+    { command: "a deploy", options: {}, next: /^Deploy again: once it finishes, [^.]+\./ },
+    {
+      command: "a migration test",
+      options: { testAgain: "Test again." },
+      next: /^Test again\./,
+    },
+  ])(
+    "names the tables $command could not release after taking the lock back",
+    async ({ options, next }) => {
+      loseLockAfterCommitOf(2, () =>
+        client.updateTailorDBType.mockImplementation(async () => {
+          throw new ConnectError("denied", Code.PermissionDenied);
         }),
-      }),
-    ]);
-  });
+      );
 
-  test("names the tables left in maintenance mode and the run that holds the lock now", async () => {
-    loseLockAfterCommitOf(2, () =>
-      client.acquireDeployLock.mockRejectedValueOnce(
-        heldDeployLock({ holderEmail: "bob@example.com" }),
-      ),
-    );
+      const { warnings } = await deployWithLock(options);
 
-    const { warnings } = await deployWithLock();
-
-    expect(isRestricted(written.at(-1))).toBe(true);
-    expect(warnings).toEqual([
-      expect.objectContaining({
-        type: "migrationRestorationFailed",
-        message: expect.stringContaining("bob@example.com"),
-        suggestion: expect.stringContaining("Deploy again"),
-        context: expect.objectContaining({
-          restrictedTables: [{ namespace: "test-ns", tables: ["User"] }],
+      expect(warnings).toEqual([
+        expect.objectContaining({
+          type: "migrationRestorationFailed",
+          message: expect.stringContaining("denied"),
+          suggestion: expect.stringMatching(next),
+          context: expect.objectContaining({
+            error: expect.objectContaining({
+              suggestion: expect.stringMatching(
+                new RegExp(
+                  `${next.source} Tables that stay restricted: namespace 'test-ns': User\\. Check the active identity`,
+                ),
+              ),
+            }),
+            restrictedTables: [{ namespace: "test-ns", tables: ["User"] }],
+          }),
         }),
-      }),
-    ]);
-  });
+      ]);
+    },
+  );
+
+  // karaburi-ignore: the advice of `tailor deploy` must stay
+  test.each<{ command: string; options: DeployOptions; next: string }>([
+    { command: "a deploy", options: {}, next: "Deploy again" },
+    {
+      command: "a migration test",
+      options: { testAgain: "Test again." },
+      next: "Test again.",
+    },
+  ])(
+    "names the tables $command leaves in maintenance mode and the run that holds the lock now",
+    async ({ options, next }) => {
+      loseLockAfterCommitOf(2, () =>
+        client.acquireDeployLock.mockRejectedValueOnce(
+          heldDeployLock({ holderEmail: "bob@example.com" }),
+        ),
+      );
+
+      const { warnings } = await deployWithLock(options);
+
+      expect(isRestricted(written.at(-1))).toBe(true);
+      expect(warnings).toEqual([
+        expect.objectContaining({
+          type: "migrationRestorationFailed",
+          message: expect.stringContaining("bob@example.com"),
+          suggestion: expect.stringContaining(next),
+          context: expect.objectContaining({
+            restrictedTables: [{ namespace: "test-ns", tables: ["User"] }],
+          }),
+        }),
+      ]);
+    },
+  );
 
   test.each([
     {
@@ -556,9 +594,10 @@ describe("losing the deploy lock", () => {
     },
     { form: "main", suggestion: settleFirst(": once it finishes") },
     { form: "main", maintenanceMode: false as const, suggestion: settleFirst("\\.$") },
+    { form: "main", testAgain: "Test again.", suggestion: /^Test again\.$/ },
   ])(
-    "says how to go on with a migration it lost the lock in: $form, maintenance mode $maintenanceMode",
-    async ({ form, maintenanceMode, inProgress, suggestion }) => {
+    "says how to go on with a migration it lost the lock in: $form, maintenance mode $maintenanceMode, test advice $testAgain",
+    async ({ form, maintenanceMode, inProgress, testAgain, suggestion }) => {
       vi.mocked(migrationModule.executeMigrations).mockImplementationOnce(loseLock);
       const migration = mkPendingMigration(
         [{ kind: "field_added", tableName: "User", fieldName: "nickname", after: optional }],
@@ -580,6 +619,7 @@ describe("losing the deploy lock", () => {
         migrations: [migration],
         maintenanceMode,
         inProgress,
+        testAgain,
       });
 
       expect(warnings).toEqual([
@@ -601,5 +641,60 @@ describe("losing the deploy lock", () => {
     expect(checkpoint.state.maintenanceMode).toBeNull();
     expect(client.acquireDeployLock).toHaveBeenCalledTimes(2);
     expect(warnings).toEqual([]);
+  });
+
+  test.each<{ lost: string; arrange: () => DeployOptions }>([
+    {
+      lost: "before a table leaves maintenance mode",
+      arrange: () => {
+        const update = client.updateTailorDBType.getMockImplementation();
+        assert(update);
+        let lost = false;
+        client.updateTailorDBType.mockImplementation(async (...args) => {
+          if (!lost && !isRestricted(args[0])) {
+            lost = true;
+            await loseLock();
+          }
+          return await update(...args);
+        });
+        return {};
+      },
+    },
+    {
+      lost: "before a held maintenance mode ends",
+      arrange: () => ({ maintenanceMode: "deploy", beforeRelease: loseLock }),
+    },
+  ])("leaves an index in the code's field order when it loses the lock $lost", async (lockLoss) => {
+    const withIndex = (table: TailorDBSnapshotType, ...fields: string[]) => ({
+      ...table,
+      indexes: { byFields: { fields } },
+    });
+    const recorded = userTables.map((table) => withIndex(table, "nickname", "name"));
+    vi.mocked(reconstructSnapshotFromMigrations).mockImplementation((_dir, maxVersion) =>
+      snapshotAt(
+        Object.fromEntries(recorded.map((table, number) => [number, { User: table }])),
+        maxVersion,
+      ),
+    );
+    client.listTailorDBTypes.mockResolvedValue({
+      tailordbTypes: [
+        {
+          name: "User",
+          schema: { indexes: { byFields: { fieldNames: ["nickname", "name"], unique: false } } },
+        },
+      ],
+    });
+
+    await deployWithLock({
+      ...lockLoss.arrange(),
+      local: userTables.slice(-1).map((table) => withIndex(table, "name", "nickname")),
+    });
+
+    expect(client.acquireDeployLock).toHaveBeenCalledTimes(2);
+    expect(isRestricted(written.at(-1))).toBe(false);
+    expect(written.at(-1)?.tailordbType.schema?.indexes?.byFields?.fieldNames).toEqual([
+      "name",
+      "nickname",
+    ]);
   });
 });

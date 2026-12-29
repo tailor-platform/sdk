@@ -359,7 +359,7 @@ Wait points can be imported and used in any file (workflow jobs, resolvers, exec
 
 ### Keys With Runtime Values
 
-A wait point key identifies one suspension inside one execution. When a job suspends more than once for the same reason — one approval per order line, one per approver — every suspension needs its own key, otherwise the second `wait()` fails because a suspension with that key is already pending.
+A wait point key identifies one suspension inside one execution. A job stops at its first open `.wait()`, also in a `Promise.all`, and reaches the next one after the answer. `.resolve()` answers whichever wait is open under its key, so when a job suspends more than once for the same reason — one approval per order line, one per approver — give every suspension its own key. With a shared key, an answer meant for one line can end the wait of another. Resolving a wait that is not open yet fails, and the answer is not kept.
 
 Write `$paramName` as a whole `-`-delimited segment of the key to leave a slot for a runtime value — `line-approval-$lineId` works, `line-approval$lineId` does not. Declare such a key through `createWaitPoints`, passing it to `define` **before** the `Payload` and `Result` type arguments — the param names then become the argument of `.with()`, which builds the concrete key:
 
@@ -368,7 +368,7 @@ export const { lineApproval } = createWaitPoints((define) => ({
   lineApproval: define.for("line-approval-$lineId")<{ message: string }, { approved: boolean }>(),
 }));
 
-// Suspends on "line-approval-<lineId>", so parallel lines never collide
+// Suspends on "line-approval-<lineId>", so an answer for another line does not end this wait
 const result = await lineApproval.with({ lineId: line.id }).wait({ message: "Please approve" });
 ```
 
@@ -423,7 +423,9 @@ export default createWorkflow({
 
 ## Concurrency Policy
 
-You can limit the number of concurrent executions of a workflow by setting `concurrencyPolicy`. When the limit is reached, new executions remain in PENDING state until a running execution completes.
+You can limit the number of concurrent executions of a workflow by setting `concurrencyPolicy`. When the limit is reached, new executions stay `PENDING`, and ones that gave up their place and are ready to go on show `PENDING_RESUME` or `PENDING_RETRY`, until a place is free.
+
+An execution gives up its place while it waits for an answer, between the jobs that it starts, and between a failed attempt and its retry. With a limit of 1, jobs of two executions never run at once, but executions that start jobs or wait take turns: another one can run between two jobs of the first, and change what the first has read. To run each execution as a whole before the next, do its work in the main job, without `.start()` or `.wait()`, and set no `retryPolicy`. A single job can run for up to 5 minutes.
 
 | Field                     | Type     | Description                                      |
 | ------------------------- | -------- | ------------------------------------------------ |

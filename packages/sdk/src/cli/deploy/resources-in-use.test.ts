@@ -11,7 +11,10 @@ import {
   AuthSCIMResourceSchema,
   UserProfileProviderConfigSchema,
 } from "@tailor-platform/tailor-proto/auth_resource_pb";
-import { ExecutorExecutorSchema } from "@tailor-platform/tailor-proto/executor_resource_pb";
+import {
+  ExecutorExecutorSchema,
+  ExecutorExecutorSummarySchema,
+} from "@tailor-platform/tailor-proto/executor_resource_pb";
 import { PipelineResolverView } from "@tailor-platform/tailor-proto/pipeline_pb";
 import { PipelineResolverSchema } from "@tailor-platform/tailor-proto/pipeline_resource_pb";
 import { file_tailor_v1_service } from "@tailor-platform/tailor-proto/service_pb";
@@ -21,7 +24,7 @@ import {
   OTLPExporterSchema,
 } from "@tailor-platform/tailor-proto/telemetryrouter_resource_pb";
 import { describe, expect, test } from "vitest";
-import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { mockOperatorClient, withOperatorClientMocks } from "#/cli/test-helpers/operator-client";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { deployApplicationOf } from "./deploy-application";
 import { applicationOwner } from "./label";
@@ -571,12 +574,31 @@ function eventTrigger(typedConfig: EventConfig): ExecutorInit["triggerConfig"] {
   return { config: { case: "event", value: omitUndefined({ typedConfig }) } };
 }
 
-function withWorkspaceExecutor(results: PlanResults, executor: ExecutorInit, application?: string) {
-  results.executor.existingExecutors[executor.name!] = {
-    resource: create(ExecutorExecutorSchema, executor),
+type ListedExecutor = Pick<ExecutorInit, "name" | "disabled" | "triggerConfig">;
+
+function withWorkspaceExecutor(
+  results: PlanResults,
+  executor: ListedExecutor,
+  application?: string,
+) {
+  const { name, disabled, triggerConfig } = executor;
+  results.executor.existingExecutors[name!] = {
+    resource: create(
+      ExecutorExecutorSummarySchema,
+      omitUndefined({ name, disabled, triggerConfig }),
+    ),
     allLabels: application ? { "sdk-name": application } : {},
   };
   return results;
+}
+
+function executorClient(...executors: ExecutorInit[]) {
+  return mockOperatorClient({
+    listOTLPExporters: { otlpExporters: [], nextPageToken: "" },
+    getExecutorExecutor: async (request) => ({
+      executor: foundOrThrow(executors.find(({ name }) => name === request.name)),
+    }),
+  });
 }
 
 function withWorkspaceGateway(results: PlanResults) {
@@ -798,14 +820,13 @@ describe("assertResourcesNotInUse for executors, resolvers, and AI gateways", ()
   test.each(EXECUTOR_USES)(
     "rejects a deleted $label in an executor outside the run",
     async ({ deletes, executor, resource, use }) => {
-      const owner = withWorkspaceExecutor(
-        emptyPlanResults(),
-        { name: "notify", ...executor },
-        "portal",
-      );
+      const notify = { name: "notify", ...executor };
+      const owner = withWorkspaceExecutor(emptyPlanResults(), notify, "portal");
       deletes(owner);
 
-      await expect(check([deployment({ name: "core" }, owner)], "deploy")).rejects.toThrow(
+      await expect(
+        check([deployment({ name: "core" }, owner)], "deploy", executorClient(notify)),
+      ).rejects.toThrow(
         inUse(
           `${resource} cannot be deleted: executor "notify" of application "portal" still uses it.`,
           [{ ...use, application: "portal", usedBy: { resourceType: "executor", name: "notify" } }],
@@ -814,13 +835,65 @@ describe("assertResourcesNotInUse for executors, resolvers, and AI gateways", ()
     },
   );
 
-  test("names no application for an executor that no application manages", async () => {
-    const owner = withWorkspaceExecutor(deletingAdmin(), {
-      name: "notify",
-      targetConfig: FUNCTION_TARGET,
-    });
+  test("rejects a deleted secret that an unchanged executor of the run and an executor outside it send", async () => {
+    const targetConfig: ExecutorInit["targetConfig"] = {
+      config: { case: "webhook", value: { secret: API_KEY } },
+    };
+    const ping = { name: "ping", targetConfig };
+    const forward = { name: "forward", targetConfig };
+    const owner = deletingApiKey();
+    withWorkspaceExecutor(owner, ping, "core");
+    withWorkspaceExecutor(owner, forward, "portal");
+    owner.executor.existingExecutorDetails = new Map([
+      ["ping", create(ExecutorExecutorSchema, ping)],
+    ]);
+    const client = executorClient(forward);
 
-    await expect(check([deployment({ name: "core" }, owner)], "deploy")).rejects.toThrow(
+    await expect(check([deployment({ name: "core" }, owner)], "deploy", client)).rejects.toThrow(
+      inUse(
+        [
+          `${API_KEY_LABEL} cannot be deleted: executor "ping" of application "core" still uses it.`,
+          `${API_KEY_LABEL} cannot be deleted: executor "forward" of application "portal" still uses it.`,
+        ].join("\n"),
+      ),
+    );
+    expect(client.getExecutorExecutor).toHaveBeenCalledExactlyOnceWith({
+      workspaceId: "ws",
+      name: "forward",
+    });
+  });
+
+  test("rejects a deleted table that an executor's trigger names, even when the executor is gone by the time its operation is read", async () => {
+    const owner = deletingAdmin();
+    deletingOrderTable(owner);
+    withWorkspaceExecutor(
+      owner,
+      omitUndefined({
+        name: "notify",
+        triggerConfig: eventTrigger({
+          case: "tailordb",
+          value: { namespaceName: "main", typeName: "Order" },
+        }),
+      }),
+      "portal",
+    );
+
+    await expect(
+      check([deployment({ name: "core" }, owner)], "deploy", executorClient()),
+    ).rejects.toThrow(
+      inUse(
+        'TailorDB table "Order" in namespace "main" cannot be deleted: executor "notify" of application "portal" still uses it.',
+      ),
+    );
+  });
+
+  test("names no application for an executor that no application manages", async () => {
+    const notify = { name: "notify", targetConfig: FUNCTION_TARGET };
+    const owner = withWorkspaceExecutor(deletingAdmin(), notify);
+
+    await expect(
+      check([deployment({ name: "core" }, owner)], "deploy", executorClient(notify)),
+    ).rejects.toThrow(
       expect.objectContaining({
         message: `${ADMIN} cannot be deleted: executor "notify" still uses it.`,
         suggestion: expect.stringContaining("outside the SDK"),
@@ -832,11 +905,12 @@ describe("assertResourcesNotInUse for executors, resolvers, and AI gateways", ()
   test("names the workspace config as the owner of an executor that it deploys", async () => {
     const results = deletingAdmin();
     results.executor.existingExecutors.notify = {
-      resource: create(ExecutorExecutorSchema, { name: "notify", targetConfig: FUNCTION_TARGET }),
+      resource: create(ExecutorExecutorSummarySchema, { name: "notify" }),
       allLabels: { "sdk-managed": "workspace" },
     };
+    const client = executorClient({ name: "notify", targetConfig: FUNCTION_TARGET });
 
-    await expect(check([deployment({ name: "core" }, results)], "deploy")).rejects.toThrow(
+    await expect(check([deployment({ name: "core" }, results)], "deploy", client)).rejects.toThrow(
       expect.objectContaining({
         message: `${ADMIN} cannot be deleted: executor "notify" of the workspace config still uses it.`,
         suggestion: expect.not.stringContaining("outside the SDK"),
@@ -847,7 +921,7 @@ describe("assertResourcesNotInUse for executors, resolvers, and AI gateways", ()
         },
       }),
     );
-    await expect(check([deployment({ name: "core" }, results)], "deploy")).rejects.toThrow(
+    await expect(check([deployment({ name: "core" }, results)], "deploy", client)).rejects.toThrow(
       expect.objectContaining({
         suggestion: expect.stringContaining("remove its reference to the resource there"),
       }),
@@ -875,7 +949,17 @@ describe("assertResourcesNotInUse for executors, resolvers, and AI gateways", ()
     const portal = emptyPlanResults();
     portal.executor.changeSet.creates.push({
       name: "notify",
-      request: { workspaceId: "ws", executor: { name: "notify", targetConfig: FUNCTION_TARGET } },
+      request: {
+        workspaceId: "ws",
+        executor: omitUndefined({
+          name: "notify",
+          triggerConfig: eventTrigger({
+            case: "tailordb",
+            value: { namespaceName: "main", typeName: "Order" },
+          }),
+          targetConfig: FUNCTION_TARGET,
+        }),
+      },
       metaRequest: { trn: "trn" },
     });
     portal.aiGateway.changeSet.creates.push({
@@ -884,17 +968,15 @@ describe("assertResourcesNotInUse for executors, resolvers, and AI gateways", ()
       metaRequest: { trn: "trn" },
     });
 
+    const core = deletingAdmin(ownerDeleting("core-auth"));
+    deletingOrderTable(core);
+
     await expect(
-      check(
-        [
-          deployment({ name: "core" }, deletingAdmin(ownerDeleting("core-auth"))),
-          deployment({ name: "portal" }, portal),
-        ],
-        "deploy",
-      ),
+      check([deployment({ name: "core" }, core), deployment({ name: "portal" }, portal)], "deploy"),
     ).rejects.toThrow(
       inUse(
         [
+          'TailorDB table "Order" in namespace "main" cannot be deleted: executor "notify" of application "portal" still uses it.',
           `${ADMIN} cannot be deleted: executor "notify" of application "portal" still uses it.`,
           'Auth service "core-auth" cannot be deleted: AI gateway "chat" of application "portal" still uses it.',
         ].join("\n"),
@@ -937,10 +1019,14 @@ describe("assertResourcesNotInUse for executors, resolvers, and AI gateways", ()
 
     test("adds the suggestions for other applications and unmanaged executors that also use it", async () => {
       const core = coreQueriedBySelf();
-      withWorkspaceExecutor(core, { name: "notify", targetConfig: CORE_QUERY }, "portal");
-      withWorkspaceExecutor(core, { name: "legacy", targetConfig: CORE_QUERY });
+      const notify = { name: "notify", targetConfig: CORE_QUERY };
+      const legacy = { name: "legacy", targetConfig: CORE_QUERY };
+      withWorkspaceExecutor(core, notify, "portal");
+      withWorkspaceExecutor(core, legacy);
 
-      await expect(check([deployment({ name: "core" }, core)], "deploy")).rejects.toThrow(
+      await expect(
+        check([deployment({ name: "core" }, core)], "deploy", executorClient(notify, legacy)),
+      ).rejects.toThrow(
         expect.objectContaining({
           suggestion: [DEPLOY_SUGGESTION, OWN_APPLICATION_SUGGESTION, UNMANAGED_SUGGESTION].join(
             " ",
@@ -962,10 +1048,14 @@ describe("assertResourcesNotInUse for executors, resolvers, and AI gateways", ()
     test("keeps the remove suggestion when an executor labelled with the removed application remains beside an unmanaged one", async () => {
       const core = emptyPlanResults();
       deletingCoreApplication(core);
-      withWorkspaceExecutor(core, { name: "self-query", targetConfig: CORE_QUERY }, "core");
-      withWorkspaceExecutor(core, { name: "legacy", targetConfig: CORE_QUERY });
+      const selfQuery = { name: "self-query", targetConfig: CORE_QUERY };
+      const legacy = { name: "legacy", targetConfig: CORE_QUERY };
+      withWorkspaceExecutor(core, selfQuery, "core");
+      withWorkspaceExecutor(core, legacy);
 
-      await expect(check([deployment({ name: "core" }, core)], "remove")).rejects.toThrow(
+      await expect(
+        check([deployment({ name: "core" }, core)], "remove", executorClient(selfQuery, legacy)),
+      ).rejects.toThrow(
         expect.objectContaining({
           suggestion: [
             "Remove the applications that use each listed resource, or deploy them so that they stop using it, then run remove again.",
@@ -1015,49 +1105,43 @@ describe("assertResourcesNotInUse for executors, resolvers, and AI gateways", ()
     await expect(check([deployment({ name: "core" }, owner)], "deploy")).resolves.toBeUndefined();
   });
 
-  test("accepts uses that the run deletes or rewrites, and a table of another namespace", async () => {
+  test("accepts uses that the run deletes or rewrites, an executor that is gone by the time its operation is read, and a table of another namespace", async () => {
     const owner = withWorkspaceGateway(deletingAdmin(ownerDeleting("core-auth")));
     deletingOrderTable(owner);
     deletingCoreApplication(owner);
     deletingApiKey(owner);
-    withWorkspaceExecutor(
-      owner,
-      {
-        name: "notify",
-        targetConfig: {
-          config: { case: "tailorGraphql", value: { appName: "core", invoker: INVOKER } },
-        },
+    const notify: ExecutorInit = {
+      name: "notify",
+      targetConfig: {
+        config: { case: "tailorGraphql", value: { appName: "core", invoker: INVOKER } },
       },
-      "core",
-    );
-    withWorkspaceExecutor(owner, { name: "sync", targetConfig: FUNCTION_TARGET }, "portal");
-    withWorkspaceExecutor(
-      owner,
-      {
-        name: "forward",
-        targetConfig: {
-          config: {
-            case: "webhook",
-            value: {
-              secret: API_KEY,
-              headers: [{ key: "Authorization", value: { case: "secretValue", value: API_KEY } }],
-            },
+    };
+    const sync: ExecutorInit = { name: "sync", targetConfig: FUNCTION_TARGET };
+    const forward: ExecutorInit = {
+      name: "forward",
+      targetConfig: {
+        config: {
+          case: "webhook",
+          value: {
+            secret: API_KEY,
+            headers: [{ key: "Authorization", value: { case: "secretValue", value: API_KEY } }],
           },
         },
       },
-      "portal",
-    );
-    withWorkspaceExecutor(
-      owner,
-      omitUndefined({
-        name: "audit",
-        triggerConfig: eventTrigger({
-          case: "tailordb",
-          value: { namespaceName: "other", typeName: "Order" },
-        }),
+    };
+    withWorkspaceExecutor(owner, notify, "core");
+    withWorkspaceExecutor(owner, sync, "portal");
+    withWorkspaceExecutor(owner, forward, "portal");
+    const audit = omitUndefined({
+      name: "audit",
+      triggerConfig: eventTrigger({
+        case: "tailordb",
+        value: { namespaceName: "other", typeName: "Order" },
       }),
-      "portal",
-    );
+    });
+    withWorkspaceExecutor(owner, audit, "portal");
+    withWorkspaceExecutor(owner, { name: "gone" }, "portal");
+    const client = executorClient(notify, sync, forward, audit);
     owner.executor.changeSet.deletes.push({ name: "notify", request: {} });
     for (const name of ["sync", "forward"]) {
       owner.executor.changeSet.updates.push({
@@ -1068,7 +1152,13 @@ describe("assertResourcesNotInUse for executors, resolvers, and AI gateways", ()
     }
     owner.aiGateway.changeSet.deletes.push({ name: "chat", request: {} });
 
-    await expect(check([deployment({ name: "core" }, owner)], "deploy")).resolves.toBeUndefined();
+    await expect(
+      check([deployment({ name: "core" }, owner)], "deploy", client),
+    ).resolves.toBeUndefined();
+    expect(client.getExecutorExecutor.mock.calls.map(([{ name }]) => name)).toEqual([
+      "audit",
+      "gone",
+    ]);
   });
 
   test("rejects a deleted machine user that resolvers of the run and of other namespaces use", async () => {
@@ -1119,12 +1209,14 @@ describe("assertResourcesNotInUse for executors, resolvers, and AI gateways", ()
     );
   });
 
-  test("lists no resolver, Auth config, or OTLP exporter when the run deletes no machine user, secret, IdP client, or table", async () => {
+  test("reads no executor, resolver, Auth config, or OTLP exporter when the run deletes no machine user, workflow, application, secret, IdP client, or table", async () => {
     const owner = withWorkspaceAuth(ownerDeleting("core-auth"), "portal-auth", "portal");
     owner.pipeline.existingServices = {
       billing: { resource: {} as never, allLabels: { "sdk-name": "billing-app" } },
     };
+    withWorkspaceExecutor(owner, { name: "notify" }, "portal");
     const client = mockOperatorClient({
+      getExecutorExecutor: {},
       listPipelineResolvers: {},
       listAuthIDPConfigs: {},
       getAuthSCIMConfig: {},
@@ -1193,6 +1285,7 @@ function namespaceOf(request: NamespacedRequest): string {
 
 function authClient(configs: WorkspaceAuthConfigs) {
   return mockOperatorClient({
+    getExecutorExecutor: {},
     listAuthIDPConfigs: async (request) => ({
       idpConfigs: configs.idpConfigs?.[namespaceOf(request)] ?? [],
       nextPageToken: "",
@@ -1444,26 +1537,85 @@ function builtInIdPConfig(namespaceName: string, name: string, clientName: strin
   };
 }
 
-describe("assertResourcesNotInUse for the IdP clients that built-in IdP configs use", () => {
-  test("rejects a deleted IdP client that the built-in IdP config of an Auth service outside the run uses", async () => {
-    const owner = withWorkspaceAuth(deletingWebClient(), "portal-auth", "portal");
-    const client = authClient({
-      idpConfigs: { "portal-auth": [oidcConfig(WEB_CLIENT_SECRET, "core")] },
-    });
-
-    await expect(check([deployment({ name: "core" }, owner)], "remove", client)).rejects.toThrow(
-      inUse(
-        `${WEB_CLIENT} cannot be deleted: IdP config "core" of Auth service "portal-auth" of application "portal" still uses it.`,
-        [
-          {
-            ...WEB_CLIENT_USE,
-            application: "portal",
-            usedBy: { resourceType: "auth.idp_config", namespace: "portal-auth", name: "core" },
-          },
+const WEB_CLIENT_WEBHOOK: ExecutorInit = {
+  name: "notify",
+  targetConfig: {
+    config: {
+      case: "webhook",
+      value: {
+        headers: [
+          { key: "Authorization", value: { case: "secretValue", value: WEB_CLIENT_SECRET } },
         ],
-      ),
-    );
-  });
+      },
+    },
+  },
+};
+
+const WEB_CLIENT_USERS = [
+  {
+    label: "built-in IdP config of an Auth service",
+    client: authClient({ idpConfigs: { "portal-auth": [oidcConfig(WEB_CLIENT_SECRET, "core")] } }),
+    user: 'IdP config "core" of Auth service "portal-auth" of application "portal"',
+    use: {
+      application: "portal",
+      usedBy: { resourceType: "auth.idp_config", namespace: "portal-auth", name: "core" },
+    },
+  },
+  {
+    label: "SCIM config of an Auth service",
+    client: authClient({ scimConfigs: { "portal-auth": bearerSCIMConfig(WEB_CLIENT_SECRET) } }),
+    user: 'SCIM config of Auth service "portal-auth" of application "portal"',
+    use: {
+      application: "portal",
+      usedBy: {
+        resourceType: "auth.scim",
+        namespace: "portal-auth",
+        name: "portal-auth-scim-config",
+      },
+    },
+  },
+  {
+    label: "webhook header of an executor",
+    client: withOperatorClientMocks(authClient({}), {
+      getExecutorExecutor: {
+        executor: WEB_CLIENT_WEBHOOK,
+      },
+    }),
+    user: 'executor "notify" of application "portal"',
+    use: { application: "portal", usedBy: { resourceType: "executor", name: "notify" } },
+  },
+  {
+    label: "authentication of an OTLP exporter",
+    client: withOperatorClientMocks(authClient({}), {
+      listOTLPExporters: {
+        otlpExporters: [
+          otlpExporter({
+            name: "vendor",
+            auth: { method: { case: "bearerToken", value: { secretValue: WEB_CLIENT_SECRET } } },
+          }),
+        ],
+        nextPageToken: "",
+      },
+    }),
+    user: 'OTLP exporter "vendor"',
+    use: { usedBy: { resourceType: "telemetryrouter.otlp_exporter", name: "vendor" } },
+  },
+];
+
+describe("assertResourcesNotInUse for the IdP clients whose secret is in use", () => {
+  test.each(WEB_CLIENT_USERS)(
+    "rejects a deleted IdP client whose secret the $label outside the run names",
+    async ({ client, user, use }) => {
+      const owner = withWorkspaceAuth(deletingWebClient(), "portal-auth", "portal");
+      withWorkspaceExecutor(owner, { name: "notify" }, "portal");
+
+      await expect(check([deployment({ name: "core" }, owner)], "remove", client)).rejects.toThrow(
+        inUse(`${WEB_CLIENT} cannot be deleted: ${user} still uses it.`, [
+          { ...WEB_CLIENT_USE, ...use },
+        ]),
+      );
+    },
+  );
 
   test("rejects a deleted IdP client that a built-in IdP config the run writes names", async () => {
     const portal = emptyPlanResults();
@@ -1477,6 +1629,36 @@ describe("assertResourcesNotInUse for the IdP clients that built-in IdP configs 
     ).rejects.toThrow(
       inUse(
         `${WEB_CLIENT} cannot be deleted: IdP config "core" of Auth service "portal-auth" of application "portal" still uses it.`,
+      ),
+    );
+  });
+
+  test("rejects a deleted IdP client and a deleted secret of its vault that a webhook header the run writes names", async () => {
+    const owner = deletingWebClient();
+    owner.secretManager.secretChangeSet.deletes.push({
+      name: `${WEB_CLIENT_SECRET.vaultName}/${WEB_CLIENT_SECRET.secretKey}`,
+      secretName: WEB_CLIENT_SECRET.secretKey,
+      workspaceId: "ws",
+      vaultName: WEB_CLIENT_SECRET.vaultName,
+    });
+    const portal = emptyPlanResults();
+    portal.executor.changeSet.creates.push({
+      name: "notify",
+      request: { workspaceId: "ws", executor: WEB_CLIENT_WEBHOOK },
+      metaRequest: { trn: "trn" },
+    });
+
+    await expect(
+      check(
+        [deployment({ name: "core" }, owner), deployment({ name: "portal" }, portal)],
+        "deploy",
+      ),
+    ).rejects.toThrow(
+      inUse(
+        [
+          `Secret "client-secret-core-idp-web" in vault "idp-core-idp-web" cannot be deleted: executor "notify" of application "portal" still uses it.`,
+          `${WEB_CLIENT} cannot be deleted: executor "notify" of application "portal" still uses it.`,
+        ].join("\n"),
       ),
     );
   });
@@ -1503,6 +1685,40 @@ describe("assertResourcesNotInUse for the IdP clients that built-in IdP configs 
         "billing-auth": [
           oidcConfig({ vaultName: "idp-core-idp-app", secretKey: "client-secret-core-idp-app" }),
         ],
+      },
+    });
+
+    await expect(
+      check([deployment({ name: "core" }, owner)], "deploy", client),
+    ).resolves.toBeUndefined();
+  });
+
+  test("accepts a trigger on a table whose namespace is named like a deleted client's vault, and a deleted machine user named like a client whose secret is in use", async () => {
+    const owner = deletingWebClient();
+    owner.auth.changeSet.machineUser.deletes.push({
+      name: "app",
+      request: { workspaceId: "ws", authNamespace: "core-idp", name: "app" },
+    });
+    withWorkspaceExecutor(
+      owner,
+      omitUndefined({
+        name: "notify",
+        triggerConfig: eventTrigger({
+          case: "tailordb",
+          value: { namespaceName: "idp-core-idp-web", typeName: "Order" },
+        }),
+      }),
+      "portal",
+    );
+    const client = executorClient({
+      name: "notify",
+      targetConfig: {
+        config: {
+          case: "webhook",
+          value: {
+            secret: { vaultName: "idp-core-idp-app", secretKey: "client-secret-core-idp-app" },
+          },
+        },
       },
     });
 

@@ -1,7 +1,9 @@
 import * as http2 from "node:http2";
+import * as net from "node:net";
+import { setTimeout } from "node:timers/promises";
 import { ConnectError } from "@connectrpc/connect";
 import { codeToHttpStatus, errorToJsonBytes } from "@connectrpc/connect/protocol-connect";
-import type { AddressInfo } from "node:net";
+import { vi } from "vitest";
 
 /** A request {@link startFakePlatform} received. */
 type FakePlatformRequest = {
@@ -77,12 +79,70 @@ export async function startFakePlatform(options: FakePlatformOptions = {}): Prom
   server.on("session", (session) => sessions.add(session));
   await new Promise<void>((resolve) => server.listen(options.port ?? 0, "127.0.0.1", resolve));
   return {
-    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    url: `http://127.0.0.1:${(server.address() as net.AddressInfo).port}`,
     received,
     requests,
     close: async () => {
       // Node 22's server.close() waits for the clients' idle sessions to close.
       for (const session of sessions) session.destroy();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    },
+  };
+}
+
+/** A TCP relay to a server, whose open connections can go silent without closing. */
+type Relay = {
+  url: string;
+  /** Drop what the server sends from now on. */
+  dropAnswers: () => void;
+  /** Pass on nothing more on the connections open now; later ones work. */
+  silence: () => void;
+  /**
+   * Go silent while the client is idle, so that connect-node checks the connection before the next
+   * request. `Date` is fake from then on until the relay is disposed.
+   */
+  silenceIdle: () => Promise<void>;
+  [Symbol.asyncDispose]: () => Promise<void>;
+};
+
+/**
+ * Start a relay to a local server.
+ * @param target - URL of the server
+ * @returns The running relay
+ */
+export async function startRelay(target: string): Promise<Relay> {
+  const sockets = new Set<net.Socket>();
+  let answering = true;
+  const server = net.createServer((client) => {
+    const upstream = net.connect(Number(new URL(target).port), "127.0.0.1");
+    for (const socket of [client, upstream]) {
+      sockets.add(socket);
+      socket.on("error", () => {});
+    }
+    client.pipe(upstream);
+    upstream.on("data", (data) => {
+      if (answering) client.write(data);
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const silence = () => {
+    for (const socket of sockets) socket.unpipe().pause();
+  };
+  return {
+    url: `http://127.0.0.1:${(server.address() as net.AddressInfo).port}`,
+    dropAnswers: () => {
+      answering = false;
+    },
+    silence,
+    silenceIdle: async () => {
+      // connect-node drops the limit of a check that starts before the last answer's stream closed.
+      await setTimeout(50);
+      vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 11_000 });
+      silence();
+    },
+    [Symbol.asyncDispose]: async () => {
+      vi.useRealTimers();
+      for (const socket of sockets) socket.destroy();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     },
   };

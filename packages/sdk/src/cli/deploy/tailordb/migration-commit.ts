@@ -23,6 +23,7 @@ import { resourceTrn } from "../label";
 import { removeRunResources, updateMigrationLabel } from "./migration";
 import {
   namespacedTableKey,
+  recordMigratedTables,
   resolveMigrationSnapshotSettings,
   RESTRICTION_EFFECT,
 } from "./migration-execution";
@@ -137,7 +138,8 @@ export async function commitMigration(
     const failure = toError(error);
     throw withErrorDiagnostics(failure, {
       suggestion: [
-        `Deploy again to delete the leftover tables, or run ${syncHint}.`,
+        migrationContext.testAgain ??
+          `Deploy again to delete the leftover tables, or run ${syncHint}.`,
         getErrorDiagnostics(failure).suggestion,
       ]
         .filter(Boolean)
@@ -146,6 +148,12 @@ export async function commitMigration(
   }
   if (recordsCleanup)
     await clearCleanupRecord(client, migrationContext.workspaceId, migration.namespace);
+  recordMigratedTables(
+    phaseSettings,
+    migration.namespace,
+    postMigrationSnapshot,
+    new Set([...attempt.attemptedTables, ...deletedTables]),
+  );
 }
 
 /**

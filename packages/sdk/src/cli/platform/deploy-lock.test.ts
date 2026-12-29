@@ -66,6 +66,7 @@ beforeEach(() => {
 
 describe("taking the lock", () => {
   test("runs between one acquisition and its release", async () => {
+    const deps = fakeCliDeps({ client });
     const steps: string[] = [];
     client.acquireDeployLock.mockImplementationOnce(async () => {
       steps.push("acquire");
@@ -77,11 +78,19 @@ describe("taking the lock", () => {
     });
 
     await expect(
-      lock(async () => {
-        steps.push(`run with ${currentDeployLease()?.token}`);
-        return "done";
-      }),
+      lock(
+        async () => {
+          steps.push(`run with ${currentDeployLease()?.token}`);
+          return "done";
+        },
+        { deps },
+      ),
     ).resolves.toBe("done");
+
+    const { timeoutMs } = client.acquireDeployLock.mock.calls[0]?.[1] ?? {};
+    expect(deps.initOperatorClient.mock.calls).toEqual([
+      [expect.any(String), undefined, { pingTimeoutMs: timeoutMs }],
+    ]);
 
     expect(steps).toEqual(["acquire", `run with ${DEPLOY_LOCK_TOKEN}`, "release"]);
     expect(vi.getTimerCount()).toBe(0);

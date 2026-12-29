@@ -1,6 +1,7 @@
 import { findUndefinedReferences } from "#/cli/bundler/free-variables";
 import { buildTypeScripts, type TypeScripts } from "#/parser/service/tailordb/type-script";
 import { assertParsableExpression, sameScriptExpression } from "#/utils/script-expr";
+import { withLocalOrder } from "./snapshot-order";
 import type {
   SnapshotFieldConfig,
   SnapshotValidation,
@@ -185,7 +186,8 @@ export function adoptRecordedScripts(
   local: TailorDBSnapshotType,
   recorded: TailorDBSnapshotType,
 ): TailorDBSnapshotType {
-  if (!sameTableScripts(buildSnapshotTableScripts(local), buildSnapshotTableScripts(recorded))) {
+  const recordedScripts = buildSnapshotTableScripts(withLocalOrder(recorded, local));
+  if (!sameTableScripts(buildSnapshotTableScripts(local), recordedScripts)) {
     return local;
   }
   return {

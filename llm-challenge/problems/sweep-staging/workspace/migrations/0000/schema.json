@@ -1,0 +1,453 @@
+{
+  "version": 8,
+  "namespace": "sweeps",
+  "createdAt": "2026-12-25T12:42:10.884Z",
+  "tables": {
+    "Customer": {
+      "name": "Customer",
+      "pluralForm": "Customers",
+      "fields": {
+        "id": {
+          "type": "uuid",
+          "required": true
+        },
+        "number": {
+          "type": "string",
+          "required": true,
+          "index": true,
+          "unique": true,
+          "serial": {
+            "start": 1,
+            "format": "SW-%05d"
+          }
+        },
+        "name": {
+          "type": "string",
+          "required": true
+        },
+        "phone": {
+          "type": "string",
+          "required": true
+        },
+        "email": {
+          "type": "string",
+          "required": true,
+          "index": true,
+          "unique": true
+        },
+        "address": {
+          "type": "string",
+          "required": true
+        },
+        "note": {
+          "type": "string",
+          "required": false
+        },
+        "createdAt": {
+          "type": "datetime",
+          "required": true,
+          "description": "Record creation timestamp",
+          "default": "now"
+        },
+        "updatedAt": {
+          "type": "datetime",
+          "required": true,
+          "description": "Record update timestamp",
+          "hooks": {
+            "update": {
+              "expr": "(({ input, now }) => input ?? now)({ input: _value, oldValue: _oldValue, invoker: _principal, now: _now })"
+            }
+          },
+          "default": "now"
+        }
+      },
+      "settings": {},
+      "backwardRelationships": {
+        "visits": {
+          "targetType": "Visit",
+          "targetField": "customerId",
+          "sourceField": "id",
+          "isArray": true,
+          "description": ""
+        }
+      },
+      "permissions": {
+        "record": {
+          "create": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "read": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "update": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "delete": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ]
+        },
+        "gql": [
+          {
+            "conditions": [
+              [
+                {
+                  "user": "_loggedIn"
+                },
+                "eq",
+                true
+              ]
+            ],
+            "actions": ["all"],
+            "permit": "allow"
+          }
+        ]
+      }
+    },
+    "Text": {
+      "name": "Text",
+      "pluralForm": "Texts",
+      "fields": {
+        "id": {
+          "type": "uuid",
+          "required": true
+        },
+        "visitId": {
+          "type": "uuid",
+          "required": true,
+          "index": true,
+          "foreignKey": true,
+          "foreignKeyType": "Visit",
+          "foreignKeyField": "id"
+        },
+        "kind": {
+          "type": "enum",
+          "required": true,
+          "allowedValues": [
+            {
+              "value": "CONFIRMATION"
+            },
+            {
+              "value": "REMINDER"
+            }
+          ]
+        },
+        "to": {
+          "type": "string",
+          "required": true
+        },
+        "body": {
+          "type": "string",
+          "required": true
+        },
+        "createdAt": {
+          "type": "datetime",
+          "required": true,
+          "description": "Record creation timestamp",
+          "default": "now"
+        },
+        "updatedAt": {
+          "type": "datetime",
+          "required": true,
+          "description": "Record update timestamp",
+          "hooks": {
+            "update": {
+              "expr": "(({ input, now }) => input ?? now)({ input: _value, oldValue: _oldValue, invoker: _principal, now: _now })"
+            }
+          },
+          "default": "now"
+        }
+      },
+      "settings": {},
+      "forwardRelationships": {
+        "visit": {
+          "targetType": "Visit",
+          "targetField": "visitId",
+          "sourceField": "id",
+          "isArray": false,
+          "description": ""
+        }
+      },
+      "permissions": {
+        "record": {
+          "create": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "read": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "update": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "delete": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ]
+        },
+        "gql": [
+          {
+            "conditions": [
+              [
+                {
+                  "user": "_loggedIn"
+                },
+                "eq",
+                true
+              ]
+            ],
+            "actions": ["all"],
+            "permit": "allow"
+          }
+        ]
+      }
+    },
+    "Visit": {
+      "name": "Visit",
+      "pluralForm": "Visits",
+      "fields": {
+        "id": {
+          "type": "uuid",
+          "required": true
+        },
+        "customerId": {
+          "type": "uuid",
+          "required": true,
+          "index": true,
+          "foreignKey": true,
+          "foreignKeyType": "Customer",
+          "foreignKeyField": "id"
+        },
+        "startsAt": {
+          "type": "datetime",
+          "required": true
+        },
+        "chimneys": {
+          "type": "integer",
+          "required": true
+        },
+        "fee": {
+          "type": "decimal",
+          "required": true,
+          "scale": 2
+        },
+        "status": {
+          "type": "enum",
+          "required": true,
+          "allowedValues": [
+            {
+              "value": "BOOKED"
+            },
+            {
+              "value": "DONE"
+            },
+            {
+              "value": "CANCELLED"
+            }
+          ],
+          "default": "BOOKED"
+        },
+        "report": {
+          "type": "string",
+          "required": false
+        },
+        "createdAt": {
+          "type": "datetime",
+          "required": true,
+          "description": "Record creation timestamp",
+          "default": "now"
+        },
+        "updatedAt": {
+          "type": "datetime",
+          "required": true,
+          "description": "Record update timestamp",
+          "hooks": {
+            "update": {
+              "expr": "(({ input, now }) => input ?? now)({ input: _value, oldValue: _oldValue, invoker: _principal, now: _now })"
+            }
+          },
+          "default": "now"
+        }
+      },
+      "settings": {},
+      "forwardRelationships": {
+        "customer": {
+          "targetType": "Customer",
+          "targetField": "customerId",
+          "sourceField": "id",
+          "isArray": false,
+          "description": ""
+        }
+      },
+      "backwardRelationships": {
+        "texts": {
+          "targetType": "Text",
+          "targetField": "visitId",
+          "sourceField": "id",
+          "isArray": true,
+          "description": ""
+        }
+      },
+      "permissions": {
+        "record": {
+          "create": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "read": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "update": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "delete": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ]
+        },
+        "gql": [
+          {
+            "conditions": [
+              [
+                {
+                  "user": "_loggedIn"
+                },
+                "eq",
+                true
+              ]
+            ],
+            "actions": ["all"],
+            "permit": "allow"
+          }
+        ]
+      }
+    }
+  }
+}

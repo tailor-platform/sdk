@@ -71,6 +71,25 @@ export async function loadWorkspaceContext(
 }
 
 /**
+ * Find the workspace saved for configs that are not loaded yet, whose application IDs are unknown.
+ * @param platformUrl - Current Platform API base URL
+ * @param configPaths - Configuration files deployed together
+ * @returns The workspace, when the saved contexts name exactly one
+ */
+export async function findSavedWorkspaceId(
+  platformUrl: string,
+  configPaths: readonly string[],
+): Promise<string | undefined> {
+  const contexts = await Promise.all(
+    configPaths.map((configPath) => loadWorkspaceContext(platformUrl, configPath)),
+  );
+  const [workspaceId, ...others] = new Set(
+    contexts.flatMap((context) => (context ? [context.workspaceId] : [])),
+  );
+  return others.length === 0 ? workspaceId : undefined;
+}
+
+/**
  * Persist the selected workspace as project-local SDK state.
  * @param context - Workspace context to persist
  * @param configPath - Configuration file whose workspace selection is persisted

@@ -1322,6 +1322,10 @@ export const cliErrorCodes = {
     description:
       "`tailor login` with a profile authenticated a different user from the one the profile is configured for; the authenticated user is saved anyway. `error.context` names the `profile`, its `configuredUser`, and the `authenticatedUser`.",
   },
+  PROFILE_WORKSPACE_CONFLICT: {
+    description:
+      "the profile passed with `--profile` (`profile`) is for another workspace than `TAILOR_PLATFORM_WORKSPACE_ID` names, and `--workspace-id` (`workspaceId`) does not choose one. A profile from `TAILOR_PLATFORM_PROFILE` does not cause it: the workspace ID variable takes precedence. `error.context` names the `profile`, its `profileWorkspaceId`, the `variableWorkspaceId`, and the `envFile` that holds that value, if one was loaded.",
+  },
   PRUNE_CANCELLED: {
     description:
       "the `tailor workspace prune` confirmation was declined, so no workspace was deleted.",
@@ -1462,7 +1466,7 @@ export const cliErrorCodes = {
   },
   RPC_UNAVAILABLE: {
     description:
-      "a request to the Platform failed with status `unavailable`, and no more specific code covers the failure. `error.message` starts with `[unavailable]` and carries the Platform's message.",
+      "a request to the Platform failed with status `unavailable`, or with a connection error such as a refused or reset connection, a host name that does not resolve, or `PING timed out`, and no more specific code covers the failure. `error.message` starts with `[unavailable]` and carries the Platform's message or the connection error. A request whose connection was reset or stopped answering may still have taken effect.",
   },
   RPC_UNIMPLEMENTED: {
     description:
@@ -1645,7 +1649,7 @@ export const cliErrorCodes = {
   },
   TAILORDB_HOOK_UNRESOLVED_REFERENCE: {
     description:
-      "a hook or validator of a TailorDB table uses a variable that cannot be resolved from the imports and top-level declarations of the file that defines the table, such as a local variable of an enclosing function. `error.context` names the `tableName`, the `kind` of hook or validator, and the variable `names`.",
+      "a hook or validator of a TailorDB table uses a variable that cannot be resolved from the imports and top-level declarations of the file that defines the table, such as a local variable of an enclosing function, also when the file has a top-level variable of the same name. `error.context` names the `tableName`, the `kind` of hook or validator, and the variable `names`.",
   },
   TAILORDB_NAMESPACE_EXTERNAL: {
     description:

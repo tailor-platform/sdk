@@ -95,6 +95,8 @@ deploy
 └── deploy.onDeployed
 ```
 
+When the resolved workspace is not the one the configs were loaded for, such as when `deploy` asks for it, `config.preflight` appears a second time, after the workspace is resolved.
+
 Each config emits one of `build.loadApplication` (a `defineConfig()` config)
 and `build.loadWorkspace` (a `defineWorkspace()` or `defineApp()` config).
 With `TAILOR_DEPLOY_BUILD_ONLY=true`, `config.preflight` is omitted and the config preparation

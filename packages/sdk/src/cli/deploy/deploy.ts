@@ -5,7 +5,6 @@ import { readBooleanEnv } from "#/cli/args/env-vars";
 import { getDistDir } from "#/cli/bundler/dist-dir";
 import { ownedNamespaces } from "#/cli/config/config-file";
 import { type LoadedConfigFile, tailorDBTypeNameGroupsOf } from "#/cli/config/config-loader";
-import { beginUserModuleRun } from "#/cli/config/user-modules";
 import { errorToJson } from "#/cli/errors/error-json";
 import { CLIError, internalError } from "#/cli/errors/errors";
 import {
@@ -15,6 +14,7 @@ import {
   reportWarning,
 } from "#/cli/errors/warnings";
 import { getOrNull, isRequestFailure, type OperatorClient } from "#/cli/platform/client";
+import { withWorkspaceSelection } from "#/cli/platform/context";
 import { type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { type ConfigServices } from "#/cli/services/application";
 import { parseStaticWebsiteUrlPlaceholder } from "#/cli/services/static-website-urls";
@@ -26,7 +26,6 @@ import { withSpan } from "#/cli/telemetry/index";
 import { guardProgressListener } from "#/cli/ui/progress-listener";
 import { reclaimFinishedWorkflowRuns } from "#/cli/workflow/workflow-run";
 import { listEnvOverrides } from "#/parser/app-config/config-export";
-import { beginWaitPointScope } from "#/utils/wait-point-registry";
 import { workspaceTrn } from "../workspace/expiry";
 import { planAIGateway } from "./aigateway";
 import { applicationLabelLimitError, planApplication } from "./application";
@@ -56,6 +55,7 @@ import {
   runDeployedHooks,
 } from "./deployed-hooks";
 import {
+  beginConfigEvaluation,
   buildDeploymentTargets,
   loadDeployConfigs,
   loadedSettings,
@@ -63,6 +63,7 @@ import {
   sourceApplicationName,
   sourcePath,
   type BuiltDeploymentTarget,
+  type EvaluateDeployConfigs,
 } from "./deployment-target";
 import {
   assertRecordableDependencies,
@@ -147,6 +148,7 @@ import type { MigrationTestPlanInputs, PlanContext, TailorDBPlanInputs } from ".
 import type { Span } from "@opentelemetry/api";
 
 export interface DeployOptions {
+  /** A config that reads `TAILOR_PLATFORM_WORKSPACE_ID` does not see this: set the variable too. */
   workspaceId?: string | undefined;
   profile?: string | undefined;
   /**
@@ -268,6 +270,9 @@ export interface DeployAdapter {
   /** Whether each command an `onDeployed` hook runs gets a process group of its own. */
   ownCommandGroups?: boolean | undefined;
   onProgress?: ((event: DeployProgressEvent) => void) | undefined;
+  evaluateConfigs?: EvaluateDeployConfigs | undefined;
+  /** Receives the resolved workspace, and returns whether to load the configs again for it. */
+  onWorkspaceResolved?: ((workspaceId: string) => boolean) | undefined;
 }
 
 interface DeployInternalContext {
@@ -1033,22 +1038,23 @@ async function deployInternal(
     // Before the first config load, so this run re-evaluates user modules
     // instead of reusing another run's cached ones, and is judged on the keys
     // it declares rather than on ones an earlier failed run left behind.
-    beginUserModuleRun();
-    beginWaitPointScope();
+    beginConfigEvaluation();
 
     const configPaths = parseDeployConfigPaths(options.configPath);
     const dryRun = options.dryRun ?? false;
     const buildOnly = options.buildOnly ?? readBooleanEnv("TAILOR_DEPLOY_BUILD_ONLY");
-    const preflightConfigs = buildOnly
-      ? []
-      : await withSpan("config.preflight", () =>
-          loadDeployConfigs({
-            configPaths,
-            dryRun,
-            buildOnly,
-            confirmAppIdMove: adapter.confirmAppIdMove,
-          }),
-        );
+    const loadConfigs = (appIdsFrom?: readonly LoadedConfigFile[]) =>
+      withSpan("config.preflight", () =>
+        loadDeployConfigs({
+          configPaths,
+          dryRun,
+          buildOnly,
+          confirmAppIdMove: adapter.confirmAppIdMove,
+          evaluateConfigs: adapter.evaluateConfigs,
+          appIdsFrom,
+        }),
+      );
+    let preflightConfigs = buildOnly ? [] : await loadConfigs();
     const resolvedConfigPaths = preflightConfigs.map((entry) => loadedSettings(entry).path);
     const workspaceContextTargets = preflightConfigs.map((entry) =>
       entry.kind === "config"
@@ -1070,6 +1076,7 @@ async function deployInternal(
           organizationId: options.organizationId,
           folderId: options.folderId,
           dryRun,
+          keepSavedSelection: internalContext?.migrationTest !== undefined,
           contextTargets: workspaceContextTargets,
           deployArgs: adapter.rerunArgs?.(resolvedConfigPaths),
           workspaceCommandArgs:
@@ -1077,6 +1084,10 @@ async function deployInternal(
           workspaceCommandJson: adapter.workspaceCommandJson,
           prompts: adapter.workspacePrompts,
         });
+    if (workspace && adapter.onWorkspaceResolved?.(workspace.workspaceId)) {
+      beginConfigEvaluation();
+      preflightConfigs = await loadConfigs(preflightConfigs);
+    }
     const run: ResolvedDeployRun = {
       options,
       adapter,
@@ -1461,10 +1472,13 @@ export async function deploy(options: DeployOptions = {}): Promise<DeployResult>
     cache: options.cache ?? (noCache === undefined ? undefined : !noCache),
   };
   // oxlint-enable typescript/no-deprecated
-  return runDeploy(
-    defaultCliDeps,
-    runOptions,
-    { review: confirmationReview(yes ? () => true : confirm), confirmAppIdMove, onProgress },
-    { loadApplications: true },
+  const { workspaceId, profile } = options;
+  return withWorkspaceSelection({ workspaceId, profile }, () =>
+    runDeploy(
+      defaultCliDeps,
+      runOptions,
+      { review: confirmationReview(yes ? () => true : confirm), confirmAppIdMove, onProgress },
+      { loadApplications: true },
+    ),
   );
 }

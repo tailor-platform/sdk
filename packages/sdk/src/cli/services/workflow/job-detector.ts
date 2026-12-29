@@ -8,9 +8,9 @@ export interface JobLocation {
   name: string;
   exportName?: string | undefined;
   nameRange: { start: number; end: number };
+  bodyRange: { start: number; end: number };
   bodyValueRange: { start: number; end: number };
-  // Range of the entire variable declaration statement (for removal)
-  statementRange?: { start: number; end: number } | undefined;
+  callStart: number;
 }
 
 /**
@@ -40,9 +40,8 @@ export function findAllJobs(program: Program, _sourceText: string): JobLocation[
           bodyProp &&
           isFunctionExpression(bodyProp.value)
         ) {
-          // Find the outermost enclosing statement and export name
+          // Find the export name
           // Iterate from closest parent (end of array) to farthest (start of array)
-          let statementRange: { start: number; end: number } | undefined;
           let exportName: string | undefined;
           for (let i = parents.length - 1; i >= 0; i--) {
             const parent = assertDefined(parents[i], `parent at index ${i} missing`);
@@ -54,25 +53,18 @@ export function findAllJobs(program: Program, _sourceText: string): JobLocation[
                 exportName = declarator.id.name;
               }
             }
-            // Keep track of the outermost statement (ExportNamedDeclaration > VariableDeclaration)
-            if (parent.type === "ExportNamedDeclaration" || parent.type === "VariableDeclaration") {
-              statementRange = {
-                start: parent.start as number,
-                end: parent.end as number,
-              };
-              // Don't break - continue to find ExportNamedDeclaration if it exists
-            }
           }
 
           jobs.push({
             name: nameProp.value.value,
             exportName,
             nameRange: { start: nameProp.start, end: nameProp.end },
+            bodyRange: { start: bodyProp.start, end: bodyProp.end },
             bodyValueRange: {
               start: bodyProp.value.start,
               end: bodyProp.value.end,
             },
-            statementRange,
+            callStart: callExpr.start,
           });
         }
       }

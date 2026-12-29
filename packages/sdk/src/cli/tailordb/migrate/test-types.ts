@@ -66,13 +66,18 @@ interface MigrationTestTarget {
   targetWorkspaceId: string;
 }
 
+interface MigrationTestDeployTarget extends MigrationTestTarget {
+  /** What to do after a failure, in place of deploying again. */
+  testAgain: string;
+}
+
 interface MigrationTestDataTarget extends MigrationTestTarget {
   sourceWorkspaceId: string;
   applicationName: string | undefined;
   cloneTimeout?: number | undefined;
 }
 
-interface MigrationTestScriptTarget extends MigrationTestTarget {
+interface MigrationTestScriptTarget extends MigrationTestDeployTarget {
   machineUser?: string | undefined;
 }
 
@@ -87,7 +92,7 @@ export interface MigrationTestDependencies {
   recordWorkspaceExpiry(workspaceId: string, ttl: string, createdAt?: Date): Promise<void>;
   /** Hold the target's deploy lock while `run` deploys, writes data, and runs scripts there. */
   lockTarget(targetWorkspaceId: string, run: () => Promise<void>): Promise<void>;
-  deployBaseline(target: MigrationTestTarget): Promise<void>;
+  deployBaseline(target: MigrationTestDeployTarget): Promise<void>;
   seedData(target: MigrationTestDataTarget): Promise<void>;
   cloneData(target: MigrationTestDataTarget): Promise<void>;
   deployMigrations(target: MigrationTestScriptTarget): Promise<void>;

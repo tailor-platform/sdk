@@ -1,8 +1,12 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { runCommand } from "@politty/zod";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
+import { errorToJson } from "#/cli/errors/error-json";
+import { CLIError, errorSuggestion } from "#/cli/errors/errors";
 import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { tailorArgv } from "#/cli/test-helpers/process-argv";
 import { runCliCommand } from "#/cli/test-helpers/run-cli-command";
@@ -13,6 +17,7 @@ import {
   type MigrationTestDependencies,
   type PreparedMigrationTest,
 } from "./test";
+import { enumValueInUseError, requiredFieldNullValuesError } from "./test-helpers/platform-errors";
 import type * as TestRuntime from "#/cli/tailordb/migrate/test-runtime";
 
 const mocks = vi.hoisted(() => ({ dependencies: undefined as unknown }));
@@ -576,6 +581,206 @@ describe("tailordb migration test", () => {
       "migration failed",
     );
   });
+
+  const testAgain =
+    "Fix the failure and run `tailor tailordb migration test` again with the same options.";
+  const testAgainWithEmptyTarget =
+    "Fix the failure and run `tailor tailordb migration test` again, with an empty workspace as `--target-workspace-id` and the other options unchanged.";
+  const partiallyApplied = () =>
+    CLIError({
+      code: "MIGRATION_PARTIALLY_APPLIED",
+      message: "Migration tailordb/0001 failed",
+      suggestion: "Fix the failing step in migrate.ts and deploy again.",
+      context: { namespace: "tailordb", migrationNumber: 1 },
+    });
+
+  test.each([
+    { workspace: "a deleted", options: {}, next: testAgain, stays: "" },
+    {
+      workspace: "a kept",
+      options: { keep: true },
+      next: testAgain,
+      stays:
+        " Workspace migration-test (44444444-4444-4444-8444-444444444444) stays as this test left it.",
+    },
+    {
+      workspace: "a designated",
+      options: { targetWorkspaceId: "55555555-5555-4555-8555-555555555555", yes: true },
+      next: testAgainWithEmptyTarget,
+      stays: " Workspace 55555555-5555-4555-8555-555555555555 stays as this test left it.",
+    },
+    {
+      workspace: "an undeletable",
+      options: {},
+      deleteError: new Error("delete failed"),
+      next: testAgain,
+      stays:
+        " Workspace migration-test (44444444-4444-4444-8444-444444444444) stays as this test left it.",
+    },
+  ])(
+    "says to test again after a migration fails in $workspace workspace",
+    async ({ options, deleteError, next, stays }) => {
+      const dependencies = createDependencies([]);
+      vi.mocked(dependencies.deployMigrations).mockRejectedValueOnce(partiallyApplied());
+      if (deleteError) {
+        vi.mocked(dependencies.deleteWorkspace).mockRejectedValueOnce(deleteError);
+      }
+
+      await expect(
+        runMigrationTest({ data: "seed", ...options }, dependencies),
+      ).rejects.toMatchObject({
+        code: "MIGRATION_PARTIALLY_APPLIED",
+        message: "Migration tailordb/0001 failed",
+        suggestion: `${next}${stays}`,
+        context: { namespace: "tailordb", migrationNumber: 1 },
+      });
+      for (const deploy of [dependencies.deployBaseline, dependencies.deployMigrations]) {
+        expect(deploy).toHaveBeenCalledWith(expect.objectContaining({ testAgain: next }));
+      }
+    },
+  );
+
+  test.each([
+    "DEPLOY_PLAN_STALE",
+    "MIGRATION_CHECKPOINT_CONFLICT",
+    "MIGRATION_CHECKPOINT_UNVERIFIED",
+    "MIGRATION_FAILED",
+    "MIGRATION_OUTCOME_UNKNOWN",
+  ] as const)("says to test again after %s", async (code) => {
+    const dependencies = createDependencies([]);
+    vi.mocked(dependencies.deployMigrations).mockRejectedValueOnce(
+      CLIError({ code, message: "failed", suggestion: "Deploy again." }),
+    );
+
+    await expect(runMigrationTest({ data: "seed" }, dependencies)).rejects.toMatchObject({
+      suggestion: testAgain,
+    });
+  });
+
+  const checkScript = { suggestion: "Check your migration script." };
+
+  test.each([
+    {
+      records: "lack a required value",
+      refused: () => withErrorDiagnostics(requiredFieldNullValuesError(), checkScript),
+      advice: "Check your migration script. ",
+    },
+    {
+      records: "hold a removed enum value",
+      refused: () => withErrorDiagnostics(enumValueInUseError(), checkScript),
+      advice: "Check your migration script. ",
+    },
+    {
+      records: "duplicate a unique value",
+      refused: () => new ConnectError("duplicated key", Code.AlreadyExists),
+      advice: "",
+    },
+  ])(
+    "says to test again when records that $records refuse the schema change",
+    async ({ refused, advice }) => {
+      const dependencies = createDependencies([]);
+      const failure = refused();
+      vi.mocked(dependencies.deployMigrations).mockRejectedValueOnce(failure);
+
+      await expect(runMigrationTest({ data: "seed", keep: true }, dependencies)).rejects.toBe(
+        failure,
+      );
+
+      expect(getErrorDiagnostics(failure)).toEqual({
+        suggestion: `${advice}${testAgain} Workspace migration-test (44444444-4444-4444-8444-444444444444) stays as this test left it.`,
+      });
+    },
+  );
+
+  const unrestored = `${testAgain} Tables that stay restricted: namespace 'tailordb': User.`;
+
+  test.each([
+    {
+      failed: "a restore that the Platform denies",
+      failure: withErrorDiagnostics(new ConnectError("denied", Code.PermissionDenied), {
+        code: "MIGRATION_RESTORE_FAILED",
+        suggestion: unrestored,
+      }),
+      advice: unrestored,
+    },
+    {
+      failed: "a restore that records refuse",
+      failure: withErrorDiagnostics(new ConnectError("duplicated key", Code.AlreadyExists), {
+        code: "MIGRATION_RESTORE_FAILED",
+        suggestion: unrestored,
+      }),
+      advice: unrestored,
+    },
+    {
+      failed: "a rolled-back migration",
+      failure: CLIError({
+        code: "MIGRATION_ROLLED_BACK",
+        message: "failed",
+        suggestion: `Migration tailordb/0001 was rolled back. ${testAgain}`,
+      }),
+      advice: `Migration tailordb/0001 was rolled back. ${testAgain}`,
+    },
+    {
+      failed: "a checkpoint that another deploy changed",
+      failure: CLIError({
+        code: "MIGRATION_CHECKPOINT_CONFLICT",
+        message: "conflict",
+        suggestion: `Restricted tables: User. ${testAgain}`,
+      }),
+      advice: `Restricted tables: User. ${testAgain}`,
+    },
+  ])("adds only the workspace to the advice of $failed", async ({ failure, advice }) => {
+    const dependencies = createDependencies([]);
+    vi.mocked(dependencies.deployMigrations).mockRejectedValueOnce(failure);
+
+    await expect(runMigrationTest({ data: "seed", keep: true }, dependencies)).rejects.toBe(
+      failure,
+    );
+
+    const suggestion = `${advice} Workspace migration-test (44444444-4444-4444-8444-444444444444) stays as this test left it.`;
+    expect(errorToJson(failure).error.suggestion).toBe(suggestion);
+    expect(errorSuggestion(failure)).toBe(suggestion);
+  });
+
+  test("keeps the advice of the failure behind a partially applied migration", async () => {
+    const dependencies = createDependencies([]);
+    vi.mocked(dependencies.deployMigrations).mockRejectedValueOnce(
+      CLIError({
+        code: "MIGRATION_PARTIALLY_APPLIED",
+        message: "failed",
+        suggestion: "Deploy again. Check your migration script.",
+        cause: withErrorDiagnostics(new Error("null values"), {
+          suggestion: "Check your migration script.",
+        }),
+      }),
+    );
+
+    await expect(runMigrationTest({ data: "seed" }, dependencies)).rejects.toMatchObject({
+      suggestion: `Check your migration script. ${testAgain}`,
+    });
+  });
+
+  // karaburi-ignore: advice that testing again does not replace must stay
+  test.each([
+    CLIError({
+      code: "MACHINE_USER_REQUIRED",
+      message: "no machine user",
+      suggestion: "Add a machine user.",
+    }),
+    withErrorDiagnostics(new Error("offline"), { suggestion: "Check network connectivity." }),
+  ])(
+    "keeps the suggestion of a failure that testing again does not fix: $message",
+    async (failure) => {
+      const before = errorToJson(failure);
+      const dependencies = createDependencies([]);
+      vi.mocked(dependencies.deployBaseline).mockRejectedValueOnce(failure);
+
+      await expect(runMigrationTest({ data: "seed" }, dependencies)).rejects.toBe(failure);
+
+      expect(before.error.suggestion).toBeTruthy();
+      expect(errorToJson(failure)).toEqual(before);
+    },
+  );
 
   test("reports the orphaned workspace ID when deletion is the only failure", async () => {
     const events: string[] = [];

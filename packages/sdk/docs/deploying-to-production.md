@@ -6,7 +6,7 @@ description: "Deploy a change to production or any workspace whose records must 
 
 Follow these steps when `tailor deploy` targets a workspace whose records must survive the change: production, or a shared staging workspace. When the project deploys that workspace from CI, such as a [tag target](./github-actions.md#tag-target-recommended-for-production), steps 1 to 4 still apply. The CI workflow runs step 5.2 with `--yes`, so run step 5.1 yourself first, and treat what starts a CI deploy like `tailor deploy --yes` (step 4): pushing the tag, pushing or merging to a [branch target](./github-actions.md#branch-target-recommended-for-staging)'s branch, or starting the workflow with `dry-run` off. A workflow generated with `--seed` also runs `tailor seed apply --upsert` on the workspace right after each deploy (see [Seeding the workspace after deploy](./github-actions.md#seeding-the-workspace-after-deploy)), so the approval covers writing those records too.
 
-Pass `-w <workspace>` to every command below that reads or writes the workspace. Without it, commands fall back to `TAILOR_PLATFORM_WORKSPACE_ID` or the profile (see [Workspace ID Priority](./cli-reference.md#workspace-id-priority)), and `tailor deploy` then to the workspace last selected for this config (see Workspace Selection under [`deploy`](./cli/application.md#deploy)). A `-w` on `tailor deploy` without `--dry-run` also becomes that saved selection, so keep passing `-w` on later deploys.
+Pass `-w <workspace>` to every command below that reads or writes the workspace. Without it, commands fall back to `TAILOR_PLATFORM_WORKSPACE_ID` or the profile (see [Workspace ID Priority](./cli-reference.md#workspace-id-priority)), and `tailor deploy` then to the workspace last selected for this config (see Workspace Selection under [`deploy`](./cli/application.md#deploy)). A `-p` for another workspace than the variable names stops the command. A `-w` on `tailor deploy` without `--dry-run` also becomes that saved selection, so keep passing `-w` on later deploys.
 
 ## 1. Read the starting state
 
@@ -29,7 +29,7 @@ Done when `migration validate --strict` passes and the tests of each `migrate.ts
 
 When a pending migration has a `migrate.ts`, or adds a required or unique constraint to a table with records, run `tailor tailordb migration test -w <workspace> --data clone`. It copies the workspace's records into a temporary workspace, runs the pending migrations there, and deletes it; the source workspace is not modified (see [Clone mode](./services/tailordb/migration-testing.md#clone-mode)). Pass `--assert <file>` to check the migrated records. `--keep --keep-ttl 24h` keeps the copy, deployed with the change, to try yourself. Loading the copied records triggers no executors, but a kept copy runs them afterwards: schedules fire on time, and writes to it fire event executors.
 
-The rehearsal runs the migrations only. When the change adds or alters resolvers, executors, or workflows, run those on a kept copy too. Without a migration to rehearse, create a temporary workspace with [`tailor workspace create`](./cli/workspace.md#workspace-create) `--name <name> --ttl 24h`, passing the `region`, `organizationId`, and `folderId` that `tailor workspace get -w <workspace>` prints as `--region`, `--organization-id`, and `--folder-id`, and deploy the change to it. With `--json`, `migration test --keep` prints the copy's ID as `workspaceId`, and `workspace create` the new workspace's as `id`: pass that ID as `-w`, not production's. The functions call the external services that their `env` and secrets name, so use test accounts there. Create test records only on such a workspace, and delete it when you are done.
+The rehearsal runs the migrations only. When the change adds or alters resolvers, executors, or workflows, run those on a kept copy too. Without a migration to rehearse, create a temporary workspace with [`tailor workspace create`](./cli/workspace.md#workspace-create) `--name <name> --ttl 24h`, passing the `region`, `organizationId`, and `folderId` that `tailor workspace get -w <workspace>` prints as `--region`, `--organization-id`, and `--folder-id`, and deploy the change to it. With `--json`, `migration test --keep` prints the copy's ID as `workspaceId`, and `workspace create` the new workspace's as `id`: pass that ID as `-w`, not production's. The functions call the external services that their `env` and secrets name, so use test accounts there. A copy that `migration test --keep` leaves is deployed with the values that the config [chooses for the workspace](./multi-environment.md#choosing-values-by-workspace) `-w` names, not for the copy. If the config throws for a workspace it does not list, make it return values for the temporary one before you run commands on it. Create test records only on such a workspace, and delete it when you are done.
 
 Done when the rehearsal passes, the migrated records hold the values you expect, and the new or changed functions did what you expect.
 
@@ -51,8 +51,12 @@ import { deploy, type DeployPlan } from "@tailor-platform/sdk/cli";
 const reviewed: DeployPlan = JSON.parse(readFileSync("plan.json", "utf8"));
 const approved = new Set(reviewed.confirmations.map((entry) => JSON.stringify(entry)));
 
+// The config reads this variable: `tailor deploy -w` sets it, `deploy()` does not.
+const workspaceId = "<workspace-id>";
+process.env.TAILOR_PLATFORM_WORKSPACE_ID = workspaceId;
+
 await deploy({
-  workspaceId: "<workspace-id>",
+  workspaceId,
   confirm: (plan) => plan.confirmations.every((entry) => approved.has(JSON.stringify(entry))),
 });
 ```

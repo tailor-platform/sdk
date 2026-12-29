@@ -64,7 +64,7 @@ export default createExecutor({
 
 A disabled executor does not count as a subscriber when `deploy` resolves `publishEvents` (`publishSessionEvents` on an Auth service) on the resource its trigger names. Publishing is not enabled on that resource's behalf, and an explicit `false` on it is not rejected. If the resource was publishing only for this executor, the next `deploy` turns publishing back off — so disabling the last subscriber of a shared table changes that table for every config that reads its events.
 
-The trigger is still deployed, so it must still name a resource the deploy declares; a disabled executor whose trigger names nothing fails the deploy exactly as an enabled one does. For the same reason, `deploy` and `remove` of another application stop with `SERVICE_IN_USE` instead of deleting a resource that a disabled executor's trigger names.
+The trigger is still deployed, so it must still name a resource the deploy declares; a disabled executor whose trigger names nothing fails the deploy exactly as an enabled one does. The operation is still deployed too, so `deploy` and `remove` of another application stop with `SERVICE_IN_USE` instead of deleting a resource that a disabled executor's trigger or operation still names. A `deploy` of the executor's own config stops the same way when it drops a secret, workflow, or application that the operation names.
 
 ## Trigger Types
 
@@ -119,7 +119,7 @@ scheduleTrigger({ cron: "0 * * * *", timezone: "Asia/Tokyo" });
 
 A cron expression has five fields (minute, hour, day of month, month, and day of week), so the shortest interval is one minute: `* * * * *`.
 
-A schedule starts its next run even while the previous one is still running. To run one at a time, start a workflow whose [concurrency policy](./workflow.md#concurrency-policy) sets `maxConcurrentExecutions: 1`. Otherwise, [lock the rows](./tailordb/sql.md#transactions-and-row-locks) that both runs could change.
+A schedule starts its next run even while the previous one is still running. To run one at a time, start a workflow whose [concurrency policy](./workflow.md#concurrency-policy) sets `maxConcurrentExecutions: 1` and which does its work in the main job, without `.start()` or `.wait()`, because executions that start jobs or wait take turns. With a `retryPolicy`, another execution can also run between a failed attempt and its retry. Where this does not fit, [lock the rows](./tailordb/sql.md#transactions-and-row-locks) that both runs could change.
 
 ### Incoming Webhook Trigger
 

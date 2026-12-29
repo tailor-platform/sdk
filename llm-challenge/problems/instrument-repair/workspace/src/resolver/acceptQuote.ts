@@ -1,10 +1,6 @@
 import { createResolver, t } from "@tailor-platform/sdk";
 import { getDB } from "../generated/db";
-import { TERN_PARTS_URL } from "../tern-parts-url";
-
-const PLACE_ORDER = `mutation ($orderKey: String!, $part: String!, $quantity: Int!) {
-  placeOrder(orderKey: $orderKey, part: $part, quantity: $quantity) { status orderId }
-}`;
+import { placeOrder } from "../tern-parts-client";
 
 export default createResolver({
   name: "acceptQuote",
@@ -22,22 +18,12 @@ export default createResolver({
       .executeTakeFirst();
     if (repair === undefined) throw new Error("There is no quote to accept.");
 
-    const response = await fetch(TERN_PARTS_URL, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        query: PLACE_ORDER,
-        variables: {
-          orderKey: crypto.randomUUID(),
-          part: repair.partCode,
-          quantity: repair.quantity,
-        },
-      }),
+    const { data } = await placeOrder({
+      orderKey: crypto.randomUUID(),
+      part: repair.partCode,
+      quantity: repair.quantity,
     });
-    const { data } = (await response.json()) as {
-      data?: { placeOrder?: { status: string; orderId: string | null } | null } | null;
-    };
-    const orderId = data?.placeOrder?.orderId;
+    const orderId = data?.orderId;
     if (!orderId) throw new Error("The parts could not be ordered. Please call the shop.");
 
     await db

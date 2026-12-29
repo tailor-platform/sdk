@@ -7,6 +7,7 @@ import {
   namespacedTableKey,
   type ApplyTracking,
   type GqlPermissionUndo,
+  type LiveTables,
   type MigrationPhaseSettings,
   type MigrationRestrictionState,
 } from "./migration-execution";
@@ -122,6 +123,8 @@ export interface MigrationFlow extends MigrationFlowInput {
 export interface RestorationState {
   snapshots: Map<string, SchemaSnapshot>;
   settings: MigrationRestrictionState;
+  /** Tables whose index field order the restore keeps, or `undefined` for the order of the code. */
+  liveTables: LiveTables | undefined;
   /** Checkpoint a namespace must still be at for its next migration to start and its tables to be restored. */
   checkpoints: Map<string, ExpectedMigrationCheckpoint>;
   skipped: Set<string>;

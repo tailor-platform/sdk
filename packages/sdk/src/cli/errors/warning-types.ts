@@ -181,7 +181,7 @@ export const cliWarningTypes = {
   },
   migrationPartiallyApplied: {
     description:
-      "a TailorDB migration stopped partway. With maintenance mode on, its tables stay restricted until a deploy finishes it or `tailor tailordb migration resolve` settles it; the warning's `suggestion` says which. `context.namespace` and `context.migrationNumber` name the migration and `context.restrictedTables` the tables.",
+      "a TailorDB migration stopped partway. With maintenance mode on, its tables stay restricted until a deploy finishes it or `tailor tailordb migration resolve` settles it; the warning's `suggestion` says which. In `tailor tailordb migration test`, it says to run the test again. `context.namespace` and `context.migrationNumber` name the migration and `context.restrictedTables` the tables.",
     beta: true,
   },
   migrationRecordEventsNotPublished: {
@@ -254,6 +254,10 @@ export const cliWarningTypes = {
     description:
       "after a TailorDB migration phase failed, the schema from before the migration could not be written back. `context.namespace` and `context.migrationNumber` name the migration, and `context.error` holds the failure in the form `--json` prints an error.",
     beta: true,
+  },
+  profileWorkspaceConflict: {
+    description:
+      "`tailor auth status` was given a profile for another workspace than `TAILOR_PLATFORM_WORKSPACE_ID` names, with which a command that uses a workspace stops with `PROFILE_WORKSPACE_CONFLICT`. `context.profile` names the profile, `context.profileWorkspaceId` its workspace, `context.variableWorkspaceId` the variable's, and `context.envFile` the env file that holds that value, if one was loaded.",
   },
   replicationDestinationNotWritable: {
     description:

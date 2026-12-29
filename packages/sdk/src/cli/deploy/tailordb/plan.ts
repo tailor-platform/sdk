@@ -31,6 +31,7 @@ import {
   generateTailorDBTypeManifestFromSnapshot,
   protoGqlPermission,
 } from "#/cli/tailordb/migrate/snapshot-manifest";
+import { withLocalOrder } from "#/cli/tailordb/migrate/snapshot-order";
 import {
   assertNoPublishEventsConflict,
   namespacedNames,
@@ -144,6 +145,15 @@ export function recreatedTablesOf(
   return recreatedTables;
 }
 
+function tablesInLocalOrder(
+  recorded: TailorDBDeployInput["types"],
+  local: TailorDBDeployInput["types"],
+): TailorDBDeployInput["types"] {
+  return Object.fromEntries(
+    Object.entries(recorded).map(([name, table]) => [name, withLocalOrder(table, local[name])]),
+  );
+}
+
 /**
  * Plan TailorDB-related changes based on current and desired state.
  * @param context - Planning context
@@ -178,7 +188,9 @@ export async function planTailorDB(context: PlanContext) {
       await tailordb.loadTypes();
       const input = toTailorDBDeployInput(tailordb);
       const snapshot = migrationTestSnapshots?.get(tailordb.namespace);
-      tailordbs.push(snapshot ? { ...input, types: snapshot.tables } : input);
+      tailordbs.push(
+        snapshot ? { ...input, types: tablesInLocalOrder(snapshot.tables, input.types) } : input,
+      );
     }
   }
   const executors = forRemoval
@@ -331,6 +343,7 @@ export async function planTailorDB(context: PlanContext) {
       ...(awaitedMigrationRuns ? { awaitedMigrationRuns } : {}),
       ...(stepsInProgress.length > 0 ? { stepsInProgress } : {}),
       ...(migrationRecoveryProfile ? { migrationRecoveryProfile } : {}),
+      ...(context.testAgain ? { testAgain: context.testAgain } : {}),
       ...(migrationTestBaselines ? { migrationTestBaselines } : {}),
       ...(context.migrationMachineUserOverride !== undefined
         ? { migrationMachineUserOverride: context.migrationMachineUserOverride }

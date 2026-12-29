@@ -178,9 +178,9 @@ export async function bundleForRun(options: BundleForRunOptions): Promise<Bundle
       ...bundleLog.options,
     } as rolldown.BuildOptions),
   );
-  bundleLog.assertAllResolved();
-
   const chunk = buildResult.output[0];
+  bundleLog.assertAllResolved(chunk);
+
   const bundledCode = chunkCodeWithSourcemap({
     chunk,
     inlineSourcemap,

@@ -367,7 +367,7 @@ export async function bundleWorkflowJobs(
       tsconfig,
       runtimeGlobals: { label: `Workflow job "${job.name}"`, allowed: allowedRuntimeGlobals },
       createTransformPlugins: (hookFailures) =>
-        createWorkflowTransformPlugins(job, usedJobs, startContext, hookFailures),
+        createWorkflowTransformPlugins(job, startContext, hookFailures),
       entry: (absoluteSourcePath) => ml /* js */ `
         import { ${JSON.stringify(job.exportName)} as _internalJob } from "${absoluteSourcePath}";
 
@@ -628,20 +628,11 @@ async function filterUsedJobs(
 
 function createWorkflowTransformPlugins(
   job: JobInfo,
-  allJobs: JobInfo[],
   startContext: StartContext,
   hookFailures: HookFailures,
 ): (rolldown.Plugin | undefined)[] {
   // Pre-compute once to avoid redundant realpathSync calls per module
   const resolvedSourceFile = safeRealpath(job.sourceFile);
-
-  // Collect export names for enhanced AST removal (catches jobs missed by AST detection)
-  const otherJobExportNames = allJobs
-    .filter(
-      (candidate) =>
-        candidate.name !== job.name && safeRealpath(candidate.sourceFile) === resolvedSourceFile,
-    )
-    .map((j) => j.exportName);
 
   return [
     {
@@ -657,18 +648,13 @@ function createWorkflowTransformPlugins(
             return null;
           }
 
-          // Only remove other jobs and the default workflow export from the job's
-          // own source file. Dependency files imported by the source file must keep
+          // Only replace other jobs' bodies and remove the default workflow export in
+          // the job's own source file. Dependency files imported by the source file must keep
           // their exports intact for rolldown to resolve cross-file
           // imports (e.g. `import workflow from "./other-workflow"`).
           const isJobSourceFile = safeRealpath(id) === resolvedSourceFile;
           if (!isJobSourceFile) return null;
-          const transformed = transformWorkflowSource(
-            code,
-            job.name,
-            job.exportName,
-            otherJobExportNames,
-          );
+          const transformed = transformWorkflowSource(code, job.name);
 
           if (!transformed.hasChanged()) return null;
           return {

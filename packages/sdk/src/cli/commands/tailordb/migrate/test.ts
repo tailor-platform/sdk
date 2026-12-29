@@ -12,7 +12,15 @@ import {
 import { defineAppCommand } from "#/cli/args/command";
 import { parseOptions } from "#/cli/args/parse-options";
 import { assertWritable } from "#/cli/args/readonly-guard";
-import { CLIError, formatCommandHint } from "#/cli/errors/errors";
+import { isRefusedByRecords } from "#/cli/deploy/tailordb/migration-local-definitions";
+import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
+import {
+  CLIError,
+  errorSuggestion,
+  formatCommandHint,
+  isCLIError,
+  toError,
+} from "#/cli/errors/errors";
 import { untilInterrupted } from "#/cli/platform/deploy-lock-command";
 import { cliDeps, type CliDeps } from "#/cli/platform/deps";
 import { MAX_DEADLINE_DELAY_MS } from "#/cli/platform/read-within-deadline";
@@ -25,6 +33,7 @@ import { logBetaWarning } from "#/cli/ui/beta";
 import { logger } from "#/cli/ui/logger";
 import { ttlArg, ttlLimit } from "#/cli/workspace/age";
 import { assertDefined } from "#/utils/assert";
+import type { CLIErrorCode } from "#/cli/errors/codes";
 import type {
   MigrationTestDependencies,
   MigrationTestOptions,
@@ -38,6 +47,39 @@ export type {
 } from "#/cli/tailordb/migrate/test-types";
 
 const DEFAULT_WORKSPACE_TTL = "24h";
+
+const TEST_AGAIN =
+  "Fix the failure and run `tailor tailordb migration test` again with the same options.";
+const TEST_AGAIN_IN_EMPTY_TARGET =
+  "Fix the failure and run `tailor tailordb migration test` again, with an empty workspace as `--target-workspace-id` and the other options unchanged.";
+
+/** Failures of a test's deploys whose suggestion is replaced unless it already says to test again. */
+const TEST_AGAIN_AFTER = new Set<CLIErrorCode>([
+  "DEPLOY_PLAN_STALE",
+  "MIGRATION_CHECKPOINT_CONFLICT",
+  "MIGRATION_CHECKPOINT_UNVERIFIED",
+  "MIGRATION_FAILED",
+  "MIGRATION_OUTCOME_UNKNOWN",
+  "MIGRATION_PARTIALLY_APPLIED",
+]);
+
+function testAgainAdvice(error: Error, testAgain: string): string | undefined {
+  const adviceOf = (failure: unknown) =>
+    failure instanceof Error ? getErrorDiagnostics(failure).suggestion : undefined;
+  const given = errorSuggestion(error);
+  if (given?.includes(testAgain)) return given;
+  const replaced = isCLIError(error) && TEST_AGAIN_AFTER.has(error.code);
+  if (!replaced && !isRefusedByRecords(error)) return undefined;
+  return [adviceOf(replaced ? error.cause : error), testAgain].filter(Boolean).join(" ");
+}
+
+function suggestTestingAgain(error: Error, testAgain: string, leftWorkspace: string): Error {
+  const advice = testAgainAdvice(error, testAgain);
+  if (!advice) return error;
+  const suggestion = [advice, leftWorkspace].filter(Boolean).join(" ");
+  if (isCLIError(error)) Object.assign(error, { suggestion });
+  return withErrorDiagnostics(error, { suggestion });
+}
 
 /**
  * Run pending migrations against an isolated target workspace.
@@ -138,6 +180,7 @@ export async function runMigrationTest(
       );
     }
   }
+  const testAgain = temporary ? TEST_AGAIN : TEST_AGAIN_IN_EMPTY_TARGET;
   let primaryError: unknown;
   let failed = false;
   let deleted = false;
@@ -145,7 +188,7 @@ export async function runMigrationTest(
   try {
     const target = { prepared, targetWorkspaceId: workspace.id };
     await dependencies.lockTarget(workspace.id, async () => {
-      await dependencies.deployBaseline(target);
+      await dependencies.deployBaseline({ ...target, testAgain });
 
       const dataTarget = {
         ...target,
@@ -159,7 +202,7 @@ export async function runMigrationTest(
         await dependencies.seedData(dataTarget);
       }
 
-      const scriptTarget = { ...target, machineUser: options.machineUser };
+      const scriptTarget = { ...target, testAgain, machineUser: options.machineUser };
       await dependencies.deployMigrations(scriptTarget);
       if (options.assertionPath) {
         await dependencies.runAssertion({
@@ -203,7 +246,12 @@ export async function runMigrationTest(
     }
   }
   if (failed) {
-    throw primaryError;
+    const label = workspace.name ? `${workspace.name} (${workspace.id})` : workspace.id;
+    throw suggestTestingAgain(
+      toError(primaryError),
+      testAgain,
+      deleted ? "" : `Workspace ${label} stays as this test left it.`,
+    );
   }
 
   return {

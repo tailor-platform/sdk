@@ -6,7 +6,7 @@ import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { platformLoginForTest } from "#/cli/test-helpers/platform-login";
 import { logger } from "#/cli/ui/logger";
 import { listCommand } from "./list";
-import type { ExecutorExecutor } from "@tailor-platform/tailor-proto/executor_resource_pb";
+import type { ExecutorExecutorSummary } from "@tailor-platform/tailor-proto/executor_resource_pb";
 
 const workspaceId = "12345678-1234-4abc-8def-123456789012";
 
@@ -14,9 +14,9 @@ const webhookExecutor = {
   name: "on-webhook",
   disabled: false,
   triggerConfig: { config: { case: "incomingWebhook", value: {} } },
-} as unknown as ExecutorExecutor;
+} as unknown as ExecutorExecutorSummary;
 
-function executorsClient(executors: ExecutorExecutor[]) {
+function executorsClient(executors: ExecutorExecutorSummary[]) {
   return mockOperatorClient({ listExecutorExecutors: { executors, nextPageToken: "" } });
 }
 
@@ -67,7 +67,7 @@ describe("executor list", () => {
       name: "nightly",
       disabled: false,
       triggerConfig: { config: { case: "schedule", value: {} } },
-    } as unknown as ExecutorExecutor;
+    } as unknown as ExecutorExecutorSummary;
     const client = executorsClient([scheduleExecutor, webhookExecutor]);
     deps.initOperatorClient.mockResolvedValue(client);
     using stdout = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
