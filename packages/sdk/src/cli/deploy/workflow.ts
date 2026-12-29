@@ -49,7 +49,7 @@ import {
   fetchExistingResourcesWithLabels,
   type OwnershipTracker,
 } from "./owned-resource";
-import { MIGRATION_WORKFLOW_PREFIX } from "./tailordb/migration-workflow";
+import { parseMigrationWorkflowName } from "./tailordb/migration-workflow";
 import type { ConcurrencyPolicy, Workflow } from "#/types/workflow.generated";
 import type { ApplyPhase } from "./phase";
 import type { MessageInitShape } from "@bufbuild/protobuf";
@@ -716,7 +716,7 @@ export async function countOpenExecutions(
 ): Promise<void> {
   await Promise.all(
     deletes
-      .filter(({ name }) => !name.startsWith(MIGRATION_WORKFLOW_PREFIX))
+      .filter(({ name }) => !parseMigrationWorkflowName(name))
       .map(async (del) => {
         del.openExecutions = await fetchOpenExecutions(client, del);
       }),

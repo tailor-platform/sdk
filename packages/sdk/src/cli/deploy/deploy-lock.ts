@@ -19,7 +19,7 @@ import {
 } from "#/cli/workflow/temporary-workflow";
 import { resourceTrn } from "./label";
 import { deploySignal, followSignal } from "./signal";
-import { MIGRATION_WORKFLOW_PREFIX } from "./tailordb/migration-workflow";
+import { parseMigrationWorkflowName } from "./tailordb/migration-workflow";
 import type { DeployLockProgressEvent } from "./progress-events";
 
 const POLL_INTERVAL_MS = 3_000;
@@ -50,13 +50,10 @@ async function findActiveMigrationRuns(
     return [response.workflows, response.nextPageToken];
   });
   const runs = workflows.map(async ({ name }) => {
-    const [, namespace, number] =
-      new RegExp(`^${MIGRATION_WORKFLOW_PREFIX}(.+)--(\\d+)$`).exec(name) ?? [];
-    if (namespace === undefined) return [];
+    const migration = parseMigrationWorkflowName(name);
+    if (!migration) return [];
     const execution = await findActiveTemporaryWorkflowExecution(client, workspaceId, name);
-    return execution
-      ? [{ namespace, migrationNumber: Number(number), executionId: execution.id }]
-      : [];
+    return execution ? [{ ...migration, executionId: execution.id }] : [];
   });
   return (await Promise.all(runs)).flat();
 }

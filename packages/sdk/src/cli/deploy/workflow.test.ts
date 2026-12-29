@@ -1485,9 +1485,13 @@ describe("countOpenExecutions", () => {
         return { totalCount: workflowName === "approval" ? 2n : 0n };
       },
     });
-    const deletes = ["approval", "nightly", "gone", "tailordb-migration--main-db--0002"].map(
-      workflowDelete,
-    );
+    const deletes = [
+      "approval",
+      "nightly",
+      "gone",
+      "tailordb-migration--main-db--0002-cleanup",
+      "tailordb-migration--main-db--0002",
+    ].map(workflowDelete);
 
     await countOpenExecutions(client, deletes);
 
@@ -1495,13 +1499,14 @@ describe("countOpenExecutions", () => {
       { name: "approval", openExecutions: 2 },
       { name: "nightly", openExecutions: 0 },
       { name: "gone", openExecutions: 0 },
+      { name: "tailordb-migration--main-db--0002-cleanup", openExecutions: 0 },
       { name: "tailordb-migration--main-db--0002" },
     ]);
-    expect(deletes[3]).not.toHaveProperty("openExecutions");
+    expect(deletes[4]).not.toHaveProperty("openExecutions");
     expect(client.listWorkflowExecutions.mock.calls.map(([request]) => request)).toEqual(
-      ["approval", "nightly", "gone"].map((workflowName) => ({
+      deletes.slice(0, 4).map(({ name }) => ({
         workspaceId: "ws",
-        workflowName,
+        workflowName: name,
         pageSize: 1,
         filter: activeWorkflowExecutionFilter(),
       })),
