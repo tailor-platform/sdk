@@ -34,6 +34,11 @@ export declare type StaticWebsite = Message<"tailor.v1.StaticWebsite"> & {
    * @generated from field: string url = 4;
    */
   url: string;
+
+  /**
+   * @generated from field: optional string authentication_profile = 5;
+   */
+  authenticationProfile?: string;
 };
 
 /**
