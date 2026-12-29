@@ -425,7 +425,7 @@ export default createWorkflow({
 
 You can limit the number of concurrent executions of a workflow by setting `concurrencyPolicy`. When the limit is reached, the other executions stay `PENDING` until a place is free.
 
-An execution gives up its place while it waits for an answer, and between the jobs that it starts. With a limit of 1, two jobs of the workflow never run at once, but executions that start jobs or wait take turns: another one can run between two jobs of the first, and change what the first has read. To run each execution as a whole before the next, do its work in the main job, without `.start()` or `.wait()`.
+An execution gives up its place while it waits for an answer, between the jobs that it starts, and between a failed attempt and its retry. With a limit of 1, two jobs of the workflow never run at once, but executions that start jobs or wait take turns: another one can run between two jobs of the first, and change what the first has read. To run each execution as a whole before the next, do its work in the main job, without `.start()` or `.wait()`, and set no `retryPolicy`.
 
 | Field                     | Type     | Description                                      |
 | ------------------------- | -------- | ------------------------------------------------ |
