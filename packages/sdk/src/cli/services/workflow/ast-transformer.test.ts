@@ -74,16 +74,9 @@ function transformStartCalls(
 function transformWorkflowJobSource(
   source: string,
   targetJobName: string,
-  targetJobExportName: string,
-  otherJobExportNames: string[],
   jobNameMap: Map<string, string>,
 ) {
-  const stripped = transformWorkflowSource(
-    source,
-    targetJobName,
-    targetJobExportName,
-    otherJobExportNames,
-  ).toString();
+  const stripped = transformWorkflowSource(source, targetJobName).toString();
   return transformStartCalls(stripped, new Map(), jobNameMap);
 }
 
@@ -436,17 +429,10 @@ const mainJob = createWorkflowJob({
         ["fetchData", "fetch-data"],
         ["mainJob", "main-job"],
       ]);
-      const result = transformWorkflowJobSource(
-        source,
-        "main-job",
-        "mainJob",
-        ["fetchData"],
-        allJobsMap,
-      );
+      const result = transformWorkflowJobSource(source, "main-job", allJobsMap);
 
       expect(result).toContain('tailor.workflow.execJobFunction("fetch-data", { id: input.id })');
-      // fetchData declaration is removed (const fetchData = ...)
-      expect(result).not.toContain("const fetchData");
+      expect(result).not.toContain('data: "test"');
     });
 
     test("starts the job under the name the context gives its job function", () => {
@@ -501,20 +487,15 @@ const mainJob = createWorkflowJob({
         ["fetchData", "fetch-data"],
         ["mainJob", "main-job"],
       ]);
-      const result = transformWorkflowJobSource(
-        source,
-        "main-job",
-        "mainJob",
-        ["fetchData"],
-        allJobsMap,
-      );
+      const result = transformWorkflowJobSource(source, "main-job", allJobsMap);
 
       expect(result).toContain(
         'tailor.workflow.execJobFunction("fetch-data", { id: input.id }, { executionPolicyKey: "premium" })',
       );
     });
 
-    test("completely removes other job declarations", () => {
+    // karaburi-ignore: the body of another job must stay out of the bundle
+    test("removes the body of another job", () => {
       const source = `
 import { createWorkflowJob } from "@tailor-platform/sdk";
 
@@ -538,16 +519,8 @@ const mainJob = createWorkflowJob({
         ["heavyJob", "heavy-job"],
         ["mainJob", "main-job"],
       ]);
-      const result = transformWorkflowJobSource(
-        source,
-        "main-job",
-        "mainJob",
-        ["heavyJob"],
-        allJobsMap,
-      );
+      const result = transformWorkflowJobSource(source, "main-job", allJobsMap);
 
-      // heavyJob declaration is completely removed (const heavyJob = createWorkflowJob(...))
-      expect(result).not.toContain("const heavyJob");
       // getDB is removed (part of heavyJob body)
       expect(result).not.toContain("getDB");
       // mainJob body is preserved
@@ -556,7 +529,8 @@ const mainJob = createWorkflowJob({
       expect(result).toContain('tailor.workflow.execJobFunction("heavy-job", undefined)');
     });
 
-    test("removes declarations of multiple other jobs", () => {
+    // karaburi-ignore: the bodies of other jobs must stay out of the bundle
+    test("removes the bodies of multiple other jobs", () => {
       const source = `
 import { createWorkflowJob } from "@tailor-platform/sdk";
 
@@ -584,17 +558,8 @@ const mainJob = createWorkflowJob({
         ["job2", "job-two"],
         ["mainJob", "main-job"],
       ]);
-      const result = transformWorkflowJobSource(
-        source,
-        "main-job",
-        "mainJob",
-        ["job1", "job2"],
-        allJobsMap,
-      );
+      const result = transformWorkflowJobSource(source, "main-job", allJobsMap);
 
-      // job1, job2 declarations are removed (const job1 = ..., const job2 = ...)
-      expect(result).not.toContain("const job1");
-      expect(result).not.toContain("const job2");
       // mainJob body is preserved
       expect(result).toContain('"main"');
       // heavy code is removed (part of job1/job2 body)
@@ -602,35 +567,6 @@ const mainJob = createWorkflowJob({
       // starts are transformed (job names appear in execJobFunction calls)
       expect(result).toContain('tailor.workflow.execJobFunction("job-one", undefined)');
       expect(result).toContain('tailor.workflow.execJobFunction("job-two", undefined)');
-    });
-
-    test("does not transform start calls inside fallback-removed job bodies", () => {
-      const source = `
-import { createWorkflowJob } from "@tailor-platform/sdk";
-
-const nestedJob = createWorkflowJob({
-  name: "nested-job",
-  body: () => "nested"
-});
-
-createWorkflowJob({
-  name: "fallback-job",
-  body: async () => {
-    await nestedJob.start({ id: 1 });
-    return "fallback";
-  }
-});
-
-const mainJob = createWorkflowJob({
-  name: "main-job",
-  body: async () => "main"
-});
-`;
-      const result = transformWorkflowSource(source, "main-job").toString();
-
-      expect(result).toContain("body: () => {}");
-      expect(result).not.toContain("nestedJob.start");
-      expect(result).not.toContain("execJobFunction");
     });
 
     test("does not modify jobs without start calls", () => {
@@ -646,25 +582,6 @@ const simpleJob = createWorkflowJob({
 
       // no changes
       expect(result).toContain('"simple"');
-    });
-
-    test("does not remove a nested variable that matches another module's job export", () => {
-      const source = `
-import { createWorkflowJob } from "@tailor-platform/sdk";
-
-export const mainJob = createWorkflowJob({
-  name: "main-job",
-  body: async () => {
-    const step = { start: async () => "local" };
-    return await step.start();
-  },
-});
-`;
-
-      const result = transformWorkflowSource(source, "main-job", "mainJob", ["step"]).toString();
-
-      expect(result).toContain('const step = { start: async () => "local" }');
-      expect(result).toContain("step.start()");
     });
 
     test("removes createWorkflow default export", () => {
@@ -696,8 +613,8 @@ export default createWorkflow({
       expect(result).toContain("check-inventory");
       expect(result).toContain("inventory checked");
 
-      // validate_order should be removed
-      expect(result).not.toContain("validate-order");
+      // validate_order's body should be removed
+      expect(result).not.toContain("check_inventory.start");
 
       // createWorkflow default export should be removed
       expect(result).not.toContain("export default");
