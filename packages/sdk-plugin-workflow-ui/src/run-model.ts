@@ -1,4 +1,11 @@
-type RunStatus = "bundling" | "running" | "waiting" | "success" | "failed" | "stopped" | "error";
+export type RunStatus =
+  | "bundling"
+  | "running"
+  | "waiting"
+  | "success"
+  | "failed"
+  | "stopped"
+  | "error";
 
 export interface RunJob {
   id: string;

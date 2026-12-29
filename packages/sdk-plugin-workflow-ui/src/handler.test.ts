@@ -120,4 +120,33 @@ describe("createWorkflowHandler", () => {
 
     expect(runs.stop).toHaveBeenCalledWith("1");
   });
+
+  test("reads the workflows for a page that only reconnects its events", async () => {
+    const { handler, loadCatalog } = setup();
+
+    await firstFrame(await handler(new Request("http://localhost/events")));
+
+    expect(loadCatalog).toHaveBeenCalledOnce();
+  });
+
+  test("reads again when a reload comes while reading", async () => {
+    const releases: (() => void)[] = [];
+    const loadCatalog = vi.fn(
+      () =>
+        new Promise<CatalogWorkflow[]>((resolve) => {
+          releases.push(() => resolve(workflows));
+        }),
+    );
+    const { post } = setup(loadCatalog);
+
+    const first = post("/refresh");
+    const second = post("/refresh");
+    await vi.waitFor(() => expect(releases).toHaveLength(1));
+    releases[0]!();
+    await vi.waitFor(() => expect(releases).toHaveLength(2));
+    releases[1]!();
+    await Promise.all([first, second]);
+
+    expect(loadCatalog).toHaveBeenCalledTimes(2);
+  });
 });

@@ -2,7 +2,8 @@ import { jobLabel, jobTree } from "./job-tree";
 import type { CatalogWorkflow } from "./catalog-model";
 import type { RunJob } from "./run-model";
 
-export const INPUT_KEY = "input";
+// A job name cannot hold a space, so no job takes this key.
+export const INPUT_KEY = "the argument";
 
 interface GraphNodeBox {
   /** Job name before a run, job execution id in a run */

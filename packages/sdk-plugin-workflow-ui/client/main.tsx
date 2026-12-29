@@ -287,8 +287,9 @@ function App() {
             />
             <RunBar run={run} />
             <p className="note">
-              Stopping only stops waiting: the run goes on, and a later <code>workflow run</code>,{" "}
-              <code>deploy</code> or <code>workflow prune</code> removes what it left. Retry and
+              Stopping before the run has started cancels it. Later it only stops waiting: the run
+              goes on, and once it has ended, a <code>workflow run</code>, <code>deploy</code> or{" "}
+              <code>workflow prune</code> on the same workspace removes what it left. Retry and
               concurrency policies of the workflow are not applied.
             </p>
             <div className="studio-segmented" role="group" aria-label="View of the run">

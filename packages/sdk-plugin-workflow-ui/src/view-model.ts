@@ -1,4 +1,4 @@
-import { isActive, type RunRecord } from "./run-model";
+import { isActive, type RunRecord, type RunStatus } from "./run-model";
 import type { CatalogWorkflow } from "./catalog-model";
 
 /**
@@ -15,6 +15,33 @@ export function timelineEnd(run: RunRecord, now: string): string {
   ];
   return new Date(Math.max(...times.map((time) => Date.parse(time)))).toISOString();
 }
+
+const ENDED_JOB = new Set(["SUCCESS", "FAILED", "CANCELED"]);
+
+/**
+ * What to say where a job or run has no logs or result.
+ * @param label - `Logs` or `Result`
+ * @param of - Status of the job or the run
+ * @returns That there is none, or why none was read
+ */
+export function missingOutput(
+  label: "Logs" | "Result",
+  of: { job: string } | { run: RunStatus },
+): string {
+  const none = `No ${label.toLowerCase()}.`;
+  if ("job" in of) {
+    return ENDED_JOB.has(of.job)
+      ? none
+      : `${label} ${verb(label)} read once the job finishes or waits.`;
+  }
+  if (of.run === "success" || of.run === "failed") return none;
+  if (of.run === "stopped" || of.run === "error") {
+    return "Not read: the run was not followed to its end.";
+  }
+  return `${label} ${verb(label)} read when the run ends.`;
+}
+
+const verb = (label: "Logs" | "Result") => (label === "Logs" ? "are" : "is");
 
 interface FormStateParams {
   workflow: CatalogWorkflow;

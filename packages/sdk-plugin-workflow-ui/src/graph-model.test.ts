@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { planGraph, runGraph } from "./graph-model";
+import { INPUT_KEY, planGraph, runGraph } from "./graph-model";
 import type { CatalogWorkflow } from "./catalog-model";
 import type { RunJob } from "./run-model";
 
@@ -43,7 +43,7 @@ describe("planGraph", () => {
       ["charge", 2, 1],
     ]);
     expect(graph.edges).toEqual([
-      { from: "input", to: "main" },
+      { from: INPUT_KEY, to: "main" },
       { from: "main", to: "validate" },
       { from: "main", to: "charge" },
       { from: "validate", to: "charge" },
@@ -76,10 +76,21 @@ describe("runGraph", () => {
       ["b", 2, 1, "job"],
     ]);
     expect(graph.edges).toEqual([
-      { from: "input", to: "main" },
+      { from: INPUT_KEY, to: "main" },
       { from: "main", to: "a" },
       { from: "a", to: "w" },
       { from: "main", to: "b" },
     ]);
+  });
+});
+
+describe("planGraph with a job named like the argument node", () => {
+  test("keeps their keys apart", () => {
+    const graph = planGraph(
+      { name: "w", mainJob: "input", jobs: [{ name: "input", file: "w.ts", starts: [] }] },
+      "input",
+    );
+
+    expect(new Set(graph.nodes.map((node) => node.key)).size).toBe(2);
   });
 });

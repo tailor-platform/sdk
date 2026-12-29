@@ -111,4 +111,23 @@ describe("createRuns", () => {
 
     expect(runners[0]?.stop).toHaveBeenCalledOnce();
   });
+
+  test("records the error when the runner cannot be started", () => {
+    const runs = createRuns({
+      history: { load: () => [], save: () => {} },
+      startRunner: () => {
+        throw new Error("EEXIST: build");
+      },
+      getSelection: () => ({ profile: "dev" }),
+      onSelectionChange: () => () => {},
+      noWorkspaceReason: "",
+      createId: () => "run-1",
+    });
+
+    expect(runs.start({ workflow: "order", job: "main", file: "/f", argText: "" })).toEqual({
+      ok: true,
+      id: "run-1",
+    });
+    expect(runs.list()[0]).toMatchObject({ status: "error", error: "EEXIST: build" });
+  });
 });

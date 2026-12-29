@@ -1,12 +1,18 @@
 import * as fs from "node:fs";
 import * as path from "pathe";
-import { applyRunEvent, type RunRecord } from "./run-model";
+import { applyRunEvent, isActive, type RunRecord } from "./run-model";
 
 const DEFAULT_LIMIT = 50;
 
 export interface History {
   load: () => RunRecord[];
   save: (run: RunRecord) => void;
+}
+
+function isRunRecord(value: unknown): value is RunRecord {
+  if (typeof value !== "object" || value === null) return false;
+  const { id, startedAt, jobs } = value as Record<string, unknown>;
+  return typeof id === "string" && typeof startedAt === "string" && Array.isArray(jobs);
 }
 
 interface HistoryOptions {
@@ -36,7 +42,8 @@ export function createHistory(dir: string, options: HistoryOptions = {}): Histor
       .flatMap((name) => {
         const file = path.join(dir, name);
         try {
-          return [{ file, run: JSON.parse(fs.readFileSync(file, "utf8")) as RunRecord }];
+          const run: unknown = JSON.parse(fs.readFileSync(file, "utf8"));
+          return isRunRecord(run) ? [{ file, run }] : [];
         } catch {
           return [];
         }
@@ -55,7 +62,9 @@ export function createHistory(dir: string, options: HistoryOptions = {}): Histor
       const temporary = `${file}.tmp`;
       fs.writeFileSync(temporary, `${JSON.stringify(run, null, 2)}\n`);
       fs.renameSync(temporary, file);
-      for (const old of readAll().slice(limit)) fs.rmSync(old.file, { force: true });
+      for (const old of readAll().slice(limit)) {
+        if (!isActive(old.run)) fs.rmSync(old.file, { force: true });
+      }
     },
   };
 }

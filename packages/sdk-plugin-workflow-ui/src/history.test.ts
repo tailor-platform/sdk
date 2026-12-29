@@ -38,7 +38,9 @@ describe("createHistory", () => {
 
   test("keeps only the newest runs", () => {
     const history = createHistory(dir, { limit: 2 });
-    for (const id of ["1", "2", "3"]) history.save(run(id));
+    for (const id of ["1", "2", "3"]) {
+      history.save(applyRunEvent(run(id), { type: "stopped", now: "2026-01-01T00:01:00.000Z" }));
+    }
 
     expect(history.load().map((entry) => entry.id)).toEqual(["3", "2"]);
     expect(fs.readdirSync(dir)).toHaveLength(2);
@@ -53,5 +55,31 @@ describe("createHistory", () => {
         .load()
         .map((entry) => entry.id),
     ).toEqual(["1"]);
+  });
+
+  test("skips a file that does not hold a run", () => {
+    createHistory(dir).save(run("1"));
+    for (const [name, content] of [
+      ["null", "null"],
+      ["empty", "{}"],
+      ["number", '{"id":"b","startedAt":123,"jobs":[]}'],
+      ["no-jobs", '{"id":"c","startedAt":"2026-01-01T00:00:00.000Z"}'],
+    ]) {
+      fs.writeFileSync(path.join(dir, `${name}.json`), content!);
+    }
+
+    expect(
+      createHistory(dir)
+        .load()
+        .map((entry) => entry.id),
+    ).toEqual(["1"]);
+  });
+
+  test("keeps a run still waited for beyond the limit", () => {
+    const history = createHistory(dir, { limit: 1 });
+    history.save(run("1"));
+    history.save(run("2"));
+
+    expect(fs.readdirSync(dir).toSorted()).toEqual(["1.json", "2.json"]);
   });
 });

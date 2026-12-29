@@ -16,11 +16,17 @@ const ANALYSIS_TIMEOUT_MS = 300_000;
  * @returns A runner for the runs
  */
 export function createWorkerRunner(buildRoot: string): StartRunner {
+  const buildDirs = new Set<string>();
+  const remove = (dir: string) => fs.rmSync(dir, { recursive: true, force: true });
+  let onExit: (() => void) | undefined;
   return (input, emit) => {
     fs.mkdirSync(buildRoot, { recursive: true });
     const buildDir = fs.mkdtempSync(path.join(buildRoot, "run-"));
-    const removeBuildDir = () => fs.rmSync(buildDir, { recursive: true, force: true });
-    process.once("exit", removeBuildDir);
+    buildDirs.add(buildDir);
+    if (!onExit) {
+      onExit = () => buildDirs.forEach(remove);
+      process.once("exit", onExit);
+    }
     const worker = new Worker(new URL("./run-worker.js", import.meta.url), {
       workerData: input,
       env: { ...selectionEnv(input, process.env), TAILOR_BUILD_OUTPUT_DIR: buildDir },
@@ -38,8 +44,8 @@ export function createWorkerRunner(buildRoot: string): StartRunner {
     const exited = new Promise<void>((resolve) => {
       worker.on("exit", () => {
         clearTimeout(stopTimer);
-        process.off("exit", removeBuildDir);
-        removeBuildDir();
+        buildDirs.delete(buildDir);
+        remove(buildDir);
         if (!reported) emit({ type: "exit" });
         resolve();
       });

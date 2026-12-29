@@ -112,20 +112,29 @@ export function createRuns(options: RunsOptions): Runs {
       if (!profile && !workspaceId) return { ok: false, message: options.noWorkspaceReason };
       const id = createId();
       publish(newRun({ id, workflow, job, argText, profile, now: now() }));
-      const runner = options.startRunner(
-        {
-          file,
-          job,
-          ...(arg.value === undefined ? {} : { arg: arg.value }),
-          ...(profile ? { profile } : {}),
-          ...(workspaceId ? { workspaceId } : {}),
-        },
-        (event) => {
-          if (event.type !== "exit") return apply(id, event);
-          runners.delete(id);
-          apply(id, { type: "error", message: "The run's worker ended unexpectedly." });
-        },
-      );
+      let runner: Runner;
+      try {
+        runner = options.startRunner(
+          {
+            file,
+            job,
+            ...(arg.value === undefined ? {} : { arg: arg.value }),
+            ...(profile ? { profile } : {}),
+            ...(workspaceId ? { workspaceId } : {}),
+          },
+          (event) => {
+            if (event.type !== "exit") return apply(id, event);
+            runners.delete(id);
+            apply(id, { type: "error", message: "The run's worker ended unexpectedly." });
+          },
+        );
+      } catch (error) {
+        apply(id, {
+          type: "error",
+          message: error instanceof Error ? error.message : String(error),
+        });
+        return { ok: true, id };
+      }
       runners.set(id, runner);
       return { ok: true, id };
     },

@@ -43,14 +43,17 @@ export function createWorkflowHandler(options: WorkflowHandlerOptions): Workflow
   const connections = new Set<<K extends keyof PageEvents>(name: K, data: PageEvents[K]) => void>();
   let catalog: CatalogState = { status: "loading", workflows: [] };
   let reading: Promise<void> | undefined;
+  let outdated = false;
+  let requested = false;
 
   function setCatalog(next: CatalogState) {
     catalog = next;
     for (const send of connections) send("catalog", next);
   }
 
-  function refresh(): Promise<void> {
-    reading ??= (async () => {
+  async function read(): Promise<void> {
+    do {
+      outdated = false;
       setCatalog({ status: "loading", workflows: catalog.workflows });
       try {
         setCatalog({ status: "ready", workflows: await options.loadCatalog(closed.signal) });
@@ -60,10 +63,16 @@ export function createWorkflowHandler(options: WorkflowHandlerOptions): Workflow
           workflows: catalog.workflows,
           error: error instanceof Error ? error.message : String(error),
         });
-      } finally {
-        reading = undefined;
       }
-    })();
+    } while (outdated && !closed.signal.aborted);
+    reading = undefined;
+  }
+
+  /** Reads the workflows, once more when the files may have changed while a read was going. */
+  function refresh(): Promise<void> {
+    requested = true;
+    if (reading) outdated = true;
+    reading ??= read();
     return reading;
   }
 
@@ -122,7 +131,10 @@ export function createWorkflowHandler(options: WorkflowHandlerOptions): Workflow
     const method = request.method.toUpperCase();
 
     if (method === "GET" || method === "HEAD") {
-      if (pathname === "/events") return events(request.signal);
+      if (pathname === "/events") {
+        if (!requested) void refresh();
+        return events(request.signal);
+      }
       if (pathname === "/") {
         void refresh();
         return new Response(await options.loadPage(), {
