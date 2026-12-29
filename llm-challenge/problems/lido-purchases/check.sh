@@ -614,7 +614,7 @@ const cases = {
     const { id } = await lido("Lock Field", [[1, 0, "hal"]]);
     const twoSteps = await lido("Lock Gate", [[1, 0, "hal"], [2, 0, "seun"]]);
     const many = (count, lidoId, name, amount) => Promise.all(Array.from({ length: count }, (_, i) => submit("lena", lidoId, `${name} ${i + 1}`, amount + i)));
-    const [lockers, gates] = await Promise.all([many(17, id, "Locker", 300), many(4, twoSteps.id, "Gate", 400)]);
+    const [lockers, gates] = await Promise.all([many(18, id, "Locker", 300), many(4, twoSteps.id, "Gate", 400)]);
     const waiting = await Promise.all([...lockers, ...gates].map((purchase) => eventually(5, `${purchase.name} waits for hal`, async () => ((await sees("hal", purchase)) ? null : "it does not"))));
     if (waiting.includes(false)) return;
     const once = (action) => ({ status: action, trail: ["SUBMITTED lena", `${action} hal`], asked: ["hal"], decided: 1 });
