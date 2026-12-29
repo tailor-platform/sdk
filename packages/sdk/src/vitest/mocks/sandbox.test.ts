@@ -181,6 +181,35 @@ describe("mockSandbox", () => {
       expect(result.stdout).toBe("hi");
     });
 
+    test("keeps the output of each command when the handler reuses one Buffer", async () => {
+      using sb = mockSandbox();
+      const shared = Buffer.alloc(1);
+      sb.onExec(([text = ""]) => {
+        shared.write(text);
+        return { stdout: shared, stderr: shared };
+      });
+      const box = await sandboxApi().create({ template: "universal" });
+
+      const first = await box.exec(["a"]);
+      await box.exec(["b"]);
+
+      expect(first.stdoutBytes).toEqual(new TextEncoder().encode("a"));
+      expect(first.stderrBytes).toEqual(new TextEncoder().encode("a"));
+    });
+
+    test("changing the bytes of a result leaves the output of the execution as it was", async () => {
+      using sb = mockSandbox();
+      sb.onExec(() => ({ stdout: "out", stderr: "err" }));
+      const box = await sandboxApi().create({ template: "universal" });
+
+      const first = await box.exec(["x"], { idempotencyKey: "k" });
+      first.stdoutBytes.fill(0);
+      first.stderrBytes.fill(0);
+
+      const second = await box.exec(["x"], { idempotencyKey: "k" });
+      expect(second).toMatchObject({ stdout: "out", stderr: "err" });
+    });
+
     test("rejects an empty argv with INVALID_ARGUMENT", async () => {
       using _sb = mockSandbox();
       const box = await sandboxApi().create({ template: "universal" });
@@ -424,6 +453,31 @@ describe("mockSandbox", () => {
       await box.writeFile("/workspace/s", stream);
 
       expect(await box.readFile("/workspace/s")).toEqual(new Uint8Array([1, 2, 3]));
+    });
+
+    test("writeFile keeps the bytes of a Buffer that changes afterwards", async () => {
+      using _sb = mockSandbox();
+      const box = await sandboxApi().create({ template: "universal" });
+      const data = Buffer.from([1, 2, 3]);
+
+      await box.writeFile("/workspace/b", data);
+      data.fill(9);
+
+      expect(await box.readFile("/workspace/b")).toEqual(new Uint8Array([1, 2, 3]));
+    });
+
+    test("readFile and readFileStream return copies of a Buffer put into files()", async () => {
+      using sb = mockSandbox();
+      const box = await sandboxApi().create({ template: "universal" });
+      const data = Buffer.from([1, 2, 3]);
+      sb.files(box.id).set("/workspace/b", data);
+
+      const read = await box.readFile("/workspace/b");
+      const { value: streamed } = await box.readFileStream("/workspace/b").getReader().read();
+      data.fill(9);
+
+      expect(read).toEqual(new Uint8Array([1, 2, 3]));
+      expect(streamed).toEqual(new Uint8Array([1, 2, 3]));
     });
 
     test("readFileStream streams the file bytes", async () => {

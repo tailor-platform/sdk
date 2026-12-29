@@ -77,7 +77,7 @@ const decoder = new TextDecoder();
 
 function toBytes(value: string | Uint8Array | undefined): Uint8Array {
   if (value === undefined) return new Uint8Array();
-  return typeof value === "string" ? encoder.encode(value) : value;
+  return typeof value === "string" ? encoder.encode(value) : new Uint8Array(value);
 }
 
 function invalidPath(path: string): SandboxErrorMock {
@@ -347,8 +347,8 @@ export function mockSandbox() {
           ...exec.info,
           stdout: decoder.decode(exec.stdout),
           stderr: decoder.decode(exec.stderr),
-          stdoutBytes: exec.stdout,
-          stderrBytes: exec.stderr,
+          stdoutBytes: new Uint8Array(exec.stdout),
+          stderrBytes: new Uint8Array(exec.stderr),
         };
         return result;
       },
@@ -367,21 +367,21 @@ export function mockSandbox() {
         requireUsable(state, "readFile");
         const bytes = state.files.get(normalizePath(path));
         if (!bytes) throw new SandboxErrorMock(`file ${path} not found`, "NOT_FOUND");
-        return readOpts ? new TextDecoder(readOpts.encoding).decode(bytes) : bytes.slice();
+        return readOpts ? new TextDecoder(readOpts.encoding).decode(bytes) : new Uint8Array(bytes);
       }) as Sandbox["readFile"],
       readFileStream(path) {
         const normalized = normalizePath(path);
         requireUsable(state, "readFileStream");
         const bytes = state.files.get(normalized);
         if (!bytes) throw new SandboxErrorMock(`file ${path} not found`, "NOT_FOUND");
-        return streamOf(bytes.slice());
+        return streamOf(new Uint8Array(bytes));
       },
       async writeFile(path, data) {
         const normalized = normalizePath(path);
         requireUsable(state, "writeFile");
         let bytes: Uint8Array;
         if (typeof data === "string") bytes = encoder.encode(data);
-        else if (data instanceof Uint8Array) bytes = data.slice();
+        else if (data instanceof Uint8Array) bytes = new Uint8Array(data);
         else if (data instanceof ArrayBuffer) bytes = new Uint8Array(data.slice(0));
         else bytes = await collect(data);
         state.files.set(normalized, bytes);
