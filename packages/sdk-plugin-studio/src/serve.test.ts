@@ -1,4 +1,5 @@
 import { createFunctionRun } from "@tailor-platform/sdk-plugin-function-ui";
+import { createWorkflowUi } from "@tailor-platform/sdk-plugin-workflow-ui";
 import { createCommonArgs, runCommand } from "@tailor-platform/sdk/cli";
 import { startServer } from "@tailor-platform/shared/local-server";
 import { openBrowser } from "@tailor-platform/shared/open-browser";
@@ -8,6 +9,7 @@ import { discoverTab } from "./discover-tab";
 import { uiCommand } from "./serve";
 
 vi.mock("@tailor-platform/sdk-plugin-function-ui", () => ({ createFunctionRun: vi.fn() }));
+vi.mock("@tailor-platform/sdk-plugin-workflow-ui", () => ({ createWorkflowUi: vi.fn() }));
 vi.mock("@tailor-platform/shared/local-server", () => ({ startServer: vi.fn() }));
 vi.mock("./discover-tab", () => ({ discoverTab: vi.fn() }));
 vi.mock("@tailor-platform/shared/open-browser", () => ({ openBrowser: vi.fn() }));
@@ -24,6 +26,7 @@ const globalArgs = z.strictObject(createCommonArgs({ verboseAlias: "v" }));
 describe("uiCommand", () => {
   const close = vi.fn();
   const closeFunctionHandler = vi.fn();
+  const closeWorkflow = vi.fn();
   const mountedTab = (id: string, title: string, closeTab: () => void | Promise<void>) => ({
     id,
     title,
@@ -49,6 +52,10 @@ describe("uiCommand", () => {
       paths: { file: "f.ts", argFile: "a.json5", resultFile: "r.json" },
       close,
     } as never);
+    vi.mocked(createWorkflowUi).mockReturnValue({
+      handler: Object.assign(async () => new Response(), { close: () => {} }),
+      close: closeWorkflow,
+    });
     vi.mocked(discoverTab).mockResolvedValue({
       id: "tailordb-erd",
       title: "ERD",
@@ -125,6 +132,14 @@ describe("uiCommand", () => {
     await runCommand(uiCommand, ["--port", "0"], { globalArgs });
 
     expect([closeSecond.mock.calls.length, close.mock.calls.length]).toEqual([1, 1]);
+  });
+
+  test("stops waiting for workflow runs when Studio stops", async () => {
+    vi.mocked(startServer).mockRejectedValue(new Error("listen EACCES"));
+
+    await runCommand(uiCommand, ["--port", "0"], { globalArgs });
+
+    expect(closeWorkflow).toHaveBeenCalledOnce();
   });
 
   test("passes --function-file as it was given, for the function run to take from where the command was run", async () => {

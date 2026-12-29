@@ -5,7 +5,7 @@ description: >
   existing view (Architecture, Data flow, ERD, Function run). Use when editing
   `packages/sdk-plugin-studio`, a plugin's `tailorUi` entry, `packages/shared/src/studio-theme.ts`,
   or the viewers under `packages/sdk-plugin-architecture/viewer`, `packages/sdk-plugin-tailordb-erd`,
-  or `packages/sdk-plugin-function-ui`.
+  `packages/sdk-plugin-function-ui`, or `packages/sdk-plugin-workflow-ui`.
 metadata:
   internal: true
 ---
@@ -29,6 +29,7 @@ the theme switch, and the selection it shares with the pages.
 | Architecture and Data flow viewers                             | `packages/sdk-plugin-architecture/viewer`                                           |
 | ERD                                                            | `packages/sdk-plugin-tailordb-erd/src`                                              |
 | Function run                                                   | `packages/sdk-plugin-function-ui` (`client` is React, `src` serves it)              |
+| Workflow                                                       | `packages/sdk-plugin-workflow-ui` (`client` is React, `src` serves it)              |
 
 ## Adding a tab
 

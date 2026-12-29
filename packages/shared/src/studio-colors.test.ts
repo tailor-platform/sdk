@@ -8,6 +8,8 @@ const uiDirs = [
   "sdk-plugin-studio/client",
   "sdk-plugin-function-ui/client",
   "sdk-plugin-function-ui/src",
+  "sdk-plugin-workflow-ui/client",
+  "sdk-plugin-workflow-ui/src",
   "sdk-plugin-seed/client",
   "sdk-plugin-architecture/viewer",
   "sdk-plugin-architecture/src",

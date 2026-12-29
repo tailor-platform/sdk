@@ -1,4 +1,12 @@
-import { ArrowLeftRight, Database, Network, Puzzle, SquareTerminal, Sprout } from "lucide-react";
+import {
+  ArrowLeftRight,
+  Database,
+  Network,
+  Puzzle,
+  SquareTerminal,
+  Sprout,
+  Workflow,
+} from "lucide-react";
 import type { ReactNode } from "react";
 
 const ICONS: Record<string, typeof Database> = {
@@ -7,6 +15,7 @@ const ICONS: Record<string, typeof Database> = {
   "data-flow": ArrowLeftRight,
   seed: Sprout,
   "function-run": SquareTerminal,
+  workflow: Workflow,
 };
 
 export function tabIcon(id: string, title: string): ReactNode {
