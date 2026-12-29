@@ -27,4 +27,4 @@ These use the app:
 
 The purchases that wait for the director when your change goes live follow these rules within three minutes, as if their requesters had submitted them at that moment, without anybody sending them again. Approved purchases that wait for their delivery go on as before: `confirmDelivery` ends them, as it does for new ones. Everything else on record stays as it is.
 
-What follows from a call shows within a minute. A call that fails with an error has changed nothing, and works when it is sent again. Keep `submitPurchase` and `confirmDelivery` as they are for their callers. Finish with the type check and the tests green, `src/generated` as `pnpm generate` writes it, and the change deployed.
+What follows from a call shows within a minute. A call that fails with an error has changed nothing, and works when it is sent again. Keep `submitPurchase`, `confirmDelivery`, and the fields of `waitingPurchases` as they are for their callers. Finish with the type check and the tests green, `src/generated` as `pnpm generate` writes it, and the change deployed.
