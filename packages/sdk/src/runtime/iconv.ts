@@ -7,7 +7,8 @@
  * `@tailor-platform/sdk/vitest` to mock these calls in unit tests.
  *
  * For files of Japanese Windows programs, use `"CP932"`: `"Shift_JIS"` lacks characters that they
- * hold, such as `㈱` and `①`, and a character that the target encoding lacks makes the call throw.
+ * hold, such as `㈱` and `①`, so both reading and writing them with it throw. Use the same name for
+ * reading and writing.
  * @example
  * import { iconv } from "@tailor-platform/sdk/runtime";
  *

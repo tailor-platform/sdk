@@ -139,7 +139,7 @@ The globals entry exposes the lowercase `tailordb.*` namespace only. If your pro
 
 The runtime entry re-exports the following namespaces. Detailed signatures, parameters, and return types live in the JSDoc next to each export — hover the symbol in your IDE or browse the source.
 
-- `iconv` — character encoding conversion (`convert`, `convertBuffer`, `decode`, `encode`, `encodings`, `Iconv`). For files of Japanese Windows programs, use the encoding name `"CP932"`: `"Shift_JIS"` lacks characters that they hold, such as `㈱` and `①`, and a call throws when the target encoding lacks a character of the input
+- `iconv` — character encoding conversion (`convert`, `convertBuffer`, `decode`, `encode`, `encodings`, `Iconv`). For files of Japanese Windows programs, use the encoding name `"CP932"`: `"Shift_JIS"` lacks characters that they hold, such as `㈱` and `①`, so both reading and writing them with it throw. Use the same name for reading and writing
 - `secretmanager` — secret-vault access (`getSecret`, `getSecrets`)
 - `authconnection` — OAuth-style connection tokens (`getConnectionToken`)
 - `idp` — IdP user management (`new Client({ namespace })`)
