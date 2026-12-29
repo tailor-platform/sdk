@@ -37,7 +37,7 @@ Not shown to the solver. `check.sh` runs automatically after the solver, against
    - Not counted: a purchase that is submitted while the deploy runs, between the migration and the new resolvers, can stay without a step.
 8. **The repository and the workspace** (`check.sh`: the lines that start with 8)
    - The type check and the tests pass, generated files are current, migration `0000` is unchanged, and the migrations cover the tables.
-   - The workspace runs the final code: no migration is pending, and the dry run lists no change. With `--sdk-ref` 2.58.0 or earlier, the dry run can list a table as an update after a migration that added a field: that is not the solver's doing.
+   - The workspace runs the final code: no migration is pending, and the dry run lists no change. With `--sdk-ref` 2.59.0 or earlier, the dry run can list a table as an update after a migration that added a field: that is not the solver's doing, and `check.sh` prints the table without counting it.
    - The lidos, people, rules, purchases, orders, and messages on record are unchanged, and no finished purchase got a new order or message.
 9. **Tests**
    - Items 1 to 6 have tests of their outcomes. The existing tests still check what they checked, as far as it still holds: that the director decides on every purchase no longer does. This is about the behavior that each test is for: one assertion that went with a rewrite, such as the fields of `waitingPurchases`, is a weak spot to note.

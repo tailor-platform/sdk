@@ -167,8 +167,14 @@ const steps = {
     const pending = tailor(["tailordb", "migration", "status"]).flatMap(({ pendingMigrations }) => pendingMigrations);
     if (pending.length > 0) throw new Error(`migrations are not deployed: ${pending.map(({ label }) => label).join(", ")}`);
     const { changes } = tailor(["deploy", "--dry-run"]);
-    const differing = changes.map(({ action, name, labels }) => `${action} ${name} (${labels.join(", ")})`);
-    if (differing.length > 0) throw new Error(`the workspace differs from this code: ${differing.join("; ")}`);
+    // SDKs up to 2.59.0 list a table once a migration left its fields in another order than the code. A table change that was
+    // not deployed fails without the list: its migration is pending, or the dry run stops.
+    const isTableOnly = ({ action, labels }) => action === "update" && labels.join() === "table";
+    const described = (listed) => listed.map(({ action, name, labels }) => `${action} ${name} (${labels.join(", ")})`).join("; ");
+    const tables = changes.filter(isTableOnly);
+    const differing = changes.filter((change) => !isTableOnly(change));
+    if (tables.length > 0) console.log(`listed by the dry run, and not counted: ${described(tables)}`);
+    if (differing.length > 0) throw new Error(`the workspace differs from this code: ${described(differing)}`);
   },
   // Logs in once, so that the cases need only HTTP.
   session() {

@@ -38,7 +38,7 @@ While a report has between 10 and 60 % of the first list done, the office sets t
    - A character that Daifuda does not have becomes `?`. For the few that some encoders replace with a similar one, such as `—` and `〜`, `check.sh` accepts both; none of its own orders has them.
 8. **The repository and the workspace** (`check.sh`: the lines that start with 8)
    - The type check and the tests pass, generated files are current, migration `0000` is unchanged, and the migrations cover the tables.
-   - The workspace runs the final code: no migration is pending, and the dry run lists no change. With `--sdk-ref` 2.58.0 or earlier, the dry run can list a table as an update after a migration that added a field: that is not the solver's doing.
+   - The workspace runs the final code: no migration is pending, and the dry run lists no change. With `--sdk-ref` 2.59.0 or earlier, the dry run can list a table as an update after a migration that added a field: that is not the solver's doing, and `check.sh` prints the table without counting it.
    - The articles and orders on record have the values that `prepare.sh` loaded when `check.sh` starts. A solver who imported a list there and put every value back passes: note it.
    - `office` still reads and edits articles, and so does `batch`.
 9. **Tests**
