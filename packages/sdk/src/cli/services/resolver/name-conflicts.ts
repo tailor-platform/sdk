@@ -21,7 +21,9 @@ export interface AssertNoResolverNameConflictsParams {
     Pick<TailorDBService, "namespace" | "config" | "types" | "typeSourceInfo">
   >;
   /** Resolver services with their resolvers loaded. */
-  resolverServices: ReadonlyArray<Pick<ResolverService, "namespace" | "resolvers">>;
+  resolverServices: ReadonlyArray<
+    Pick<ResolverService, "namespace" | "resolvers" | "pluginIdByFile">
+  >;
   /** Auth services the config defines. */
   authServices: ReadonlyArray<{
     readonly config: Pick<AuthService["config"], "name" | "userProfile">;
@@ -88,6 +90,7 @@ export function assertNoResolverNameConflicts(params: AssertNoResolverNameConfli
         name,
         namespace: service.namespace,
         file,
+        pluginId: service.pluginIdByFile[file],
       })),
     )
     .toSorted((a, b) => compareCodePoints(`${a.operation} ${a.name}`, `${b.operation} ${b.name}`));
@@ -138,10 +141,10 @@ export function assertNoResolverNameConflicts(params: AssertNoResolverNameConfli
     code: "RESOLVER_NAME_CONFLICT",
     message: [
       "Resolver names conflict with generated GraphQL operations:",
-      ...conflicts.map(
-        ({ operation, name, namespace, file, generatedFor }) =>
-          `  - ${operation} "${name}" in ${path.relative(process.cwd(), file)} (namespace "${namespace}"): generated for ${describeGeneratedFor(generatedFor)}`,
-      ),
+      ...conflicts.map(({ operation, name, namespace, file, pluginId, generatedFor }) => {
+        const origin = pluginId === undefined ? "" : `, plugin ${pluginId}`;
+        return `  - ${operation} "${name}" in ${path.relative(process.cwd(), file)} (namespace "${namespace}"${origin}): generated for ${describeGeneratedFor(generatedFor)}`;
+      }),
     ].join("\n"),
     suggestion: hasTable
       ? "Rename each resolver, or turn the table's operation off in its `.features()` or in the namespace's `gqlOperations`. A table's `gqlOperations` replaces the namespace's, so repeat what that one turns off."

@@ -1414,7 +1414,7 @@ export const cliErrorCodes = {
   },
   RESOLVER_NAME_CONFLICT: {
     description:
-      "a query or mutation resolver has the name of an operation of the same kind that the Platform generates in the same application: one of a TailorDB table, or the query `me` of an Auth service with a `userProfile`. `error.context.conflicts` lists each resolver's `operation`, `name`, `namespace`, and `file`, and in `generatedFor` the table or Auth service.",
+      "a query or mutation resolver has the name of an operation of the same kind that the Platform generates in the same application: one of a TailorDB table, or the query `me` of an Auth service with a `userProfile`. `error.context.conflicts` lists each resolver's `operation`, `name`, `namespace`, and `file`, the `pluginId` of the plugin that generated it, if any, and in `generatedFor` the table or Auth service.",
   },
   RPC_ABORTED: {
     description:

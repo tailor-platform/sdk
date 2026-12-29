@@ -213,8 +213,9 @@ describe("plugin-generated resolvers", () => {
     const conflict = {
       code: "RESOLVER_NAME_CONFLICT",
       message: expect.stringMatching(
-        /"createOrder" in .*greeting-createOrder.*"Order" in .*order\.ts/,
+        /"createOrder" in .*greeting-createOrder.* \(namespace "main", plugin greeting\): .*"Order" in .*order\.ts/,
       ),
+      context: { conflicts: [{ name: "createOrder", pluginId: "greeting" }] },
     };
 
     const generation = createGenerationManager({

@@ -54,6 +54,7 @@ function resolverService(namespace: string, operations: string[]) {
         return [path.resolve(`resolvers/${name}.ts`), { operation, name }];
       }),
     ),
+    pluginIdByFile: {},
   } as unknown as AssertNoResolverNameConflictsParams["resolverServices"][number];
 }
 
