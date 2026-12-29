@@ -25,4 +25,4 @@ Replace the typing with the following, with tests, and deploy it to that workspa
 
 6. **Orders.** The office fetches the orders of a day for Daifuda with the query `ordersFile(day: Date!)`. It returns an object with the field `content`: the file as Base64, exactly as `docs/daifuda.md` describes it.
 
-Keep the existing tests passing. Finish with the type check and the tests green, and the change deployed.
+Keep the existing tests passing. Finish with the type check and the tests green, `src/generated` as `pnpm generate` writes it, and the change deployed.

@@ -23,4 +23,4 @@ Rows are overwritten and deleted, and afterwards nobody can tell who lowered a r
 
 5. **Later tables.** Colleagues will add tables to `src/db`, written the way the four are written, today or after your change. Either such a table has a history too, or `pnpm generate`, `pnpm typecheck`, or `pnpm test` fails and names the table.
 
-Keep the existing tests passing. Finish with the type check and the tests green, and the change deployed.
+Keep the existing tests passing. Finish with the type check and the tests green, `src/generated` as `pnpm generate` writes it, and the change deployed.

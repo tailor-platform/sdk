@@ -27,4 +27,4 @@ Today somebody phones Tern Parts for each price and types in the quote, and `acc
 
 5. **Messages.** Each time a repair becomes `QUOTED`, `DECLINED`, `EXPIRED`, `PARTS_ORDERED`, `PARTS_UNAVAILABLE`, or `NEEDS_STAFF`, a `Message` of that kind is written within the time given above for that status, and within a minute of the answer for `DECLINED`. The kind for `QUOTED` is `QUOTE`. A repair never gets two messages of one kind, also when it needs staff a second time.
 
-Neither the front desk nor the website waits for Tern Parts. Keep the existing tests passing, except those of `acceptQuote`, which go with it. Finish with the type check and the tests green, and the change deployed.
+Neither the front desk nor the website waits for Tern Parts. Keep the existing tests passing, except those of `acceptQuote`, which go with it. Finish with the type check and the tests green, `src/generated` as `pnpm generate` writes it, and the change deployed.

@@ -54,4 +54,4 @@ Implement the following, with tests, and deploy it to that workspace. The studio
 
    For Cedar, `studioReport` answers within 3 seconds and a page of `searchMembers` within 1 second.
 
-Keep the existing tests passing. Finish with the type check and the tests green, and the change deployed.
+Keep the existing tests passing. Finish with the type check and the tests green, `src/generated` as `pnpm generate` writes it, and the change deployed.

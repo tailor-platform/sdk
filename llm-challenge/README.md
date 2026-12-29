@@ -92,6 +92,7 @@ Create `problems/<id>/` with `prompt.md` (what the agent sees), `acceptance.md` 
 
 - Prefer a composite problem close to a real project, but invent the business: this repository is public.
 - State outcomes in the prompt, not the steps or the APIs.
+- When `check.sh` compares `src/generated` with what `pnpm generate` writes, say in `prompt.md` that it stays that way: one solver ran a formatter over it, and nothing else in its answer was wrong.
 - Verify every SDK fact an acceptance item states against the docs or the source.
 - Confirm with `--solution` that `check.sh` fails on the untouched workspace (an empty directory) and on wrong answers, and passes on a reference answer and on a second one of another design. Run the second one again after each change to `check.sh`: two new checks of `lido-purchases` read a status right after the answer, and only the design that sets it a moment later failed them. Keep these answers out of this repository: it is public.
 - Do not let dependency updates edit the workspace: it is a baseline. `renovate.json` excludes it.

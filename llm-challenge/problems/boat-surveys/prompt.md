@@ -24,4 +24,4 @@ Today every document is Base64 text in `Document.content`. The app turns away la
 
 5. **Renewals.** `renewSurvey` copies the photos and plans together with their files, which are there within two minutes. The copies belong to the new survey: replacing the file of one leaves the original as it is.
 
-Keep the existing tests passing, except those of what the list above changes. Finish with the type check and the tests green, and the change deployed.
+Keep the existing tests passing, except those of what the list above changes. Finish with the type check and the tests green, `src/generated` as `pnpm generate` writes it, and the change deployed.

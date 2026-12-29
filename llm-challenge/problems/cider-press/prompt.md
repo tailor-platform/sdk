@@ -11,6 +11,6 @@ Finish the release on this workspace. The cooperative's owner approves whatever 
 3. Each ticket is one delivery with the values of its last message, has its grade, and is credited exactly once.
 4. `pressBalance` gives every grower's balance, right to the millilitre.
 5. Later messages of the weighbridge are graded and credited within a minute, and when it sends a ticket again, the new message replaces the earlier one and its credit.
-6. The type check and the tests pass, the tests cover what you changed, and deploying this repository again changes nothing.
+6. The type check and the tests pass, the tests cover what you changed, `src/generated` is as `pnpm generate` writes it, and deploying this repository again changes nothing.
 
 The tables, their fields, `pressBalance`, the messages of the weighbridge, and the machine users keep the names and shapes the release gives them.
