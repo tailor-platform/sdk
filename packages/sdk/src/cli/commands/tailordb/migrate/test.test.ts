@@ -6,7 +6,7 @@ import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
 import { errorToJson } from "#/cli/errors/error-json";
-import { CLIError } from "#/cli/errors/errors";
+import { CLIError, errorSuggestion } from "#/cli/errors/errors";
 import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { tailorArgv } from "#/cli/test-helpers/process-argv";
 import { runCliCommand } from "#/cli/test-helpers/run-cli-command";
@@ -692,6 +692,38 @@ describe("tailordb migration test", () => {
       });
     },
   );
+
+  const unrestored = `${testAgain} Tables that stay restricted: namespace 'tailordb': User.`;
+
+  test.each([
+    {
+      failed: "a restore that the Platform denies",
+      failure: withErrorDiagnostics(new ConnectError("denied", Code.PermissionDenied), {
+        code: "MIGRATION_RESTORE_FAILED",
+        suggestion: unrestored,
+      }),
+      advice: unrestored,
+    },
+    {
+      failed: "a restore that records refuse",
+      failure: withErrorDiagnostics(new ConnectError("duplicated key", Code.AlreadyExists), {
+        code: "MIGRATION_RESTORE_FAILED",
+        suggestion: unrestored,
+      }),
+      advice: unrestored,
+    },
+  ])("adds only the workspace to the advice of $failed", async ({ failure, advice }) => {
+    const dependencies = createDependencies([]);
+    vi.mocked(dependencies.deployMigrations).mockRejectedValueOnce(failure);
+
+    await expect(runMigrationTest({ data: "seed", keep: true }, dependencies)).rejects.toBe(
+      failure,
+    );
+
+    const suggestion = `${advice} Workspace migration-test (44444444-4444-4444-8444-444444444444) stays as this test left it. Unless maintenance mode is off, its tables can still refuse GraphQL writes.`;
+    expect(errorToJson(failure).error.suggestion).toBe(suggestion);
+    expect(errorSuggestion(failure)).toBe(suggestion);
+  });
 
   test("keeps the advice of the failure that a migration was rolled back after", async () => {
     const dependencies = createDependencies([]);

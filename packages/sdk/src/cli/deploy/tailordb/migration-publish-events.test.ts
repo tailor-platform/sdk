@@ -1872,7 +1872,7 @@ describe("migration flow: namespace restrictions while migrations run", () => {
 
       expect(errorToJson(error).error).toMatchObject({
         code: "MIGRATION_RESTORE_FAILED",
-        suggestion: "Test again.",
+        suggestion: "Test again. Tables that stay restricted: namespace 'test-ns': Order.",
       });
     });
 

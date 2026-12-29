@@ -14,7 +14,13 @@ import { parseOptions } from "#/cli/args/parse-options";
 import { assertWritable } from "#/cli/args/readonly-guard";
 import { isRefusedByRecords } from "#/cli/deploy/tailordb/migration-local-definitions";
 import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
-import { CLIError, formatCommandHint, isCLIError } from "#/cli/errors/errors";
+import {
+  CLIError,
+  errorSuggestion,
+  formatCommandHint,
+  isCLIError,
+  toError,
+} from "#/cli/errors/errors";
 import { untilInterrupted } from "#/cli/platform/deploy-lock-command";
 import { cliDeps, type CliDeps } from "#/cli/platform/deps";
 import { MAX_DEADLINE_DELAY_MS } from "#/cli/platform/read-within-deadline";
@@ -58,20 +64,22 @@ const TEST_AGAIN_AFTER = new Set<CLIErrorCode>([
   "MIGRATION_ROLLED_BACK",
 ]);
 
-function suggestTestingAgain(error: unknown, testAgain: string, leftWorkspace: string): unknown {
-  const testAgainAfter = (cause: unknown) => ({
-    suggestion: [
-      cause instanceof Error ? getErrorDiagnostics(cause).suggestion : undefined,
-      testAgain,
-      leftWorkspace,
-    ]
-      .filter(Boolean)
-      .join(" "),
-  });
-  if (isCLIError(error) && TEST_AGAIN_AFTER.has(error.code)) {
-    return Object.assign(error, testAgainAfter(error.cause));
-  }
-  return isRefusedByRecords(error) ? withErrorDiagnostics(error, testAgainAfter(error)) : error;
+function testAgainAdvice(error: Error, testAgain: string): string | undefined {
+  const adviceOf = (failure: unknown) =>
+    failure instanceof Error ? getErrorDiagnostics(failure).suggestion : undefined;
+  const given = errorSuggestion(error);
+  if (given?.includes(testAgain)) return given;
+  const replaced = isCLIError(error) && TEST_AGAIN_AFTER.has(error.code);
+  if (!replaced && !isRefusedByRecords(error)) return undefined;
+  return [adviceOf(replaced ? error.cause : error), testAgain].filter(Boolean).join(" ");
+}
+
+function suggestTestingAgain(error: Error, testAgain: string, leftWorkspace: string): Error {
+  const advice = testAgainAdvice(error, testAgain);
+  if (!advice) return error;
+  const suggestion = [advice, leftWorkspace].filter(Boolean).join(" ");
+  if (isCLIError(error)) Object.assign(error, { suggestion });
+  return withErrorDiagnostics(error, { suggestion });
 }
 
 /**
@@ -241,7 +249,7 @@ export async function runMigrationTest(
   if (failed) {
     const label = workspace.name ? `${workspace.name} (${workspace.id})` : workspace.id;
     throw suggestTestingAgain(
-      primaryError,
+      toError(primaryError),
       testAgain,
       deleted
         ? ""

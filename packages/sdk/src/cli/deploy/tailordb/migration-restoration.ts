@@ -1,4 +1,3 @@
-import { withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
 import { errorToJson } from "#/cli/errors/error-json";
 import { CLIError, toError } from "#/cli/errors/errors";
 import { type CLIWarning, reportWarning } from "#/cli/errors/warnings";
@@ -47,13 +46,6 @@ import type { TableDeletion } from "./table-deletions";
 
 const ROLLBACK_LEFTOVER_RECOVERY =
   "Deploy again to run the migration again: a table left with the migration's pre-migration schema does not stop it. If that deploy stops with remote schema drift on these tables, check them in the workspace and delete or repair them by hand.";
-
-function adviseTestingAgain(flow: MigrationFlow, restorationError: unknown): void {
-  const suggestion = flow.migrationContext.testAgain;
-  if (suggestion && restorationError instanceof Error) {
-    withErrorDiagnostics(restorationError, { suggestion });
-  }
-}
 
 interface MigrationOutcome {
   failure: MigrationFailure | undefined;
@@ -359,7 +351,6 @@ export async function restoreAfterMigrations(
     await restoreTables(flow, restoration, runLog, flow.client);
     return [];
   } catch (restorationError) {
-    adviseTestingAgain(flow, restorationError);
     const lock = endedDeployLock();
     const left =
       lock && flow.phaseSettings.restricted
@@ -444,7 +435,6 @@ async function releaseOwnedMaintenanceMode(
   try {
     await restoreTables(flow, restoration, runLog, releaseClient);
   } catch (restorationError) {
-    adviseTestingAgain(flow, restorationError);
     if (!ownership) throw restorationError;
     reportWarning({
       type: "migrationRestorationFailed",
@@ -551,10 +541,7 @@ async function restoreAfterLockEnded(
     } catch (error) {
       cause = error;
       const named = readUnrestoredTables(error);
-      if (named.length > 0) {
-        adviseTestingAgain(flow, error);
-        waiting.clear();
-      }
+      if (named.length > 0) waiting.clear();
       unrestored.push(...named);
     }
     for (const namespace of waiting) leaveRestricted(namespace);
@@ -610,6 +597,7 @@ async function restoreTables(
     migrationContext.workspaceId,
     flow.phaseSettings.restricted,
     restoration.liveTables,
+    migrationContext.testAgain,
   );
   flow.timeline?.finish();
   const namespacesWithRecords = new Set([

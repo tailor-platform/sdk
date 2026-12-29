@@ -386,7 +386,7 @@ describe("losing the deploy lock", () => {
 
   // karaburi-ignore: the advice of `tailor deploy` must stay
   test.each<{ command: string; options: DeployOptions; next: RegExp }>([
-    { command: "a deploy", options: {}, next: /^Deploy again/ },
+    { command: "a deploy", options: {}, next: /^Deploy again: once it finishes, [^.]+\./ },
     {
       command: "a migration test",
       options: { testAgain: "Test again." },
@@ -396,9 +396,9 @@ describe("losing the deploy lock", () => {
     "names the tables $command could not release after taking the lock back",
     async ({ options, next }) => {
       loseLockAfterCommitOf(2, () =>
-        client.updateTailorDBType.mockRejectedValue(
-          new ConnectError("denied", Code.PermissionDenied),
-        ),
+        client.updateTailorDBType.mockImplementation(async () => {
+          throw new ConnectError("denied", Code.PermissionDenied);
+        }),
       );
 
       const { warnings } = await deployWithLock(options);
@@ -409,7 +409,13 @@ describe("losing the deploy lock", () => {
           message: expect.stringContaining("denied"),
           suggestion: expect.stringMatching(next),
           context: expect.objectContaining({
-            error: expect.objectContaining({ suggestion: expect.stringMatching(next) }),
+            error: expect.objectContaining({
+              suggestion: expect.stringMatching(
+                new RegExp(
+                  `${next.source} Tables that stay restricted: namespace 'test-ns': User\\. Check the active identity`,
+                ),
+              ),
+            }),
             restrictedTables: [{ namespace: "test-ns", tables: ["User"] }],
           }),
         }),

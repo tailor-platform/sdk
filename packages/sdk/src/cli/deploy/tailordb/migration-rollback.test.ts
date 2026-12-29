@@ -2012,7 +2012,13 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
           {
             type: "migrationRestorationFailed",
             message: `Could not restore every TailorDB table after the migration failed: ${restoration.message}`,
-            context: { error: restoration },
+            context: {
+              error: {
+                ...restoration,
+                suggestion:
+                  "Tables whose settings could not be restored: namespace 'test-ns': GoodsReceipt. Check these tables in the workspace and repair their settings before retrying the deployment.",
+              },
+            },
           },
           {
             type: "migrationRollbackIncomplete",
@@ -2066,11 +2072,18 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
       {
         maintenanceMode: "migration",
         advised: ["migrationRestorationFailed", "migrationRollbackIncomplete"],
+        restoration:
+          "Test again. Tables that stay restricted: namespace 'test-ns': GoodsReceipt. Check the platform status.",
       },
-      { maintenanceMode: false, advised: ["migrationRollbackIncomplete"] },
+      {
+        maintenanceMode: false,
+        advised: ["migrationRollbackIncomplete"],
+        restoration:
+          "Tables whose settings could not be restored: namespace 'test-ns': GoodsReceipt. Test again. Check the platform status.",
+      },
     ] as const)(
       "says to test again when a rollback fails in a migration test (maintenanceMode: $maintenanceMode)",
-      async ({ maintenanceMode, advised }) => {
+      async ({ maintenanceMode, advised, restoration }) => {
         using _logger = silenceLogger("warn", "log");
         const client = createMockClient();
         const planResult = withRestorableGoodsReceipt(createUpdatePlanResult());
@@ -2080,7 +2093,11 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
           mkAddFieldMigration(1, "GoodsReceipt", "note"),
         ]);
         vi.mocked(migrationModule.executeMigrations).mockImplementation(async () => {
-          client.updateTailorDBType.mockRejectedValue(new Error("write refused"));
+          client.updateTailorDBType.mockRejectedValue(
+            withErrorDiagnostics(new Error("write refused"), {
+              suggestion: "Check the platform status.",
+            }),
+          );
           throw new Error("original migration failure");
         });
 
@@ -2088,6 +2105,9 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
           applyTailorDB(client, planResult, "create-update").catch((thrown: Error) => thrown),
         );
 
+        expect(errorToJson(error).error).toMatchObject({
+          context: { restoration: { suggestion: restoration } },
+        });
         const suggestion = expect.stringMatching(/^Test again\./);
         expect(warnings).toEqual(
           expect.arrayContaining(
