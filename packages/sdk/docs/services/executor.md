@@ -119,7 +119,7 @@ scheduleTrigger({ cron: "0 * * * *", timezone: "Asia/Tokyo" });
 
 A cron expression has five fields (minute, hour, day of month, month, and day of week), so the shortest interval is one minute: `* * * * *`.
 
-A schedule starts its next run even while the previous one is still running. To run one at a time, start a workflow whose [concurrency policy](./workflow.md#concurrency-policy) sets `maxConcurrentExecutions: 1`. Otherwise, [lock the rows](./tailordb/sql.md#transactions-and-row-locks) that both runs could change.
+A schedule starts its next run even while the previous one is still running. To run one at a time, start a workflow whose [concurrency policy](./workflow.md#concurrency-policy) sets `maxConcurrentExecutions: 1` and which does its work in the main job, without `.start()` or `.wait()`, because executions that start jobs or wait take turns. With a `retryPolicy`, another execution can also run between a failed attempt and its retry. Where this does not fit, [lock the rows](./tailordb/sql.md#transactions-and-row-locks) that both runs could change.
 
 ### Incoming Webhook Trigger
 
