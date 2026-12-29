@@ -85,9 +85,11 @@ function splitTakeoverDeletions(
     takeovers: takeovers.map((takeover) => {
       if (takeover.action !== "delete") return takeover;
       const key = deletionKey(takeover);
+      const own = importantDeletions.find((deletion) => deletionKey(deletion) === key);
       return {
         ...takeover,
-        losesData: importantDeletions.some((deletion) => deletionKey(deletion) === key),
+        losesData: own !== undefined,
+        openExecutions: own?.openExecutions,
         nestedDeletions: importantDeletions.filter(
           (deletion) => deletion.parent && deletionKey(deletion.parent) === key,
         ),

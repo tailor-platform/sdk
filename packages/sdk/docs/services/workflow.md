@@ -28,6 +28,7 @@ All workflow components must follow these rules:
 - **Workflow export method**: Must use `export default`
 - **Job export method**: Must use named exports (`export const`)
 - **Job name uniqueness**: Job names must be unique across the entire project (not just within one file)
+- **Renaming**: the name identifies the workflow. Renaming it, or removing it from the config, deletes it with all its executions, including running, waiting, and pending ones. `deploy` asks for [confirmation](../cli/application.md#deploy) before it deletes a workflow with executions that have not ended, unless you pass `--yes`.
 - **Name pattern**: Workflow and job names must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit (see [Names](../configuration.md#service-configuration))
 - **mainJob required**: Every workflow must specify a `mainJob`
 

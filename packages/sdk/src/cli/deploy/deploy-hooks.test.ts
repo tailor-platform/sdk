@@ -840,6 +840,63 @@ describe("deploy() for API callers", () => {
     expect(mocks.apply).toHaveBeenCalledOnce();
   });
 
+  function deleteWorkflow(countOpen: () => bigint) {
+    mocks.results.workflow.changeSet.deletes.push({
+      name: "approval",
+      workspaceId: "ws",
+      workflowId: "approval-id",
+      usedJobNames: [],
+    });
+    const { listWorkflowExecutions } = client;
+    listWorkflowExecutions.mockImplementation(async () => ({ totalCount: countOpen() }));
+    onTestFinished(() => {
+      listWorkflowExecutions.mockImplementation(async () => ({ executions: [] }));
+    });
+  }
+
+  test.each([
+    { executions: "2 open executions", countOpen: () => 2n, openExecutions: 2 },
+    {
+      executions: "executions it cannot count",
+      countOpen: () => {
+        throw new ConnectError("down", Code.Unavailable);
+      },
+      openExecutions: "unknown",
+    },
+  ])(
+    "stops before deleting a workflow with $executions without confirm",
+    async ({ countOpen, openExecutions }) => {
+      deleteWorkflow(countOpen);
+
+      await expect(deploy({ validate: false })).rejects.toMatchObject({
+        code: "DEPLOY_CONFIRMATION_REQUIRED",
+        context: {
+          confirmations: [
+            { type: "delete", resourceType: "workflow", name: "approval", openExecutions },
+          ],
+        },
+      });
+      expect(mocks.prerequisite).not.toHaveBeenCalled();
+    },
+  );
+
+  test("does not ask again about a workflow whose open executions change before the URL rebuild plans its deletion", async () => {
+    const confirm = vi.fn((_plan: DeployPlan) => true);
+    let open = 2n;
+    deleteWorkflow(() => open);
+    referenceWebsiteUrlFromEnv(() => {
+      open = 3n;
+      mocks.results = { ...mocks.results, workflow: emptyPlanResults().workflow };
+      deleteWorkflow(() => open);
+    });
+
+    await deploy({ validate: false, confirm });
+
+    expect(confirm.mock.calls.map(([plan]) => plan.confirmations)).toEqual([
+      [{ type: "delete", resourceType: "workflow", name: "approval", openExecutions: 2 }],
+    ]);
+  });
+
   test("does not call confirm for a dry run", async () => {
     const confirm = vi.fn(() => true);
     deleteOrderTable();

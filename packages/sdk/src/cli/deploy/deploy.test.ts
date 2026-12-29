@@ -88,6 +88,14 @@ const legacyStaticWebsite = (action: "update" | "delete") => ({
   currentOwner: "shop",
 });
 
+const workflowDelete = (name: string, openExecutions: number | "unknown") => ({
+  name,
+  workspaceId: "ws",
+  workflowId: `${name}-id`,
+  usedJobNames: [],
+  openExecutions,
+});
+
 describe("shouldForceApplyAll", () => {
   type Target = Parameters<typeof shouldForceApplyAll>[3];
   const appOwner: DeployOwner = { kind: "application", name: "test-app", id: "test-app-id" };
@@ -951,6 +959,16 @@ describe("confirmDeploymentPlans", () => {
     {
       listed: 'Application "my-app"',
       addDelete: (results: PlanResults) => results.app.deletes.push(appDelete("my-app")),
+    },
+    {
+      listed: 'Workflow "approval" with 1 execution that has not ended',
+      addDelete: (results: PlanResults) =>
+        results.workflow.changeSet.deletes.push(workflowDelete("approval", 1)),
+    },
+    {
+      listed: 'Workflow "approval" with an unknown number of executions that have not ended',
+      addDelete: (results: PlanResults) =>
+        results.workflow.changeSet.deletes.push(workflowDelete("approval", "unknown")),
     },
   ])("asks before deleting $listed", async ({ listed, addDelete }) => {
     using _logger = silenceLogger("warn", "success", "newline");
@@ -2069,6 +2087,10 @@ describe("printDeploymentPlans", () => {
     results.tailorDBReplication.changeSet.replication.replaces.push({
       name: "warehouse",
     } as never);
+    results.workflow.changeSet.deletes.push(
+      workflowDelete("approval", 2),
+      workflowDelete("finished", 0),
+    );
     return results;
   }
 
@@ -2109,6 +2131,14 @@ describe("printDeploymentPlans", () => {
       { ...executor, resourceName: "kept-sync", action: "update" },
     );
     results.secretManager.vaultChangeSet.deletes.push({ name: "gone", workspaceId: "ws" });
+    results.workflow.changeSet.deletes.push(workflowDelete("old-approval", 2));
+    results.workflow.takeovers.push({
+      resourceType: "workflow",
+      resourceLabel: "Workflow",
+      resourceName: "old-approval",
+      action: "delete",
+      currentOwner: "shop",
+    });
     return results;
   }
 
@@ -2127,7 +2157,7 @@ describe("printDeploymentPlans", () => {
       { dryRun: true },
     );
 
-    expect(confirmations).toEqual([
+    expect(confirmations).toStrictEqual([
       {
         type: "migrationCheckpointReset",
         resourceType: "tailordb.service",
@@ -2151,6 +2181,7 @@ describe("printDeploymentPlans", () => {
       { type: "replace", resourceType: "auth.oauth2_client", name: "web", namespace: "main-auth" },
       { type: "replace", resourceType: "tailordb.replication", name: "warehouse" },
       { type: "delete", resourceType: "tailordb.type", name: "Item", namespace: "main" },
+      { type: "delete", resourceType: "workflow", name: "approval", openExecutions: 2 },
       {
         type: "missingDependentApp",
         resourceType: "tailordb.type",
@@ -2181,7 +2212,7 @@ describe("printDeploymentPlans", () => {
     );
     expect(headings).toHaveLength(2);
     const [inPlan, afterPlans] = headings as [number, number];
-    expect(lines.slice(inPlan + 1, inPlan + 8)).toEqual([
+    expect(lines.slice(inPlan + 1, inPlan + 9)).toEqual([
       '  ! TailorDB namespace "main" — migration checkpoint reset 0005 → 0000',
       '  ! TailorDB namespace "shared" — owned by "old-app"',
       '  ! TailorDB namespace "shared-db" — managed by a workspace config',
@@ -2189,8 +2220,9 @@ describe("printDeploymentPlans", () => {
       '  ! OAuth2 client (client type change) "web" — deleted and recreated',
       '  ! TailorDB replication (replaced, which rewrites all its tables) "warehouse" — deleted and recreated',
       '  ! TailorDB table "Item" — deleted',
+      '  ! Workflow "approval" — deleted with 2 executions that have not ended',
     ]);
-    expect(lines[inPlan + 8]).toMatch(/^Plan: /);
+    expect(lines[inPlan + 9]).toMatch(/^Plan: /);
     expect(lines.slice(afterPlans + 1)).toEqual([
       `  ! TailorDB table "Order" — application id ${MISSING_APP_ID} that depends on it is missing (publish-events)`,
     ]);
@@ -2237,7 +2269,7 @@ describe("printDeploymentPlans", () => {
     const lines = stdoutLines(outSpy.mock.calls);
 
     const heading = lines.indexOf("Confirmation required on apply:");
-    expect(lines.slice(heading + 1, heading + 12)).toEqual([
+    expect(lines.slice(heading + 1, heading + 13)).toEqual([
       '  ! TailorDB namespace "old-db" — deleted (deployed by "shop")',
       '    - TailorDB table "Order"',
       '    - TailorDB table "Customer"',
@@ -2246,12 +2278,13 @@ describe("printDeploymentPlans", () => {
       '  ! StaticWebsite "gone" — deleted (deployed by "shop")',
       '  ! Executor "old-sync" — deleted',
       '  ! Executor "kept-sync" — taken over',
+      '  ! Workflow "old-approval" — deleted with 2 executions that have not ended (deployed by "shop")',
       '  ! Secret Manager vault "gone" — deleted',
       '  ! StaticWebsite "other" — deleted',
       '  ! TailorDB table "Legacy" — deleted',
     ]);
-    expect(lines[heading + 12]).toMatch(/^Plan: /);
-    expect(plan.confirmations).toEqual([
+    expect(lines[heading + 13]).toMatch(/^Plan: /);
+    expect(plan.confirmations).toStrictEqual([
       {
         type: "takeover",
         resourceType: "tailordb.service",
@@ -2284,6 +2317,14 @@ describe("printDeploymentPlans", () => {
       },
       { type: "takeover", resourceType: "executor", name: "old-sync", action: "delete" },
       { type: "takeover", resourceType: "executor", name: "kept-sync", action: "update" },
+      {
+        type: "takeover",
+        resourceType: "workflow",
+        name: "old-approval",
+        action: "delete",
+        currentOwner: "shop",
+        openExecutions: 2,
+      },
       { type: "delete", resourceType: "secret.vault", name: "gone" },
       { type: "delete", resourceType: "staticwebsite", name: "other" },
       { type: "delete", resourceType: "tailordb.type", name: "Legacy", namespace: "main" },

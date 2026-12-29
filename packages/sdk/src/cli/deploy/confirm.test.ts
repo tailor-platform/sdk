@@ -7,7 +7,7 @@ import {
   confirmWorkspaceTakeover,
   type MissingDependentApp,
   type OwnerConflict,
-  type WorkspaceTakeover,
+  type TakeoverConfirmation,
 } from "./confirm";
 import type * as LoggerModule from "#/cli/ui/logger";
 import type { prompt as promptModule } from "#/cli/ui/prompt";
@@ -284,7 +284,7 @@ describe("confirmMissingDependentApps", () => {
 describe("confirmWorkspaceTakeover", () => {
   let prompt: typeof promptModule;
 
-  const takeovers: WorkspaceTakeover[] = [
+  const takeovers: TakeoverConfirmation[] = [
     {
       resourceType: "tailordb.service",
       resourceLabel: "TailorDB namespace",
@@ -298,6 +298,14 @@ describe("confirmWorkspaceTakeover", () => {
       resourceName: "old-sync",
       action: "delete",
       currentOwner: "backoffice",
+    },
+    {
+      resourceType: "workflow",
+      resourceLabel: "Workflow",
+      resourceName: "approval",
+      action: "delete",
+      currentOwner: "shop",
+      openExecutions: 2,
     },
   ];
 
@@ -323,6 +331,9 @@ describe("confirmWorkspaceTakeover", () => {
       .join("\n");
     expect(lines).toContain('TailorDB namespace "shared-db" (application "shop")');
     expect(lines).toContain('Executor "old-sync" (application "backoffice")');
+    expect(lines).toContain(
+      'Workflow "approval" with 2 executions that have not ended (application "shop")',
+    );
     expect(lines).not.toContain("permanently remove");
     expect(prompt.confirm).toHaveBeenCalledTimes(1);
   });

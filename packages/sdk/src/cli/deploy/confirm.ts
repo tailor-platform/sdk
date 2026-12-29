@@ -3,9 +3,13 @@ import { formatMigrationNumber } from "#/cli/tailordb/migrate/migration-number";
 import { publishEventsOption } from "#/cli/tailordb/publish-events";
 import { styles, logger } from "#/cli/ui/logger";
 import { prompt } from "#/cli/ui/prompt";
+import {
+  openExecutionsNote,
+  type ManagedResourceType,
+  type OpenExecutions,
+} from "./managed-resource-type";
 import type { MigrationCheckpointRepair } from "#/cli/tailordb/migrate/types";
 import type { DependencyScope } from "./label";
-import type { ManagedResourceType } from "./managed-resource-type";
 
 export interface OwnerConflict {
   resourceType: ManagedResourceType;
@@ -220,6 +224,8 @@ async function confirmNameMismatch(
 
 /** A resource a workspace config takes over or deletes, with what deleting it deletes too. */
 export interface TakeoverConfirmation extends WorkspaceTakeover {
+  /** Set for a deleted workflow with open executions. */
+  openExecutions?: OpenExecutions | undefined;
   /** Whether deleting the resource itself needs confirmation, as for any important deletion. */
   losesData?: boolean | undefined;
   /** Deletions inside the deleted resource that need confirmation on their own. */
@@ -239,8 +245,8 @@ export async function confirmWorkspaceTakeover(
 ): Promise<void> {
   if (takeovers.length === 0) return;
 
-  const describe = (takeover: WorkspaceTakeover) =>
-    `    • ${styles.bold(takeover.resourceLabel)} ${styles.info(`"${takeover.resourceName}"`)}${
+  const describe = (takeover: TakeoverConfirmation) =>
+    `    • ${styles.bold(takeover.resourceLabel)} ${styles.info(`"${takeover.resourceName}"`)}${openExecutionsNote(takeover.openExecutions)}${
       takeover.currentOwner ? styles.dim(` (application "${takeover.currentOwner}")`) : ""
     }`;
   const updates = takeovers.filter((takeover) => takeover.action === "update");
@@ -346,6 +352,8 @@ export interface ImportantResourceDeletion {
   action: "delete" | "replace";
   /** The service namespace the resource is in, when it is in one. */
   parent?: { resourceType: ManagedResourceType; resourceName: string } | undefined;
+  /** Set for a workflow. */
+  openExecutions?: OpenExecutions | undefined;
 }
 
 const DATA_LOSS_WARNING = "  Deleting these resources will permanently remove all associated data.";
@@ -366,7 +374,9 @@ export async function confirmImportantResourceDeletion(
 
   logger.log(`  ${styles.info("Resources")}:`);
   for (const r of resources) {
-    logger.log(`    • ${styles.bold(r.resourceLabel)} ${styles.error(`"${r.resourceName}"`)}`);
+    logger.log(
+      `    • ${styles.bold(r.resourceLabel)} ${styles.error(`"${r.resourceName}"`)}${openExecutionsNote(r.openExecutions)}`,
+    );
   }
   logger.newline();
   logger.log(styles.warning(DATA_LOSS_WARNING));

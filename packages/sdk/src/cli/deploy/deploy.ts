@@ -132,7 +132,7 @@ import {
   collectVisibleResolverNamespaces,
   collectVisibleTailorDBTypeNamespaces,
 } from "./visible-resources";
-import { planWorkflow } from "./workflow";
+import { countOpenExecutions, planWorkflow } from "./workflow";
 import { planWorkflowJobFunctionExecutionPolicy } from "./workflow-execution-policy";
 import {
   type DeployWorkspacePrompts,
@@ -1308,6 +1308,10 @@ async function deployToWorkspace(run: ResolvedDeployRun): Promise<DeployResult> 
   const hooks = internalContext?.skipDeployedHooks ? [] : collectDeployedHooks(targets);
   const pendingDeployedHooks = hooks.map(({ ref }) => ref);
   const reviewOptions = { review: adapter.review, validate: options.validate ?? true };
+  await countOpenExecutions(
+    client,
+    deployments.flatMap(({ workflow }) => workflow.changeSet.deletes),
+  );
   let reviewedPlan = await reviewDeploymentPlans({
     ...reviewOptions,
     deployments,

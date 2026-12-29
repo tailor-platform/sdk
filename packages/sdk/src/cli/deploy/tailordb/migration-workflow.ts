@@ -263,7 +263,7 @@ async function pollUntilTerminal(
 }
 
 /** What the names of all migration workflows start with. */
-export const MIGRATION_WORKFLOW_PREFIX = "tailordb-migration--";
+const MIGRATION_WORKFLOW_PREFIX = "tailordb-migration--";
 
 /**
  * Build the shared resource name for a migration's temporary workflow resources.
@@ -275,6 +275,19 @@ export const MIGRATION_WORKFLOW_PREFIX = "tailordb-migration--";
  */
 export function migrationWorkflowResourceName(namespace: string, migrationNumber: number): string {
   return `${MIGRATION_WORKFLOW_PREFIX}${namespace}--${formatMigrationNumber(migrationNumber)}`;
+}
+
+/**
+ * Read the migration that a workflow named by {@link migrationWorkflowResourceName} runs.
+ * @param name - Workflow name
+ * @returns The migration, or undefined for any other workflow
+ */
+export function parseMigrationWorkflowName(
+  name: string,
+): { namespace: string; migrationNumber: number } | undefined {
+  const [, namespace, number] =
+    new RegExp(`^${MIGRATION_WORKFLOW_PREFIX}(.+)--(\\d+)$`).exec(name) ?? [];
+  return namespace === undefined ? undefined : { namespace, migrationNumber: Number(number) };
 }
 
 /**

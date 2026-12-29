@@ -104,7 +104,7 @@ type ManagedResourceItem = HasName | WorkflowJobFunctionItem;
 type ManagedResourceChangeSet<Item = ManagedResourceItem> = {
   creates: Item[];
   updates: Item[];
-  deletes: Item[];
+  deletes: Array<Item & Pick<ImportantResourceDeletion, "openExecutions">>;
   replaces: Item[];
   unchanged: Array<Item & UnchangedAnnotation>;
   lines: () => string[];
@@ -125,10 +125,11 @@ type ManagedResourcePolicy = {
    */
   globalNames: ((target: BuiltDeploymentTarget) => Iterable<string>) | false;
   /**
-   * What applying asks to confirm: deleting an item, and replacing one, with the note shown beside
-   * its label.
+   * What applying asks to confirm: deleting an item, deleting one with open executions (or an
+   * unknown number of them; one not counted asks nothing), and replacing one, with the note shown
+   * beside its label.
    */
-  confirms: false | "delete" | { delete: true; replace: string };
+  confirms: false | "delete" | "deleteWithOpenExecutions" | { delete: true; replace: string };
   /** Whether another config in the run that plans an item keeps this config from deleting it. */
   claimedAcrossConfigs: boolean;
   /** Whether a run that deletes an item fails while another resource still uses it. */
@@ -444,7 +445,7 @@ export const MANAGED_RESOURCES = {
         Object.values(target.application.workflowService?.workflows ?? {}).map(
           (workflow) => workflow.name,
         ),
-      confirms: false,
+      confirms: "deleteWithOpenExecutions",
       claimedAcrossConfigs: true,
       inUseChecked: true,
     },
@@ -574,11 +575,16 @@ export function collectImportantResourceDeletions(
     if (confirms === false || (resourceType === "application" && keepsApplication)) return [];
     const label = MANAGED_RESOURCE_LABELS[resourceType];
     const changeSet = resource.changeSetOf(results);
+    const deletes =
+      confirms === "deleteWithOpenExecutions"
+        ? changeSet.deletes.filter(({ openExecutions }) => openExecutions)
+        : changeSet.deletes;
     return [
-      ...changeSet.deletes.map((item) =>
-        importantResourceDeletion(resourceType, item, "delete", label),
-      ),
-      ...(confirms === "delete"
+      ...deletes.map((item) => ({
+        ...importantResourceDeletion(resourceType, item, "delete", label),
+        openExecutions: item.openExecutions,
+      })),
+      ...(typeof confirms === "string"
         ? []
         : changeSet.replaces.map((item) =>
             importantResourceDeletion(

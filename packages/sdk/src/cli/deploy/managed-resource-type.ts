@@ -67,3 +67,13 @@ export const MANAGED_RESOURCE_LABELS = {
   workflow_job_function: "Workflow job",
   workflow_job_function_execution_policy: "Workflow execution policy",
 } as const satisfies Record<ManagedResourceType, string>;
+
+/** How many executions of a workflow have not ended; `"unknown"` when they could not be counted. */
+export type OpenExecutions = number | "unknown";
+
+export function openExecutionsNote(openExecutions: OpenExecutions | undefined): string {
+  if (openExecutions === undefined) return "";
+  if (openExecutions === 1) return " with 1 execution that has not ended";
+  const count = openExecutions === "unknown" ? "an unknown number of" : openExecutions;
+  return ` with ${count} executions that have not ended`;
+}
