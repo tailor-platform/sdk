@@ -1230,10 +1230,12 @@ describe("user-profile-sync workflow", () => {
 
 ### Run E2E tests in a preview workflow (Beta)
 
-To run the tests against each pull request's [preview workspace](./github-actions.md#preview-target-per-pull-request-workspace), add a step of your own at the end of the `tailor-preview-deploy` job. The job is already logged in and targets that workspace:
+To run the tests against each pull request's [preview workspace](./github-actions.md#preview-target-per-pull-request-workspace), add a step of your own at the end of the `tailor-preview-deploy` job. The job is already logged in, so pass the step the workspace ID:
 
 ```yaml
 - run: pnpm exec vitest run --project e2e
+  env:
+    TAILOR_PLATFORM_WORKSPACE_ID: ${{ steps.tailor-preview-deploy.outputs.workspace-id }}
 ```
 
 This assumes pnpm, an app at the repository root, and an `e2e` [Vitest project](https://vitest.dev/guide/projects) whose `globalSetup` is the [one above](#global-setup). With another package manager, use its runner; in a monorepo, set `working-directory` on the step to the app's directory, and in a workflow that deploys several apps, also set `TAILOR_CONFIG_PATH` to the config under test. The `workflow` template's `globalSetup.ts` cannot be used for this as is: when `CI` is `true`, it creates a workspace of its own and requires `TAILOR_PLATFORM_WORKSPACE_NAME` and `TAILOR_PLATFORM_WORKSPACE_REGION`.
