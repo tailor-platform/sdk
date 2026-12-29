@@ -260,7 +260,6 @@ describe("mapStackFrames", () => {
     expect(frame?.mapped).toEqual({ source, line: 4, column: 37, name: null });
   });
 
-  // karaburi-ignore: two files with one URL must stay apart
   test("tells two sources with the same URL apart by the position", () => {
     const traceMap = new TraceMap({
       version: 3,
