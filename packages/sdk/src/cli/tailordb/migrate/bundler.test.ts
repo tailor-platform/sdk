@@ -102,6 +102,24 @@ describe("migration-bundler", () => {
   }
 
   describe("bundleMigrationScript", () => {
+    test("rejects a Node built-in only when the script uses it", async () => {
+      const scriptPath = writeMigration("  await trx.run(id(1));");
+      const script = `import { id, read } from "./dep";\n${fs.readFileSync(scriptPath, "utf8")}`;
+      fs.writeFileSync(
+        path.join(testDir, "dep.ts"),
+        `import * as fs from "node:fs";\nexport const read = () => fs.readFileSync("a");\nexport const id = (value: number) => value;\n`,
+      );
+
+      fs.writeFileSync(scriptPath, script);
+      const { bundledCode } = await bundleMigrationScript(scriptPath, "test-namespace", 5);
+      expect(bundledCode).not.toContain("node:fs");
+
+      fs.writeFileSync(scriptPath, script.replace("id(1)", "read()"));
+      await expect(bundleMigrationScript(scriptPath, "test-namespace", 6)).rejects.toThrow(
+        /Could not resolve "node:fs"/,
+      );
+    });
+
     test("returns correct namespace and migration number", async () => {
       const scriptPath = writeMigration("  // Migration logic");
       const result = await bundleMigrationScript(scriptPath, "test-namespace", 5);

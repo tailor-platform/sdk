@@ -626,7 +626,7 @@ export const auth = defineAuth("my-auth", {
 
 **invoker**: The machine user whose permissions are used to execute the hook. Must reference a machine user defined in the same auth configuration.
 
-The hook is bundled together with your whole `tailor.config.ts`, so the config must not reference Node-only globals such as `process` outside a `typeof` check. `tailor deploy` fails with `FORBIDDEN_RUNTIME_GLOBAL` otherwise. See [Node-only globals](../configuration.md#node-only-globals).
+The hook is bundled together with your whole `tailor.config.ts`, so the config must not reference Node-only globals such as `process` outside a `typeof` check. `tailor deploy` fails with `FORBIDDEN_RUNTIME_GLOBAL` otherwise. See [Node-only globals](../configuration.md#node-only-globals). A config value from a Node.js built-in module, such as `randomBytes` of `node:crypto`, makes it fail with `UNRESOLVED_IMPORT`.
 
 ### Federated identity claims
 

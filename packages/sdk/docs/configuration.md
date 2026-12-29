@@ -236,6 +236,8 @@ Error [UNRESOLVED_IMPORT]: Could not resolve "@lib/missing" imported from "/path
 
 If the unresolved specifier is a Node.js built-in (e.g. `fs`, `crypto`, `path`), the suggestion explains that it is not available in the Tailor Platform runtime and, where one exists, names a Web-standard replacement (e.g. the Fetch API instead of `http`/`https`). A TailorDB hook or validator that uses one gets the `tailordbScriptNamesUnavailable` warning instead, and an executor callback outside `body`, when the operation is not `function` or `jobFunction`, the `executorCallbackNamesUnavailable` warning.
 
+A built-in fails the command only when the built function still imports it. Bundling [removes unused code](#removing-unused-code) together with its imports, except in a CommonJS package and in code that runs when a module loads. An HTTP adapter fails on any import of a built-in.
+
 #### Node-only globals
 
 The Tailor Platform runtime does not define Node-only globals such as `process`, `Buffer`, or `require`. When a bundled resolver, executor, workflow job, or auth before-login hook references one, the build fails with `FORBIDDEN_RUNTIME_GLOBAL`, naming the global and where it is referenced: the file in your own code, or the installed package (code under `node_modules`). A reference behind a `typeof` check, such as `if (typeof process !== "undefined") { ... }`, is not reported. An executor is checked when its operation is `function` or `jobFunction`; for the `condition`, `url`, and other callbacks of the rest, `deploy` [warns](./services/executor.md#record-triggers) instead, also about a global that `buildOptions.allowedRuntimeGlobals` allows.

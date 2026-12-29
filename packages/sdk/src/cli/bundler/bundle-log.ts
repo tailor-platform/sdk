@@ -22,7 +22,11 @@ interface BundleLogRolldownOptions {
 
 export interface BundleLog {
   options: BundleLogRolldownOptions;
-  assertAllResolved(): void;
+  /**
+   * Throw when an import could not be resolved.
+   * @param chunk - Built chunk; when given, a Node built-in that tree-shaking removed from it is accepted
+   */
+  assertAllResolved(chunk?: Pick<rolldown.OutputChunk, "imports" | "dynamicImports">): void;
 }
 
 /**
@@ -40,10 +44,12 @@ export function createBundleLog(options: BundleLogOptions = {}): BundleLog {
         unresolvedImports.set(JSON.stringify([log.exporter, log.id]), log);
       },
     },
-    assertAllResolved() {
-      if (unresolvedImports.size > 0) {
-        throw unresolvedImportError([...unresolvedImports.values()], options.tsconfig);
-      }
+    assertAllResolved(chunk) {
+      const logs = [...unresolvedImports.values()].filter(({ exporter }) => {
+        if (!chunk || exporter === undefined || !isNodeBuiltinImport(exporter)) return true;
+        return chunk.imports.includes(exporter) || chunk.dynamicImports.includes(exporter);
+      });
+      if (logs.length > 0) throw unresolvedImportError(logs, options.tsconfig);
     },
   };
 }

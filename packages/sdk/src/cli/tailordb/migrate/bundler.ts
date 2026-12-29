@@ -63,10 +63,11 @@ async function buildEntry(
     },
     ...bundleLog.options,
   } as rolldown.BuildOptions);
-  bundleLog.assertAllResolved();
+  const [chunk] = result.output;
+  bundleLog.assertAllResolved(chunk);
 
   // Entry file remains in output directory (consistent with resolver/executor bundlers)
-  return result.output[0].code;
+  return chunk.code;
 }
 
 /**
