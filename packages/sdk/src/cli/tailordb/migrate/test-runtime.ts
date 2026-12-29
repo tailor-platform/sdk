@@ -1101,7 +1101,7 @@ export function createMigrationTestDependencies(deps: CliDeps): MigrationTestDep
         run,
       );
     },
-    deployBaseline: async ({ prepared, targetWorkspaceId }) => {
+    deployBaseline: async ({ prepared, targetWorkspaceId, testAgain }) => {
       const state = stateOrThrow(runtimeState);
       await deleteExistingUserProfileConfig(state, targetWorkspaceId);
       await deployMigrationTestBaseline(
@@ -1114,6 +1114,7 @@ export function createMigrationTestDependencies(deps: CliDeps): MigrationTestDep
         },
         prepared.baselines,
         prepared.baselineSnapshots,
+        testAgain,
       );
       for (const [namespace, baseline] of prepared.baselines) {
         await updateMigrationLabel(
@@ -1211,7 +1212,7 @@ export function createMigrationTestDependencies(deps: CliDeps): MigrationTestDep
         timeout: cloneTimeout,
       });
     },
-    deployMigrations: async ({ prepared, targetWorkspaceId, machineUser }) => {
+    deployMigrations: async ({ prepared, targetWorkspaceId, testAgain, machineUser }) => {
       const state = stateOrThrow(runtimeState);
       await deployMigrationTestTarget(
         deps,
@@ -1222,6 +1223,7 @@ export function createMigrationTestDependencies(deps: CliDeps): MigrationTestDep
           yes: true,
         },
         prepared.targetSnapshots,
+        testAgain,
         machineUser,
       );
     },

@@ -18,7 +18,6 @@ import { CLIError, formatCommandHint, isCLIError } from "#/cli/errors/errors";
 import { untilInterrupted } from "#/cli/platform/deploy-lock-command";
 import { cliDeps, type CliDeps } from "#/cli/platform/deps";
 import { MAX_DEADLINE_DELAY_MS } from "#/cli/platform/read-within-deadline";
-import { TEST_MIGRATIONS_AGAIN } from "#/cli/tailordb/migrate/hints";
 import {
   assertCloneTargetRegion,
   assertTargetWorkspaceDiffers,
@@ -43,6 +42,11 @@ export type {
 
 const DEFAULT_WORKSPACE_TTL = "24h";
 
+const TEST_AGAIN =
+  "Fix the failure and run `tailor tailordb migration test` again with the same options.";
+const TEST_AGAIN_IN_EMPTY_TARGET =
+  "Fix the failure and run `tailor tailordb migration test` again, with an empty workspace as `--target-workspace-id` and the other options unchanged.";
+
 /** Failures of a test's deploys that `tailor deploy` says to deploy again after, or gives no suggestion for. */
 const TEST_AGAIN_AFTER = new Set<CLIErrorCode>([
   "DEPLOY_PLAN_STALE",
@@ -54,11 +58,11 @@ const TEST_AGAIN_AFTER = new Set<CLIErrorCode>([
   "MIGRATION_ROLLED_BACK",
 ]);
 
-function suggestTestingAgain(error: unknown, leftWorkspace: string): unknown {
+function suggestTestingAgain(error: unknown, testAgain: string, leftWorkspace: string): unknown {
   const testAgainAfter = (cause: unknown) => ({
     suggestion: [
       cause instanceof Error ? getErrorDiagnostics(cause).suggestion : undefined,
-      TEST_MIGRATIONS_AGAIN,
+      testAgain,
       leftWorkspace,
     ]
       .filter(Boolean)
@@ -169,6 +173,7 @@ export async function runMigrationTest(
       );
     }
   }
+  const testAgain = temporary ? TEST_AGAIN : TEST_AGAIN_IN_EMPTY_TARGET;
   let primaryError: unknown;
   let failed = false;
   let deleted = false;
@@ -176,7 +181,7 @@ export async function runMigrationTest(
   try {
     const target = { prepared, targetWorkspaceId: workspace.id };
     await dependencies.lockTarget(workspace.id, async () => {
-      await dependencies.deployBaseline(target);
+      await dependencies.deployBaseline({ ...target, testAgain });
 
       const dataTarget = {
         ...target,
@@ -190,7 +195,7 @@ export async function runMigrationTest(
         await dependencies.seedData(dataTarget);
       }
 
-      const scriptTarget = { ...target, machineUser: options.machineUser };
+      const scriptTarget = { ...target, testAgain, machineUser: options.machineUser };
       await dependencies.deployMigrations(scriptTarget);
       if (options.assertionPath) {
         await dependencies.runAssertion({
@@ -237,9 +242,10 @@ export async function runMigrationTest(
     const label = workspace.name ? `${workspace.name} (${workspace.id})` : workspace.id;
     throw suggestTestingAgain(
       primaryError,
+      testAgain,
       deleted
         ? ""
-        : `Workspace ${label} stays as this test left it. Unless maintenance mode is off, its tables can still refuse GraphQL writes.${temporary ? "" : " Pass an empty workspace as `--target-workspace-id`."}`,
+        : `Workspace ${label} stays as this test left it. Unless maintenance mode is off, its tables can still refuse GraphQL writes.`,
     );
   }
 

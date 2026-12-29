@@ -139,32 +139,32 @@ describe("migration flow: namespaces without pending migrations", () => {
         ...refusal,
         when: "alongside another namespace's migration",
         pending: () => [mkPendingMigration()],
-        migrationTest: false,
+        testAgain: undefined,
         next: ", then deploy again",
       },
       {
         ...refusal,
         when: "when no migration is pending",
         pending: () => [],
-        migrationTest: false,
+        testAgain: undefined,
         next: ", then deploy again",
       },
       {
         ...refusal,
         when: "in a migration test",
         pending: () => [mkPendingMigration()],
-        migrationTest: true,
+        testAgain: "Test again.",
         next: "",
       },
     ]),
   )(
     "says how to proceed when $records refuse a table update $when",
-    async ({ rejection, code, remedy, pending, migrationTest, next }) => {
+    async ({ rejection, code, remedy, pending, testAgain, next }) => {
       const client = checkpoint.createMockClient();
       vi.mocked(client.updateTailorDBType).mockRejectedValue(rejection());
       const planResult = createMockPlanResult();
       planResult.context.pendingMigrations = checkpoint.mockPending(pending());
-      planResult.context.migrationTest = migrationTest;
+      planResult.context.testAgain = testAgain;
 
       const error = await applyTailorDB(client, planResult, "create-update").catch(
         (failure: unknown) => failure,

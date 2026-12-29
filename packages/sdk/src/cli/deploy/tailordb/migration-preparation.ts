@@ -40,7 +40,7 @@ export function preconditionViolationSuggestions(
   context: TailorDBPlanResult["context"],
 ): PreconditionViolationSuggestions {
   const generateCommand = formatMigrationGenerateHint(context.config.path);
-  const next = context.migrationTest ? "" : ", then deploy again";
+  const next = context.testAgain ? "" : ", then deploy again";
   return {
     requiredFieldHasNullValues:
       `Fill in those records first, for example with \`tailor query\`${next}. ` +

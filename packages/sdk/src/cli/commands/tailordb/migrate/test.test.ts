@@ -584,6 +584,8 @@ describe("tailordb migration test", () => {
 
   const testAgain =
     "Fix the failure and run `tailor tailordb migration test` again with the same options.";
+  const testAgainWithEmptyTarget =
+    "Fix the failure and run `tailor tailordb migration test` again, with an empty workspace as `--target-workspace-id` and the other options unchanged.";
   const partiallyApplied = () =>
     CLIError({
       code: "MIGRATION_PARTIALLY_APPLIED",
@@ -593,29 +595,32 @@ describe("tailordb migration test", () => {
     });
 
   test.each([
-    { workspace: "a deleted", options: {}, stays: "" },
+    { workspace: "a deleted", options: {}, next: testAgain, stays: "" },
     {
       workspace: "a kept",
       options: { keep: true },
+      next: testAgain,
       stays:
         " Workspace migration-test (44444444-4444-4444-8444-444444444444) stays as this test left it. Unless maintenance mode is off, its tables can still refuse GraphQL writes.",
     },
     {
       workspace: "a designated",
       options: { targetWorkspaceId: "55555555-5555-4555-8555-555555555555", yes: true },
+      next: testAgainWithEmptyTarget,
       stays:
-        " Workspace 55555555-5555-4555-8555-555555555555 stays as this test left it. Unless maintenance mode is off, its tables can still refuse GraphQL writes. Pass an empty workspace as `--target-workspace-id`.",
+        " Workspace 55555555-5555-4555-8555-555555555555 stays as this test left it. Unless maintenance mode is off, its tables can still refuse GraphQL writes.",
     },
     {
       workspace: "an undeletable",
       options: {},
       deleteError: new Error("delete failed"),
+      next: testAgain,
       stays:
         " Workspace migration-test (44444444-4444-4444-8444-444444444444) stays as this test left it. Unless maintenance mode is off, its tables can still refuse GraphQL writes.",
     },
   ])(
     "says to test again after a migration fails in $workspace workspace",
-    async ({ options, deleteError, stays }) => {
+    async ({ options, deleteError, next, stays }) => {
       const dependencies = createDependencies([]);
       vi.mocked(dependencies.deployMigrations).mockRejectedValueOnce(partiallyApplied());
       if (deleteError) {
@@ -627,9 +632,12 @@ describe("tailordb migration test", () => {
       ).rejects.toMatchObject({
         code: "MIGRATION_PARTIALLY_APPLIED",
         message: "Migration tailordb/0001 failed",
-        suggestion: `${testAgain}${stays}`,
+        suggestion: `${next}${stays}`,
         context: { namespace: "tailordb", migrationNumber: 1 },
       });
+      for (const deploy of [dependencies.deployBaseline, dependencies.deployMigrations]) {
+        expect(deploy).toHaveBeenCalledWith(expect.objectContaining({ testAgain: next }));
+      }
     },
   );
 

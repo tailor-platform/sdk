@@ -1085,7 +1085,7 @@ describe("migration flow: namespace restrictions while migrations run", () => {
     const retired = snapshotTable("Retired", { value: { type: "string", required: true } });
     snapshotState.tablesByVersion = { 0: { Retired: retired }, 1: {} };
     planResult.changeSet.type.deletes.push(typeDeletion("Retired"));
-    planResult.context.migrationTest = true;
+    planResult.context.testAgain = "Test again.";
     planResult.context.pendingMigrations = checkpoint.mockPending([
       mkPendingMigration([tableRemoved(retired)]),
     ]);
@@ -1097,8 +1097,7 @@ describe("migration flow: namespace restrictions while migrations run", () => {
 
     expect(errorToJson(error).error).toMatchObject({
       message: "cleanup failed",
-      suggestion:
-        "Fix the failure and run `tailor tailordb migration test` again with the same options.",
+      suggestion: "Test again.",
     });
   });
 
@@ -1861,7 +1860,7 @@ describe("migration flow: namespace restrictions while migrations run", () => {
         subscribedTables: ["Order"],
         maintenanceMode: "deploy",
       });
-      planResult.context.migrationTest = true;
+      planResult.context.testAgain = "Test again.";
       planResult.context.pendingMigrations = mockAddedOrderMigration();
       const releases: MaintenanceModeRelease[] = [];
       await applyTailorDB(client, planResult, "create-update", {
@@ -1873,8 +1872,7 @@ describe("migration flow: namespace restrictions while migrations run", () => {
 
       expect(errorToJson(error).error).toMatchObject({
         code: "MIGRATION_RESTORE_FAILED",
-        suggestion:
-          "Fix the failure and run `tailor tailordb migration test` again with the same options.",
+        suggestion: "Test again.",
       });
     });
 

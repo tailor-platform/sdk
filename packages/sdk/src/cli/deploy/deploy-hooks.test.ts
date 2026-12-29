@@ -409,25 +409,31 @@ test.each(
       mode,
       json,
       entry: "baseline",
-      planned: { migrationTestBaselines: new Map(), migrationTestSnapshots: new Map() },
+      planned: {
+        migrationTestBaselines: new Map(),
+        migrationTestSnapshots: new Map(),
+        testAgain: "Test again.",
+      },
       run: () =>
         deployMigrationTestBaseline(
           fakeCliDeps({ client }),
           { yes: true, validate: false },
           new Map(),
           new Map(),
+          "Test again.",
         ),
     },
     {
       mode,
       json,
       entry: "target",
-      planned: { migrationTestSnapshots: new Map() },
+      planned: { migrationTestSnapshots: new Map(), testAgain: "Test again." },
       run: () =>
         deployMigrationTestTarget(
           fakeCliDeps({ client }),
           { yes: true, validate: false },
           new Map(),
+          "Test again.",
         ),
     },
   ]),
@@ -473,6 +479,7 @@ test("plans a migration target deploy with its snapshots, skipped steps, profile
     fakeCliDeps({ client }),
     { yes: true, validate: false, profile: "ci", migrationSkipSteps },
     snapshots,
+    "Test again.",
     "admin",
   );
   expect(mocks.planTailorDB).toHaveBeenCalledWith(
@@ -1631,7 +1638,12 @@ test("fails a migration target deploy on rejected application labels", async () 
   using _logger = silenceLogger("info", "warn", "success", "out", "log");
   rejectApplicationLabels();
   await expect(
-    deployMigrationTestTarget(fakeCliDeps({ client }), { yes: true, validate: false }, new Map()),
+    deployMigrationTestTarget(
+      fakeCliDeps({ client }),
+      { yes: true, validate: false },
+      new Map(),
+      "Test again.",
+    ),
   ).rejects.toMatchObject({ code: "DEPLOY_LABEL_LIMIT_EXCEEDED" });
 });
 

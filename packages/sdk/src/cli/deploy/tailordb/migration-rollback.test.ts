@@ -1931,7 +1931,7 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
       using _logger = silenceLogger("warn", "log");
       const client = createMockClient();
       const planResult = createMockPlanResult();
-      planResult.context.migrationTest = true;
+      planResult.context.testAgain = "Test again.";
       planResult.context.pendingMigrations = setPendingMigrations([
         {
           ...mkAddTypeMigration(1, "StockReservation"),
@@ -2084,7 +2084,7 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
         const client = createMockClient();
         const planResult = withRestorableGoodsReceipt(createUpdatePlanResult());
         planResult.context.config = { ...mockConfig, maintenanceMode };
-        planResult.context.migrationTest = true;
+        planResult.context.testAgain = "Test again.";
         planResult.context.pendingMigrations = setPendingMigrations([
           mkAddFieldMigration(1, "GoodsReceipt", "note"),
         ]);
@@ -2097,9 +2097,7 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
           applyTailorDB(client, planResult, "create-update").catch((thrown: Error) => thrown),
         );
 
-        const suggestion = expect.stringMatching(
-          /^Fix the failure and run `tailor tailordb migration test` again with the same options\./,
-        );
+        const suggestion = expect.stringMatching(/^Test again\./);
         expect(warnings).toEqual(
           expect.arrayContaining(
             advised.map((type) => expect.objectContaining({ type, suggestion })),
@@ -3589,7 +3587,7 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
     test("says to check the script when the post-phase fails after every step succeeded in a migration test", async () => {
       const client = createMockClient();
       const planResult = withInputs(createUpdatePlanResult());
-      planResult.context.migrationTest = true;
+      planResult.context.testAgain = "Test again.";
       planResult.context.pendingMigrations = setPendingMigrations([
         { ...mkAddFieldMigration(1, "GoodsReceipt", "note"), scriptForm: stepsForm },
       ]);

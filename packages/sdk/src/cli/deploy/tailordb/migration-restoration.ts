@@ -3,7 +3,7 @@ import { errorToJson } from "#/cli/errors/error-json";
 import { CLIError, toError } from "#/cli/errors/errors";
 import { type CLIWarning, reportWarning } from "#/cli/errors/warnings";
 import { endedDeployLock } from "#/cli/platform/deploy-lock";
-import { formatNamespaceMigrationHint, TEST_MIGRATIONS_AGAIN } from "#/cli/tailordb/migrate/hints";
+import { formatNamespaceMigrationHint } from "#/cli/tailordb/migrate/hints";
 import { getTablesDeletedAfterCheckpoint } from "#/cli/tailordb/migrate/pre-migration-schema";
 import {
   describeMigrationCheckpoint,
@@ -48,12 +48,8 @@ import type { TableDeletion } from "./table-deletions";
 const ROLLBACK_LEFTOVER_RECOVERY =
   "Deploy again to run the migration again: a table left with the migration's pre-migration schema does not stop it. If that deploy stops with remote schema drift on these tables, check them in the workspace and delete or repair them by hand.";
 
-function testRecovery(flow: MigrationFlow): string | undefined {
-  return flow.migrationContext.migrationTest ? TEST_MIGRATIONS_AGAIN : undefined;
-}
-
 function adviseTestingAgain(flow: MigrationFlow, restorationError: unknown): void {
-  const suggestion = testRecovery(flow);
+  const suggestion = flow.migrationContext.testAgain;
   if (suggestion && restorationError instanceof Error) {
     withErrorDiagnostics(restorationError, { suggestion });
   }
@@ -282,7 +278,7 @@ export function keepPartialMigrationsRestricted(
       restoration.settings,
       restrictionHistoryOf(flow, runLog, namespaceName),
     );
-    if (flow.migrationContext.migrationTest) continue;
+    if (flow.migrationContext.testAgain) continue;
     warnTablesLeftRestricted(
       {
         type: "migrationPartiallyApplied",
@@ -382,7 +378,7 @@ export async function restoreAfterMigrations(
         },
         unrestored,
         {
-          recovery: testRecovery(flow),
+          recovery: flow.migrationContext.testAgain,
           namesUnknown: unrestored.every((entry) => entry.tables.length === 0),
           cause: restorationError,
         },
@@ -572,7 +568,7 @@ async function restoreAfterLockEnded(
         context: {},
       },
       unrestored,
-      { recovery: testRecovery(flow), namesUnknown: true, cause },
+      { recovery: flow.migrationContext.testAgain, namesUnknown: true, cause },
     );
   }
   return unrestored;
@@ -655,7 +651,7 @@ export function warnIncompleteRollbacks(
   runLog: MigrationRunLog,
   unrestored: readonly RestrictedTables[],
 ): void {
-  const recovery = testRecovery(flow) ?? ROLLBACK_LEFTOVER_RECOVERY;
+  const recovery = flow.migrationContext.testAgain ?? ROLLBACK_LEFTOVER_RECOVERY;
   for (const { migration, tables, permissions } of runLog.unrolledBack) {
     const failedRestoration = unrestored.find((entry) => entry.namespace === migration.namespace);
     const lifted = new Set(

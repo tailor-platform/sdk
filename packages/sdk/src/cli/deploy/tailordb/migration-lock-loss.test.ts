@@ -63,7 +63,7 @@ const addField = (number: number, fieldName: string, namespace = "test-ns") =>
   });
 
 type DeployOptions = {
-  migrationTest?: true;
+  testAgain?: string;
   maintenanceMode?: "migration" | "deploy" | false;
   migrations?: PendingMigration[];
   inProgress?: MigrationInProgress;
@@ -120,7 +120,7 @@ describe("losing the deploy lock", () => {
   }
 
   async function deployWithLock({
-    migrationTest,
+    testAgain,
     maintenanceMode = "migration",
     migrations = [addField(1, "nickname"), addField(2, "email")],
     inProgress,
@@ -140,7 +140,7 @@ describe("losing the deploy lock", () => {
       },
     });
     const { context } = planResult;
-    if (migrationTest) context.migrationTest = migrationTest;
+    if (testAgain) context.testAgain = testAgain;
     context.tailorDBInputs = namespaces.flatMap((namespace) =>
       context.tailorDBInputs.map((input) => ({ ...input, namespace })),
     );
@@ -389,8 +389,8 @@ describe("losing the deploy lock", () => {
     { command: "a deploy", options: {}, next: /^Deploy again/ },
     {
       command: "a migration test",
-      options: { migrationTest: true },
-      next: /^Fix the failure and run `tailor tailordb migration test` again/,
+      options: { testAgain: "Test again." },
+      next: /^Test again\./,
     },
   ])(
     "names the tables $command could not release after taking the lock back",
@@ -422,8 +422,8 @@ describe("losing the deploy lock", () => {
     { command: "a deploy", options: {}, next: "Deploy again" },
     {
       command: "a migration test",
-      options: { migrationTest: true },
-      next: "run `tailor tailordb migration test` again",
+      options: { testAgain: "Test again." },
+      next: "Test again.",
     },
   ])(
     "names the tables $command leaves in maintenance mode and the run that holds the lock now",

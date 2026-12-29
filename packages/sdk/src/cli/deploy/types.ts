@@ -27,6 +27,8 @@ export interface MigrationTestPlanInputs {
   migrationTestSnapshots?: TailorDBMigrationTestSnapshots | undefined;
   /** Machine user that runs migration scripts in place of the configured one. */
   migrationMachineUserOverride?: string | undefined;
+  /** What to do after a failure, in place of deploying again. */
+  testAgain?: string | undefined;
 }
 
 /** Deploy inputs that `planTailorDB` reads and no other planner does. */
