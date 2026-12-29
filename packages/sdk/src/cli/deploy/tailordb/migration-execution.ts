@@ -708,6 +708,7 @@ export async function applyMigrationRestrictions(
  * @param workspaceId - Target workspace ID
  * @param maintenanceMode - Whether this deploy restricted the migrating namespaces
  * @param liveTables - Tables whose index field order is kept, or `undefined` for the order of the code
+ * @param testAgain - What to do after a failure in a migration test, in place of deploying again
  */
 export async function restoreMigrationRestrictions(
   client: OperatorClient,
@@ -718,6 +719,7 @@ export async function restoreMigrationRestrictions(
   workspaceId: string,
   maintenanceMode: boolean,
   liveTables: LiveTables | undefined,
+  testAgain: string | undefined,
 ): Promise<void> {
   let firstError: Error | undefined;
   const unrestored: RestrictedTables[] = [];
@@ -751,8 +753,8 @@ export async function restoreMigrationRestrictions(
       code: "MIGRATION_RESTORE_FAILED",
       suggestion: [
         maintenanceMode
-          ? `${RESTRICTED_TABLES_RECOVERY} Tables that stay restricted: ${describeUnrestored(unrestored)}.`
-          : `Tables whose settings could not be restored: ${describeUnrestored(unrestored)}. Check these tables in the workspace and repair their settings before retrying the deployment.`,
+          ? `${testAgain ?? RESTRICTED_TABLES_RECOVERY} Tables that stay restricted: ${describeUnrestored(unrestored)}.`
+          : `Tables whose settings could not be restored: ${describeUnrestored(unrestored)}. ${testAgain ?? "Check these tables in the workspace and repair their settings before retrying the deployment."}`,
         carried.suggestion,
       ]
         .filter(Boolean)

@@ -718,15 +718,19 @@ describe("resolveDeployWorkspace", () => {
     expect(client.getWorkspace).toHaveBeenCalledWith({ workspaceId });
   });
 
-  test("does not persist an explicit workspace during dry-run", async () => {
-    const id = "19191919-1919-4919-8919-191919191919";
+  // karaburi-ignore: a dry run must stay without saving the workspace
+  test.each([{ dryRun: true }, { keepSavedSelection: true }])(
+    "does not persist an explicit workspace with %o",
+    async (options) => {
+      const id = "19191919-1919-4919-8919-191919191919";
 
-    await expect(resolveDeployWorkspace(deps, { workspaceId: id, dryRun: true })).resolves.toEqual({
-      client,
-      workspaceId: id,
-    });
-    expect(mocks.saveWorkspaceContext).not.toHaveBeenCalled();
-  });
+      await expect(resolveDeployWorkspace(deps, { workspaceId: id, ...options })).resolves.toEqual({
+        client,
+        workspaceId: id,
+      });
+      expect(mocks.saveWorkspaceContext).not.toHaveBeenCalled();
+    },
+  );
 
   test("stores independent context files beside every deployed config", async () => {
     const only = workspace("23232323-2323-4323-8323-232323232323");

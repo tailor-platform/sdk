@@ -1076,6 +1076,7 @@ async function deployInternal(
           organizationId: options.organizationId,
           folderId: options.folderId,
           dryRun,
+          keepSavedSelection: internalContext?.migrationTest !== undefined,
           contextTargets: workspaceContextTargets,
           deployArgs: adapter.rerunArgs?.(resolvedConfigPaths),
           workspaceCommandArgs:

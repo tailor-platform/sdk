@@ -400,10 +400,14 @@ export function deployFromCLI(
   });
 }
 
+interface MigrationTestDeployInputs extends MigrationTestPlanInputs {
+  testAgain: string;
+}
+
 async function deployMigrationTest(
   deps: CliDeps,
   options: DeployCLIOptions,
-  migrationTest: MigrationTestPlanInputs,
+  migrationTest: MigrationTestDeployInputs,
 ) {
   const result = await runDeploy(deps, options, terminalAdapter(options), {
     migrationTest,
@@ -419,6 +423,7 @@ async function deployMigrationTest(
  * @param options - Deploy execution options
  * @param baselines - Baseline snapshots keyed by TailorDB namespace
  * @param baselineSnapshots - All schema snapshots that must match the source before data loading
+ * @param testAgain - What to do after a failure, in place of deploying again
  * @returns Deploy result
  */
 export function deployMigrationTestBaseline(
@@ -426,10 +431,12 @@ export function deployMigrationTestBaseline(
   options: DeployCLIOptions,
   baselines: ReadonlyMap<string, TailorDBMigrationTestBaseline>,
   baselineSnapshots: TailorDBMigrationTestSnapshots,
+  testAgain: string,
 ) {
   return deployMigrationTest(deps, options, {
     migrationTestBaselines: baselines,
     migrationTestSnapshots: baselineSnapshots,
+    testAgain,
   });
 }
 
@@ -438,6 +445,7 @@ export function deployMigrationTestBaseline(
  * @param deps - Platform access
  * @param options - Deploy execution options
  * @param snapshots - Final committed snapshots keyed by TailorDB namespace
+ * @param testAgain - What to do after a failure, in place of deploying again
  * @param machineUser - Machine user that runs the migration scripts in place of the configured one
  * @returns Deploy result
  */
@@ -445,10 +453,12 @@ export function deployMigrationTestTarget(
   deps: CliDeps,
   options: DeployCLIOptions,
   snapshots: TailorDBMigrationTestSnapshots,
+  testAgain: string,
   machineUser?: string,
 ) {
   return deployMigrationTest(deps, options, {
     migrationTestSnapshots: snapshots,
+    testAgain,
     migrationMachineUserOverride: machineUser,
   });
 }

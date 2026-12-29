@@ -182,6 +182,7 @@ export async function runPostMigrationPhase(
         attemptedTables,
         gqlPermissionUndo,
       );
+      if (flow.migrationContext.testAgain) throw error;
       handlePreconditionViolation(error, completedStepsSuggestions(migration));
     }
     const failure = await rollbackMigration(flow, attempt, restoration, runLog, error, true);

@@ -63,6 +63,7 @@ const addField = (number: number, fieldName: string, namespace = "test-ns") =>
   });
 
 type DeployOptions = {
+  testAgain?: string;
   maintenanceMode?: "migration" | "deploy" | false;
   migrations?: PendingMigration[];
   inProgress?: MigrationInProgress;
@@ -119,6 +120,7 @@ describe("losing the deploy lock", () => {
   }
 
   async function deployWithLock({
+    testAgain,
     maintenanceMode = "migration",
     migrations = [addField(1, "nickname"), addField(2, "email")],
     inProgress,
@@ -138,6 +140,7 @@ describe("losing the deploy lock", () => {
       },
     });
     const { context } = planResult;
+    if (testAgain) context.testAgain = testAgain;
     context.tailorDBInputs = namespaces.flatMap((namespace) =>
       context.tailorDBInputs.map((input) => ({ ...input, namespace })),
     );
@@ -381,47 +384,77 @@ describe("losing the deploy lock", () => {
     });
   });
 
-  test("names the tables it could not release after taking the lock back", async () => {
-    loseLockAfterCommitOf(2, () =>
-      client.updateTailorDBType.mockRejectedValue(
-        new ConnectError("denied", Code.PermissionDenied),
-      ),
-    );
-
-    const { warnings } = await deployWithLock();
-
-    expect(warnings).toEqual([
-      expect.objectContaining({
-        type: "migrationRestorationFailed",
-        message: expect.stringContaining("denied"),
-        context: expect.objectContaining({
-          restrictedTables: [{ namespace: "test-ns", tables: ["User"] }],
+  // karaburi-ignore: the advice of `tailor deploy` must stay
+  test.each<{ command: string; options: DeployOptions; next: RegExp }>([
+    { command: "a deploy", options: {}, next: /^Deploy again: once it finishes, [^.]+\./ },
+    {
+      command: "a migration test",
+      options: { testAgain: "Test again." },
+      next: /^Test again\./,
+    },
+  ])(
+    "names the tables $command could not release after taking the lock back",
+    async ({ options, next }) => {
+      loseLockAfterCommitOf(2, () =>
+        client.updateTailorDBType.mockImplementation(async () => {
+          throw new ConnectError("denied", Code.PermissionDenied);
         }),
-      }),
-    ]);
-  });
+      );
 
-  test("names the tables left in maintenance mode and the run that holds the lock now", async () => {
-    loseLockAfterCommitOf(2, () =>
-      client.acquireDeployLock.mockRejectedValueOnce(
-        heldDeployLock({ holderEmail: "bob@example.com" }),
-      ),
-    );
+      const { warnings } = await deployWithLock(options);
 
-    const { warnings } = await deployWithLock();
-
-    expect(isRestricted(written.at(-1))).toBe(true);
-    expect(warnings).toEqual([
-      expect.objectContaining({
-        type: "migrationRestorationFailed",
-        message: expect.stringContaining("bob@example.com"),
-        suggestion: expect.stringContaining("Deploy again"),
-        context: expect.objectContaining({
-          restrictedTables: [{ namespace: "test-ns", tables: ["User"] }],
+      expect(warnings).toEqual([
+        expect.objectContaining({
+          type: "migrationRestorationFailed",
+          message: expect.stringContaining("denied"),
+          suggestion: expect.stringMatching(next),
+          context: expect.objectContaining({
+            error: expect.objectContaining({
+              suggestion: expect.stringMatching(
+                new RegExp(
+                  `${next.source} Tables that stay restricted: namespace 'test-ns': User\\. Check the active identity`,
+                ),
+              ),
+            }),
+            restrictedTables: [{ namespace: "test-ns", tables: ["User"] }],
+          }),
         }),
-      }),
-    ]);
-  });
+      ]);
+    },
+  );
+
+  // karaburi-ignore: the advice of `tailor deploy` must stay
+  test.each<{ command: string; options: DeployOptions; next: string }>([
+    { command: "a deploy", options: {}, next: "Deploy again" },
+    {
+      command: "a migration test",
+      options: { testAgain: "Test again." },
+      next: "Test again.",
+    },
+  ])(
+    "names the tables $command leaves in maintenance mode and the run that holds the lock now",
+    async ({ options, next }) => {
+      loseLockAfterCommitOf(2, () =>
+        client.acquireDeployLock.mockRejectedValueOnce(
+          heldDeployLock({ holderEmail: "bob@example.com" }),
+        ),
+      );
+
+      const { warnings } = await deployWithLock(options);
+
+      expect(isRestricted(written.at(-1))).toBe(true);
+      expect(warnings).toEqual([
+        expect.objectContaining({
+          type: "migrationRestorationFailed",
+          message: expect.stringContaining("bob@example.com"),
+          suggestion: expect.stringContaining(next),
+          context: expect.objectContaining({
+            restrictedTables: [{ namespace: "test-ns", tables: ["User"] }],
+          }),
+        }),
+      ]);
+    },
+  );
 
   test.each([
     {
@@ -561,9 +594,10 @@ describe("losing the deploy lock", () => {
     },
     { form: "main", suggestion: settleFirst(": once it finishes") },
     { form: "main", maintenanceMode: false as const, suggestion: settleFirst("\\.$") },
+    { form: "main", testAgain: "Test again.", suggestion: /^Test again\.$/ },
   ])(
-    "says how to go on with a migration it lost the lock in: $form, maintenance mode $maintenanceMode",
-    async ({ form, maintenanceMode, inProgress, suggestion }) => {
+    "says how to go on with a migration it lost the lock in: $form, maintenance mode $maintenanceMode, test advice $testAgain",
+    async ({ form, maintenanceMode, inProgress, testAgain, suggestion }) => {
       vi.mocked(migrationModule.executeMigrations).mockImplementationOnce(loseLock);
       const migration = mkPendingMigration(
         [{ kind: "field_added", tableName: "User", fieldName: "nickname", after: optional }],
@@ -585,6 +619,7 @@ describe("losing the deploy lock", () => {
         migrations: [migration],
         maintenanceMode,
         inProgress,
+        testAgain,
       });
 
       expect(warnings).toEqual([

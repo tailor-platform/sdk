@@ -345,6 +345,7 @@ describe("planTailorDB (service level)", () => {
       forRemoval: false,
       config: mockConfig,
       migrationTestSnapshots: new Map([["tailordb", target]]),
+      testAgain: "Test again.",
     });
 
     expect(result.changeSet.type.creates.map(({ request }) => request.tailordbType)).toEqual([
@@ -352,6 +353,7 @@ describe("planTailorDB (service level)", () => {
       generateTailorDBTypeManifestFromSnapshot(table("RemovedInCode", ["b", "a"])),
     ]);
     expect(result.context.migrationTestBaselines).toBeUndefined();
+    expect(result.context.testAgain).toBe("Test again.");
   });
 
   describe("namespaces sharing a migration directory", () => {
@@ -2102,6 +2104,7 @@ describe("planTailorDB (service level)", () => {
         );
 
         expect(result.context.migrationMachineUserOverride).toBe("admin");
+        expect(result.context.testAgain).toBeUndefined();
       });
 
       test("fails at plan time when the given machine user is not defined in auth", async () => {

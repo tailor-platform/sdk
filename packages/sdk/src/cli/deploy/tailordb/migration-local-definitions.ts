@@ -97,7 +97,7 @@ function collectLocalDefinitionWrites(flow: MigrationFlow): LocalDefinitionWrite
  * @param error - Failure of the update
  * @returns True when the records refused it
  */
-function isRefusedByRecords(error: unknown): boolean {
+export function isRefusedByRecords(error: unknown): error is ConnectError {
   return (
     (error instanceof ConnectError && error.code === Code.AlreadyExists) ||
     isRequiredFieldNullValuesError(error) ||

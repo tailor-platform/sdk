@@ -1,5 +1,5 @@
 import { errorToJson } from "#/cli/errors/error-json";
-import { CLIError, toError } from "#/cli/errors/errors";
+import { CLIError, errorSuggestion, toError } from "#/cli/errors/errors";
 import { type CLIWarning, reportWarning } from "#/cli/errors/warnings";
 import { endedDeployLock } from "#/cli/platform/deploy-lock";
 import { formatNamespaceMigrationHint } from "#/cli/tailordb/migrate/hints";
@@ -108,6 +108,7 @@ async function checkRestorationCheckpoint(
   expectedCheckpoint: ExpectedMigrationCheckpoint,
 ): Promise<SkippedRestoration | undefined> {
   const { restricted } = flow.phaseSettings;
+  const { testAgain } = flow.migrationContext;
   const statusHint = formatNamespaceMigrationHint({
     ...deployCommandContext(flow.migrationContext),
     subcommand: ["status"],
@@ -133,10 +134,9 @@ async function checkRestorationCheckpoint(
         "Skipping restoration for this namespace and aborting this deployment. " +
         `Reason: ${checkpointReadError instanceof Error ? checkpointReadError.message : String(checkpointReadError)}`,
       suggestion:
-        (restricted
-          ? `The tables of namespace '${namespaceName}' keep the restrictions this deploy set (${RESTRICTION_EFFECT}). `
-          : `The table settings of namespace '${namespaceName}' are left unchanged. `) +
-        `${describeSkippedTables(tables)}Run ${statusHint} to check the checkpoint, restore connectivity if it fails, then deploy again.`,
+        describeSkippedRestoration("The", restricted, namespaceName, tables) +
+        (testAgain ??
+          `Run ${statusHint} to check the checkpoint, restore connectivity if it fails, then deploy again.`),
       context,
     });
     return { error, context };
@@ -156,10 +156,14 @@ async function checkRestorationCheckpoint(
       `Migration checkpoint ${namespaceName}/${describeMigrationCheckpoint(expectedCheckpoint.number)} advanced concurrently to ${describeMigrationCheckpoint(remoteState.number)}. ` +
       "Skipping restoration for this namespace and aborting this deployment.",
     suggestion:
-      (restricted
-        ? `Another deploy changed the checkpoint, so the tables of namespace '${namespaceName}' keep the restrictions this deploy set (${RESTRICTION_EFFECT}). `
-        : `Another deploy changed the checkpoint, so the table settings of namespace '${namespaceName}' are left unchanged. `) +
-      `${describeSkippedTables(tables)}Wait for the other deploy to finish, run ${statusHint} to see the checkpoint and any migration in progress, then check the tables before deploying again.`,
+      describeSkippedRestoration(
+        "Another deploy changed the checkpoint, so the",
+        restricted,
+        namespaceName,
+        tables,
+      ) +
+      (testAgain ??
+        `Wait for the other deploy to finish, run ${statusHint} to see the checkpoint and any migration in progress, then check the tables before deploying again.`),
     context,
   });
   return { error, context };
@@ -188,8 +192,18 @@ function skipRestoration(
   return tables;
 }
 
-function describeSkippedTables(tables: readonly string[]): string {
-  return tables.length > 0 ? `Restricted tables: ${tables.join(", ")}. ` : "";
+function describeSkippedRestoration(
+  lead: string,
+  restricted: boolean,
+  namespaceName: string,
+  tables: readonly string[],
+): string {
+  return (
+    (restricted
+      ? `${lead} tables of namespace '${namespaceName}' keep the restrictions this deploy set (${RESTRICTION_EFFECT}). `
+      : `${lead} table settings of namespace '${namespaceName}' are left unchanged. `) +
+    (tables.length > 0 ? `Restricted tables: ${tables.join(", ")}. ` : "")
+  );
 }
 
 interface RestrictionHistory {
@@ -277,7 +291,7 @@ export function keepPartialMigrationsRestricted(
         context: { namespace: namespaceName, migrationNumber: migration.number },
       },
       [{ namespace: namespaceName, tables }],
-      { recovery: partialMigrationRecovery(flow, migration) },
+      { recovery: flow.migrationContext.testAgain ?? partialMigrationRecovery(flow, migration) },
     );
   }
 }
@@ -368,6 +382,7 @@ export async function restoreAfterMigrations(
         },
         unrestored,
         {
+          recovery: flow.migrationContext.testAgain,
           namesUnknown: unrestored.every((entry) => entry.tables.length === 0),
           cause: restorationError,
         },
@@ -411,11 +426,26 @@ async function releaseOwnedMaintenanceMode(
   releaseClient: OperatorClient,
 ): Promise<MaintenanceReport | undefined> {
   flow.timeline?.enter("restore");
+  const { testAgain, workspaceId } = flow.migrationContext;
+  const suggestionFor = (namespaceName: string): string | undefined => {
+    if (!testAgain) return undefined;
+    const tables = skippedRestorationTables(
+      namespaceName,
+      restoration.snapshots,
+      restoration.settings,
+      restrictionHistoryOf(flow, runLog, namespaceName),
+    );
+    return (
+      describeSkippedRestoration("The", flow.phaseSettings.restricted, namespaceName, tables) +
+      testAgain
+    );
+  };
   const unowned = await findUnownedMigrationCheckpoints(
     releaseClient,
-    flow.migrationContext.workspaceId,
+    workspaceId,
     restoration.checkpoints,
     "Leaving its table settings unchanged.",
+    suggestionFor,
   );
   for (const namespaceName of unowned.keys()) restoration.snapshots.delete(namespaceName);
   const [ownership] = unowned.values();
@@ -423,6 +453,7 @@ async function releaseOwnedMaintenanceMode(
     reportWarning({
       type: "migrationRestorationSkipped",
       message: error.message,
+      suggestion: error.suggestion,
       context: {
         code: error.code,
         namespace: namespaceName,
@@ -438,6 +469,7 @@ async function releaseOwnedMaintenanceMode(
     reportWarning({
       type: "migrationRestorationFailed",
       message: `Could not restore every TailorDB table: ${toError(restorationError).message}`,
+      suggestion: testAgain && errorSuggestion(toError(restorationError)),
       context: { error: errorToJson(restorationError).error },
     });
   }
@@ -459,6 +491,7 @@ interface UnownedCheckpoint {
  * @param workspaceId - Target workspace ID
  * @param expectedCheckpoints - Checkpoint this deploy expects in each namespace
  * @param outcome - What the deploy does about such a namespace, stated after what failed in its error
+ * @param suggestionFor - Suggestion of a namespace's error, if any
  * @returns The error to report, and the checkpoint found, for each namespace whose checkpoint changed or could not be read
  */
 async function findUnownedMigrationCheckpoints(
@@ -466,6 +499,7 @@ async function findUnownedMigrationCheckpoints(
   workspaceId: string,
   expectedCheckpoints: ReadonlyMap<string, ExpectedMigrationCheckpoint>,
   outcome: string,
+  suggestionFor: (namespaceName: string) => string | undefined,
 ): Promise<Map<string, UnownedCheckpoint>> {
   const unowned = new Map<string, UnownedCheckpoint>();
   for (const [namespaceName, expectedCheckpoint] of expectedCheckpoints) {
@@ -480,6 +514,7 @@ async function findUnownedMigrationCheckpoints(
         error: CLIError({
           code: "MIGRATION_CHECKPOINT_CONFLICT",
           message: `Migration checkpoint ${namespaceName}/${describeMigrationCheckpoint(expectedCheckpoint.number)} advanced concurrently to ${describeMigrationCheckpoint(remoteState.number)}. ${outcome}`,
+          suggestion: suggestionFor(namespaceName),
         }),
         remoteCheckpoint: remoteState.number,
       });
@@ -490,6 +525,7 @@ async function findUnownedMigrationCheckpoints(
           message:
             `Could not verify ownership of migration checkpoint ${namespaceName}/${describeMigrationCheckpoint(expectedCheckpoint.number)} before restoring table settings. ` +
             `${outcome} Reason: ${checkpointReadError instanceof Error ? checkpointReadError.message : String(checkpointReadError)}`,
+          suggestion: suggestionFor(namespaceName),
         }),
       });
     }
@@ -553,7 +589,7 @@ async function restoreAfterLockEnded(
         context: {},
       },
       unrestored,
-      { namesUnknown: true, cause },
+      { recovery: flow.migrationContext.testAgain, namesUnknown: true, cause },
     );
   }
   return unrestored;
@@ -596,6 +632,7 @@ async function restoreTables(
     migrationContext.workspaceId,
     flow.phaseSettings.restricted,
     restoration.liveTables,
+    migrationContext.testAgain,
   );
   flow.timeline?.finish();
   const namespacesWithRecords = new Set([
@@ -636,6 +673,7 @@ export function warnIncompleteRollbacks(
   runLog: MigrationRunLog,
   unrestored: readonly RestrictedTables[],
 ): void {
+  const recovery = flow.migrationContext.testAgain ?? ROLLBACK_LEFTOVER_RECOVERY;
   for (const { migration, tables, permissions } of runLog.unrolledBack) {
     const failedRestoration = unrestored.find((entry) => entry.namespace === migration.namespace);
     const lifted = new Set(
@@ -664,7 +702,7 @@ export function warnIncompleteRollbacks(
       reportWarning({
         type: "migrationRollbackIncomplete",
         message: `Migration ${migration.namespace}/${formatMigrationNumber(migration.number)} was not rolled back completely. Tables needing manual repair in namespace '${migration.namespace}': ${remaining.join(", ")}.`,
-        suggestion: ROLLBACK_LEFTOVER_RECOVERY,
+        suggestion: recovery,
         context: { ...warningContext, tables: remaining },
       });
       continue;
@@ -676,7 +714,7 @@ export function warnIncompleteRollbacks(
         context: warningContext,
       },
       [{ namespace: migration.namespace, tables: remaining }],
-      { recovery: ROLLBACK_LEFTOVER_RECOVERY },
+      { recovery },
     );
   }
 }

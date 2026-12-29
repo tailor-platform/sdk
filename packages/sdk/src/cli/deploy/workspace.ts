@@ -44,6 +44,7 @@ export interface ResolveDeployWorkspaceOptions {
   organizationId?: string | undefined;
   folderId?: string | undefined;
   dryRun?: boolean | undefined;
+  keepSavedSelection?: boolean | undefined;
   contextTargets?: readonly WorkspaceContextTarget[] | undefined;
   /** The `tailor deploy` command line of this run; without it, errors suggest no rerun. */
   deployArgs?: readonly string[] | undefined;
@@ -233,7 +234,7 @@ async function rememberWorkspaceContext(
   options: ResolveDeployWorkspaceOptions,
   failurePolicy: "error-on-partial" | "warn" = "error-on-partial",
 ): Promise<void> {
-  if (options.dryRun) return;
+  if (options.dryRun || options.keepSavedSelection) return;
   try {
     await persistWorkspaceContext(context, options.contextTargets);
   } catch (error) {

@@ -138,7 +138,8 @@ export async function commitMigration(
     const failure = toError(error);
     throw withErrorDiagnostics(failure, {
       suggestion: [
-        `Deploy again to delete the leftover tables, or run ${syncHint}.`,
+        migrationContext.testAgain ??
+          `Deploy again to delete the leftover tables, or run ${syncHint}.`,
         getErrorDiagnostics(failure).suggestion,
       ]
         .filter(Boolean)

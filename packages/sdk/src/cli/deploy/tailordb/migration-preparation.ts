@@ -40,12 +40,13 @@ export function preconditionViolationSuggestions(
   context: TailorDBPlanResult["context"],
 ): PreconditionViolationSuggestions {
   const generateCommand = formatMigrationGenerateHint(context.config.path);
+  const next = context.testAgain ? "" : ", then deploy again";
   return {
     requiredFieldHasNullValues:
-      "Fill in those records first, for example with `tailor query`, then deploy again. " +
+      `Fill in those records first, for example with \`tailor query\`${next}. ` +
       `For a namespace with \`migration\` configured, run ${generateCommand} instead to fill them in with a migration script during the deploy.`,
     enumValueInUse:
-      "Change those records to a value the field keeps first, for example with `tailor query`, then deploy again. " +
+      `Change those records to a value the field keeps first, for example with \`tailor query\`${next}. ` +
       `For a namespace with \`migration\` configured, run ${generateCommand} instead to change them with a migration script during the deploy.`,
   };
 }

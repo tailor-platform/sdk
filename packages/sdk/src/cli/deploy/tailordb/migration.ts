@@ -1026,9 +1026,14 @@ function causeSuggestion(cause: unknown): string | undefined {
  * The failure of a migration that asked to be rolled back and was.
  * @param migration - Migration whose schema changes were rolled back
  * @param cause - The failure that triggered the rollback
+ * @param testAgain - What to do after a failure in a migration test, in place of deploying again
  * @returns The error to raise in place of the original failure
  */
-export function rolledBackError(migration: PendingMigration, cause: unknown): Error {
+export function rolledBackError(
+  migration: PendingMigration,
+  cause: unknown,
+  testAgain?: string,
+): Error {
   const { namespace } = migration;
   const checkpoint = formatMigrationNumber(migration.number - 1);
   const causeHint = causeSuggestion(cause);
@@ -1039,9 +1044,10 @@ export function rolledBackError(migration: PendingMigration, cause: unknown): Er
     suggestion:
       `Migration ${namespace}/${formatMigrationNumber(migration.number)} was rolled back to migration ${checkpoint} and is no longer in progress; ` +
       "any table the rollback could not revert is listed in a warning above. " +
-      (canceled
-        ? "The run was canceled; deploy again to run every step from the beginning."
-        : "Fix the failure in migrate.ts and deploy again: the next deploy runs every step again from the beginning.") +
+      (testAgain ??
+        (canceled
+          ? "The run was canceled; deploy again to run every step from the beginning."
+          : "Fix the failure in migrate.ts and deploy again: the next deploy runs every step again from the beginning.")) +
       (causeHint ? ` ${causeHint}` : ""),
     context: { namespace, migrationNumber: migration.number, ...(canceled ? { canceled } : {}) },
     cause,

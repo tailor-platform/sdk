@@ -409,30 +409,36 @@ test.each(
       mode,
       json,
       entry: "baseline",
-      planned: { migrationTestBaselines: new Map(), migrationTestSnapshots: new Map() },
+      planned: {
+        migrationTestBaselines: new Map(),
+        migrationTestSnapshots: new Map(),
+        testAgain: "Test again.",
+      },
       run: () =>
         deployMigrationTestBaseline(
           fakeCliDeps({ client }),
           { yes: true, validate: false },
           new Map(),
           new Map(),
+          "Test again.",
         ),
     },
     {
       mode,
       json,
       entry: "target",
-      planned: { migrationTestSnapshots: new Map() },
+      planned: { migrationTestSnapshots: new Map(), testAgain: "Test again." },
       run: () =>
         deployMigrationTestTarget(
           fakeCliDeps({ client }),
           { yes: true, validate: false },
           new Map(),
+          "Test again.",
         ),
     },
   ]),
 )(
-  "returns the result of a migration $entry deploy in $mode mode without running hooks, loading the deployed applications, or printing it",
+  "returns the result of a migration $entry deploy in $mode mode without saving the workspace, running hooks, loading the deployed applications, or printing it",
   async ({ json, planned, run }) => {
     using _logger = silenceLogger("info", "warn", "success", "out", "log");
     using _json = jsonMode(json);
@@ -445,6 +451,10 @@ test.each(
       changes: [],
     });
     expect(mocks.planTailorDB).toHaveBeenCalledWith(expect.objectContaining(planned));
+    expect(mocks.resolveDeployWorkspace).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ keepSavedSelection: true }),
+    );
     expect(hook).not.toHaveBeenCalled();
     expect(client.getApplication).not.toHaveBeenCalled();
     expect(logger.out).not.toHaveBeenCalled();
@@ -469,6 +479,7 @@ test("plans a migration target deploy with its snapshots, skipped steps, profile
     fakeCliDeps({ client }),
     { yes: true, validate: false, profile: "ci", migrationSkipSteps },
     snapshots,
+    "Test again.",
     "admin",
   );
   expect(mocks.planTailorDB).toHaveBeenCalledWith(
@@ -738,7 +749,7 @@ test.each([
     asks: false,
   },
 ])(
-  "$entry asks about a moved app directory and the workspace",
+  "$entry asks about a moved app directory and the workspace, and does not resolve it as a migration test",
   async ({ interactive, run, asks }) => {
     using _logger = silenceLogger("info", "warn", "success", "out", "log", "newline");
     mocks.canPrompt.mockReturnValue(interactive);
@@ -751,7 +762,10 @@ test.each([
     );
     expect(mocks.resolveDeployWorkspace).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ prompts: asks === true ? deployWorkspacePrompts : undefined }),
+      expect.objectContaining({
+        keepSavedSelection: false,
+        prompts: asks === true ? deployWorkspacePrompts : undefined,
+      }),
     );
   },
 );
@@ -1624,7 +1638,12 @@ test("fails a migration target deploy on rejected application labels", async () 
   using _logger = silenceLogger("info", "warn", "success", "out", "log");
   rejectApplicationLabels();
   await expect(
-    deployMigrationTestTarget(fakeCliDeps({ client }), { yes: true, validate: false }, new Map()),
+    deployMigrationTestTarget(
+      fakeCliDeps({ client }),
+      { yes: true, validate: false },
+      new Map(),
+      "Test again.",
+    ),
   ).rejects.toMatchObject({ code: "DEPLOY_LABEL_LIMIT_EXCEEDED" });
 });
 

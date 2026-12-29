@@ -1078,6 +1078,29 @@ describe("migration flow: namespace restrictions while migrations run", () => {
     });
   });
 
+  test("says to test again when post-checkpoint cleanup fails in a migration test", async () => {
+    using _stderr = captureStderr();
+    const client = createMockClient();
+    const planResult = createMockPlanResult({ creates: [] });
+    const retired = snapshotTable("Retired", { value: { type: "string", required: true } });
+    snapshotState.tablesByVersion = { 0: { Retired: retired }, 1: {} };
+    planResult.changeSet.type.deletes.push(typeDeletion("Retired"));
+    planResult.context.testAgain = "Test again.";
+    planResult.context.pendingMigrations = checkpoint.mockPending([
+      mkPendingMigration([tableRemoved(retired)]),
+    ]);
+    vi.mocked(client.deleteTailorDBType).mockRejectedValueOnce(new Error("cleanup failed"));
+
+    const error = await applyTailorDB(client, planResult, "create-update").catch(
+      (failure: unknown) => failure,
+    );
+
+    expect(errorToJson(error).error).toMatchObject({
+      message: "cleanup failed",
+      suggestion: "Test again.",
+    });
+  });
+
   test("records the deletions of a migration's removed tables with its checkpoint until they finish", async () => {
     const client = createMockClient();
     const planResult = createMockPlanResult({ creates: [] });
@@ -1829,6 +1852,29 @@ describe("migration flow: namespace restrictions while migrations run", () => {
         expect(lastOrderSettings(client)).toEqual(expect.objectContaining(restricted));
       },
     );
+
+    test('says to test again when a migration test cannot release a held "deploy"', async () => {
+      const client = createMockClient();
+      const planResult = createMockPlanResult({
+        creates: ["Order"],
+        subscribedTables: ["Order"],
+        maintenanceMode: "deploy",
+      });
+      planResult.context.testAgain = "Test again.";
+      planResult.context.pendingMigrations = mockAddedOrderMigration();
+      const releases: MaintenanceModeRelease[] = [];
+      await applyTailorDB(client, planResult, "create-update", {
+        holdMaintenanceMode: (release) => releases.push(release),
+      });
+      vi.mocked(client.updateTailorDBType).mockRejectedValue(new Error("write refused"));
+
+      const error = await releases[0]?.(client).catch((failure: unknown) => failure);
+
+      expect(errorToJson(error).error).toMatchObject({
+        code: "MIGRATION_RESTORE_FAILED",
+        suggestion: "Test again. Tables that stay restricted: namespace 'test-ns': Order.",
+      });
+    });
 
     test('"migration" records its checkpoint until it lifts maintenance mode', async () => {
       const client = createMockClient();
