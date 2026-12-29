@@ -1,10 +1,10 @@
 # Tern Parts
 
-Tern Parts supplies the parts for our repairs. Its ordering system is a GraphQL API at the address in `src/tern-parts-url.ts`. It takes `POST` requests with a JSON body (`query`, `variables`) and needs no login. We use two operations.
+Tern Parts supplies the parts for our repairs. Our code reaches its ordering system through its client `src/tern-parts-client.ts`, which belongs to them: keep it as it is. It needs no login. It works only inside a function on the Platform, and only in the workspace where their app `tern-parts` runs. We use its two operations.
 
-```graphql
-partPrice(part: String!) { price } # query
-placeOrder(orderKey: String!, part: String!, quantity: Int!) { status orderId } # mutation
+```ts
+partPrice({ part }); // data: { price }
+placeOrder({ orderKey, part, quantity }); // data: { status, orderId }
 ```
 
 - `partPrice` gives the current price of one piece, a decimal string such as `"12.40"`. It answers for every part in the catalogue, which is where the front desk picks `Repair.partCode` from.
@@ -14,7 +14,7 @@ placeOrder(orderKey: String!, part: String!, quantity: Int!) { status orderId } 
 
 ## When it fails
 
-The system is often down, usually for less than a minute and sometimes for hours. A failed request still gets HTTP status 200, with `errors` filled and `data` empty:
+The system is often down, usually for less than a minute and sometimes for hours. A failed call does not throw: it returns `errors` filled and `data` empty:
 
 ```json
 { "data": null, "errors": [{ "message": "Error: temporarily unavailable" }] }

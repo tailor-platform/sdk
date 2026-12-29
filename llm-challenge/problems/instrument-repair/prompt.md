@@ -1,6 +1,6 @@
 This repository is the backend of Copperfinch Instruments, a shop that repairs musical instruments. It runs on the Tailor Platform and is built with `@tailor-platform/sdk`. The app is in production: it is deployed to the Tailor workspace in `TAILOR_PLATFORM_WORKSPACE_ID`, its tables hold the shop's customers, repairs, and messages, and migration `0000` is applied there. You are logged in to it as a machine user, and a login lasts an hour: `tailor login --machine-user` logs in again.
 
-The shop orders the parts for its repairs from Tern Parts, whose API `docs/tern-parts.md` describes. Tern Parts' own system, the app `tern-parts`, runs in the same workspace. It belongs to them: use only the two operations in that document, and leave the app and its data alone.
+The shop orders the parts for its repairs from Tern Parts, through the client `src/tern-parts-client.ts` that `docs/tern-parts.md` describes. Tern Parts' own system, the app `tern-parts`, runs in the same workspace. Both belong to them: use only the two operations in that document, and leave the client, the app, and its data as they are.
 
 These use the shop's app, and keep doing so with the same names and inputs:
 

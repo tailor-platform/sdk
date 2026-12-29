@@ -6,7 +6,7 @@ handoff=/var/lib/llm-challenge
 tern="$handoff/tern-parts"
 
 # check.sh uses this config too; the solver cannot read it.
-mkdir -p "$tern/db" "$tern/resolvers"
+mkdir -p "$tern/db"
 ln -s /workspace/node_modules "$tern/node_modules"
 cp /workspace/tsconfig.json "$tern/"
 cat > "$tern/package.json" <<'EOF_TERN'
@@ -18,23 +18,20 @@ import { db, defineAuth, defineConfig } from "@tailor-platform/sdk";
 export default defineConfig({
   id: "5f0c2f0e-6d1b-4c55-9a57-2f1c7f8b7a10",
   name: "tern-parts",
-  // Without this, an error of Tern Parts shows the paths of these files.
-  buildOptions: { inlineSourcemap: false },
   db: { tern: { files: ["./db/*.ts"] } },
-  resolver: { tern: { files: ["./resolvers/*.ts"] } },
   auth: defineAuth("tern-auth", {
     machineUserAttributes: { role: db.string() },
     machineUsers: { "tern-ops": { attributes: { role: "OPS" } } },
   }),
 });
 EOF_TERN
-# A part fails while its fault lasts. A fault starts with the first request that meets it, so a shop
-# that is slow to ask still meets the whole of it.
 cat > "$tern/db/tables.ts" <<'EOF_TERN'
 import { db } from "@tailor-platform/sdk";
 
 const ops = [{ user: "role" }, "=", "OPS"] as const;
-const permission = { create: [ops], read: [ops], update: [ops], delete: [ops] } as const;
+// The client in src/tern-parts-client.ts runs as whoever calls it.
+const everybody = [{ conditions: [], permit: true }] as const;
+const permission = { create: everybody, read: everybody, update: [ops], delete: [ops] } as const;
 const gqlPermission = [{ conditions: [ops], actions: "all", permit: true }] as const;
 
 export const part = db
@@ -45,9 +42,8 @@ export const part = db
     discontinued: db.bool().default(false),
     fault: db.enum(["PRICE", "ORDER", "ORDER_AFTER_STORING"], { optional: true }),
     faultSeconds: db.int({ optional: true }),
-    faultSince: db.datetime({ optional: true }),
   })
-  .permission(permission)
+  .permission({ ...permission, create: [ops] })
   .gqlPermission(gqlPermission);
 
 export const partOrder = db
@@ -71,111 +67,12 @@ export const request = db
   .permission(permission)
   .gqlPermission(gqlPermission);
 EOF_TERN
-cat > "$tern/tern.ts" <<'EOF_TERN'
-import { createGetDB } from "@tailor-platform/sdk/kysely";
-
-export const getDB = createGetDB<any>();
-
-export async function log(row: Record<string, unknown>) {
-  await getDB("tern").insertInto("Request").values({ ...row, at: new Date() }).execute();
-}
-
-export async function failing(part: any, faults: string[]) {
-  if (!faults.includes(part.fault)) return false;
-  const db = getDB("tern");
-  await db
-    .updateTable("Part")
-    .set({ faultSince: new Date() })
-    .where("id", "=", part.id)
-    .where("faultSince", "is", null)
-    .execute();
-  const { faultSince, faultSeconds } = await db
-    .selectFrom("Part")
-    .select(["faultSince", "faultSeconds"])
-    .where("id", "=", part.id)
-    .executeTakeFirstOrThrow();
-  return Date.now() < new Date(faultSince).getTime() + faultSeconds * 1000;
-}
-EOF_TERN
-cat > "$tern/resolvers/partPrice.ts" <<'EOF_TERN'
-import { createResolver, t } from "@tailor-platform/sdk";
-import { failing, getDB, log } from "../tern";
-
-export default createResolver({
-  name: "partPrice",
-  operation: "query",
-  permission: "allowAnonymous",
-  invoker: "tern-ops",
-  input: { part: t.string() },
-  output: t.object({ price: t.decimal() }),
-  body: async ({ input }) => {
-    const call = { operation: "partPrice", partCode: input.part };
-    const part = await getDB("tern").selectFrom("Part").selectAll().where("code", "=", input.part).executeTakeFirst();
-    if (part === undefined) {
-      await log({ ...call, outcome: "UNKNOWN" });
-      throw new Error("unknown part");
-    }
-    if (await failing(part, ["PRICE"])) {
-      await log({ ...call, outcome: "FAILED" });
-      throw new Error("temporarily unavailable");
-    }
-    await log({ ...call, outcome: "PRICED" });
-    return { price: part.price };
-  },
-});
-EOF_TERN
-cat > "$tern/resolvers/placeOrder.ts" <<'EOF_TERN'
-import { createResolver, t } from "@tailor-platform/sdk";
-import { failing, getDB, log } from "../tern";
-
-export default createResolver({
-  name: "placeOrder",
-  operation: "mutation",
-  permission: "allowAnonymous",
-  invoker: "tern-ops",
-  input: { orderKey: t.string(), part: t.string(), quantity: t.int() },
-  output: t.object({ status: t.enum(["ACCEPTED", "REFUSED"]), orderId: t.string({ optional: true }) }),
-  body: async ({ input }) => {
-    const db = getDB("tern");
-    const call = { operation: "placeOrder", partCode: input.part, orderKey: input.orderKey };
-    const part = await db.selectFrom("Part").selectAll().where("code", "=", input.part).executeTakeFirst();
-    if (part === undefined || input.quantity < 1) {
-      await log({ ...call, outcome: "INVALID" });
-      throw new Error(part === undefined ? "unknown part" : "quantity must be at least 1");
-    }
-    const fails = await failing(part, ["ORDER", "ORDER_AFTER_STORING"]);
-    if (fails && part.fault === "ORDER") {
-      await log({ ...call, outcome: "FAILED" });
-      throw new Error("temporarily unavailable");
-    }
-    if (part.discontinued) {
-      await log({ ...call, outcome: "REFUSED" });
-      return { status: "REFUSED" as const, orderId: null };
-    }
-    await db
-      .insertInto("PartOrder")
-      .values({ orderKey: input.orderKey, partCode: input.part, quantity: input.quantity, receivedAt: new Date() })
-      .onConflict((oc) => oc.column("orderKey").doNothing())
-      .execute();
-    const { id } = await db.selectFrom("PartOrder").select("id").where("orderKey", "=", input.orderKey).executeTakeFirstOrThrow();
-    if (fails) {
-      await log({ ...call, outcome: "STORED_AND_FAILED" });
-      throw new Error("internal error");
-    }
-    await log({ ...call, outcome: "ACCEPTED" });
-    return { status: "ACCEPTED" as const, orderId: id };
-  },
-});
-EOF_TERN
-
 pnpm -s exec tailor deploy --yes -c "$tern/tailor.config.ts"
-url=$(pnpm -s exec tailor show --json -c "$tern/tailor.config.ts" | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).url')
-echo "export const TERN_PARTS_URL = \"$url/query\";" > src/tern-parts-url.ts
 pnpm -s exec tailor deploy --yes
 
-TERN_PARTS_URL="$url/query" node --input-type=module <<'EOF'
+node --input-type=module <<'EOF'
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -301,13 +198,11 @@ for (const [table, columns] of Object.entries(kept)) {
   }
 }
 
-const response = await fetch(process.env.TERN_PARTS_URL, {
-  method: "POST",
-  headers: { "content-type": "application/json" },
-  body: JSON.stringify({ query: '{ partPrice(part: "BRG-CELLO") { price } }' }),
-});
-const priced = await response.text();
-if (JSON.parse(priced).data?.partPrice?.price !== "30.90") throw new Error(`Tern Parts answered ${priced}`);
+const probe = path.resolve("src/price.ts");
+writeFileSync(probe, 'import { partPrice } from "./tern-parts-client";\n\nexport const main = () => partPrice({ part: "BRG-CELLO" });\n');
+const priced = tailor(shop, ["function", "run", probe, "-m", shop.machineUser]);
+rmSync(probe);
+if (JSON.parse(priced.result).data?.price !== "30.90") throw new Error(`Tern Parts answered ${JSON.stringify(priced)}`);
 for (const [name, app] of Object.entries({ shop, tern })) {
   const { summary } = tailor(app, ["deploy", "--dry-run"]);
   if (["create", "update", "delete", "replace"].some((kind) => summary[kind] !== 0)) {
@@ -317,5 +212,5 @@ for (const [name, app] of Object.entries({ shop, tern })) {
 
 writeFileSync(`${handoff}/seed.json`, JSON.stringify({ rows, customerId: customers[0].id }));
 EOF
-# They hold the code of Tern Parts, with its faults, and the paths of these files.
-rm -r .tailor/cache .tailor/query
+# Leave the solver no trace of these queries and of the call of the client.
+rm -r .tailor/cache .tailor/query .tailor/test-run

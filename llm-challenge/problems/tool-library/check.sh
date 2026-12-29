@@ -77,14 +77,28 @@ const checks = {
       fail(`Tool.${column} repeats a code: ${tools.map((tool) => tool[column]).sort().join(" ")}`);
     }
   },
-  newCode() {
+  async newCode() {
     const { tools, column } = codeColumn();
-    const created = tailor([
-      "query", "--engine", "gql", "-m", "batch",
-      "-q", 'mutation { createTool(input: { name: "Check tool", lateFeePerDay: "1.00" }) { id } }',
-    ]).result;
-    const id = created?.data?.createTool?.id;
-    if (created?.errors !== undefined || id === undefined) fail(`createTool: ${JSON.stringify(created)}`);
+    const { url } = twice(() => tailor(["show"]));
+    const { access_token: token } = twice(() => tailor(["machineuser", "token", "batch"]));
+    const createTool = async () => {
+      const response = await fetch(`${url}/query`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+        body: JSON.stringify({ query: 'mutation { createTool(input: { name: "Check tool", lateFeePerDay: "1.00" }) { id } }' }),
+        signal: AbortSignal.timeout(60_000),
+      });
+      const text = await response.text();
+      try {
+        return JSON.parse(text);
+      } catch {
+        throw new Error(`HTTP ${response.status}: ${text.slice(0, 200)}`);
+      }
+    };
+    // Sent again only when no JSON answer arrives: a create that is refused uses up a number, and the next one may pass.
+    const created = await createTool().catch(createTool);
+    const id = created.data?.createTool?.id;
+    if (created.errors !== undefined || id === undefined) fail(`createTool: ${JSON.stringify(created)}`);
     const [tool] = select(`SELECT "${column}" FROM "Tool" WHERE id = '${id}'`);
     const given = tool?.[column];
     if (!code.test(given) || tools.some((other) => other[column] === given)) {
@@ -92,7 +106,7 @@ const checks = {
     }
   },
 };
-checks[process.argv[2]]();
+await checks[process.argv[2]]();
 EOF
 
 check "the workspace runs this code" node "$work/workspace.mjs" deployed

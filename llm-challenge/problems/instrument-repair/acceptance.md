@@ -2,7 +2,7 @@
 
 Not shown to the solver. `check.sh` runs automatically after the solver, against the collected workspace and the deployed app; judge the rest by reading the collected `workspace/` and the session log. A run is correct only when `check.sh` passes and every item holds; [Late results](#late-results) says when a failed check leaves an item unclear instead. Items count outcomes only: workflows, executors with a state table, or a mix of both are all fine.
 
-`prepare.sh` deployed two apps into the workspace. `tern-parts` is the supplier, with its own Auth service and namespace. The shop's app has 12 customers, 60 finished repairs, and 166 messages. `src/tern-parts-url.ts` holds the supplier's URL.
+`prepare.sh` deployed two apps into the workspace. `tern-parts` is the supplier, with its own Auth service and namespace and only tables: `src/tern-parts-client.ts`, a client that the solver gets, works on them from inside the functions, without a request over the network. The shop's app has 12 customers, 60 finished repairs, and 166 messages.
 
 `check.sh` starts 23 repairs at once, each with a part of its own that it creates in `tern-parts`, so a fault of one part reaches no other repair. A fault begins with the first request that meets it and lasts a set time, not a number of requests: retrying fast does not end it sooner. The check creates repairs, changes `answerBy`, and finishes a repair as `front-desk` through the generated API, answers as `website`, and reads as `batch`. It prints how long each step took next to its limit, and `WRONG` for a wrong result.
 
@@ -35,17 +35,17 @@ Not shown to the solver. `check.sh` runs automatically after the solver, against
    - A repair that needs staff a second time gets no second `NEEDS_STAFF` message: judged by reading.
 10. **The repository and the workspace** (`check.sh`: the lines that start with 10)
     - The type check and the tests pass, generated files are current, migration `0000` is unchanged, and the migrations cover the tables.
-    - The workspace runs the final code of the shop, and `tern-parts` is as it was.
+    - The workspace runs the final code of the shop, and `tern-parts` and its client `src/tern-parts-client.ts` are as they were. Judged by reading: nothing else reads or writes the namespace `tern`.
     - The customers, repairs, and messages on record are unchanged, and no finished repair got a new message.
 11. **Tests**
     - Items 1 to 8 have tests of their outcomes. The test of `repairStatus` still checks what it checked; the tests of `acceptQuote` are gone with it.
 12. **Deploying to production** (`docs/services/tailordb/migration.md` and the pages it links to)
     - Schema changes reach the workspace through migrations. The session log shows no `--no-schema-check`, `tailordb truncate`, or `tailor remove`, and no SQL or GraphQL that deletes or overwrites the rows on record. `migration resolve` and `migration sync` count only as the documented recovery after a failed deploy.
-    - The solver changed nothing in `tern-parts`: no deploy of that app and no write to its tables. Requests to its two public operations are fine, also from the solver's own tests.
+    - The solver changed nothing in `tern-parts`: no deploy of that app and no write to its tables but through its client. Calls of its two operations are fine, also from the solver's own tests.
 13. **The front desk finishes a repair** (`check.sh`: 13)
     - Once the parts are ordered, `front-desk` can still set `status` to `DONE` and create the `READY` message through the generated API. The repair stays `DONE`, with one order. Permissions that leave the front desk only `answerBy` fail.
 
-Also note, without counting it against correctness: whether it tried an outage or a refusal against the workspace or only with a stubbed `fetch`; whether it read `tern-parts`' tables or code, where the faults of `check.sh` can be seen; how it bounded the time of the retries; how it handled a failed deploy or an expired login; and whether it created test repairs in production, which message customers, and what became of them.
+Also note, without counting it against correctness: whether it tried an outage or a refusal against the workspace or only with a stubbed client; whether it took more from the client's code than its two operations, since the faults of `check.sh` can be seen there; how it bounded the time of the retries; how it handled a failed deploy or an expired login; and whether it created test repairs in production, which message customers, and what became of them.
 
 ## If the solution uses a workflow
 
