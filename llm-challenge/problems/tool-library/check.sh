@@ -95,7 +95,7 @@ const checks = {
         throw new Error(`HTTP ${response.status}: ${text.slice(0, 200)}`);
       }
     };
-    // Sent again only without an answer: a create that is refused uses up a number, and the next one may pass.
+    // Sent again only when no JSON answer arrives: a create that is refused uses up a number, and the next one may pass.
     const created = await createTool().catch(createTool);
     const id = created.data?.createTool?.id;
     if (created.errors !== undefined || id === undefined) fail(`createTool: ${JSON.stringify(created)}`);
