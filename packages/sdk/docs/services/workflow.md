@@ -359,7 +359,7 @@ Wait points can be imported and used in any file (workflow jobs, resolvers, exec
 
 ### Keys With Runtime Values
 
-A wait point key identifies one suspension inside one execution. A job stops at its first open `.wait()`, also in a `Promise.all`, and reaches the next one after the answer. `.resolve()` answers whichever wait is open under its key, so when a job suspends more than once for the same reason — one approval per order line, one per approver — give every suspension its own key. With a shared key, an answer meant for one line can end the wait of another.
+A wait point key identifies one suspension inside one execution. A job stops at its first open `.wait()`, also in a `Promise.all`, and reaches the next one after the answer. `.resolve()` answers whichever wait is open under its key, so when a job suspends more than once for the same reason — one approval per order line, one per approver — give every suspension its own key. With a shared key, an answer meant for one line can end the wait of another. Resolving a wait that is not open yet fails, and the answer is not kept.
 
 Write `$paramName` as a whole `-`-delimited segment of the key to leave a slot for a runtime value — `line-approval-$lineId` works, `line-approval$lineId` does not. Declare such a key through `createWaitPoints`, passing it to `define` **before** the `Payload` and `Result` type arguments — the param names then become the argument of `.with()`, which builds the concrete key:
 
