@@ -184,7 +184,7 @@ EOF
 cat > "$work/cases.mjs" <<'EOF'
 // Uses the deployed app as its callers do, every case at once, and prints nothing: item.mjs shows the results.
 // Each case makes its own lido and rules, and only one changes who is away, so that no case reaches another.
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { clockSkew, GRACE, judge } from "./jobs.mjs";
 
@@ -231,19 +231,29 @@ async function gql(who, query, variables = {}) {
   }
 }
 const textOf = (errors) => errors.map(({ message }) => message.split("\n")[0]).join("; ").slice(0, 300);
-// For reads, and for the writes of the office, which may be repeated.
-async function must(who, query, variables) {
+// For reads, and for the writes of the office. `done` tells whether a write that must not be repeated took effect despite its error.
+async function must(who, query, variables, done = async () => false) {
   for (let attempt = 1; ; attempt++) {
     const { data, errors } = await gql(who, query, variables);
     if (!errors) return data;
-    if (attempt === 3) throw new Error(`${who}: ${textOf(errors)}`);
     await sleep(second);
+    if (await done()) return null;
+    if (attempt === 3) throw new Error(`${who}: ${textOf(errors)}`);
   }
 }
 const rows = async (plural, fields) =>
   (await must("batch", `{ ${plural}(first: 1000) { edges { node { ${fields} } } } }`))[plural].edges.map(({ node }) => node);
-const create = async (table, input) =>
-  (await must("office", `mutation ($input: ${table}CreateInput!) { row: create${table}(input: $input) { id } }`, { input })).row.id;
+// The row, null when it is not there, or undefined when nobody can tell.
+async function rowOf(table, id) {
+  const { data, errors } = await gql("office", `query ($id: ID!) { row: ${table[0].toLowerCase()}${table.slice(1)}(id: $id) { id } }`, { id });
+  return errors ? undefined : data.row;
+}
+async function create(table, input) {
+  const id = randomUUID();
+  await must("office", `mutation ($input: ${table}CreateInput!) { create${table}(input: $input) { id } }`, { input: { id, ...input } }, async () => Boolean(await rowOf(table, id)));
+  return id;
+}
+const remove = (table, id) => must("office", `mutation ($id: ID!) { delete${table}(id: $id) }`, { id }, async () => (await rowOf(table, id)) === null);
 const update = (table, id, input) =>
   must("office", `mutation ($id: ID!, $input: ${table}UpdateInput!) { row: update${table}(id: $id, input: $input) { id } }`, { id, input });
 
@@ -476,7 +486,7 @@ const cases = {
     await eventually(2, "Bench waits for seun", async () => ((await sees("seun", bench)) ? null : "it does not"));
     await update("ApprovalRule", ruleIds[0], { approverId: people.tomasz });
     await update("ApprovalRule", ruleIds[1], { fromAmount: 5000 });
-    await must("office", "mutation ($id: ID!) { deleteApprovalRule(id: $id) }", { id: ruleIds[2] });
+    await remove("ApprovalRule", ruleIds[2]);
     const all = { status: "APPROVED", trail: ["SUBMITTED lena", "APPROVED ines", "APPROVED seun", "APPROVED hal"], asked: ["ines", "seun", "hal"], decided: 1 };
     await Promise.all([
       (async () => {
