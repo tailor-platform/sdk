@@ -494,7 +494,6 @@ const mainJob = createWorkflowJob({
       );
     });
 
-    // karaburi-ignore: the body of another job must stay out of the bundle
     test("removes the body of another job", () => {
       const source = `
 import { createWorkflowJob } from "@tailor-platform/sdk";
@@ -529,7 +528,6 @@ const mainJob = createWorkflowJob({
       expect(result).toContain('tailor.workflow.execJobFunction("heavy-job", undefined)');
     });
 
-    // karaburi-ignore: the bodies of other jobs must stay out of the bundle
     test("removes the bodies of multiple other jobs", () => {
       const source = `
 import { createWorkflowJob } from "@tailor-platform/sdk";

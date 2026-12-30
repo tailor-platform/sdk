@@ -128,7 +128,6 @@ describe("releaseHeldMaintenanceMode", () => {
     ]);
   });
 
-  // karaburi-ignore: the advice of `tailor deploy` must stay
   test.each([
     {
       command: "a deploy",

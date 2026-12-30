@@ -143,7 +143,6 @@ describe("createBundleLog", () => {
       bundleLog.assertAllResolved(output[0]);
     }
 
-    // karaburi-ignore: a built-in that the built function uses must stay an error
     test.each([
       ["a static import", 'import { read } from "./dep.js";\nexport const main = () => read();\n'],
       ["a dynamic import", 'export const main = () => import("node:fs");\n'],
@@ -155,7 +154,6 @@ describe("createBundleLog", () => {
       await expect(buildFunction(source)).rejects.toThrow(/Could not resolve "(node:)?fs"/);
     });
 
-    // karaburi-ignore: any other unresolved import must stay an error
     test("fails on another unresolved import even when nothing uses it", async () => {
       await expect(
         buildFunction('import "@lib/missing";\nexport const main = () => 1;\n'),

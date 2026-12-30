@@ -760,7 +760,6 @@ describe("tailordb migration test", () => {
     });
   });
 
-  // karaburi-ignore: advice that testing again does not replace must stay
   test.each([
     CLIError({
       code: "MACHINE_USER_REQUIRED",
