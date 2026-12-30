@@ -163,7 +163,8 @@ describe("formatExecutionError", () => {
     const error = {
       name: "Error",
       message: "intentional error",
-      stackTrace: "Error: intentional error\n    at throwError (file:///bundle.js:4:3)",
+      stackTrace:
+        "Error: intentional error\n    at throwError (file:///resolvers/error-test.ts:4:3)",
     };
 
     const result = formatExecutionError(error, bundledCode);
@@ -241,7 +242,7 @@ describe("formatExecutionError", () => {
     const error = {
       name: "Error",
       message: "intentional error",
-      stackTrace: "    at throwError (file:///bundle.js:4:3)",
+      stackTrace: "    at throwError (file:///resolvers/error-test.ts:4:3)",
     };
 
     const result = formatExecutionError(error, bundledCode);
@@ -284,11 +285,13 @@ describe("formatExecutionError with a deployed bundle", () => {
     );
   }
 
-  const error = {
-    name: "Error",
-    message: "intentional error",
-    stackTrace: "Error: intentional error\n    at throwError (file:///bundle.js:4:3)",
-  };
+  function errorIn(file: string) {
+    return {
+      name: "Error",
+      message: "intentional error",
+      stackTrace: `Error: intentional error\n    at throwError (file:///${file}:4:3)`,
+    };
+  }
 
   test("shows the snippet of an installed package from the project's node_modules", () => {
     inProject({
@@ -302,7 +305,10 @@ describe("formatExecutionError with a deployed bundle", () => {
     });
 
     const plain = stripVTControlCharacters(
-      formatExecutionError(error, deployedBundle("../node_modules/lib/index.js", null)),
+      formatExecutionError(
+        errorIn("node_modules/lib/index.js"),
+        deployedBundle("../node_modules/lib/index.js", null),
+      ),
     );
 
     expect(plain).toContain('throw new Error("thrown inside the installed package")');
@@ -313,7 +319,7 @@ describe("formatExecutionError with a deployed bundle", () => {
 
     const plain = stripVTControlCharacters(
       formatExecutionError(
-        error,
+        errorIn("src/handler.ts"),
         deployedBundle("../src/handler.ts", "line 1\nline 2\nline 3\nline 4"),
       ),
     );
@@ -327,7 +333,7 @@ describe("formatExecutionError with a deployed bundle", () => {
 
     const plain = stripVTControlCharacters(
       formatExecutionError(
-        error,
+        errorIn("src/handler.ts"),
         deployedBundle("src/handler.ts", "line 1\nline 2\nline 3\nline 4"),
         process.cwd(),
       ),
