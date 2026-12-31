@@ -422,6 +422,17 @@ async function executeSingleMigrationPrePhase(
       namespaceName: migration.namespace,
       tailordbType,
     });
+    if (lacksAddedPermission(tracking, changeSet, migration, tableName)) {
+      processedTables.created.add(tableKey(tableName));
+      await createSnapshotGqlPermission(
+        tracking,
+        client,
+        workspaceId,
+        migration.namespace,
+        tableName,
+        migrationSnapshots.load(migration).tables[tableName]?.permissions?.gql,
+      );
+    }
   }
 
   const currentTableNames = new Set(Object.keys(migrationSnapshots.load(migration).tables));
@@ -655,11 +666,7 @@ function planlessTableNames(
       ...entriesOfNamespace(changeSet.type.updates, migration.namespace),
     ].map((entry) => entry.request.tailordbType?.name),
   );
-  const added = new Set(
-    migration.diff.changes.flatMap((change) =>
-      change.kind === "table_added" || change.kind === "table_renamed" ? [change.tableName] : [],
-    ),
-  );
+  const added = tablesAddedBy(migration);
   const held = new Set([
     ...entriesOfNamespace(changeSet.type.deletes, migration.namespace).map((entry) => entry.name),
     ...entriesOfNamespace(changeSet.type.unchanged, migration.namespace)
@@ -673,6 +680,41 @@ function planlessTableNames(
       !deletedResources.types.has(namespacedTableKey(migration.namespace, tableName)) &&
       (held.has(tableName) ||
         processedTables.created.has(namespacedTableKey(migration.namespace, tableName))),
+  );
+}
+
+function tablesAddedBy(migration: PendingMigration): Set<string> {
+  return new Set(
+    migration.diff.changes.flatMap((change) =>
+      change.kind === "table_added" || change.kind === "table_renamed" ? [change.tableName] : [],
+    ),
+  );
+}
+
+/**
+ * Whether an earlier deploy created a table for this migration and stopped before it wrote the
+ * table's GraphQL permission. The plan deletes the table, so it holds no write of the permission,
+ * and a deletion of it only when the workspace has it.
+ * @param tracking - What this apply has done so far
+ * @param changeSet - TailorDB change set
+ * @param migration - The migration about to run
+ * @param tableName - Table of the migration the plan neither creates nor updates
+ * @returns True when the migration has to write the permission
+ */
+function lacksAddedPermission(
+  tracking: ApplyTracking,
+  changeSet: TailorDBChangeSet,
+  migration: PendingMigration,
+  tableName: string,
+): boolean {
+  return (
+    tablesAddedBy(migration).has(tableName) &&
+    !tracking.processedTables.gqlPermissionsProcessed.has(
+      namespacedTableKey(migration.namespace, tableName),
+    ) &&
+    !entriesOfNamespace(changeSet.gqlPermission.deletes, migration.namespace).some(
+      (del) => del.name === tableName,
+    )
   );
 }
 

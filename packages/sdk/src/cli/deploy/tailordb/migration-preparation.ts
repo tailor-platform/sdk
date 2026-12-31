@@ -103,7 +103,8 @@ export function loadPreMigrationSnapshots(
 }
 
 /**
- * Give each migration recorded as in progress the diff to resume it from
+ * Give each migration recorded as in progress, or without a script and left by an interrupted
+ * deploy, the diff to resume it from
  * @param validation - Validation result of this deploy
  * @param restrictionState - Captured tables
  * @returns Validation result with those diffs
@@ -113,8 +114,11 @@ export function withDiffsForResume(
   restrictionState: MigrationRestrictionState,
 ): ValidateAndDetectResult {
   const pendingMigrations = validation.pendingMigrations.map((migration) => {
-    const { namespace, number, diff } = migration;
-    if (validation.inProgressMigrations[namespace]?.number !== number) return migration;
+    const { namespace, number, diff, hasScript } = migration;
+    const resumes =
+      validation.inProgressMigrations[namespace]?.number === number ||
+      (!hasScript && validation.interruptedMigrations[namespace] === number);
+    if (!resumes) return migration;
     const tables = assertDefined(
       restrictionState.get(namespace),
       "every migrating namespace's tables are captured",

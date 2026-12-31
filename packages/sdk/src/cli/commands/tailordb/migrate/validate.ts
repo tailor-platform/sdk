@@ -753,7 +753,12 @@ async function collectValidationReports(
       checkableNamespaces,
       config,
       tailorDBInputs,
-      { acceptUnfinishedRemovals: true, acceptInterruptedMigration: true, remoteStates },
+      {
+        acceptUnfinishedRemovals: true,
+        acceptInterruptedMigration: true,
+        acceptInterruptedPostPhase: true,
+        remoteStates,
+      },
     );
   } catch (remoteError) {
     return {

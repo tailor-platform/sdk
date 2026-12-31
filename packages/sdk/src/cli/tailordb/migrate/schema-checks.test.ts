@@ -658,6 +658,74 @@ describe("verifyRemoteSchema", () => {
       expect(result).toMatchObject({ hasDrift: false, interruptedMigration: 1 });
     });
 
+    describe("after the Post-phase of a migration that removes a field", () => {
+      function migrationsDirRemovingName(): string {
+        const dir = migrationsDirWithUser();
+        writeDiff(dir, 1, [
+          {
+            kind: "field_removed",
+            tableName: "User",
+            fieldName: "name",
+            before: snapshotField("string"),
+          },
+        ]);
+        return dir;
+      }
+
+      async function verifyWithoutName(
+        migrationsDir: string,
+        options: Parameters<typeof verifyRemoteSchema>[5],
+        remoteUser = restrictedRemoteType("User", ["id"]),
+      ) {
+        const client = remoteClient({ labels: { "sdk-migration": "m0000" } }, [remoteUser]);
+        const [result] = await verifyRemoteSchema(
+          client,
+          "workspace",
+          [{ namespace: "tailordb", migrationsDir }],
+          {} as LoadedConfig,
+          [],
+          options,
+        );
+        return result;
+      }
+
+      const acceptingPostPhase = {
+        acceptInterruptedMigration: true,
+        acceptInterruptedPostPhase: true,
+      };
+
+      test("accepts the table when the migration has no script", async () => {
+        expect(
+          await verifyWithoutName(migrationsDirRemovingName(), acceptingPostPhase),
+        ).toMatchObject({ hasDrift: false, interruptedMigration: 1 });
+      });
+
+      test("reports drift when the migration has a script, which a deploy records first", async () => {
+        const dir = migrationsDirRemovingName();
+        fs.writeFileSync(path.join(dir, "0001", "migrate.ts"), "export async function main() {}");
+
+        expect(await verifyWithoutName(dir, acceptingPostPhase)).toMatchObject({ hasDrift: true });
+      });
+
+      test("reports drift when the caller returns to the checkpoint", async () => {
+        expect(
+          await verifyWithoutName(migrationsDirRemovingName(), {
+            acceptInterruptedMigration: true,
+          }),
+        ).toMatchObject({ hasDrift: true });
+      });
+
+      test("reports drift for a table outside maintenance mode", async () => {
+        expect(
+          await verifyWithoutName(
+            migrationsDirRemovingName(),
+            acceptingPostPhase,
+            remoteType("User", ["id"]),
+          ),
+        ).toMatchObject({ hasDrift: true });
+      });
+    });
+
     test("reports drift for a table in the Pre-phase shape outside maintenance mode", async () => {
       const client = remoteClient({ labels: { "sdk-migration": "m0000" } }, [
         withOptionalEmail(remoteType("User", ["id", "name"])),

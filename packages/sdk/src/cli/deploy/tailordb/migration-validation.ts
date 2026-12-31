@@ -464,6 +464,7 @@ export async function validateAndDetectMigrations(
         {
           acceptUnfinishedRemovals: true,
           acceptInterruptedMigration: true,
+          acceptInterruptedPostPhase: true,
           remoteStates: verifiedStates,
         },
       );

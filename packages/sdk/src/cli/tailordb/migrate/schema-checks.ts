@@ -326,14 +326,30 @@ function loadMigrationDiff(migrationsDir: string, migrationNumber: number): Migr
   return fs.existsSync(diffPath) ? loadDiff(diffPath) : null;
 }
 
-function reconstructPreMigrationSnapshot(
+/**
+ * The schemas an interrupted deploy may have written of a migration it did not record as in
+ * progress. Only a migration without a script reaches its Post-phase that way.
+ * @param migrationsDir - Migrations directory of the namespace
+ * @param migrationNumber - Migration that was interrupted
+ * @param remoteTypes - Remote tables of the namespace
+ * @param acceptPostPhase - Whether the Post-phase schema is accepted
+ * @returns The schemas, or `null` when the local history does not define them
+ */
+function reconstructInterruptedSchemas(
   migrationsDir: string,
   migrationNumber: number,
-): SchemaSnapshot | null {
+  remoteTypes: ProtoTailorDBType[],
+  acceptPostPhase: boolean,
+): { prePhase: SchemaSnapshot; postPhase?: SchemaSnapshot | undefined } | null {
   const previous = reconstructSnapshotFromMigrations(migrationsDir, migrationNumber - 1);
   const diff = loadMigrationDiff(migrationsDir, migrationNumber);
   if (!previous || !diff) return null;
-  return buildInProgressSnapshot(previous, diff);
+  const hasScript = fs.existsSync(getMigrationFilePath(migrationsDir, migrationNumber, "migrate"));
+  if (hasScript || !acceptPostPhase) return { prePhase: buildInProgressSnapshot(previous, diff) };
+  return {
+    prePhase: buildInProgressSnapshot(previous, diffForResume(diff, remoteTypes)),
+    postPhase: includeTablesDeletedAfterCheckpoint(applyDiffToSnapshot(previous, diff), diff),
+  };
 }
 
 /**
@@ -537,6 +553,7 @@ type InterruptedMigrationCheck = {
   checkpointSnapshot: SchemaSnapshot;
   config: ServiceSettings;
   tailorDBInputs: ReadonlyArray<TailorDBDeployInput>;
+  acceptPostPhase: boolean;
 };
 
 function withGqlPermissionsOf(snapshot: SchemaSnapshot, source: SchemaSnapshot): SchemaSnapshot {
@@ -556,7 +573,9 @@ function withGqlPermissionsOf(snapshot: SchemaSnapshot, source: SchemaSnapshot):
  * Find the migration whose Pre-phase an interrupted deploy left in place: every table must
  * match the checkpoint, or match the next migration's Pre-phase schema, with the GraphQL
  * permission of either, because the Pre-phase writes permissions after every table. With
- * maintenance mode on, a table in the Pre-phase shape must also be in maintenance mode, and the
+ * `acceptPostPhase`, a table may also match the Post-phase schema of a migration without a script,
+ * which a deploy never records as in progress. With maintenance mode on, a table in the shape of
+ * either phase must also be in maintenance mode, and the
  * settings maintenance mode overrides are not compared on tables in maintenance mode. A table
  * the checkpoint's migration deletes never counts as Pre-phase shaped, because a deploy whose
  * cleanup failed leaves it in place.
@@ -572,10 +591,17 @@ function findInterruptedMigration(check: InterruptedMigrationCheck): number | un
     checkpointSnapshot,
     config,
     tailorDBInputs,
+    acceptPostPhase,
   } = check;
   const nextMigration = checkpoint + 1;
-  const prePhaseSnapshot = reconstructPreMigrationSnapshot(migrationsDir, nextMigration);
-  if (!prePhaseSnapshot) return undefined;
+  const interrupted = reconstructInterruptedSchemas(
+    migrationsDir,
+    nextMigration,
+    remote.types,
+    acceptPostPhase,
+  );
+  if (!interrupted) return undefined;
+  const { prePhase, postPhase } = interrupted;
   const maintenanceMode = config.maintenanceMode !== false;
   const compare = (snapshot: SchemaSnapshot) =>
     compareRemoteSchemaWithSnapshot(
@@ -598,12 +624,15 @@ function findInterruptedMigration(check: InterruptedMigrationCheck): number | un
     : new Set();
   const driftedTables = (snapshot: SchemaSnapshot) =>
     new Set(compare(snapshot).map((drift) => drift.tableName));
-  const prePhaseMismatches = driftedTables(prePhaseSnapshot).intersection(
-    driftedTables(withGqlPermissionsOf(prePhaseSnapshot, checkpointSnapshot)),
+  const prePhaseMismatches = driftedTables(prePhase).intersection(
+    driftedTables(withGqlPermissionsOf(prePhase, checkpointSnapshot)),
   );
+  const mismatches = postPhase
+    ? prePhaseMismatches.intersection(driftedTables(postPhase))
+    : prePhaseMismatches;
   const accepted = compare(checkpointSnapshot).every(
     (drift) =>
-      !prePhaseMismatches.has(drift.tableName) &&
+      !mismatches.has(drift.tableName) &&
       !deletedByCheckpoint.has(drift.tableName) &&
       (!maintenanceMode || restrictedTables.has(drift.tableName)),
   );
@@ -632,6 +661,11 @@ export interface RemoteSchemaVerificationOptions {
    * checkpoint's shape or the Pre-phase shape of the next migration, and report that migration
    */
   acceptInterruptedMigration?: boolean | undefined;
+  /**
+   * With `acceptInterruptedMigration`, accept the Post-phase shape too when the next migration has
+   * no script, for callers that run that migration again instead of returning to the checkpoint
+   */
+  acceptInterruptedPostPhase?: boolean | undefined;
   /** Collects the remote migration state of each namespace, as the verification read it. */
   remoteStates?: Map<string, RemoteMigrationState> | undefined;
 }
@@ -764,6 +798,7 @@ export async function verifyRemoteSchema(
             checkpointSnapshot: expected.snapshot,
             config,
             tailorDBInputs,
+            acceptPostPhase: options.acceptInterruptedPostPhase ?? false,
           })
         : undefined;
 
