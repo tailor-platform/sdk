@@ -489,7 +489,7 @@ snapshots:
 				"date-fns": "4.4.0",
 				"eslint-plugin-zod": "5.6.2",
 				"graphql": "17.1.0",
-				"mootant": "0.6.0",
+				"mootant": "0.7.0",
 				"oxfmt": "0.84.0",
 				"oxlint": "1.99.0",
 				"sonda": "0.15.0",
@@ -6812,8 +6812,8 @@ snapshots:
 			"integrity": "sha512-m2fmM2dDm7GZQsY7KK2cme8agi+AAljILjQnof7p1ZMDe6dQ4bdnSMx0cPppudoeNv5hEFQirN6u+O4fDE0IWA==",
 		},
 
-		"mootant@0.6.0": {
-			"integrity": "sha512-jR3Pi0YZ21zMue45+FiYbQCnDpYioMCC47nPDwOe/f2m7+MLl5xBo7ams1e/GRj7KvNn4TGvEw/fJ1O6HHkkRA==",
+		"mootant@0.7.0": {
+			"integrity": "sha512-HFVCBrm0nEZKr73Ft1J/e0ZKB+LHi9gdzZfnPpz+d9i3wSuJpAgJFBkUcoJgLuFO7C1p0FLL0Bv5FI+3FIZMzA==",
 			"engines": {"node": "^20.19.0 || >=22.12.0"},
 			"hasBin": true,
 			"peerDependencies": {
