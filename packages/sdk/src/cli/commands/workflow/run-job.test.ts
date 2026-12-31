@@ -194,6 +194,15 @@ describe("runWorkflowJobAsTemporaryWorkflow", () => {
     expect(events.at(-1)).toMatchObject({ jobExecutions: [{ id: "job-1", jobName: "greet" }] });
   });
 
+  test.each([
+    { call: "a call that follows progress", onProgress: () => {}, readLiveJobs: true },
+    { call: "a call that does not", onProgress: undefined, readLiveJobs: false },
+  ])("reads the jobs of a going run for $call", async ({ onProgress, readLiveJobs }) => {
+    await runWorkflowJobAsTemporaryWorkflowWith(deps, { ...options(), onProgress });
+
+    expect(awaitWorkflowRun).toHaveBeenCalledWith(expect.objectContaining({ readLiveJobs }));
+  });
+
   test("returns the warnings the run reports", async () => {
     vi.mocked(reclaimFinishedWorkflowRuns).mockResolvedValue({
       removed: [],

@@ -433,6 +433,8 @@ export interface ReadOutcomeParams {
   deadline?: number | undefined;
   /** Names a job function in the logs of a run that started other jobs (default: its name) */
   jobLabel?: ((jobFunctionName: string) => string) | undefined;
+  /** What an earlier read found, used for a job execution that can no longer be read */
+  lastRead?: ((executionId: string) => FunctionExecution | undefined) | undefined;
   /** Receives each job execution that was read */
   onJobRead?: ((executionId: string, job: JobOutput) => void) | undefined;
   /** Receives each job execution whose read failed, apart from the one the outcome is read from */
@@ -461,17 +463,22 @@ interface ReadJobParams {
   pollInterval: number;
   deadline: number | undefined;
   signal: AbortSignal | undefined;
+  /** How often to try a read that fails with a transient error */
+  attempts?: number | undefined;
 }
 
-async function readJobExecution(params: ReadJobParams): Promise<FunctionExecution | undefined> {
+export async function readJobExecution(
+  params: ReadJobParams,
+): Promise<FunctionExecution | undefined> {
   const { client, workspaceId, executionId, pollInterval, deadline, signal } = params;
+  const attempts = params.attempts ?? READ_ATTEMPTS;
   const timeoutError = () =>
     CLIError({
       code: "SCRIPT_OUTCOME_READ_TIMEOUT",
       message: `Reading the result of execution '${executionId}' did not finish in time.`,
     });
   const request = { workspaceId, executionId };
-  for (let attempt = 1; attempt <= READ_ATTEMPTS; attempt++) {
+  for (let attempt = 1; attempt <= attempts; attempt++) {
     try {
       const read = await sendUntilAborted(
         () =>
@@ -487,7 +494,7 @@ async function readJobExecution(params: ReadJobParams): Promise<FunctionExecutio
       return read.value.execution;
     } catch (error) {
       if (error instanceof ConnectError && error.code === Code.NotFound) return undefined;
-      if (attempt === READ_ATTEMPTS || !isRetryableWaitError(error)) throw error;
+      if (attempt === attempts || !isRetryableWaitError(error)) throw error;
       const wait =
         deadline === undefined
           ? pollInterval
@@ -513,8 +520,17 @@ export async function readOutcome(params: ReadOutcomeParams): Promise<ScriptWork
   const { client, workspaceId, execution, pollInterval, deadline, signal } = params;
   signal?.throwIfAborted();
   const executionId = outcomeJobExecutionId(execution);
-  const read = (id: string) =>
-    readJobExecution({ client, workspaceId, executionId: id, pollInterval, deadline, signal });
+  const read = async (id: string) => {
+    const request = { client, workspaceId, executionId: id, pollInterval, deadline, signal };
+    try {
+      return (await readJobExecution(request)) ?? params.lastRead?.(id);
+    } catch (error) {
+      signal?.throwIfAborted();
+      const last = params.lastRead?.(id);
+      if (last) return last;
+      throw error;
+    }
+  };
   const job = executionId ? await read(executionId) : undefined;
   const outcomeRow = execution.jobExecutions.find((row) => row.executionId === executionId);
   const jobFunctionName =

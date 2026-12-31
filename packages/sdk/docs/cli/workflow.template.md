@@ -48,6 +48,12 @@ result with the logs and result of every job, reports progress through
 `onProgress`, and stops waiting when `signal` aborts. A read-only profile is
 refused, as with the command.
 
+With `onProgress`, the `running` events also read jobs of the run: each poll reads
+the suspended jobs, and each finished job until it has been read. A finished job
+comes with its `logs` and `result`, a suspended job with its `logs`, and a job or
+wait that another job is waiting for with its `arg`. An `arg` is read from the
+calling job while it waits, so a job that finishes between two polls has none.
+
 ```ts
 import { runWorkflowJobAsTemporaryWorkflow } from "@tailor-platform/sdk/cli";
 

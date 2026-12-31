@@ -9,7 +9,11 @@
 import { create } from "@bufbuild/protobuf";
 import { timestampMs } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { FunctionExecution_Status } from "@tailor-platform/tailor-proto/function_resource_pb";
+import {
+  type FunctionExecution,
+  FunctionExecution_Status,
+  type FunctionExecutionSummary,
+} from "@tailor-platform/tailor-proto/function_resource_pb";
 import {
   Condition_Operator,
   ConditionSchema,
@@ -36,6 +40,7 @@ import { pollUntil } from "#/cli/platform/poll-until";
 import { MAX_DEADLINE_DELAY_MS } from "#/cli/platform/read-within-deadline";
 import { eitherSignal } from "#/cli/platform/wait-error";
 import { logger } from "#/cli/ui/logger";
+import { createLiveJobReader } from "#/cli/workflow/live-job-executions";
 import {
   assertMachineUserExists,
   isSuspendedCallRecord,
@@ -73,7 +78,6 @@ import {
 import { omitUndefined } from "#/utils/omit-undefined";
 import type { ScriptInvoker } from "#/cli/function/script-executor";
 import type { OperatorClient } from "#/cli/platform/client";
-import type { FunctionExecutionSummary } from "@tailor-platform/tailor-proto/function_resource_pb";
 import type { Filter } from "@tailor-platform/tailor-proto/resource_pb";
 import type { WorkflowExecution } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 import type { Jsonifiable } from "type-fest";
@@ -278,13 +282,22 @@ export async function startWorkflowRun(
 export type WorkflowJobRunExecution = WorkflowJobExecutionInfo & {
   /** Name of the workflow job it ran; absent for a wait */
   jobName?: string | undefined;
-  /** What it logged; absent for a wait and for a job that could not be read */
+  /**
+   * What it logged; absent for a wait, for a job that could not be read, and in a `running` event
+   * for a job that has neither finished nor been seen suspended
+   */
   logs?: string | undefined;
   /**
    * What it returned, as JSON text; absent for a wait, for a job that could not be read, and for a
    * job that returned nothing
    */
   result?: string | undefined;
+  /**
+   * What the job that started it passed to the job or wait, as JSON text; `"{}"` when it passed
+   * nothing. It is read from that job while it waits, or after it failed waiting, so it is only
+   * there for a call given `onProgress` that polled in time. The job the run started with has none
+   */
+  arg?: string | undefined;
 };
 
 /**
@@ -312,7 +325,12 @@ export interface AwaitWorkflowRunParams {
   /** Longest wait in milliseconds; `Number.POSITIVE_INFINITY` waits until the run ends */
   timeoutMs: number;
   /** Called with each poll that finds the run still going */
-  onActive?: ((jobExecutions: WorkflowJobExecutionInfo[]) => void) | undefined;
+  onActive?: ((jobExecutions: WorkflowJobRunExecution[]) => void) | undefined;
+  /**
+   * Read the suspended jobs of each such poll, and each finished job until it has been read,
+   * adding their logs, the result of the finished ones, and the argument of the ones waited for
+   */
+  readLiveJobs?: boolean | undefined;
   /** Stops waiting when it aborts, rejecting with its reason; the run keeps going */
   signal: AbortSignal | undefined;
   /** Longest time in milliseconds to spend reading the result of a finished run */
@@ -348,6 +366,15 @@ export async function awaitWorkflowRun(
   const deadline = Number.isFinite(timeoutMs) ? Date.now() + timeoutMs : undefined;
   let execution;
   let jobExecutionId: string | undefined;
+  const live = params.readLiveJobs
+    ? createLiveJobReader({
+        client,
+        workspaceId,
+        pollInterval,
+        deadline,
+        signal: params.signal,
+      })
+    : undefined;
   try {
     execution = await pollUntilTerminal({
       client,
@@ -358,9 +385,10 @@ export async function awaitWorkflowRun(
       deadline,
       signal: params.signal,
       options: {
-        onActive: (active) => {
+        onActive: async (active) => {
           jobExecutionId = liveMainJobExecutionId(active);
-          params.onActive?.(active.jobExecutions.map(toWorkflowJobExecutionInfo));
+          const rows = active.jobExecutions.map(toWorkflowJobExecutionInfo);
+          params.onActive?.(live ? await live.read(active, rows) : rows);
         },
       },
     });
@@ -374,6 +402,7 @@ export async function awaitWorkflowRun(
         client,
         workspaceId,
         jobExecutionId,
+        lastRead: jobExecutionId ? live?.finishedExecution(jobExecutionId) : undefined,
         pollInterval,
         deadline,
         signal: params.signal,
@@ -395,6 +424,7 @@ export async function awaitWorkflowRun(
         (name.startsWith(jobPrefix) ? name.slice(jobPrefix.length) : name),
       deadline: Date.now() + (params.outcomeTimeoutMs ?? OUTCOME_READ_TIMEOUT_MS),
       signal: params.signal,
+      lastRead: live?.finishedExecution,
       onJobRead: (executionId, output) => outputs.set(executionId, output),
       onJobReadFailed: (functionExecutionId, error) => {
         reportWarning({
@@ -425,10 +455,18 @@ export async function awaitWorkflowRun(
       workflowRemoved: false,
     };
   }
-  const jobExecutions = execution.jobExecutions.map((job) => {
-    const info = withJobName(started.jobNames, toWorkflowJobExecutionInfo(job));
+  for (const job of execution.jobExecutions) {
     const output = outputs.get(job.executionId);
-    if (!output) return info;
+    if (output) live?.noteCall(job, output.result);
+  }
+  const jobExecutions = execution.jobExecutions.map((job) => {
+    const row = toWorkflowJobExecutionInfo(job);
+    const info = withJobName(started.jobNames, live ? live.withArg(row) : row);
+    const output = outputs.get(job.executionId);
+    if (!output) {
+      const { finished: _, ...last } = live?.output(job.id) ?? {};
+      return { ...info, ...last };
+    }
     const returned =
       output.result !== "" &&
       (job.status === WorkflowJobExecution_Status.SUCCESS || !isSuspendedCallRecord(output.result));
@@ -451,6 +489,8 @@ interface OutcomeAfterRemovalParams {
   client: OperatorClient;
   workspaceId: string;
   jobExecutionId: string | undefined;
+  /** The job execution as read after it finished, used when it can no longer be read */
+  lastRead: FunctionExecution | undefined;
   /** Wait between reads in milliseconds */
   pollInterval: number;
   /** Epoch milliseconds after which reading stops; none when the wait is unlimited */
@@ -467,7 +507,7 @@ interface OutcomeAfterRemovalParams {
 async function outcomeAfterWorkflowRemoved(
   params: OutcomeAfterRemovalParams,
 ): Promise<WorkflowRunOutcome> {
-  const { client, workspaceId, jobExecutionId, pollInterval, deadline } = params;
+  const { client, workspaceId, jobExecutionId, lastRead, pollInterval, deadline } = params;
   const unavailable = (reason: string): WorkflowRunOutcome => ({
     state: "outcomeUnavailable",
     reason,
@@ -490,9 +530,15 @@ async function outcomeAfterWorkflowRemoved(
     read: async (signal) => {
       const request = { workspaceId, executionId: jobExecutionId };
       const requestSignal = eitherSignal(signal, params.signal);
-      const { execution: job } = await (requestSignal
-        ? client.getFunctionExecution(request, { signal: requestSignal })
-        : client.getFunctionExecution(request));
+      let job = lastRead;
+      try {
+        const read = await (requestSignal
+          ? client.getFunctionExecution(request, { signal: requestSignal })
+          : client.getFunctionExecution(request));
+        job = read.execution ?? lastRead;
+      } catch (error) {
+        if (!lastRead) throw error;
+      }
       if (!job) return unavailable("the job execution of the run could not be found");
       const logs = joinFunctionLogMessages(job.logEntries);
       const result = job.result;
