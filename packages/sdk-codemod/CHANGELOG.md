@@ -1,5 +1,15 @@
 # @tailor-platform/sdk-codemod
 
+## 0.20.1
+
+### Patch Changes
+
+- [#3856](https://github.com/tailor-platform/sdk/pull/3856) [`42d6e25`](https://github.com/tailor-platform/sdk/commit/42d6e258caa9245e47f8ce51f52541d847a90f31) Thanks [@renovate](https://github.com/apps/renovate)! - fix(deps): update dependency @​politty/zod to v0.10.3
+
+- [#3879](https://github.com/tailor-platform/sdk/pull/3879) [`99a32ae`](https://github.com/tailor-platform/sdk/commit/99a32aec87779d754d1e61b8ff442ef1603074bc) Thanks [@renovate](https://github.com/apps/renovate)! - fix(deps): update dependency @​politty/zod to v0.11.0
+
+- [#3886](https://github.com/tailor-platform/sdk/pull/3886) [`288e6d0`](https://github.com/tailor-platform/sdk/commit/288e6d0663c7a743f24368f4cefc2ee58289fdca) Thanks [@renovate](https://github.com/apps/renovate)! - fix(deps): update dependency @​politty/zod to v0.11.1
+
 ## 0.20.0
 
 ### Minor Changes
