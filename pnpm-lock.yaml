@@ -187,7 +187,7 @@ snapshots:
 		"linkWorkspacePackages": false,
 		"overrides": {
 			"esbuild@>=0.17.0 <0.28.1": "0.28.2",
-			"tar@<8.0.0": "8.2.2",
+			"tar@<8.0.0": "8.2.3",
 			"madge@8>typescript": "^5.4.4 || ^7",
 		},
 		"packageExtensionsChecksum": "sha256-366VrvjFdE9dy97BTVh0uNx88UlDPie1VVU5Ft1WOd4=",
@@ -1909,7 +1909,7 @@ snapshots:
 				"lodash.clonedeep": "4.5.0",
 				"protobufjs": "7.6.6",
 				"seedrandom": "3.0.5",
-				"tar": "8.2.2",
+				"tar": "8.2.3",
 				"yargs": "17.7.3",
 			},
 		},
@@ -7945,8 +7945,8 @@ snapshots:
 			"engines": {"node": ">=6"},
 		},
 
-		"tar@8.2.2": {
-			"integrity": "sha512-SD0n5qq4mQyn/g6I2TpxzUPzMiCquZOH2E6dRmJ/E9PfV6XFz9Al2lKnGjFIBEVG69k8xnkBCmw+RmD1y7M90w==",
+		"tar@8.2.3": {
+			"integrity": "sha512-we+Kl9CewW7UKfWyucbG0RaTM19pAroyV7nb1+/nW39rv04rj3Re08IAdsSACxGDbQLWbwTDuToWT0nWVJHBeQ==",
 			"engines": {"node": ">=22"},
 		},
 
