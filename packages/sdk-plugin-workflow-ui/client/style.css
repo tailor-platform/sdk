@@ -1,0 +1,247 @@
+.page {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr) 300px;
+  height: 100vh;
+}
+aside,
+main,
+.inspector {
+  min-height: 0;
+  box-sizing: border-box;
+}
+aside,
+.inspector {
+  overflow: auto;
+  padding: 8px 12px;
+  background: var(--card);
+}
+aside {
+  border-right: 1px solid var(--border);
+}
+.inspector {
+  border-left: 1px solid var(--border);
+}
+main {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 16px;
+}
+ul {
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+}
+.toolbar,
+.run-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+}
+.run-bar {
+  height: 40px;
+  flex: none;
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.run-form textarea {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-top: 8px;
+  padding: 8px 10px;
+  resize: none;
+  font-size: 12px;
+}
+.toolbar label {
+  white-space: nowrap;
+}
+.problem {
+  min-height: 18px;
+  margin: 0;
+  color: var(--studio-error);
+  font-size: 12px;
+}
+.note,
+.time,
+.meta,
+.duration,
+.ident {
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.note {
+  margin: 0 0 8px;
+  overflow-wrap: anywhere;
+}
+.item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.item.selected,
+.row.selected {
+  background: var(--accent);
+}
+.item:focus-visible,
+.row:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -3px;
+}
+.studio-segmented {
+  align-self: flex-start;
+  flex: none;
+}
+.view {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--studio-canvas);
+}
+.empty,
+.missing {
+  margin: 0;
+  color: var(--muted-foreground);
+}
+.view .empty {
+  padding: 16px;
+}
+.timeline {
+  margin: 0;
+}
+.row {
+  display: grid;
+  grid-template-columns: minmax(120px, 1fr) 2fr 72px;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.row .name,
+.node .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.track {
+  position: relative;
+  height: 10px;
+}
+.bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 3px;
+  border-radius: 3px;
+  background: var(--studio-edge);
+}
+.bar.ok {
+  background: var(--studio-ok);
+}
+.bar.warn {
+  background: var(--studio-warn);
+}
+.bar.error {
+  background: var(--studio-error);
+}
+.duration {
+  text-align: right;
+}
+.status.ok {
+  color: var(--studio-ok);
+}
+.status.warn {
+  color: var(--studio-warn);
+}
+.status.error {
+  color: var(--studio-error);
+}
+.graph {
+  position: relative;
+}
+.graph path {
+  fill: none;
+  stroke: var(--studio-edge);
+  stroke-width: 1.5;
+}
+.node {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--foreground);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  box-sizing: border-box;
+}
+.node.wait {
+  border-style: dashed;
+}
+.node.input {
+  background: var(--studio-sunk);
+}
+.node.ok {
+  border-color: var(--studio-ok);
+}
+.node.warn {
+  border-color: var(--studio-warn);
+}
+.node.error {
+  border-color: var(--studio-error);
+}
+.node.selected {
+  background: var(--accent);
+}
+.node:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+.inspector .studio-page-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 16px;
+}
+.inspector section {
+  margin-bottom: 12px;
+}
+pre {
+  margin: 4px 0 0;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: var(--studio-sunk);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

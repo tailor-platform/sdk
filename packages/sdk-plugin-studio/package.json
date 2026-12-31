@@ -38,6 +38,7 @@
   "dependencies": {
     "@politty/zod": "0.11.2",
     "@tailor-platform/sdk-plugin-function-ui": "workspace:^",
+    "@tailor-platform/sdk-plugin-workflow-ui": "workspace:^",
     "open": "11.0.4",
     "pathe": "2.0.3",
     "pkg-types": "2.4.0",

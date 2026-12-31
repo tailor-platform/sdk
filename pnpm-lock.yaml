@@ -666,6 +666,7 @@ snapshots:
 			"dependencies": {
 				"@politty/zod": "0.11.2",
 				"@tailor-platform/sdk-plugin-function-ui": "workspace:^",
+				"@tailor-platform/sdk-plugin-workflow-ui": "workspace:^",
 				"open": "11.0.4",
 				"pathe": "2.0.3",
 				"pkg-types": "2.4.0",
@@ -711,6 +712,30 @@ snapshots:
 				"tsdown": "0.23.11",
 				"tsrs": "7.1.0",
 				"typescript": "7.1.2",
+				"vitest": "5.1.2",
+			},
+		},
+
+		"packages/sdk-plugin-workflow-ui": {
+			"name": "@tailor-platform/sdk-plugin-workflow-ui",
+			"dependencies": {
+				"pathe": "2.0.3",
+			},
+			"devDependencies": {
+				"@tailor-platform/sdk": "workspace:^",
+				"@tailor-platform/shared": "workspace:^",
+				"@types/node": "26.6.12",
+				"@types/react": "19.3.4",
+				"@types/react-dom": "19.3.0",
+				"@vitejs/plugin-react": "6.3.1",
+				"oxlint": "1.99.0",
+				"react": "19.3.1",
+				"react-dom": "19.3.1",
+				"tsdown": "0.23.11",
+				"tsrs": "7.1.0",
+				"type-fest": "6.0.3",
+				"typescript": "7.1.2",
+				"vite": "8.4.5",
 				"vitest": "5.1.2",
 			},
 		},

@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { createFunctionRun } from "@tailor-platform/sdk-plugin-function-ui";
+import { createWorkflowUi } from "@tailor-platform/sdk-plugin-workflow-ui";
 import {
   arg,
   defineAppCommand,
@@ -88,6 +89,7 @@ export const uiCommand = defineAppCommand({
         ),
     });
     let functionRun: Awaited<ReturnType<typeof createFunctionRun>> | undefined;
+    let workflowUi: ReturnType<typeof createWorkflowUi> | undefined;
     let server: Awaited<ReturnType<typeof startServer>> | undefined;
     const tabs: Tab[] = [];
     const pluginTabs: Tab[] = [];
@@ -100,11 +102,23 @@ export const uiCommand = defineAppCommand({
         onSelectionChange: (listener) => workspace.subscribe(listener),
         noWorkspaceReason: "Select a profile in the header at the top of the page.",
       });
+      workflowUi = createWorkflowUi({
+        projectDir,
+        getSelection: () => workspace.selection(),
+        onSelectionChange: (listener) => workspace.subscribe(listener),
+        noWorkspaceReason: "Select a profile in the header at the top of the page.",
+      });
       for (const spec of DEFAULT_TABS) {
         const tab = await discoverTab(spec, projectDir);
         pluginTabs.push(tab);
         tabs.push(tab);
       }
+      tabs.push({
+        id: "workflow",
+        title: "Workflow",
+        state: "mounted" as const,
+        handler: workflowUi.handler,
+      });
       tabs.push({
         id: "function-run",
         title: "Function run",
@@ -150,6 +164,7 @@ export const uiCommand = defineAppCommand({
       for (const tab of pluginTabs) {
         if (tab.state === "mounted") await closeAll(`"${tab.id}"`, () => tab.handler.close?.());
       }
+      await closeAll("the workflow tab", () => workflowUi?.close());
       await closeAll("the function run", () => functionRun?.close());
     }
   },

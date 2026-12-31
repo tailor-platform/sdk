@@ -1,0 +1,61 @@
+{
+  "name": "@tailor-platform/sdk-plugin-workflow-ui",
+  "version": "0.0.0",
+  "description": "The Workflow tab of `tailor studio`: run workflow jobs, and the jobs they start, from the browser",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tailor-platform/sdk.git",
+    "directory": "packages/sdk-plugin-workflow-ui"
+  },
+  "files": [
+    "CHANGELOG.md",
+    "dist",
+    "README.md"
+  ],
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsdown && vite build",
+    "lint": "oxlint --type-aware .",
+    "lint:fix": "oxlint --type-aware . --fix",
+    "knip": "knip",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest",
+    "prepack": "pnpm run build",
+    "publint": "publint --strict"
+  },
+  "dependencies": {
+    "pathe": "2.0.3"
+  },
+  "devDependencies": {
+    "@tailor-platform/sdk": "workspace:^",
+    "@tailor-platform/shared": "workspace:^",
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "oxlint": "1.99.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "tsdown": "0.23.11",
+    "tsrs": "7.1.0",
+    "type-fest": "6.0.3",
+    "typescript": "7.1.2",
+    "vite": "8.4.5",
+    "vitest": "5.1.2"
+  },
+  "peerDependencies": {
+    "@tailor-platform/sdk": "workspace:^"
+  },
+  "engines": {
+    "bun": ">=1.2.0",
+    "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
+  }
+}
