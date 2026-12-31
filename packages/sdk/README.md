@@ -56,6 +56,9 @@ so the skill version always matches the installed SDK version. Files are copied
 into the current project under `.agents/skills` and `.claude/skills`, so rerun
 `skills sync` after upgrading the SDK.
 
+With pnpm 12.18.0 or later, you can instead approve the SDK's skills with `pnpm approve` and let
+pnpm link them. See [Linking the skill with pnpm](./docs/cli/skills.md#linking-the-skill-with-pnpm).
+
 `skills agents` keeps a block that points coding agents at the docs of the
 installed SDK in `AGENTS.md`, and in an existing `CLAUDE.md` (or
 `.claude/CLAUDE.md` when there is no `CLAUDE.md`) that does not import

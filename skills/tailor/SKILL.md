@@ -16,6 +16,9 @@ Use the documentation that ships with the installed SDK as the single source of 
 - `node_modules/@tailor-platform/sdk/README.md`
 - `node_modules/@tailor-platform/sdk/docs/`, whose pages are listed in [Documentation Pages](#documentation-pages)
 
+In a monorepo, the project root may have no `node_modules/@tailor-platform/sdk`. Read these paths
+from the workspace package that depends on the SDK instead.
+
 ## Working Rules
 
 1. Prefer SDK docs above assumptions. If behavior is unclear, cite the exact doc path used.

@@ -19,7 +19,8 @@
     "!docs/**/*.*.md",
     "postinstall.mjs",
     "README.md",
-    "agent-skills"
+    "agent-skills",
+    "skills"
   ],
   "type": "module",
   "sideEffects": [
@@ -185,6 +186,7 @@
     "typecheck:rs": "tsrs --noEmit --tsBuildInfoFile ./.tsrs.tsbuildinfo",
     "perf:attest": "tsx scripts/perf/attest/run.ts",
     "perf:runtime": "bash scripts/perf/runtime-perf.sh",
+    "prepack": "tsx scripts/copy-package-skills.ts",
     "prepublishOnly": "pnpm run build",
     "postinstall": "node postinstall.mjs",
     "measure:bundle": "node ../../scripts/measure-bundle-size-sonda.js",

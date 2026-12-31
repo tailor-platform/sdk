@@ -73,6 +73,9 @@ jobs:
           TAILOR_TEMPLATE_ESLINT_PLUGIN_VERSION: ${{ steps.urls.outputs.eslint_plugin_sdk_url }}
         run: node packages/create-sdk/scripts/prepare-templates.js
 
+      - name: Copy the SDK skills that its ignored prepack script would add
+        run: pnpm --config.verify-deps-before-run=false --filter @tailor-platform/sdk run prepack
+
       # `prepare-templates.js` rewrites template manifests but leaves the
       # lockfile untouched; pnpm 11's default `verifyDepsBeforeRun: install`
       # would then auto-install the pkg.pr.new tarballs (not published yet)
