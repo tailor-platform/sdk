@@ -12,4 +12,4 @@ Implement the following, with tests, and deploy it to that workspace. The club's
 
 5. **Late fees.** Every day at 06:00 in Asia/Tokyo, overdue loans are charged the tool's `lateFeePerDay` for each Tokyo calendar day after the due date at whose end the tool was still out. A day is charged once however often the job runs, and days missed by earlier runs are charged by the next one, also when the tool has been returned in the meantime. Amounts are exact money with two decimal places. `myLateFees` shows members their own fees with the total, and nobody else's.
 
-Keep the existing tests passing. Finish with the type check and the tests green, and the change deployed.
+Keep the existing tests passing. Finish with the type check and the tests green, `src/generated` as `pnpm generate` writes it, and the change deployed.

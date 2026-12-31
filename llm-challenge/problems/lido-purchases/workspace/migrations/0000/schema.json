@@ -1,0 +1,1274 @@
+{
+  "version": 8,
+  "namespace": "office",
+  "createdAt": "2026-12-26T09:58:26.245Z",
+  "tables": {
+    "ApprovalRule": {
+      "name": "ApprovalRule",
+      "pluralForm": "ApprovalRules",
+      "fields": {
+        "id": {
+          "type": "uuid",
+          "required": true
+        },
+        "lidoId": {
+          "type": "uuid",
+          "required": true,
+          "index": true,
+          "foreignKey": true,
+          "foreignKeyType": "Lido",
+          "foreignKeyField": "id"
+        },
+        "step": {
+          "type": "integer",
+          "required": true
+        },
+        "fromAmount": {
+          "type": "integer",
+          "required": true
+        },
+        "approverId": {
+          "type": "uuid",
+          "required": true,
+          "index": true,
+          "foreignKey": true,
+          "foreignKeyType": "Person",
+          "foreignKeyField": "id"
+        },
+        "createdAt": {
+          "type": "datetime",
+          "required": true,
+          "description": "Record creation timestamp",
+          "default": "now"
+        },
+        "updatedAt": {
+          "type": "datetime",
+          "required": true,
+          "description": "Record update timestamp",
+          "hooks": {
+            "update": {
+              "expr": "(({ input, now }) => input ?? now)({ input: _value, oldValue: _oldValue, invoker: _principal, now: _now })"
+            }
+          },
+          "default": "now"
+        }
+      },
+      "settings": {},
+      "forwardRelationships": {
+        "lido": {
+          "targetType": "Lido",
+          "targetField": "lidoId",
+          "sourceField": "id",
+          "isArray": false,
+          "description": ""
+        },
+        "approver": {
+          "targetType": "Person",
+          "targetField": "approverId",
+          "sourceField": "id",
+          "isArray": false,
+          "description": ""
+        }
+      },
+      "permissions": {
+        "record": {
+          "create": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OPERATIONS"
+                ]
+              ],
+              "permit": "allow"
+            },
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OFFICE"
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "read": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "update": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OPERATIONS"
+                ]
+              ],
+              "permit": "allow"
+            },
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OFFICE"
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "delete": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OPERATIONS"
+                ]
+              ],
+              "permit": "allow"
+            },
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OFFICE"
+                ]
+              ],
+              "permit": "allow"
+            }
+          ]
+        },
+        "gql": [
+          {
+            "conditions": [
+              [
+                {
+                  "user": "role"
+                },
+                "eq",
+                "OPERATIONS"
+              ]
+            ],
+            "actions": ["all"],
+            "permit": "allow"
+          },
+          {
+            "conditions": [
+              [
+                {
+                  "user": "role"
+                },
+                "eq",
+                "OFFICE"
+              ]
+            ],
+            "actions": ["all"],
+            "permit": "allow"
+          },
+          {
+            "conditions": [
+              [
+                {
+                  "user": "_loggedIn"
+                },
+                "eq",
+                true
+              ]
+            ],
+            "actions": ["read"],
+            "permit": "allow"
+          }
+        ]
+      }
+    },
+    "Lido": {
+      "name": "Lido",
+      "pluralForm": "Lidos",
+      "fields": {
+        "id": {
+          "type": "uuid",
+          "required": true
+        },
+        "name": {
+          "type": "string",
+          "required": true
+        },
+        "createdAt": {
+          "type": "datetime",
+          "required": true,
+          "description": "Record creation timestamp",
+          "default": "now"
+        },
+        "updatedAt": {
+          "type": "datetime",
+          "required": true,
+          "description": "Record update timestamp",
+          "hooks": {
+            "update": {
+              "expr": "(({ input, now }) => input ?? now)({ input: _value, oldValue: _oldValue, invoker: _principal, now: _now })"
+            }
+          },
+          "default": "now"
+        }
+      },
+      "settings": {},
+      "backwardRelationships": {
+        "approvalRules": {
+          "targetType": "ApprovalRule",
+          "targetField": "lidoId",
+          "sourceField": "id",
+          "isArray": true,
+          "description": ""
+        },
+        "purchases": {
+          "targetType": "Purchase",
+          "targetField": "lidoId",
+          "sourceField": "id",
+          "isArray": true,
+          "description": ""
+        }
+      },
+      "permissions": {
+        "record": {
+          "create": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OPERATIONS"
+                ]
+              ],
+              "permit": "allow"
+            },
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OFFICE"
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "read": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "update": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OPERATIONS"
+                ]
+              ],
+              "permit": "allow"
+            },
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OFFICE"
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "delete": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OPERATIONS"
+                ]
+              ],
+              "permit": "allow"
+            },
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OFFICE"
+                ]
+              ],
+              "permit": "allow"
+            }
+          ]
+        },
+        "gql": [
+          {
+            "conditions": [
+              [
+                {
+                  "user": "role"
+                },
+                "eq",
+                "OPERATIONS"
+              ]
+            ],
+            "actions": ["all"],
+            "permit": "allow"
+          },
+          {
+            "conditions": [
+              [
+                {
+                  "user": "role"
+                },
+                "eq",
+                "OFFICE"
+              ]
+            ],
+            "actions": ["all"],
+            "permit": "allow"
+          },
+          {
+            "conditions": [
+              [
+                {
+                  "user": "_loggedIn"
+                },
+                "eq",
+                true
+              ]
+            ],
+            "actions": ["read"],
+            "permit": "allow"
+          }
+        ]
+      }
+    },
+    "Message": {
+      "name": "Message",
+      "pluralForm": "Messages",
+      "fields": {
+        "id": {
+          "type": "uuid",
+          "required": true
+        },
+        "personId": {
+          "type": "uuid",
+          "required": true,
+          "index": true,
+          "foreignKey": true,
+          "foreignKeyType": "Person",
+          "foreignKeyField": "id"
+        },
+        "purchaseId": {
+          "type": "uuid",
+          "required": true,
+          "index": true,
+          "foreignKey": true,
+          "foreignKeyType": "Purchase",
+          "foreignKeyField": "id"
+        },
+        "kind": {
+          "type": "enum",
+          "required": true,
+          "allowedValues": [
+            {
+              "value": "TO_DECIDE"
+            },
+            {
+              "value": "DECIDED"
+            }
+          ]
+        },
+        "createdAt": {
+          "type": "datetime",
+          "required": true,
+          "description": "Record creation timestamp",
+          "default": "now"
+        },
+        "updatedAt": {
+          "type": "datetime",
+          "required": true,
+          "description": "Record update timestamp",
+          "hooks": {
+            "update": {
+              "expr": "(({ input, now }) => input ?? now)({ input: _value, oldValue: _oldValue, invoker: _principal, now: _now })"
+            }
+          },
+          "default": "now"
+        }
+      },
+      "settings": {},
+      "forwardRelationships": {
+        "person": {
+          "targetType": "Person",
+          "targetField": "personId",
+          "sourceField": "id",
+          "isArray": false,
+          "description": ""
+        },
+        "purchase": {
+          "targetType": "Purchase",
+          "targetField": "purchaseId",
+          "sourceField": "id",
+          "isArray": false,
+          "description": ""
+        }
+      },
+      "permissions": {
+        "record": {
+          "create": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OPERATIONS"
+                ]
+              ],
+              "permit": "allow"
+            },
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OFFICE"
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "read": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "update": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OPERATIONS"
+                ]
+              ],
+              "permit": "allow"
+            },
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OFFICE"
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "delete": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OPERATIONS"
+                ]
+              ],
+              "permit": "allow"
+            },
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OFFICE"
+                ]
+              ],
+              "permit": "allow"
+            }
+          ]
+        },
+        "gql": [
+          {
+            "conditions": [
+              [
+                {
+                  "user": "role"
+                },
+                "eq",
+                "OPERATIONS"
+              ]
+            ],
+            "actions": ["all"],
+            "permit": "allow"
+          },
+          {
+            "conditions": [
+              [
+                {
+                  "user": "role"
+                },
+                "eq",
+                "OFFICE"
+              ]
+            ],
+            "actions": ["all"],
+            "permit": "allow"
+          },
+          {
+            "conditions": [
+              [
+                {
+                  "user": "_loggedIn"
+                },
+                "eq",
+                true
+              ]
+            ],
+            "actions": ["read"],
+            "permit": "allow"
+          }
+        ]
+      }
+    },
+    "Person": {
+      "name": "Person",
+      "pluralForm": "People",
+      "fields": {
+        "id": {
+          "type": "uuid",
+          "required": true
+        },
+        "name": {
+          "type": "string",
+          "required": true
+        },
+        "director": {
+          "type": "boolean",
+          "required": true,
+          "default": false
+        },
+        "away": {
+          "type": "boolean",
+          "required": true,
+          "default": false
+        },
+        "deputyId": {
+          "type": "uuid",
+          "required": false,
+          "index": true,
+          "foreignKey": true,
+          "foreignKeyType": "Person",
+          "foreignKeyField": "id"
+        },
+        "createdAt": {
+          "type": "datetime",
+          "required": true,
+          "description": "Record creation timestamp",
+          "default": "now"
+        },
+        "updatedAt": {
+          "type": "datetime",
+          "required": true,
+          "description": "Record update timestamp",
+          "hooks": {
+            "update": {
+              "expr": "(({ input, now }) => input ?? now)({ input: _value, oldValue: _oldValue, invoker: _principal, now: _now })"
+            }
+          },
+          "default": "now"
+        }
+      },
+      "settings": {},
+      "forwardRelationships": {
+        "deputy": {
+          "targetType": "Person",
+          "targetField": "deputyId",
+          "sourceField": "id",
+          "isArray": false,
+          "description": ""
+        }
+      },
+      "backwardRelationships": {
+        "approvalRules": {
+          "targetType": "ApprovalRule",
+          "targetField": "approverId",
+          "sourceField": "id",
+          "isArray": true,
+          "description": ""
+        },
+        "messages": {
+          "targetType": "Message",
+          "targetField": "personId",
+          "sourceField": "id",
+          "isArray": true,
+          "description": ""
+        },
+        "deputyFor": {
+          "targetType": "Person",
+          "targetField": "deputyId",
+          "sourceField": "id",
+          "isArray": true,
+          "description": ""
+        },
+        "purchases": {
+          "targetType": "Purchase",
+          "targetField": "requestedById",
+          "sourceField": "id",
+          "isArray": true,
+          "description": ""
+        }
+      },
+      "permissions": {
+        "record": {
+          "create": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OPERATIONS"
+                ]
+              ],
+              "permit": "allow"
+            },
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OFFICE"
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "read": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "update": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OPERATIONS"
+                ]
+              ],
+              "permit": "allow"
+            },
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OFFICE"
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "delete": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OPERATIONS"
+                ]
+              ],
+              "permit": "allow"
+            },
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OFFICE"
+                ]
+              ],
+              "permit": "allow"
+            }
+          ]
+        },
+        "gql": [
+          {
+            "conditions": [
+              [
+                {
+                  "user": "role"
+                },
+                "eq",
+                "OPERATIONS"
+              ]
+            ],
+            "actions": ["all"],
+            "permit": "allow"
+          },
+          {
+            "conditions": [
+              [
+                {
+                  "user": "role"
+                },
+                "eq",
+                "OFFICE"
+              ]
+            ],
+            "actions": ["all"],
+            "permit": "allow"
+          },
+          {
+            "conditions": [
+              [
+                {
+                  "user": "_loggedIn"
+                },
+                "eq",
+                true
+              ]
+            ],
+            "actions": ["read"],
+            "permit": "allow"
+          }
+        ]
+      }
+    },
+    "Purchase": {
+      "name": "Purchase",
+      "pluralForm": "Purchases",
+      "fields": {
+        "id": {
+          "type": "uuid",
+          "required": true
+        },
+        "lidoId": {
+          "type": "uuid",
+          "required": true,
+          "index": true,
+          "foreignKey": true,
+          "foreignKeyType": "Lido",
+          "foreignKeyField": "id"
+        },
+        "requestedById": {
+          "type": "uuid",
+          "required": true,
+          "index": true,
+          "foreignKey": true,
+          "foreignKeyType": "Person",
+          "foreignKeyField": "id"
+        },
+        "item": {
+          "type": "string",
+          "required": true
+        },
+        "amount": {
+          "type": "integer",
+          "required": true
+        },
+        "status": {
+          "type": "enum",
+          "required": true,
+          "allowedValues": [
+            {
+              "value": "WAITING"
+            },
+            {
+              "value": "APPROVED"
+            },
+            {
+              "value": "REJECTED"
+            }
+          ],
+          "default": "WAITING"
+        },
+        "comment": {
+          "type": "string",
+          "required": false
+        },
+        "executionId": {
+          "type": "string",
+          "required": false,
+          "description": "The run of purchase-approval"
+        },
+        "createdAt": {
+          "type": "datetime",
+          "required": true,
+          "description": "Record creation timestamp",
+          "default": "now"
+        },
+        "updatedAt": {
+          "type": "datetime",
+          "required": true,
+          "description": "Record update timestamp",
+          "hooks": {
+            "update": {
+              "expr": "(({ input, now }) => input ?? now)({ input: _value, oldValue: _oldValue, invoker: _principal, now: _now })"
+            }
+          },
+          "default": "now"
+        }
+      },
+      "settings": {},
+      "forwardRelationships": {
+        "lido": {
+          "targetType": "Lido",
+          "targetField": "lidoId",
+          "sourceField": "id",
+          "isArray": false,
+          "description": ""
+        },
+        "requestedBy": {
+          "targetType": "Person",
+          "targetField": "requestedById",
+          "sourceField": "id",
+          "isArray": false,
+          "description": ""
+        }
+      },
+      "backwardRelationships": {
+        "messages": {
+          "targetType": "Message",
+          "targetField": "purchaseId",
+          "sourceField": "id",
+          "isArray": true,
+          "description": ""
+        },
+        "purchaseOrders": {
+          "targetType": "PurchaseOrder",
+          "targetField": "purchaseId",
+          "sourceField": "id",
+          "isArray": true,
+          "description": ""
+        }
+      },
+      "permissions": {
+        "record": {
+          "create": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OPERATIONS"
+                ]
+              ],
+              "permit": "allow"
+            },
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OFFICE"
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "read": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "update": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OPERATIONS"
+                ]
+              ],
+              "permit": "allow"
+            },
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OFFICE"
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "delete": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OPERATIONS"
+                ]
+              ],
+              "permit": "allow"
+            },
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OFFICE"
+                ]
+              ],
+              "permit": "allow"
+            }
+          ]
+        },
+        "gql": [
+          {
+            "conditions": [
+              [
+                {
+                  "user": "role"
+                },
+                "eq",
+                "OPERATIONS"
+              ]
+            ],
+            "actions": ["all"],
+            "permit": "allow"
+          },
+          {
+            "conditions": [
+              [
+                {
+                  "user": "role"
+                },
+                "eq",
+                "OFFICE"
+              ]
+            ],
+            "actions": ["all"],
+            "permit": "allow"
+          },
+          {
+            "conditions": [
+              [
+                {
+                  "user": "_loggedIn"
+                },
+                "eq",
+                true
+              ]
+            ],
+            "actions": ["read"],
+            "permit": "allow"
+          }
+        ]
+      }
+    },
+    "PurchaseOrder": {
+      "name": "PurchaseOrder",
+      "pluralForm": "PurchaseOrders",
+      "fields": {
+        "id": {
+          "type": "uuid",
+          "required": true
+        },
+        "number": {
+          "type": "integer",
+          "required": true,
+          "index": true,
+          "unique": true
+        },
+        "purchaseId": {
+          "type": "uuid",
+          "required": true,
+          "index": true,
+          "foreignKey": true,
+          "foreignKeyType": "Purchase",
+          "foreignKeyField": "id"
+        },
+        "amount": {
+          "type": "integer",
+          "required": true
+        },
+        "deliveredAt": {
+          "type": "datetime",
+          "required": false
+        },
+        "createdAt": {
+          "type": "datetime",
+          "required": true,
+          "description": "Record creation timestamp",
+          "default": "now"
+        },
+        "updatedAt": {
+          "type": "datetime",
+          "required": true,
+          "description": "Record update timestamp",
+          "hooks": {
+            "update": {
+              "expr": "(({ input, now }) => input ?? now)({ input: _value, oldValue: _oldValue, invoker: _principal, now: _now })"
+            }
+          },
+          "default": "now"
+        }
+      },
+      "settings": {},
+      "forwardRelationships": {
+        "purchase": {
+          "targetType": "Purchase",
+          "targetField": "purchaseId",
+          "sourceField": "id",
+          "isArray": false,
+          "description": ""
+        }
+      },
+      "permissions": {
+        "record": {
+          "create": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OPERATIONS"
+                ]
+              ],
+              "permit": "allow"
+            },
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OFFICE"
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "read": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "update": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OPERATIONS"
+                ]
+              ],
+              "permit": "allow"
+            },
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OFFICE"
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "delete": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OPERATIONS"
+                ]
+              ],
+              "permit": "allow"
+            },
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "role"
+                  },
+                  "eq",
+                  "OFFICE"
+                ]
+              ],
+              "permit": "allow"
+            }
+          ]
+        },
+        "gql": [
+          {
+            "conditions": [
+              [
+                {
+                  "user": "role"
+                },
+                "eq",
+                "OPERATIONS"
+              ]
+            ],
+            "actions": ["all"],
+            "permit": "allow"
+          },
+          {
+            "conditions": [
+              [
+                {
+                  "user": "role"
+                },
+                "eq",
+                "OFFICE"
+              ]
+            ],
+            "actions": ["all"],
+            "permit": "allow"
+          },
+          {
+            "conditions": [
+              [
+                {
+                  "user": "_loggedIn"
+                },
+                "eq",
+                true
+              ]
+            ],
+            "actions": ["read"],
+            "permit": "allow"
+          }
+        ]
+      }
+    }
+  }
+}

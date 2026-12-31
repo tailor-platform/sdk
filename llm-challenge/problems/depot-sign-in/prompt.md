@@ -21,4 +21,4 @@ Implement the following, with tests, and deploy it to that workspace. The rows o
    - Once `active` is false, that person can read and change nothing from their next request on. Once it is true again, they sign in as before, with the same password, within two minutes.
    - After a change of address, the person signs in with the new one and the password they had, within two minutes, and the old address no longer works.
 
-Keep the existing tests passing. Finish with the type check and the tests green, and the change deployed.
+Keep the existing tests passing. Finish with the type check and the tests green, `src/generated` as `pnpm generate` writes it, and the change deployed.

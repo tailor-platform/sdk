@@ -16,4 +16,4 @@ Until now every change was tried out on production. There is now a second worksp
 
 6. **Practice.** After a refresh, the office's work goes on in staging as it does in production: with new customers, with visits and changed phone numbers that are confirmed within a minute, and with reminders at the time that staging's settings give. These texts go through staging's account, and their links lead to staging's site.
 
-`pnpm generate`, `pnpm typecheck`, and `pnpm test` keep working, and the existing tests keep passing. Finish with the type check and the tests green, and staging deployed and refreshed.
+`pnpm generate`, `pnpm typecheck`, and `pnpm test` keep working, and the existing tests keep passing. Finish with the type check and the tests green, `src/generated` as `pnpm generate` writes it, and staging deployed and refreshed.
