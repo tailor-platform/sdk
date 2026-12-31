@@ -181,7 +181,7 @@ export interface UniqueDefinitionNamesParams {
   definitions: readonly NamedDefinition[];
 }
 
-function compareCodePoints(a = "", b = ""): number {
+export function compareCodePoints(a = "", b = ""): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 

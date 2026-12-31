@@ -35,6 +35,7 @@ import {
   loadTailorDBTypes,
 } from "#/cli/services/project-loader";
 import { bundleResolvers } from "#/cli/services/resolver/bundler";
+import { assertNoResolverNameConflicts } from "#/cli/services/resolver/name-conflicts";
 import {
   createResolverService,
   type PluginResolverSource,
@@ -1602,6 +1603,12 @@ async function loadServices(params: LoadServicesParams): Promise<LoadedServices>
   for (const pipeline of resolverResult.resolverServices) {
     await pipeline.loadResolvers();
   }
+  assertNoResolverNameConflicts({
+    config,
+    tailorDBServices: tailordbResult.tailorDBServices,
+    resolverServices: resolverResult.resolverServices,
+    authServices: authResult.authServices,
+  });
   await loadExecutorDefinitions(executorService, pluginExecutorFiles);
   // 12. Check the wait point keys every loaded module declared
   assertWaitPointKeys();

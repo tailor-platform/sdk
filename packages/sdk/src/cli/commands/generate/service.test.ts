@@ -460,6 +460,7 @@ describe("GenerationManager", () => {
             config: { files: [] },
             defaultPermission: undefined,
             resolvers: {},
+            pluginIdByFile: {},
             loadResolvers: vi.fn().mockRejectedValue(loadFailure),
           },
         ],

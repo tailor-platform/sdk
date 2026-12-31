@@ -25,6 +25,7 @@ import {
   loadExecutorDefinitions,
   loadTailorDBTypes,
 } from "#/cli/services/project-loader";
+import { assertNoResolverNameConflicts } from "#/cli/services/resolver/name-conflicts";
 import { assertUniqueLocalTailorDBTypeNames } from "#/cli/services/tailordb/type-name-validation";
 import { withSpan } from "#/cli/telemetry/index";
 import { logger, plainRedacted, styles } from "#/cli/ui/logger";
@@ -428,6 +429,12 @@ export function createGenerationManager(params: CreateGenerationManagerParams): 
             }
           });
         }
+        assertNoResolverNameConflicts({
+          config,
+          tailorDBServices: configServices.tailorDBServices,
+          resolverServices,
+          authServices: configServices.authServices,
+        });
       });
 
       // Run plugin hooks for onResolverReady

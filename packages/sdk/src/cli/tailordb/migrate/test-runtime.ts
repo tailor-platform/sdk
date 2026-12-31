@@ -27,6 +27,8 @@ import { getOrNull, type OperatorClient } from "#/cli/platform/client";
 import { loadAccessToken, loadPlatformClientConfig, loadWorkspaceId } from "#/cli/platform/context";
 import { type CliDeps } from "#/cli/platform/deps";
 import { readWithinDeadline } from "#/cli/platform/read-within-deadline";
+import { definePluginResolverServices } from "#/cli/services/application";
+import { assertNoResolverNameConflicts } from "#/cli/services/resolver/name-conflicts";
 import { effectiveDateDefault } from "#/cli/services/tailordb/date-default";
 import {
   fetchRemoteSchemaSnapshot,
@@ -67,6 +69,7 @@ import type {
 } from "#/cli/config/config-loader";
 import type { CLIErrorCode } from "#/cli/errors/codes";
 import type { ConfigServices } from "#/cli/services/application";
+import type { PluginManager } from "#/plugin/manager";
 import type { Plugin, TailorDBNamespaceData } from "#/plugin/types";
 import type {
   MigrationTestDependencies,
@@ -85,6 +88,7 @@ interface MigrationTestLoaded {
   file: LoadedConfigFile;
   config: LoadedConfig | LoadedWorkspaceConfig;
   application: ConfigServices;
+  pluginManager: PluginManager | undefined;
   plugins: Plugin[];
   namespaces: TailorDBNamespaceData[];
 }
@@ -838,6 +842,17 @@ async function assertSourceApplication(
   );
 }
 
+async function assertResolverNames(loaded: MigrationTestLoaded): Promise<void> {
+  const { config, application, pluginManager } = loaded;
+  const { tailorDBServices, authServices } = application;
+  const resolverServices = [
+    ...application.resolverServices,
+    ...definePluginResolverServices(config, pluginManager),
+  ];
+  for (const service of resolverServices) await service.loadResolvers();
+  assertNoResolverNameConflicts({ config, tailorDBServices, resolverServices, authServices });
+}
+
 async function prepareMigrationTest(
   deps: CliDeps,
   options: MigrationTestOptions,
@@ -851,6 +866,7 @@ async function prepareMigrationTest(
     file: fileNamespaces.loaded,
     config: configOf(fileNamespaces.loaded),
     application: fileNamespaces.services,
+    pluginManager: fileNamespaces.pluginManager,
     plugins: fileNamespaces.loaded.plugins,
     namespaces: fileNamespaces.namespaces,
   };
@@ -875,6 +891,7 @@ async function prepareMigrationTest(
   if (options.assertionPath) {
     assertAssertionScript(options.assertionPath);
   }
+  await assertResolverNames(loaded);
 
   const inputs = loaded.application.tailorDBServices.map(toTailorDBDeployInput);
   const accessToken = await loadAccessToken({ profile: options.profile });

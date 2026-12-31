@@ -11,20 +11,27 @@ import { stringifyFunction } from "#/parser/service/tailordb/field";
 import type { PluginResolverInfo } from "#/plugin/manager";
 import type { TailorField } from "#/types/field.generated";
 
+/** A resolver module generated for a plugin. */
+interface PluginResolverFile {
+  /** Absolute path of the module. */
+  file: string;
+  pluginId: string;
+}
+
 /**
  * Generate validated resolver modules for the standard loader and bundler.
  * @param outputKey - Key that keeps the generated files of one config apart from another's
  * @param namespace - Resolver namespace to generate files for
  * @param configPath - Path to the application's config
  * @param resolvers - Plugin resolver definitions in one namespace
- * @returns Absolute paths of generated resolver modules
+ * @returns The generated resolver modules
  */
 export function generatePluginResolverFiles(
   outputKey: string,
   namespace: string,
   configPath: string,
   resolvers: ReadonlyArray<PluginResolverInfo>,
-): string[] {
+): PluginResolverFile[] {
   const outputDir = path.resolve(
     getDistDir(),
     "plugin",
@@ -107,7 +114,7 @@ export function generatePluginResolverFiles(
     }
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, code);
-    return file;
+    return { file, pluginId };
   });
 }
 

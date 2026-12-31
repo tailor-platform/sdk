@@ -118,8 +118,9 @@ config does not have it. Without a default, anonymous callers can call generated
 not in v3, like regular resolvers with no permission declared. `tailor upgrade` to v3 adds a default
 only to the namespaces your config declares, so declare the others with
 `defaultPermission: "allowAnonymous"` before you upgrade if anonymous callers must keep access.
-Generating into an external resolver namespace or duplicating a resolver name within a namespace
-fails the build.
+Generating into an external resolver namespace, duplicating a resolver name within a namespace, or
+giving a resolver the name of a
+[generated query or mutation](../services/resolver.md#creating-a-resolver) fails the build.
 
 For example, a namespace hook can return a query using `t` field builders:
 

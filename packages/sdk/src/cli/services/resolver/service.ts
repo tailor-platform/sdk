@@ -22,6 +22,8 @@ export type ResolverService = {
   /** The namespace's validated `defaultPermission`, applied to resolvers declaring none. */
   readonly defaultPermission: Resolver["permission"] | undefined;
   readonly resolvers: Record<string, Resolver>;
+  /** ID of the plugin that generated each resolver file, for those a plugin generated. */
+  readonly pluginIdByFile: Readonly<Record<string, string>>;
   loadResolvers: () => Promise<void>;
 };
 
@@ -53,6 +55,7 @@ export interface CreateResolverServiceParams {
 export function createResolverService(params: CreateResolverServiceParams): ResolverService {
   const { namespace, config, configPath, baseDir, plugins } = params;
   const resolvers: Record<string, Resolver> = {};
+  const pluginIdByFile: Record<string, string> = {};
   const defaultPermission = parseResolverDefaultPermission({ namespace, config, configPath });
   let loaded = false;
 
@@ -91,6 +94,7 @@ export function createResolverService(params: CreateResolverServiceParams): Reso
     get resolvers() {
       return resolvers;
     },
+    pluginIdByFile,
     loadResolvers: async () => {
       if (loaded) {
         return;
@@ -105,8 +109,11 @@ export function createResolverService(params: CreateResolverServiceParams): Reso
               .filter((info) => info.namespace === namespace),
           )
         : [];
+      for (const { file, pluginId } of generatedFiles) pluginIdByFile[file] = pluginId;
       const configuredFiles = loadFilesWithIgnores(config, baseDir);
-      const resolverFiles = [...new Set([...configuredFiles, ...generatedFiles])];
+      const resolverFiles = [
+        ...new Set([...configuredFiles, ...generatedFiles.map(({ file }) => file)]),
+      ];
 
       logger.debug(
         `Found ${styles.highlight(resolverFiles.length.toString())} resolver files for service ${styles.highlight(`"${namespace}"`)}`,

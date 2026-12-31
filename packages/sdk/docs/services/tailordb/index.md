@@ -726,7 +726,7 @@ With all four operations `false`, a table has no query or mutation of its own, a
 
 **Namespace-level default**
 
-Set a default for every table in a TailorDB namespace in `tailor.config.ts`. A table's own `.features({ gqlOperations })` always takes precedence over this default.
+Set a default for every table in a TailorDB namespace in `tailor.config.ts`. A table's own `.features({ gqlOperations })` always takes precedence over this default. It replaces the default as a whole, so repeat the operations that the default turns off.
 
 ```typescript
 // tailor.config.ts
@@ -789,7 +789,7 @@ import { createResolver, t } from "@tailor-platform/sdk";
 import { user } from "../tailordb/user";
 
 export default createResolver({
-  name: "createUser",
+  name: "registerUser",
   operation: "mutation",
   input: {
     // id/createdAt/updatedAt are optional (auto-generated), other fields are required
@@ -913,17 +913,17 @@ db.table("User", {
 
 Each table gets queries and mutations named after it. The API is at `/query` under the application URL that [`tailor show`](../../cli/application.md#show) prints. For a table `Order`:
 
-| Operation                                            | Arguments                                                    | Result                                                                                                                           |
-| ---------------------------------------------------- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
-| `order`                                              | `id`                                                         | The record, or `null`                                                                                                            |
-| `orderBy`, with a `.unique()` field                  | `id` or that field, such as `orderNumber`                    | The record, or `null`                                                                                                            |
-| `orders`                                             | `query`, `order`, `first` with `after`, `last` with `before` | `edges { node }`, `pageInfo`, and `total`                                                                                        |
-| `createOrder`                                        | `input`, which can set `id`                                  | The record                                                                                                                       |
-| `updateOrder`                                        | `id`, `input`, `condition`                                   | The record. Fails when `condition` does not match the record                                                                     |
-| `deleteOrder`                                        | `id`                                                         | `true`, a `Boolean` without fields to select                                                                                     |
-| `aggregateOrders`, with [`aggregation`](#features)   | `query`, `from`, `size`                                      | A list with an entry for each group, such as `groupBy { status } sum { amount }`; also `count`, `avg`, `min`, `max`, `totalSize` |
-| `bulkUpsertOrders`, with [`bulkUpsert`](#features)   | `input`, a list of create inputs                             | `true`                                                                                                                           |
-| `bulkUpsertOrdersBy`, with [`bulkUpsert`](#features) | `field`, the unique field that finds the record, and `input` | `true`                                                                                                                           |
+| Operation                                            | Arguments                                                                                              | Result                                                                                                                           |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| `order`                                              | `id`                                                                                                   | The record, or `null`                                                                                                            |
+| `orderBy`, with a unique field or unique index       | `id`, that field, or an object named after that index in camelCase                                     | The record, or `null`                                                                                                            |
+| `orders`                                             | `query`, `order`, `first` with `after`, `last` with `before`                                           | `edges { node }`, `pageInfo`, and `total`                                                                                        |
+| `createOrder`                                        | `input`, which can set `id`                                                                            | The record                                                                                                                       |
+| `updateOrder`                                        | `id`, `input`, `condition`                                                                             | The record. Fails when `condition` does not match the record                                                                     |
+| `deleteOrder`                                        | `id`                                                                                                   | `true`, a `Boolean` without fields to select                                                                                     |
+| `aggregateOrders`, with [`aggregation`](#features)   | `query`, `from`, `size`                                                                                | A list with an entry for each group, such as `groupBy { status } sum { amount }`; also `count`, `avg`, `min`, `max`, `totalSize` |
+| `bulkUpsertOrders`, with [`bulkUpsert`](#features)   | `input`, a list of create inputs                                                                       | `true`                                                                                                                           |
+| `bulkUpsertOrdersBy`, with [`bulkUpsert`](#features) | `field`, the required unique field or the unique index in camelCase that finds the record, and `input` | `true`                                                                                                                           |
 
 `orders` returns the first 100 records unless `first` or `last`, at most 1000, says otherwise. `updateOrder` and `deleteOrder` fail for an ID that no record has. [Hooks and Required Inputs](#hooks-and-required-inputs) says which fields `input` requires, and [GraphQL Operations](#graphql-operations) turns operations off. For filters, sorting, and paging, see the [TailorDB API documentation](https://docs.tailor.tech/guides/tailordb/auto-generated-api).
 

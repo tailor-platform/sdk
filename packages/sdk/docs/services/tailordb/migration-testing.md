@@ -26,6 +26,8 @@ Right after creating an automatically-created workspace (step 2), the command re
 
 Both the pre-migration and final TailorDB schemas come from committed migration snapshots. Ungenerated changes in the current table definitions are not included in the rehearsal.
 
+Before it creates or changes a workspace, the command stops with `RESOLVER_NAME_CONFLICT` when a resolver has the name of a [generated query or mutation](../resolver.md#creating-a-resolver). It compares the current table definitions, not the snapshots.
+
 Executors are omitted from the baseline deployment so loading fixture or cloned records cannot trigger current event handlers against the older schema. Auth user profiles are also deferred until the pending migrations finish, while configured machine users remain available to run seed and migration scripts. The final deployment restores the configured executors and user profiles. Static websites are deployed so configuration references to their URLs resolve, but their workspace-bound custom domains are omitted from migration-test deployments.
 
 ### Seed mode

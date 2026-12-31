@@ -26,6 +26,7 @@ Define resolvers in files matching glob patterns specified in `tailor.config.ts`
 - **One resolver per file**: Each file must contain exactly one resolver definition
 - **Export method**: Must use `export default`
 - **Uniqueness**: Resolver names must be unique per namespace
+- **Generated operations**: A query cannot have the name of a generated query, nor a mutation that of a generated mutation, in the same application. A table `Item` generates the queries `item`, `items`, and `itemBy` (with a unique field or a unique index), and the mutations `createItem`, `updateItem`, and `deleteItem`. With the [features](./tailordb/index.md#features) `aggregation` and `bulkUpsert`, it also generates the query `aggregateItems` and the mutations `bulkUpsertItems` and `bulkUpsertItemsBy`. An Auth service with a `userProfile` generates the query `me`. On a conflict, `tailor generate` and `tailor deploy` stop with `RESOLVER_NAME_CONFLICT`: rename the resolver, or turn the operation off with [`gqlOperations`](./tailordb/index.md#graphql-operations), on the table or its namespace. They do not check names that involve an [external resource](../configuration.md#external-resources), nor the operations of the built-in IdP, whose names start with `_`. There, `deploy` fails after applying part of the changes, or succeeds and only one of the two answers
 
 ```typescript
 import { createResolver, t } from "@tailor-platform/sdk";
@@ -225,11 +226,11 @@ A resolver bundle only includes decimal.js when its `input` or `output` declares
 
 ### Custom Type Name (`typeName`)
 
-Enum and nested object fields in input/output schemas generate type names automatically: `{ResolverName}Input{FieldName}` and `{ResolverName}Output{FieldName}`, such as `CreateOrderInputStatus`. Use `typeName()` to set a custom name:
+Enum and nested object fields in input/output schemas generate type names automatically: `{ResolverName}Input{FieldName}` and `{ResolverName}Output{FieldName}`, such as `PlaceOrderInputStatus`. Use `typeName()` to set a custom name:
 
 ```typescript
 createResolver({
-  name: "createOrder",
+  name: "placeOrder",
   operation: "mutation",
   input: {
     address: t
@@ -288,7 +289,7 @@ Add validation rules to input fields using the `validate` method:
 
 ```typescript
 createResolver({
-  name: "createUser",
+  name: "registerUser",
   operation: "mutation",
   input: {
     email: t.string().validate(
@@ -314,7 +315,7 @@ Validation runs automatically before the `body` function executes. When validati
   "errors": [
     {
       "message": "Value must be non-negative",
-      "path": ["createUser", "age"]
+      "path": ["registerUser", "age"]
     }
   ]
 }
@@ -392,7 +393,7 @@ createResolver({
 
 // Mutation - for creating, updating, or deleting data
 createResolver({
-  name: "createUser",
+  name: "registerUser",
   operation: "mutation",
   // ...
 });
