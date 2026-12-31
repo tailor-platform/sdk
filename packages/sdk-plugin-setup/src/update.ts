@@ -109,6 +109,7 @@ export function planUpdate(target: LockTarget, common: SetupOutput): SetupTarget
         migrationTest: inputs.migrationTest,
         migrationTestLabel: inputs.migrationTestLabel,
         migrationTestEnvironment: inputs.migrationTestEnvironment,
+        migrationTestData: inputs.migrationTestData,
         splitPlanEnvironment: inputs.splitPlanEnvironment,
         restrictDispatch: inputs.restrictDispatch ?? false,
       } satisfies Record<keyof BranchSetupInputs, unknown>;

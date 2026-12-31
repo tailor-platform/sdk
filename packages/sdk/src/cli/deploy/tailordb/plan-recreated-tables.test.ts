@@ -195,6 +195,34 @@ describe("planTailorDB: a table the local definitions keep that a pending migrat
   });
 });
 
+describe("planTailorDB: the tables pending migrations write", () => {
+  test("lists a table a migration adds or changes, not one it only removes", async () => {
+    const result = await plan({
+      pendingMigrations: [
+        pending(1, [removePost]),
+        pending(2, [
+          {
+            kind: "table_added",
+            tableName: "Archive",
+            after: { ...postTable(false), name: "Archive" },
+          },
+          {
+            kind: "field_added",
+            tableName: "Comment",
+            fieldName: "note",
+            after: { type: "string", required: false },
+          },
+        ]),
+      ],
+    });
+
+    expect(result.context.tablesWrittenByMigrations).toEqual([
+      { namespace: NAMESPACE, name: "Archive" },
+      { namespace: NAMESPACE, name: "Comment" },
+    ]);
+  });
+});
+
 describe("planTailorDB: a table an earlier deploy left in maintenance mode", () => {
   const recorded = { maintenanceModeCheckpoints: { [NAMESPACE]: 1 } };
 

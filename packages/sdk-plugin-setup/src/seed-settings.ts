@@ -70,6 +70,26 @@ function datasetDirectories(dataDir: string): Set<string> {
 }
 
 /**
+ * Explain why a workflow cannot find the seed data.
+ * @param option - The option that needs the data, as the message names it
+ * @param settings - The app's seedPlugin settings, or null without seedPlugin
+ * @returns The reason, or undefined when the data directory exists
+ */
+export function seedDataProblem(option: string, settings: SeedSettings | null): string | undefined {
+  if (!settings) {
+    return `${option} needs seedPlugin from @tailor-platform/sdk/plugin/seed in tailor.config.ts.`;
+  }
+  const { dataDir } = settings;
+  if (dataDir === undefined) {
+    return `${option} needs the distPath option of seedPlugin to find the seed data.`;
+  }
+  if (!isDirectory(dataDir)) {
+    return `Seed data directory not found: ${dataDir}. Run \`tailor generate\` before enabling ${option}.`;
+  }
+  return undefined;
+}
+
+/**
  * Explain why a workflow cannot seed with these settings.
  * @param datasets - The `--seed-dataset` names
  * @param settings - The app's seedPlugin settings, or null without seedPlugin
@@ -79,22 +99,15 @@ export function seedSettingsProblem(
   datasets: readonly string[],
   settings: SeedSettings | null,
 ): string | undefined {
-  if (!settings) {
-    return "--seed needs seedPlugin from @tailor-platform/sdk/plugin/seed in tailor.config.ts.";
-  }
-  if (!settings.machineUserName) {
+  if (settings && !settings.machineUserName) {
     return (
       "--seed needs the machineUserName option of seedPlugin to know which machine user " +
       "seeds the workspace."
     );
   }
+  const problem = seedDataProblem("--seed", settings);
+  if (problem !== undefined || !settings?.dataDir) return problem;
   const { dataDir } = settings;
-  if (dataDir === undefined) {
-    return "--seed needs the distPath option of seedPlugin to find the seed data.";
-  }
-  if (!isDirectory(dataDir)) {
-    return `Seed data directory not found: ${dataDir}. Run \`tailor generate\` before enabling --seed.`;
-  }
   const directories = datasetDirectories(dataDir);
   for (const dataset of datasets) {
     if (!Object.hasOwn(settings.datasets, dataset)) {

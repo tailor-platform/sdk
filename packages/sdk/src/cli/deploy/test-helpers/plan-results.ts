@@ -16,7 +16,13 @@ function emptyFunctionChanges() {
 }
 
 function emptyOwnership() {
-  return { conflicts: [], unmanaged: [], takeovers: [], resourceOwners: new Set<string>() };
+  return {
+    conflicts: [],
+    unmanaged: [],
+    takeovers: [],
+    kept: [],
+    resourceOwners: new Set<string>(),
+  };
 }
 
 type TailorDBPlanResultContext = PlanResults["tailorDB"]["context"];
@@ -41,6 +47,7 @@ export function tailorDBPlanResultContext(
     migrationFileState: {},
     checkpointRepairs: [],
     pendingMigrations: [],
+    tablesWrittenByMigrations: [],
     checkpoints: new Map(),
     inProgressMigrations: {},
     ...overrides,

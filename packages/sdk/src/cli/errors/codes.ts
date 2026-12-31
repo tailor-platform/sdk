@@ -1089,7 +1089,7 @@ export const cliErrorCodes = {
   },
   MIGRATION_TEST_CLONE_UNSUPPORTED: {
     description:
-      "with `--data clone`, a workspace config does not deploy exactly one application, or that application does not list every namespace with pending migrations. `error.context` lists the `applications` and the `pendingNamespaces`.",
+      "with `--data clone`, a workspace config does not deploy exactly one application, or that application does not list every namespace with pending migrations; `error.context` then lists the `applications` and the `pendingNamespaces`. Or the source workspace has tables to clone that the `sdk-keep` label protects and the migration history does not have; `error.context.resources` then lists each one.",
     beta: true,
   },
   MIGRATION_TEST_EXISTS: {
@@ -1325,6 +1325,14 @@ export const cliErrorCodes = {
   PROFILE_WORKSPACE_CONFLICT: {
     description:
       "the profile passed with `--profile` (`profile`) is for another workspace than `TAILOR_PLATFORM_WORKSPACE_ID` names, and `--workspace-id` (`workspaceId`) does not choose one. A profile from `TAILOR_PLATFORM_PROFILE` does not cause it: the workspace ID variable takes precedence. `error.context` names the `profile`, its `profileWorkspaceId`, the `variableWorkspaceId`, and the `envFile` that holds that value, if one was loaded.",
+  },
+  PROTECTED_RESOURCE_CONFLICT: {
+    description:
+      "the config declares a resource that the `sdk-keep` label protects, or a pending TailorDB migration or `tailor tailordb migration sync` / `resolve` would change one, so the command stopped before it changed anything. `error.context.resources` lists each one. `tailor deploy` checks this while planning, so `--dry-run` reports it too, and `--yes` does not approve it.",
+  },
+  PROTECTED_RESOURCE_PARENT_DELETED: {
+    description:
+      "the command would delete a resource that contains one the `sdk-keep` label protects, such as a vault with a protected secret, so it stopped before it changed anything. `error.context.resources` lists each resource it would delete, with the protected ones under `contains`.",
   },
   PRUNE_CANCELLED: {
     description:

@@ -63,7 +63,12 @@ import { oauth2ClientMessage } from "#/parser/service/auth/oauth2-client";
 import { assertDefined } from "#/utils/assert";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { applyAuthConnections, planAuthConnections } from "./auth-connection";
-import { createChangeSet, type ChangeSet, type HasName } from "./change-set";
+import {
+  createChangeSet,
+  type ChangeSet,
+  type HasName,
+  type UnchangedInNamespace,
+} from "./change-set";
 import { defineRequestComparison, isRequestUnchanged } from "./compare";
 import { applicationsListing } from "./deploy-application";
 import { authHookFunctionName } from "./function-registry";
@@ -388,6 +393,7 @@ export async function planAuth(context: PlanContext) {
     conflicts,
     unmanaged,
     takeovers,
+    kept,
     resourceOwners,
     existingServices,
   } = await planServices(
@@ -438,6 +444,7 @@ export async function planAuth(context: PlanContext) {
     conflicts: [...conflicts, ...connectionResult.conflicts],
     unmanaged: [...unmanaged, ...connectionResult.unmanaged],
     takeovers: [...takeovers, ...connectionResult.takeovers],
+    kept: [...kept, ...connectionResult.kept],
     resourceOwners: new Set([...resourceOwners, ...connectionResult.resourceOwners]),
     connectionStateScope: connectionResult.stateScope,
     existingServices,
@@ -602,9 +609,13 @@ async function planIdPConfigs(
   namespaces: ReadonlyArray<AuthNamespace>,
   forceApplyAll = false,
 ) {
-  const changeSet = createChangeSet<CreateIdPConfig, UpdateIdPConfig, DeleteIdPConfig>(
-    "Auth idpConfigs",
-  );
+  const changeSet = createChangeSet<
+    CreateIdPConfig,
+    UpdateIdPConfig,
+    DeleteIdPConfig,
+    never,
+    UnchangedInNamespace
+  >("Auth idpConfigs");
 
   for (const { namespaceName, auth } of namespaces) {
     const existingIdPConfigs = await listAuthIDPConfigsTolerant(client, workspaceId, namespaceName);
@@ -633,7 +644,7 @@ async function planIdPConfigs(
       },
       create: ({ name, idpConfig, request }) => ({ name, idpConfig, request }),
       update: ({ name, idpConfig, request }) => ({ name, idpConfig, request }),
-      unchanged: ({ name }) => ({ name }),
+      unchanged: ({ name }) => ({ name, request: { namespaceName } }),
       delete: (name) => ({ name, request: { workspaceId, namespaceName, name } }),
     });
   }
@@ -837,7 +848,9 @@ async function planUserProfileConfigs(
   const changeSet = createChangeSet<
     CreateUserProfileConfig,
     UpdateUserProfileConfig,
-    DeleteUserProfileConfig
+    DeleteUserProfileConfig,
+    never,
+    UnchangedInNamespace
   >("Auth userProfileConfigs");
 
   for (const { namespaceName, auth } of namespaces) {
@@ -864,7 +877,7 @@ async function planUserProfileConfigs(
         }),
       create: (request) => ({ name, request }),
       update: (request) => ({ name, request }),
-      unchanged: () => ({ name }),
+      unchanged: () => ({ name, request: { namespaceName } }),
       delete: () => ({ name, request: { workspaceId, namespaceName } }),
     });
   }
@@ -911,6 +924,8 @@ type DeleteMachineUser = {
   request: MessageInitShape<typeof DeleteAuthMachineUserRequestSchema>;
 };
 
+type UnchangedMachineUser = HasName & { request: { authNamespace: string } };
+
 type DesiredMachineUser = {
   name: string;
   request: MessageInitShape<typeof CreateAuthMachineUserRequestSchema> &
@@ -931,9 +946,13 @@ async function planMachineUsers(
   namespaces: ReadonlyArray<AuthNamespace>,
   forceApplyAll = false,
 ) {
-  const changeSet = createChangeSet<CreateMachineUser, UpdateMachineUser, DeleteMachineUser>(
-    "Auth machineUsers",
-  );
+  const changeSet = createChangeSet<
+    CreateMachineUser,
+    UpdateMachineUser,
+    DeleteMachineUser,
+    never,
+    UnchangedMachineUser
+  >("Auth machineUsers");
 
   for (const { namespaceName, auth } of namespaces) {
     const existingMachineUsers = await listAuthMachineUsersTolerant(
@@ -971,7 +990,7 @@ async function planMachineUsers(
         isRequestUnchanged(machineUserComparison, machineUser.request, existing),
       create: ({ name, request }) => ({ name, request }),
       update: ({ name, request }) => ({ name, request }),
-      unchanged: ({ name }) => ({ name }),
+      unchanged: ({ name }) => ({ name, request: { authNamespace: namespaceName } }),
       delete: (name) => ({ name, request: { workspaceId, authNamespace: namespaceName, name } }),
     });
   }
@@ -1061,7 +1080,8 @@ async function planOAuth2Clients(
     CreateOAuth2Clients,
     UpdateOAuth2Client,
     DeleteOAuth2Client,
-    ReplaceOAuth2Client
+    ReplaceOAuth2Client,
+    UnchangedInNamespace
   >("Auth oauth2Clients");
 
   const fetchOAuth2Clients = (namespaceName: string) => {
@@ -1124,7 +1144,7 @@ async function planOAuth2Clients(
       },
       create: ({ name, request }) => ({ name, request }),
       update: ({ name, request }) => ({ name, request }),
-      unchanged: ({ name }) => ({ name }),
+      unchanged: ({ name }) => ({ name, request: { namespaceName } }),
       delete: (name) => ({ name, request: { workspaceId, namespaceName, name } }),
     });
   }
@@ -1167,9 +1187,13 @@ async function planSCIMConfigs(
   namespaces: ReadonlyArray<AuthNamespace>,
   forceApplyAll = false,
 ) {
-  const changeSet = createChangeSet<CreateSCIMConfig, UpdateSCIMConfig, DeleteSCIMConfig>(
-    "Auth scimConfigs",
-  );
+  const changeSet = createChangeSet<
+    CreateSCIMConfig,
+    UpdateSCIMConfig,
+    DeleteSCIMConfig,
+    never,
+    UnchangedInNamespace
+  >("Auth scimConfigs");
 
   for (const { namespaceName, auth } of namespaces) {
     const name = authSCIMConfigName(namespaceName);
@@ -1185,7 +1209,7 @@ async function planSCIMConfigs(
         isRequestUnchanged(scimConfigComparison, request, { scimConfig: existing }),
       create: (request) => ({ name, request }),
       update: (request) => ({ name, request }),
-      unchanged: () => ({ name }),
+      unchanged: () => ({ name, request: { namespaceName } }),
       delete: () => ({ name, request: { workspaceId, namespaceName } }),
     });
   }
@@ -1240,9 +1264,13 @@ async function planSCIMResources(
   namespaces: ReadonlyArray<AuthNamespace>,
   forceApplyAll = false,
 ) {
-  const changeSet = createChangeSet<CreateSCIMResource, UpdateSCIMResource, DeleteSCIMResource>(
-    "Auth scimResources",
-  );
+  const changeSet = createChangeSet<
+    CreateSCIMResource,
+    UpdateSCIMResource,
+    DeleteSCIMResource,
+    never,
+    UnchangedInNamespace
+  >("Auth scimResources");
 
   for (const { namespaceName, auth } of namespaces) {
     const existingSCIMResources = await getAuthSCIMResourcesOrEmpty(
@@ -1263,7 +1291,7 @@ async function planSCIMResources(
         isRequestUnchanged(scimResourceComparison, request, { scimResource: existing }),
       create: ({ name, request }) => ({ name, request }),
       update: ({ name, request }) => ({ name, request }),
-      unchanged: ({ name }) => ({ name }),
+      unchanged: ({ name }) => ({ name, request: { namespaceName } }),
       delete: (name) => ({ name, request: { workspaceId, namespaceName, name } }),
     });
   }
@@ -1409,7 +1437,13 @@ async function planAuthHooks(
   namespaces: ReadonlyArray<AuthNamespace>,
   forceApplyAll = false,
 ) {
-  const changeSet = createChangeSet<CreateAuthHook, UpdateAuthHook, DeleteAuthHook>("Auth hooks");
+  const changeSet = createChangeSet<
+    CreateAuthHook,
+    UpdateAuthHook,
+    DeleteAuthHook,
+    never,
+    UnchangedInNamespace
+  >("Auth hooks");
 
   for (const { namespaceName, auth } of namespaces) {
     const name = `${namespaceName}/before-login`;
@@ -1444,7 +1478,7 @@ async function planAuthHooks(
         isRequestUnchanged(authHookComparison, request, { hook: existing }),
       create: (request) => ({ name, request }),
       update: (request) => ({ name, request }),
-      unchanged: () => ({ name }),
+      unchanged: () => ({ name, request: { namespaceName } }),
       delete: () => ({
         name,
         request: { workspaceId, namespaceName, hookPoint: AuthHookPoint.BEFORE_LOGIN },

@@ -240,10 +240,34 @@ result of the check you require for branch protection. The migration test result
 appears only under the `[label]` name, so it does not block merging through the
 check you require.
 
-The job clones the source workspace's TailorDB records and passes
+By default, the job clones the source workspace's TailorDB records and passes
 `--clone-timeout 30m`, which bounds only the wait for the data clone. If the clone takes longer, the command
 fails with the clone's operation ID in the error and removes its temporary
 workspace, while the clone itself keeps running on the platform.
+
+Pass `--migration-test-data seed` to run the job on your seed data instead. Use it
+when a clone cannot run (see [Clone mode](./services/tailordb/migration-testing.md#clone-mode)):
+
+- The source workspace has a table with the `sdk-keep` label that the migration
+  history does not have, such as one [handed over to another tool](./services/tailordb/migration-operations.md#handing-a-table-over-to-another-tool).
+  From then on, every run on cloned data stops with `MIGRATION_TEST_CLONE_UNSUPPORTED`.
+- A [`defineWorkspace()` config](./workspace.md) (Beta) deploys several
+  applications, or its application does not list every TailorDB namespace with
+  migrations.
+
+The job then loads the JSONL files under `<distPath>/data` of `seedPlugin`. Setup
+stops unless the config uses `seedPlugin` with `distPath` and that directory
+exists, so run `tailor generate` first. It writes empty files: add rows for the
+tables your migrations change, and commit the files. On tables without rows, a
+migration that would fail on real records still passes (see
+[Seed mode](./services/tailordb/migration-testing.md#seed-mode)).
+
+To switch a job you already generated, re-run `tailor setup ci branch` with
+`--migration-test-data seed` and every option you passed before except
+`--force`. An option you leave out goes back to its default: without
+`--migration-test-environment`, for example, the job starts from the deploy
+workspace. Pass `--migration-test-data seed` on later runs too.
+`tailor setup update` keeps the options.
 
 The migration test step is limited to 50 minutes and the job to 60, so the label
 is still removed when the step times out. A step that is stopped at its limit
@@ -256,9 +280,9 @@ delete the leftover temporary workspace with `tailor workspace delete`.
 temporary workspace from it in the same organization and folder, and deletes
 that workspace afterwards. Because the machine user creates and deletes that
 workspace, it needs an editor or admin role on the organization or folder that
-holds the source workspace; a viewer role is not enough. The clone also needs the
-same role on the source side. The clone copies TailorDB records only: IdP users
-and file blobs are not copied.
+holds the source workspace; a viewer role is not enough. A clone also needs the
+same role on the source side, and copies TailorDB records only: IdP users and
+file blobs are not copied.
 
 Two setups are supported:
 
@@ -266,7 +290,8 @@ Two setups are supported:
   Environment as the deploy job, so it reads the same
   `TAILOR_PLATFORM_WORKSPACE_ID` variable and machine-user secrets. Nothing
   extra to configure. If that workspace holds too little data to be a useful
-  test, point the job at a workspace that does with the next setup.
+  test, point the job at one that holds enough with the next setup, or run it on
+  seed data with `--migration-test-data seed`.
 - **Source is a different workspace, such as production.** Pass
   `--migration-test-environment <env>`. The job then uses that GitHub
   Environment and reads the source workspace from its
@@ -1386,9 +1411,9 @@ workspace, and `.github/tailor.lock` records the config's path under
 `workspaces` instead of an app id. Moving from repeated `--dir`, use the same
 `--name` so the existing workflow is regenerated. `--erd-preview` and
 `--architecture-preview` are not available for a workspace config yet, and
-`--migration-test` needs a config that deploys one application listing every
-TailorDB namespace with migrations, since the migration test copies that
-application's data.
+`--migration-test` without `--migration-test-data seed` needs a config that
+deploys one application listing every TailorDB namespace with migrations, since
+the migration test copies that application's data.
 
 The deploy job runs `tailor deploy --yes`, so the first deploy after moving
 from `defineConfig()` configs takes their resources over without asking; see
@@ -1599,7 +1624,8 @@ template-version warning until you run
 writing anything. It reports when a workflow file is missing or its SDK-managed
 parts were edited by hand, a job or step of yours uses the reserved `tailor-`
 prefix, a newer template is available, `tailor.config.ts` is no longer under the recorded
-`--dir`, or the repository default branch no longer matches a branch target's
+`--dir`, the seed data that a job generated with `--seed` or
+`--migration-test-data seed` loads is missing, or the repository default branch no longer matches a branch target's
 trigger. It audits the autofix workflow the same way, along with each app
 directory it runs `tailor generate` in. It also reports a `.github/tailor-sdk.lock` left by an older setup,
 with the files it generated that `.github/tailor.lock` does not track, since
@@ -1674,4 +1700,6 @@ workflows it could not update and exits non-zero. Revert the edit, or run
 `tailor setup update --force` to reset the managed parts of every workflow.
 
 To change a flag for one target, re-run its `setup ci` subcommand with the new
-flags. `.github/tailor.lock` records them, and later updates reuse them.
+flags and every flag you passed before except `--force`: one you leave out goes
+back to its default. `.github/tailor.lock` records them, and later updates reuse
+them.

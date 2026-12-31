@@ -11,6 +11,8 @@ import { deployMigrationTestBaseline, deployMigrationTestTarget } from "#/cli/de
 import { withWorkspaceDeployLock } from "#/cli/deploy/deploy-lock";
 import { printDeployLockWait } from "#/cli/deploy/deploy-lock-output";
 import { resourceTrn } from "#/cli/deploy/label";
+import { describeKeptResource } from "#/cli/deploy/protected-resources";
+import { sdkKeepLabelKey, type KeptResource } from "#/cli/deploy/protection-label";
 import {
   pendingMigrationsAfter,
   resolveMigrationMachineUsers,
@@ -689,7 +691,11 @@ export async function assertSourceBaselineFresh(
     inputs,
   );
   const invalidRemote = remoteChecks.find(
-    (check) => check.hasDrift || check.checkpointMissingLocal || check.checkpointRepair,
+    (check) =>
+      check.hasDrift ||
+      check.checkpointMissingLocal ||
+      check.checkpointRepair ||
+      keptTablesToClone(loaded.file, [check]).length > 0,
   );
   if (invalidRemote) {
     throw CLIError({
@@ -759,6 +765,9 @@ export async function deleteExistingUserProfileConfig(
   }
 }
 
+const useSeedDataSuggestion =
+  "Use --data seed. For the job that `tailor setup ci branch --migration-test` generates, run that command again with --migration-test-data seed and every option you passed before: an option you leave out goes back to its default.";
+
 /**
  * Choose the application whose data `--data clone` copies. The Platform clones one application's
  * data, so a workspace config must deploy a single application, and that application must list
@@ -782,11 +791,48 @@ export function migrationTestCloneApplication(
       only && others.length === 0
         ? `--data clone copies the data of application ${only[0]}, which does not list ${unlisted.join(", ")}.`
         : "--data clone copies the data of one application, but the workspace config deploys several.",
-    suggestion: "Use --data seed.",
+    suggestion: useSeedDataSuggestion,
     context: {
       applications: apps.map(([name]) => name),
       pendingNamespaces: [...pendingNamespaces],
     },
+  });
+}
+
+function keptTablesToClone(
+  file: LoadedConfigFile,
+  checks: readonly RemoteSchemaVerificationResult[],
+): KeptResource[] {
+  const isCloned = (namespace: string) =>
+    file.kind === "config" ||
+    Object.values(file.workspace.apps).some(({ db }) => db.includes(namespace));
+  return checks.flatMap(({ namespace, keptTables = [] }) =>
+    isCloned(namespace)
+      ? keptTables.map((name) => ({ resourceType: "tailordb.type" as const, name, namespace }))
+      : [],
+  );
+}
+
+/**
+ * Require that the baseline schemas have every table the clone reads. The Platform refuses to clone
+ * a table that the target does not have, and the target has none that the history does not define.
+ * @param file - Loaded config file, whose application is cloned
+ * @param checks - Remote schema verification results of the source namespaces
+ */
+export function assertNoKeptTablesToClone(
+  file: LoadedConfigFile,
+  checks: readonly RemoteSchemaVerificationResult[],
+): void {
+  const resources = keptTablesToClone(file, checks);
+  if (resources.length === 0) return;
+  throw CLIError({
+    code: "MIGRATION_TEST_CLONE_UNSUPPORTED",
+    message: [
+      `--data clone cannot copy tables that the "${sdkKeepLabelKey}" label protects and the migration history does not have:`,
+      ...resources.map((resource) => `- ${describeKeptResource(resource)}`),
+    ].join("\n"),
+    suggestion: useSeedDataSuggestion,
+    context: { resources },
   });
 }
 
@@ -989,6 +1035,8 @@ async function prepareMigrationTest(
       applicationName: sourceApplicationName,
     });
   }
+
+  if (options.data === "clone") assertNoKeptTablesToClone(loaded.file, remoteChecks);
 
   const machineUserSource = {
     application: loaded.application,

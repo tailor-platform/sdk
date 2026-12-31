@@ -146,8 +146,8 @@ CLI commands use the nearest `tailor.config.ts`, looking in the current director
 
 - Every resource the deploy manages carries the label `sdk-managed: workspace`. Each application, and each TailorDB namespace, resolver namespace with its resolver functions, Auth service, and IdP that an application lists, also carries one `sdk-on-app-<application>` label for each application that lists it. Searching the Resources page of the Tailor Platform console for `sdk-on-app-shop`, for example, lists the resources of `shop`.
 - A resource holds at most 20 labels. When the `sdk-on-app-*` labels of a resource do not fit, `deploy` writes as many as fit, warns, and completes; with `--json`, the result lists them under `warnings`.
-- An application removed from `apps` is deleted. The deletion needs [confirmation](./cli/application.md#deploy), like the deletion of a TailorDB table.
-- A service that an application stops listing stays deployed while the workspace declares it; only the application's GraphQL API changes. A service removed from the config is deleted with its data, such as the tables of a TailorDB namespace or the user accounts of an IdP. `deploy` asks for [confirmation](./cli/application.md#deploy) before the deletions listed there.
+- An application removed from `apps` is deleted, unless it has the `sdk-keep` label. The deletion needs [confirmation](./cli/application.md#deploy), like the deletion of a TailorDB table.
+- A service that an application stops listing stays deployed while the workspace declares it; only the application's GraphQL API changes. A service removed from the config is deleted with its data, such as the tables of a TailorDB namespace or the user accounts of an IdP, unless another tool protected it with the `sdk-keep` label (see Resources Managed Outside the Config under [deploy](./cli/application.md#deploy)). `deploy` asks for [confirmation](./cli/application.md#deploy) before the deletions listed there.
 
 ### First Deploy After `defineConfig()`
 
@@ -165,7 +165,7 @@ After the takeover, deploying a `defineConfig()` config to the workspace again a
 - `tailor machineuser list` and `tailor oauth2client list` list the entries of every Auth service, each with its Auth service.
 - `tailor data clone` without `--name` clones the only application; a workspace with several applications needs `--name`. A TailorDB namespace that the cloned application does not list is not cloned.
 - `tailor tailordb migration test --data clone` copies one application's data, so it needs a workspace that deploys one application listing every namespace with pending migrations. Use `--data seed` otherwise.
-- `tailor setup ci` takes the workspace config's directory as its only `--dir`. A `defineWorkspace()` config needs `--name`; a `defineApp()` config defaults to its application name. The generated workflow generates, checks, plans, and deploys the whole workspace once, and `.github/tailor.lock` records the config under `workspaces`. `--migration-test` needs a config that deploys one application listing every TailorDB namespace with migrations, since the migration test copies that application's data.
+- `tailor setup ci` takes the workspace config's directory as its only `--dir`. A `defineWorkspace()` config needs `--name`; a `defineApp()` config defaults to its application name. The generated workflow generates, checks, plans, and deploys the whole workspace once, and `.github/tailor.lock` records the config under `workspaces`. `--migration-test` needs a config that deploys one application listing every TailorDB namespace with migrations, since the migration test copies that application's data; `--migration-test-data seed` lifts this.
 
 Not supported yet for a workspace config:
 

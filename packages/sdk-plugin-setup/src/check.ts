@@ -26,7 +26,12 @@ import {
   ManagedMergeError,
 } from "./managed";
 import { escapesRoot } from "./repo-path";
-import { defaultLoadSeedSettings, seedSettingsProblem, type SeedSettings } from "./seed-settings";
+import {
+  defaultLoadSeedSettings,
+  seedDataProblem,
+  seedSettingsProblem,
+  type SeedSettings,
+} from "./seed-settings";
 import { TEMPLATE_VERSION } from "./templates";
 
 const DRIFT_COUNT_MARKER = "TAILOR_SETUP_CHECK_DRIFT_COUNT";
@@ -86,6 +91,8 @@ export type TargetState = FileState & {
   hasSeeds?: boolean;
   /** Why the current seedPlugin settings cannot seed, for a target that seeds. */
   seedProblem?: string;
+  /** Why the migration test job cannot find its seed data, for a target whose job runs on it. */
+  migrationTestSeedProblem?: string;
   /** Current state of each app of a multi-directory target, in the order the lock records them. */
   apps?: AppState[];
   /** Current state of the cleanup workflow, for a preview target that records one. */
@@ -314,6 +321,16 @@ export function findTargetDrift(target: LockTarget, state: TargetState): DriftFi
     });
   }
 
+  if (state.migrationTestSeedProblem !== undefined) {
+    findings.push({
+      target: id,
+      rule: "seed",
+      message:
+        `${state.migrationTestSeedProblem} The tailor-migration-test job still runs on seed data: ` +
+        "fix seedPlugin, or re-run setup without --migration-test-data seed.",
+    });
+  }
+
   return findings;
 }
 
@@ -514,6 +531,10 @@ export async function checkGitHub(options: CheckGitHubOptions): Promise<void> {
       target.inputs.seed !== undefined && configAbs !== null
         ? seedSettingsProblem(target.inputs.seed.datasets, await loadSeedSettings(configAbs))
         : undefined;
+    const migrationTestSeedProblem =
+      target.inputs.migrationTestData === "seed" && configAbs !== null
+        ? seedDataProblem("--migration-test-data seed", await loadSeedSettings(configAbs))
+        : undefined;
     const planKind = target.kind === "branch" || target.kind === "tag";
     const apps =
       target.inputs.apps === undefined
@@ -548,6 +569,7 @@ export async function checkGitHub(options: CheckGitHubOptions): Promise<void> {
         hasMigrations,
         hasSeeds,
         seedProblem,
+        migrationTestSeedProblem,
         apps,
         cleanup: target.cleanup ? fileStateOf(outputDir, target.cleanup) : undefined,
       }),

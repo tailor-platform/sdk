@@ -3,7 +3,9 @@ import { bigQueryDatasetKey } from "#/parser/service/tailordb-replication/index"
 import { deploymentPlanResults, type PlannedDeployment, type PlanResults } from "./apply-phases";
 import { createChangeSet, type HasName } from "./change-set";
 import { assertNoDuplicateResourceNames } from "./duplicate-resource-names";
+import { idpClientVaultName } from "./idp";
 import { MANAGED_RESOURCE_LABELS, type ManagedResourceType } from "./managed-resource-type";
+import { tailorDBGqlPermissionPath, tailorDBTablePath } from "./protection-label";
 import type {
   ImportantResourceDeletion,
   OwnerConflict,
@@ -11,7 +13,7 @@ import type {
   WorkspaceTakeover,
 } from "./confirm";
 import type { BuiltDeploymentTarget } from "./deployment-target";
-import type { DeployOwner, UnchangedAnnotation } from "./label";
+import type { DeployOwner, ResourceKind, UnchangedAnnotation } from "./label";
 import type { OwnershipResult } from "./owned-resource";
 
 /**
@@ -99,7 +101,7 @@ function collectResourceOwners(results: PlanResults): Set<string> {
 }
 
 type WorkflowJobFunctionItem = { jobFunctionName: string };
-type ManagedResourceItem = HasName | WorkflowJobFunctionItem;
+export type ManagedResourceItem = HasName | WorkflowJobFunctionItem;
 
 type ManagedResourceChangeSet<Item = ManagedResourceItem> = {
   creates: Item[];
@@ -110,15 +112,25 @@ type ManagedResourceChangeSet<Item = ManagedResourceItem> = {
   lines: () => string[];
 };
 
-/** Items that carry their requests; `unchanged` ones need not carry one. */
+/** Items of a change set, each of which carries the fields its namespace is read from. */
 type PlannedItem<C extends ManagedResourceChangeSet<HasName>> =
   | C["creates"][number]
   | C["updates"][number]
   | C["deletes"][number]
-  | C["replaces"][number];
+  | C["replaces"][number]
+  | C["unchanged"][number];
+
+type TrnPath = `${ResourceKind}:${string}`;
 
 /** The decisions each resource type's entry in `MANAGED_RESOURCES` states. */
 type ManagedResourcePolicy = {
+  /**
+   * The part of an item's TRN after the workspace ID, from its name and its namespace, by which a
+   * protected resource is found; `false` when the Platform gives the type no TRN.
+   */
+  trnPath: ((name: string, namespace: string) => TrnPath) | false;
+  /** The TRN paths of other resources that deleting an item deletes. */
+  deletesWith?: ((name: string, namespace: string) => TrnPath[]) | undefined;
   /**
    * The names each config defines, when the type's names are workspace-global (its TRN carries no
    * namespace or application), so that two configs cannot define one name.
@@ -136,7 +148,7 @@ type ManagedResourcePolicy = {
   inUseChecked: boolean;
 };
 
-type ManagedResource<Item = ManagedResourceItem> = ManagedResourcePolicy & {
+export type ManagedResource<Item = ManagedResourceItem> = ManagedResourcePolicy & {
   changeSetOf: (results: PlanResults) => ManagedResourceChangeSet<Item>;
   nameOf?: ((item: ManagedResourceItem) => string) | undefined;
   /** The namespace a planned item belongs to, owned by a resource of type `owner`. */
@@ -201,6 +213,7 @@ export const MANAGED_RESOURCES = {
   aigateway: managedResource(
     { changeSetOf: (results) => results.aiGateway.changeSet },
     {
+      trnPath: (name) => `aigateway:${name}`,
       globalNames: (target) => target.application.aiGatewayServices.map((service) => service.name),
       confirms: "delete",
       claimedAcrossConfigs: true,
@@ -210,6 +223,7 @@ export const MANAGED_RESOURCES = {
   application: managedResource(
     { changeSetOf: (results) => results.app },
     {
+      trnPath: (name) => `application:${name}`,
       globalNames: (target) => target.applications.map((application) => application.name),
       confirms: "delete",
       claimedAcrossConfigs: true,
@@ -219,6 +233,7 @@ export const MANAGED_RESOURCES = {
   "auth.connection": managedResource(
     { changeSetOf: (results) => results.auth.changeSet.connection },
     {
+      trnPath: (name) => `auth_connection:${name}`,
       globalNames: (target) =>
         target.application.authServices.flatMap((authService) =>
           Object.keys(authService.connections),
@@ -233,21 +248,39 @@ export const MANAGED_RESOURCES = {
       changeSetOf: (results) => results.auth.changeSet.authHook,
       namespace: { owner: "auth.service", of: (item) => item.request.namespaceName },
     },
-    { globalNames: false, confirms: false, claimedAcrossConfigs: true, inUseChecked: false },
+    {
+      trnPath: (_, auth) => `auth:${auth}:hook:before_login`,
+      globalNames: false,
+      confirms: false,
+      claimedAcrossConfigs: true,
+      inUseChecked: false,
+    },
   ),
   "auth.idp_config": managedResource(
     {
       changeSetOf: (results) => results.auth.changeSet.idpConfig,
       namespace: { owner: "auth.service", of: (item) => item.request.namespaceName },
     },
-    { globalNames: false, confirms: false, claimedAcrossConfigs: true, inUseChecked: true },
+    {
+      trnPath: (name, auth) => `auth:${auth}:idp_config:${name}`,
+      globalNames: false,
+      confirms: false,
+      claimedAcrossConfigs: true,
+      inUseChecked: true,
+    },
   ),
   "auth.machine_user": managedResource(
     {
       changeSetOf: (results) => results.auth.changeSet.machineUser,
       namespace: { owner: "auth.service", of: (item) => item.request.authNamespace },
     },
-    { globalNames: false, confirms: false, claimedAcrossConfigs: true, inUseChecked: true },
+    {
+      trnPath: (name, auth) => `auth:${auth}:machine_user:${name}`,
+      globalNames: false,
+      confirms: false,
+      claimedAcrossConfigs: true,
+      inUseChecked: true,
+    },
   ),
   "auth.oauth2_client": managedResource(
     {
@@ -258,6 +291,7 @@ export const MANAGED_RESOURCES = {
       },
     },
     {
+      trnPath: (name, auth) => `auth:${auth}:oauth2_client:${name}`,
       globalNames: false,
       confirms: { delete: true, replace: "client type change" },
       claimedAcrossConfigs: true,
@@ -269,18 +303,31 @@ export const MANAGED_RESOURCES = {
       changeSetOf: (results) => results.auth.changeSet.scim,
       namespace: { owner: "auth.service", of: (item) => item.request.namespaceName },
     },
-    { globalNames: false, confirms: false, claimedAcrossConfigs: true, inUseChecked: false },
+    {
+      trnPath: (_, auth) => `auth:${auth}:scim_config`,
+      globalNames: false,
+      confirms: false,
+      claimedAcrossConfigs: true,
+      inUseChecked: false,
+    },
   ),
   "auth.scim_resource": managedResource(
     {
       changeSetOf: (results) => results.auth.changeSet.scimResource,
       namespace: { owner: "auth.service", of: (item) => item.request.namespaceName },
     },
-    { globalNames: false, confirms: false, claimedAcrossConfigs: true, inUseChecked: false },
+    {
+      trnPath: (name, auth) => `auth:${auth}:scim_resource:${name}`,
+      globalNames: false,
+      confirms: false,
+      claimedAcrossConfigs: true,
+      inUseChecked: false,
+    },
   ),
   "auth.service": managedResource(
     { changeSetOf: (results) => results.auth.changeSet.service },
     {
+      trnPath: (name) => `auth:${name}`,
       globalNames: (target) =>
         target.application.authServices.map((authService) => authService.config.name),
       confirms: false,
@@ -293,11 +340,18 @@ export const MANAGED_RESOURCES = {
       changeSetOf: (results) => results.auth.changeSet.userProfileConfig,
       namespace: { owner: "auth.service", of: (item) => item.request.namespaceName },
     },
-    { globalNames: false, confirms: false, claimedAcrossConfigs: true, inUseChecked: false },
+    {
+      trnPath: (_, auth) => `auth:${auth}:user_profile`,
+      globalNames: false,
+      confirms: false,
+      claimedAcrossConfigs: true,
+      inUseChecked: false,
+    },
   ),
   executor: managedResource(
     { changeSetOf: (results) => results.executor.changeSet },
     {
+      trnPath: (name) => `executor:${name}`,
       globalNames: (target) =>
         Object.values(target.application.executorService?.executors ?? {}).map(
           (executor) => executor.name,
@@ -309,7 +363,13 @@ export const MANAGED_RESOURCES = {
   ),
   function_registry: managedResource(
     { changeSetOf: (results) => results.functionRegistry.changeSet },
-    { globalNames: false, confirms: false, claimedAcrossConfigs: true, inUseChecked: false },
+    {
+      trnPath: (name) => `function_registry:${name}`,
+      globalNames: false,
+      confirms: false,
+      claimedAcrossConfigs: true,
+      inUseChecked: false,
+    },
   ),
   "idp.client": managedResource(
     {
@@ -319,11 +379,19 @@ export const MANAGED_RESOURCES = {
         of: (item) => ("request" in item ? item.request.namespaceName : item.namespaceName),
       },
     },
-    { globalNames: false, confirms: false, claimedAcrossConfigs: true, inUseChecked: true },
+    {
+      trnPath: (name, idp) => `idp:${idp}:client:${name}`,
+      deletesWith: (name, idp) => [`vault:${idpClientVaultName(idp, name)}`],
+      globalNames: false,
+      confirms: false,
+      claimedAcrossConfigs: true,
+      inUseChecked: true,
+    },
   ),
   "idp.service": managedResource(
     { changeSetOf: (results) => results.idp.changeSet.service },
     {
+      trnPath: (name) => `idp:${name}`,
       globalNames: (target) => target.application.idpServices.map((idp) => idp.name),
       confirms: "delete",
       claimedAcrossConfigs: true,
@@ -335,11 +403,18 @@ export const MANAGED_RESOURCES = {
       changeSetOf: (results) => results.pipeline.changeSet.resolver,
       namespace: { owner: "pipeline.service", of: (item) => item.request.namespaceName },
     },
-    { globalNames: false, confirms: false, claimedAcrossConfigs: true, inUseChecked: true },
+    {
+      trnPath: (name, namespace) => `pipeline:${namespace}:resolver:${name}`,
+      globalNames: false,
+      confirms: false,
+      claimedAcrossConfigs: true,
+      inUseChecked: true,
+    },
   ),
   "pipeline.service": managedResource(
     { changeSetOf: (results) => results.pipeline.changeSet.service },
     {
+      trnPath: (name) => `pipeline:${name}`,
       globalNames: (target) =>
         target.application.resolverServices.map((service) => service.namespace),
       confirms: false,
@@ -352,11 +427,18 @@ export const MANAGED_RESOURCES = {
       changeSetOf: (results) => results.secretManager.secretChangeSet,
       namespace: { owner: "secret.vault", of: (item) => item.vaultName },
     },
-    { globalNames: false, confirms: "delete", claimedAcrossConfigs: true, inUseChecked: true },
+    {
+      trnPath: (name, vault) => `vault:${vault}:secret:${name.slice(vault.length + 1)}`,
+      globalNames: false,
+      confirms: "delete",
+      claimedAcrossConfigs: true,
+      inUseChecked: true,
+    },
   ),
   "secret.vault": managedResource(
     { changeSetOf: (results) => results.secretManager.vaultChangeSet },
     {
+      trnPath: (name) => `vault:${name}`,
       globalNames: (target) => target.application.secrets.map((vault) => vault.vaultName),
       confirms: "delete",
       claimedAcrossConfigs: true,
@@ -366,6 +448,7 @@ export const MANAGED_RESOURCES = {
   staticwebsite: managedResource(
     { changeSetOf: (results) => results.staticWebsite.changeSet },
     {
+      trnPath: (name) => `staticwebsite:${name}`,
       globalNames: (target) =>
         target.application.staticWebsiteServices.map((service) => service.name),
       confirms: "delete",
@@ -379,16 +462,21 @@ export const MANAGED_RESOURCES = {
       namespace: {
         owner: "staticwebsite",
         of: (item) =>
-          "request" in item && "staticWebsiteName" in item.request
-            ? item.request.staticWebsiteName
-            : undefined,
+          "staticWebsiteName" in item ? item.staticWebsiteName : item.request.staticWebsiteName,
       },
     },
-    { globalNames: false, confirms: false, claimedAcrossConfigs: true, inUseChecked: false },
+    {
+      trnPath: (name, website) => `staticwebsite:${website}:custom_domain:${name}`,
+      globalNames: false,
+      confirms: false,
+      claimedAcrossConfigs: true,
+      inUseChecked: false,
+    },
   ),
   "staticwebsite.custom_domain_transfer": managedResource(
     { changeSetOf: (results) => results.staticWebsite.customDomainTransferChangeSet },
     {
+      trnPath: false,
       globalNames: false,
       confirms: false,
       // A transfer is planned only for a domain of a site its own config defines.
@@ -401,11 +489,18 @@ export const MANAGED_RESOURCES = {
       changeSetOf: (results) => results.tailorDB.changeSet.gqlPermission,
       namespace: { owner: "tailordb.service", of: (item) => item.request.namespaceName },
     },
-    { globalNames: false, confirms: false, claimedAcrossConfigs: true, inUseChecked: false },
+    {
+      trnPath: (name, namespace) => tailorDBGqlPermissionPath(namespace, name),
+      globalNames: false,
+      confirms: false,
+      claimedAcrossConfigs: true,
+      inUseChecked: false,
+    },
   ),
   "tailordb.replication": managedResource(
     { changeSetOf: (results) => results.tailorDBReplication.changeSet.replication },
     {
+      trnPath: (name) => `tailordb_replication:${name}`,
       globalNames: (target) => target.application.dbReplications.map(({ name }) => name),
       confirms: { delete: true, replace: "replaced, which rewrites all its tables" },
       claimedAcrossConfigs: true,
@@ -415,6 +510,7 @@ export const MANAGED_RESOURCES = {
   "tailordb.replication_destination": managedResource(
     { changeSetOf: (results) => results.tailorDBReplication.changeSet.destination },
     {
+      trnPath: (name) => `tailordb_replication_destination:${name}`,
       globalNames: (target) => target.application.dbReplicationDestinations.map(({ name }) => name),
       confirms: false,
       claimedAcrossConfigs: true,
@@ -424,6 +520,7 @@ export const MANAGED_RESOURCES = {
   "tailordb.service": managedResource(
     { changeSetOf: (results) => results.tailorDB.changeSet.service },
     {
+      trnPath: (name) => `tailordb:${name}`,
       globalNames: (target) =>
         target.application.tailorDBServices.map((service) => service.namespace),
       confirms: false,
@@ -436,11 +533,18 @@ export const MANAGED_RESOURCES = {
       changeSetOf: (results) => results.tailorDB.changeSet.type,
       namespace: { owner: "tailordb.service", of: (item) => item.request.namespaceName },
     },
-    { globalNames: false, confirms: "delete", claimedAcrossConfigs: true, inUseChecked: true },
+    {
+      trnPath: (name, namespace) => tailorDBTablePath(namespace, name),
+      globalNames: false,
+      confirms: "delete",
+      claimedAcrossConfigs: true,
+      inUseChecked: true,
+    },
   ),
   workflow: managedResource(
     { changeSetOf: (results) => results.workflow.changeSet },
     {
+      trnPath: (name) => `workflow:${name}`,
       globalNames: (target) =>
         Object.values(target.application.workflowService?.workflows ?? {}).map(
           (workflow) => workflow.name,
@@ -453,6 +557,7 @@ export const MANAGED_RESOURCES = {
   workflow_job_function: {
     changeSetOf: workflowJobFunctionChangeSet,
     nameOf: (item) => ("jobFunctionName" in item ? item.jobFunctionName : item.name),
+    trnPath: (name) => `workflow_job_function:${name}`,
     globalNames: (target) => target.bundledScripts.workflowJobs.keys(),
     confirms: false,
     claimedAcrossConfigs: true,
@@ -461,6 +566,7 @@ export const MANAGED_RESOURCES = {
   workflow_job_function_execution_policy: managedResource(
     { changeSetOf: (results) => results.workflowExecutionPolicy.changeSet },
     {
+      trnPath: (name) => `workflow_job_function_execution_policy:${name}`,
       globalNames: (target) =>
         Object.values(target.config.workflow?.executionPolicies ?? {}).map((policy) => policy.name),
       confirms: false,
@@ -470,7 +576,7 @@ export const MANAGED_RESOURCES = {
   ),
 } satisfies Record<ManagedResourceType, ManagedResource>;
 
-const MANAGED_RESOURCE_TYPES = Object.keys(MANAGED_RESOURCES) as ManagedResourceType[];
+export const MANAGED_RESOURCE_TYPES = Object.keys(MANAGED_RESOURCES) as ManagedResourceType[];
 
 /**
  * Count the unchanged resources whose labels are rewritten.
@@ -528,9 +634,9 @@ function managedResourceName(resource: ManagedResource, item: ManagedResourceIte
 export type ManagedResourceRef = { namespace?: string | undefined; name: string };
 
 /**
- * Name a created, updated, deleted, or replaced item as `MANAGED_RESOURCES` does.
+ * Name a planned item as `MANAGED_RESOURCES` does.
  * @param resourceType - The item's resource type
- * @param item - An item of that type's change set, other than an unchanged one
+ * @param item - An item of that type's change set
  * @returns The item's name, and its namespace when it is in one
  */
 export function managedResourceRef(

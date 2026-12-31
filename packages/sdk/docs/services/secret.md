@@ -44,7 +44,7 @@ Secrets are key-value pairs stored within a vault. Secret values are encrypted a
 
 ## Managing Secrets
 
-There are two ways to manage secrets: declaratively via `defineSecretManager()` in `tailor.config.ts`, or imperatively via the [CLI](#cli-management). Management is scoped per vault — **do not mix both approaches for the same vault**. When a vault is defined in config, the config becomes the source of truth: any secrets in that vault not present in the config will be deleted on `tailor deploy`.
+There are two ways to manage secrets: declaratively via `defineSecretManager()` in `tailor.config.ts`, or imperatively via the [CLI](#cli-management). Management is scoped per vault — **do not mix both approaches for the same vault**. When a vault is defined in config, the config becomes the source of truth: any secrets in that vault not present in the config will be deleted on `tailor deploy`, except those another tool protected with the `sdk-keep` label (see Resources Managed Outside the Config under [deploy](../cli/application.md#deploy)).
 
 ### Declarative Configuration
 
@@ -97,7 +97,7 @@ When `ignoreNullishValues: true`:
 - Secrets with a string value are created or updated as normal
 - Secrets with `undefined` or `null` values are **skipped** — they are not created, updated, or deleted
 - Skipped secrets are shown in the deploy output for visibility
-- Secrets removed from the config entirely are still deleted (orphan cleanup)
+- Secrets removed from the config entirely are still deleted (orphan cleanup), unless they have the `sdk-keep` label
 
 This allows you to set secret values once (e.g., via local `tailor deploy` or the CLI) and then deploy from CI without needing the actual values in CI environment variables.
 

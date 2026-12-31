@@ -15,6 +15,7 @@ import { getNamespacesWithMigrations } from "./config";
 import { normalizeSchemaSnapshot } from "./snapshot";
 import {
   assertCloneTargetRegion,
+  assertNoKeptTablesToClone,
   assertSourceBaselineFresh,
   assertSourceMatchesCheckpoints,
   createMigrationTestBaselineSnapshots,
@@ -535,6 +536,7 @@ describe("migration test runtime", () => {
     return {
       client,
       loaded: {
+        file: { kind: "config" },
         config: { path: "/project/tailor.config.ts" },
         application: {
           tailorDBServices: services,
@@ -603,6 +605,30 @@ describe("migration test runtime", () => {
     await expect(
       assertSourceBaselineFresh(runtimeState(mockOperatorClient({})), prepared, "source"),
     ).rejects.toThrow('Source namespace "main" changed after migration test preparation');
+  });
+
+  test("rejects a source that got a protected table the history does not define after preparation", async () => {
+    vi.mocked(getNamespacesWithMigrations).mockReturnValue([
+      { namespace: "main", migrationsDir: "/project/migrations/main" },
+    ]);
+    vi.mocked(verifyRemoteSchema).mockResolvedValue([
+      {
+        namespace: "main",
+        remoteMigrationNumber: 1,
+        pendingAfter: 1,
+        drifts: [],
+        hasDrift: false,
+        keptTables: ["External"],
+      },
+    ]);
+
+    await expect(
+      assertSourceBaselineFresh(
+        runtimeState(mockOperatorClient({})),
+        preparedMigrationTest(),
+        "source",
+      ),
+    ).rejects.toMatchObject({ code: "MIGRATION_TEST_SOURCE_CHANGED" });
   });
 
   test("rejects a source whose migration checkpoint moved after preparation", async () => {
@@ -1105,16 +1131,16 @@ describe("migration test runtime", () => {
   });
 });
 
-describe("migrationTestCloneApplication", () => {
-  const workspaceFile = (apps: Record<string, { db: string[] }>) =>
-    ({
-      kind: "workspace",
-      workspace: {
-        apps: Object.fromEntries(Object.entries(apps).map(([n, a]) => [n, { ...a, resolver: [] }])),
-      },
-      plugins: [],
-    }) as unknown as LoadedConfigFile;
+const workspaceFile = (apps: Record<string, { db: string[] }>) =>
+  ({
+    kind: "workspace",
+    workspace: {
+      apps: Object.fromEntries(Object.entries(apps).map(([n, a]) => [n, { ...a, resolver: [] }])),
+    },
+    plugins: [],
+  }) as unknown as LoadedConfigFile;
 
+describe("migrationTestCloneApplication", () => {
   test("clones the application of a defineConfig() config", () => {
     const file = {
       kind: "config",
@@ -1143,8 +1169,34 @@ describe("migrationTestCloneApplication", () => {
     expect(() => migrationTestCloneApplication(workspaceFile(apps), ["ledger-db"])).toThrow(
       expect.objectContaining({
         code: "MIGRATION_TEST_CLONE_UNSUPPORTED",
+        suggestion: expect.stringMatching(/--data seed.+--migration-test-data seed/),
         context: { applications, pendingNamespaces: ["ledger-db"] },
       }),
     );
+  });
+});
+
+describe("assertNoKeptTablesToClone", () => {
+  const checks: RemoteSchemaVerificationResult[] = [
+    { namespace: "order-db", keptTables: undefined },
+    { namespace: "ledger-db", keptTables: ["External"] },
+  ].map((check) => ({
+    ...check,
+    remoteMigrationNumber: 1,
+    pendingAfter: 1,
+    drifts: [],
+    hasDrift: false,
+  }));
+
+  test("accepts a protected table in a namespace that the cloned application does not list", () => {
+    expect(() =>
+      assertNoKeptTablesToClone(workspaceFile({ shop: { db: ["order-db"] } }), checks),
+    ).not.toThrow();
+  });
+
+  test("rejects one in a namespace that it lists", () => {
+    expect(() =>
+      assertNoKeptTablesToClone(workspaceFile({ shop: { db: ["order-db", "ledger-db"] } }), checks),
+    ).toThrow(expect.objectContaining({ code: "MIGRATION_TEST_CLONE_UNSUPPORTED" }));
   });
 });

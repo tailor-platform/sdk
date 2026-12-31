@@ -51,6 +51,7 @@ const client = mockOperatorClient({
   listTailorDBTypes: {},
   listTailorDBGQLPermissions: {},
   getMetadata: {},
+  listMetadata: { results: [], nextPageToken: "" },
   getWorkflowByName: { workflow: { id: "wf-1" } },
   getWorkflowExecution: {},
   listWorkflowExecutions: { executions: [], nextPageToken: "" },

@@ -71,7 +71,11 @@ const CASES = {
     apply: (client, results) => applyStaticWebsite(client, results.staticWebsite, "create-update"),
   },
   "staticwebsite.custom_domain": {
-    plan: (results) => results.staticWebsite.customDomainChangeSet.unchanged.push(item),
+    plan: (results) =>
+      results.staticWebsite.customDomainChangeSet.unchanged.push({
+        ...item,
+        staticWebsiteName: "site",
+      }),
     apply: (client, results) => applyStaticWebsite(client, results.staticWebsite, "create-update"),
   },
   "staticwebsite.custom_domain_transfer": NO_SDK_LABELS,

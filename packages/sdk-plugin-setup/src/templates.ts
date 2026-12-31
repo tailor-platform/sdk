@@ -10,7 +10,7 @@ import tagTemplate from "./tag.workflow.yml";
 // The release PR updates RELEASED_TEMPLATE_VERSION and the fingerprint below. When a PR changes
 // the renders, template-fingerprint.test.ts says when to set TEMPLATE_CHANGED_SINCE_RELEASE to
 // true and when to re-record the fingerprint.
-// Released template fingerprint: 4a221e61a4a12fd9033190285f4c30bb495767b4386ec79020b4ea18dd639e99
+// Released template fingerprint: 87f5b5838ae32b6e273bf57058d6433847ef2194454bd348b97418a4e70201a5
 const RELEASED_TEMPLATE_VERSION = 42;
 const TEMPLATE_CHANGED_SINCE_RELEASE = false;
 export const ACTIONS_SHA = "d44cfade165fb7d165d182e47451106671075b0f";
@@ -100,6 +100,8 @@ export type RenderApp = {
 export type RenderMigrationTestParams = {
   /** PR label that triggers the job; removed when the job ends. */
   label: string;
+  /** Data source passed to `--data` (default `clone`). */
+  data?: "clone" | "seed";
   /**
    * Dedicated GitHub Environment holding the source workspace in
    * `TAILOR_PLATFORM_MIGRATION_TEST_SOURCE_WORKSPACE_ID`; omit to use the deploy
@@ -798,6 +800,10 @@ export function renderBranchWorkflow(params: RenderBranchParams): RenderResult {
   if (migrationTest) {
     const migrationTestValues: Record<string, string> = {
       __MIGRATION_TEST_LABEL__: migrationTest.label,
+      __MIGRATION_TEST_DATA_ARGS__:
+        migrationTest.data === "seed"
+          ? "--data seed --yes"
+          : "--data clone --yes --clone-timeout 30m",
       __MIGRATION_TEST_ENVIRONMENT__: migrationTestEnvironment,
       __MIGRATION_TEST_SOURCE_VARIABLE__:
         migrationTest.environment === undefined
@@ -805,7 +811,7 @@ export function renderBranchWorkflow(params: RenderBranchParams): RenderResult {
           : "TAILOR_PLATFORM_MIGRATION_TEST_SOURCE_WORKSPACE_ID",
     };
     out = out.replaceAll(
-      /__MIGRATION_TEST_(?:LABEL|ENVIRONMENT|SOURCE_VARIABLE)__/g,
+      /__MIGRATION_TEST_(?:LABEL|DATA_ARGS|ENVIRONMENT|SOURCE_VARIABLE)__/g,
       (marker) => migrationTestValues[marker]!,
     );
   }

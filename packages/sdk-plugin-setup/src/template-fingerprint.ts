@@ -168,6 +168,18 @@ export function renderedTemplates(): RenderedTemplate[] {
   );
   add(
     "branch",
+    "migration-test-seed",
+    renderBranchWorkflow({
+      ...full,
+      branch: "main",
+      seedValidate: true,
+      migrationDriftCheck: true,
+      erdPreview: null,
+      migrationTest: { label: "tailor:migration-test", data: "seed" },
+    }),
+  );
+  add(
+    "branch",
     "split-plan-environment",
     renderBranchWorkflow({
       ...full,

@@ -1,5 +1,6 @@
 import { Subgraph_ServiceType } from "@tailor-platform/tailor-proto/application_resource_pb";
 import { PipelineResolverView } from "@tailor-platform/tailor-proto/pipeline_pb";
+import { partition } from "es-toolkit/array";
 import {
   getAuthSCIMConfigOrNull,
   getAuthSCIMResourcesOrEmpty,
@@ -14,12 +15,14 @@ import { idpClientVaultName } from "./idp";
 import { isWorkspaceManaged, sdkNameLabelKey } from "./label";
 import { MANAGED_RESOURCE_LABELS, type ManagedResourceType } from "./managed-resource-type";
 import {
+  MANAGED_RESOURCES,
   managedChangeSet,
   managedResourceRef,
   type InUseCheckedResourceType,
   type ManagedChangeSetOf,
   type ManagedResourceRef,
 } from "./managed-resources";
+import { sdkKeepLabelKey, type ProtectedResources } from "./protection-label";
 import { isRecreated } from "./tailordb/plan";
 import type { PlannedDeployment, PlanResults } from "./apply-phases";
 import type { MessageInitShape } from "@bufbuild/protobuf";
@@ -35,7 +38,7 @@ import type { PipelineResolverSchema } from "@tailor-platform/tailor-proto/pipel
 import type { SecretValueSchema } from "@tailor-platform/tailor-proto/secret_manager_resource_pb";
 
 type ResourceDeletePlan = PlanResults &
-  Pick<PlannedDeployment, "owner" | "application" | "applications">;
+  Pick<PlannedDeployment, "owner" | "application" | "applications" | "kept">;
 
 type ResourceKey<T extends string> = {
   resourceType: T;
@@ -160,7 +163,39 @@ const WORKSPACE_USER_SUGGESTION =
 const UNMANAGED_USER_SUGGESTION =
   "An OTLP exporter, or an executor, resolver, AI gateway, or Auth service listed without an application, is not deployed by the SDK, so change or delete it outside the SDK.";
 
+const KEEP_USED_RESOURCE = `To keep a listed resource that something with the "${sdkKeepLabelKey}" label uses`;
+
+const DELETE_PROTECTED_USER =
+  "To delete it, delete what uses it too: with the tool that manages that or, when the SDK deployed it, by removing its label so that a deploy or remove of its config deletes it.";
+
+const PROTECTED_USER_SUGGESTIONS: Record<ResourceDeletingCommand, string> = {
+  deploy: `${KEEP_USED_RESOURCE}, keep it in the config or label it too. When the deploy also deletes the service or vault that contains it, label that instead. ${DELETE_PROTECTED_USER}`,
+  remove: `${KEEP_USED_RESOURCE}, label it too or, when a service or vault contains it, label that instead. ${DELETE_PROTECTED_USER}`,
+};
+
+function isProtectedUser(use: ResourceUse, protection: ProtectedResources): boolean {
+  const user: ResourceKey<UserResourceType | "application"> = use.usedBy ?? {
+    resourceType: "application",
+    name: use.application ?? "",
+  };
+  if (user.resourceType === "telemetryrouter.otlp_exporter") return false;
+  const { trnPath } = MANAGED_RESOURCES[user.resourceType];
+  return protection.covers(trnPath(user.name, user.namespace ?? ""));
+}
+
 function inUseSuggestion(
+  uses: ReadonlyArray<ResourceUse>,
+  command: ResourceDeletingCommand,
+  protection: ProtectedResources,
+): string {
+  const [protectedUses, otherUses] = partition(uses, (use) => isProtectedUser(use, protection));
+  return [
+    ...(otherUses.length > 0 ? [unprotectedUseSuggestion(otherUses, command)] : []),
+    ...(protectedUses.length > 0 ? [PROTECTED_USER_SUGGESTIONS[command]] : []),
+  ].join(" ");
+}
+
+function unprotectedUseSuggestion(
   uses: ReadonlyArray<ResourceUse>,
   command: ResourceDeletingCommand,
 ): string {
@@ -553,8 +588,17 @@ async function resolverUses(params: WorkspaceUsesParams): Promise<ResourceUse[]>
           ),
     ),
   );
+  const keptNamespaces = new Set(
+    deployments.flatMap(({ kept }) =>
+      kept.flatMap(({ resourceType, namespace }) =>
+        resourceType === "pipeline.resolver" ? [namespace] : [],
+      ),
+    ),
+  );
   const runNamespaces = new Set(
-    deployments.flatMap(({ pipeline }) => [...pipeline.existingResolvers.keys()]),
+    deployments.flatMap(({ pipeline }) =>
+      [...pipeline.existingResolvers.keys()].filter((namespace) => !keptNamespaces.has(namespace)),
+    ),
   );
   const otherServices = new Map(
     deployments
@@ -741,6 +785,7 @@ type AssertResourcesNotInUseParams = {
   deployments: ReadonlyArray<ResourceDeletePlan>;
   /** Command whose run deletes the resources. */
   command: ResourceDeletingCommand;
+  protection: ProtectedResources;
   client: OperatorClient;
   workspaceId: string;
 };
@@ -764,7 +809,7 @@ type AssertResourcesNotInUseParams = {
 export async function assertResourcesNotInUse(
   params: AssertResourcesNotInUseParams,
 ): Promise<void> {
-  const { deployments, command, client, workspaceId } = params;
+  const { deployments, command, protection, client, workspaceId } = params;
   const deletedRefs = deployments.flatMap((plan) =>
     (Object.keys(CHECKED_RESOURCES) as InUseCheckedResourceType[]).flatMap((resourceType) =>
       (
@@ -816,7 +861,7 @@ export async function assertResourcesNotInUse(
   throw CLIError({
     code: "SERVICE_IN_USE",
     message: uses.map(describeUse).join("\n"),
-    suggestion: inUseSuggestion(uses, command),
+    suggestion: inUseSuggestion(uses, command, protection),
     context: { uses },
   });
 }

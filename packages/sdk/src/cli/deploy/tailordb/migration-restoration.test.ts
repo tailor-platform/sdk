@@ -29,6 +29,7 @@ describe("releaseHeldMaintenanceMode", () => {
         executorUsedTables: namespacedNames([]),
       },
       phaseSettings: { restricted: true },
+      keptTables: namespacedNames([]),
       settingsBeforeMaintenanceMode: new Map(),
       validation: {
         inProgressMigrations: {},

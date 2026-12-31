@@ -187,7 +187,70 @@ Each config's `files` patterns (see [Service Configuration](../configuration.md#
 - An IdP client that an Auth service's `idProvider` names with `idp.provider()`, or whose secret, which `deploy` stores in the vault `idp-<namespace>-<client>`, is in use like a Secret Manager secret above
 - A TailorDB table that an Auth service's `userProfile` or SCIM resource names
 
-An application in the `deploy` counts by what the `deploy` writes for it, and any other application by what the workspace has. A disabled executor or OTLP exporter counts too. The `invoker` passed to `workflow.start()` and the secrets and applications that function code reads or queries are not checked. Neither is the machine user that an Auth service's `scim.machineUserName` or `hooks.beforeLogin.invoker` names, but `deploy` stops with `AUTH_MACHINE_USER_NOT_FOUND` unless the same `defineAuth` lists it in `machineUsers`, so it is never deleted while that Auth service names it. For `deploy`, keep the resource in the config that defines it, or deploy the applications that use it so that they stop using it, first or in the same `deploy`. An application that references an Auth service as `external` switches to a renamed `idProvider` only in a `deploy` that also includes the config defining that Auth service, so deploy them together or keep the `idProvider` name. When an executor still targets its own application and its config no longer defines or references a TailorDB namespace, resolver namespace, IdP, or Auth service, add one of them back to that config or remove that executor from it. For `remove`, first remove those applications or deploy them so that they stop using it. An OTLP exporter, or an executor, resolver, AI gateway, or Auth service listed without an application, is not deployed by the SDK, so change or delete it outside the SDK.
+An application in the `deploy` counts by what the `deploy` writes for it, and any other application by what the workspace has. A disabled executor or OTLP exporter counts too. The `invoker` passed to `workflow.start()` and the secrets and applications that function code reads or queries are not checked. Neither is the machine user that an Auth service's `scim.machineUserName` or `hooks.beforeLogin.invoker` names, but `deploy` stops with `AUTH_MACHINE_USER_NOT_FOUND` unless the same `defineAuth` lists it in `machineUsers`, so it is never deleted while that Auth service names it. For `deploy`, keep the resource in the config that defines it, or deploy the applications that use it so that they stop using it, first or in the same `deploy`. An application that references an Auth service as `external` switches to a renamed `idProvider` only in a `deploy` that also includes the config defining that Auth service, so deploy them together or keep the `idProvider` name. When an executor still targets its own application and its config no longer defines or references a TailorDB namespace, resolver namespace, IdP, or Auth service, add one of them back to that config or remove that executor from it. For `remove`, first remove those applications or deploy them so that they stop using it. An OTLP exporter, or an executor, resolver, AI gateway, or Auth service listed without an application, is not deployed by the SDK, so change or delete it outside the SDK. When what uses the resource has the `sdk-keep` label, described below, label the resource too or, when the run also deletes the service or vault that contains it, label that instead.
+
+**Resources Managed Outside the Config:**
+
+Inside a service or vault that it manages, `deploy` deletes the resources the config does not have, even when another tool created them, such as a secret in a declared vault or an OAuth2 client of a declared Auth service. In a TailorDB namespace with migrations (Beta), a table that the migration history does not have stops the deploy with `MIGRATION_REMOTE_DRIFT` instead, unless you pass `--no-schema-check`, which lets the deploy delete it after confirmation. `remove` deletes such resources together with the service or vault. To keep one, put the label `sdk-keep: "true"` on it. The tool or plugin that creates the resource adds the label; `deploy` never adds it, and keeps it when it writes its own labels.
+
+- `deploy` and `remove` leave a labelled resource and everything inside it in place, without asking, and list it under `Protected resources`. With `--json`, it is in `kept`.
+- When the config declares a labelled resource, or a pending TailorDB migration would add or change a labelled table, `deploy` stops with `PROTECTED_RESOURCE_CONFLICT` before changing anything. `--dry-run` stops the same way, and `--yes` does not approve it. Rename the resource in the config, or remove the label to let the config manage the resource. A declared secret that `deploy` leaves as it is, because its value is missing or it is declared as `{ create: value }`, does not stop the deploy.
+- When `deploy` or `remove` would delete something that contains a labelled resource, such as the vault of a labelled secret, it stops with `PROTECTED_RESOURCE_PARENT_DELETED` before changing anything. For `deploy`, you can keep the containing resource in the config. Otherwise, label the containing resource too, or first delete the labelled resource or remove its label.
+- When `remove` keeps a resource, also label everything the resource uses, or the service or vault that contains it: `remove` deletes the rest. For some uses, such as a table that an Auth service or an executor's trigger names, it stops with `SERVICE_IN_USE` and names what is in use. It does not stop for what function code uses. For an Auth service, label the TailorDB namespace whose tables it uses, the IdP of an `idProvider` from `idp.provider()`, the vault of a secret that an OIDC `idProvider` or a SCIM bearer authorization names, each of its `connections`, and each static website that the `redirectURIs` of its OAuth2 clients refer to. For an application, AI gateway, or IdP, label each static website that its `cors` or `allowedReturnOrigins` refers to, and for a workflow, each execution policy that its jobs use.
+- A labelled table that the migration history does not have (Beta) is not schema drift. `tailor tailordb migration sync` and `resolve` leave it in place too, and stop with the same errors, also when the TailorDB namespace itself has the label.
+
+To add the label, name the resource by its TRN. `SetMetadata` replaces all labels of the resource, so read them first and send them again together with `sdk-keep`. For example, for the function of an executor that the SDK deployed:
+
+```bash
+tailor api GetMetadata -b '{"trn":"trn:v1:workspace:<workspace-id>:function_registry:executor--notify"}'
+# {"metadata":{"labels":{"sdk-app-id":"app-<app-id>","sdk-name":"shop","sdk-version":"v2-59-0"}}}
+tailor api SetMetadata -b '{"trn":"trn:v1:workspace:<workspace-id>:function_registry:executor--notify","labels":{"sdk-app-id":"app-<app-id>","sdk-name":"shop","sdk-version":"v2-59-0","sdk-keep":"true"}}'
+```
+
+Without the labels that `GetMetadata` returned, a resource that the SDK deployed outside a service or vault, or a service or vault itself, no longer belongs to its application, so `deploy` and `remove` do not list it under `Protected resources`. A TailorDB namespace with migrations (Beta) also loses its migration checkpoint. A resource that another tool created may have no labels; then send only `sdk-keep`.
+
+| Resource                         | TRN after `trn:v1:workspace:<workspace-id>:`       |
+| -------------------------------- | -------------------------------------------------- |
+| Application                      | `application:<application>`                        |
+| Secret Manager vault             | `vault:<vault>`                                    |
+| Secret Manager secret            | `vault:<vault>:secret:<secret>`                    |
+| Auth service                     | `auth:<auth>`                                      |
+| Auth connection                  | `auth_connection:<connection>`                     |
+| Auth IdP config                  | `auth:<auth>:idp_config:<idp-config>`              |
+| Auth user profile config         | `auth:<auth>:user_profile`                         |
+| Auth hook                        | `auth:<auth>:hook:before_login`                    |
+| Auth SCIM config                 | `auth:<auth>:scim_config`                          |
+| Auth SCIM resource               | `auth:<auth>:scim_resource:<scim-resource>`        |
+| OAuth2 client                    | `auth:<auth>:oauth2_client:<client>`               |
+| Machine user                     | `auth:<auth>:machine_user:<machine-user>`          |
+| IdP                              | `idp:<idp>`                                        |
+| IdP client                       | `idp:<idp>:client:<client>`                        |
+| TailorDB namespace               | `tailordb:<namespace>`                             |
+| TailorDB table                   | `tailordb:<namespace>:type:<table>`                |
+| TailorDB GraphQL permission      | `tailordb:<namespace>:type:<table>:gql_permission` |
+| TailorDB replication             | `tailordb_replication:<replication>`               |
+| TailorDB replication destination | `tailordb_replication_destination:<destination>`   |
+| Resolver namespace               | `pipeline:<namespace>`                             |
+| Resolver                         | `pipeline:<namespace>:resolver:<resolver>`         |
+| Executor                         | `executor:<executor>`                              |
+| Workflow                         | `workflow:<workflow>`                              |
+| Workflow job                     | `workflow_job_function:<job>`                      |
+| Workflow execution policy        | `workflow_job_function_execution_policy:<policy>`  |
+| Function                         | `function_registry:<function>`                     |
+| Static website                   | `staticwebsite:<website>`                          |
+| Static website custom domain     | `staticwebsite:<website>:custom_domain:<domain>`   |
+| AI gateway                       | `aigateway:<ai-gateway>`                           |
+
+A resource can be labelled only once it exists, and `deploy` reads the labels while planning, so add the label right after creating the resource and before the next deploy. The label protects only the resource it is on and what is inside it. Commands that delete one named resource, a whole workspace, or the records of a table, such as `tailor secret delete`, `tailor workspace delete`, and `tailor tailordb truncate`, do not check the label.
+
+Keeping an Auth service does not keep its `connections`. Label each connection too, or `remove` deletes it, and so does a `deploy` whose config no longer has it.
+
+Keeping a resource does not keep the functions it runs. When you label something that the SDK deployed, also label its functions, or `deploy` and `remove` delete them and the resource stops working. `tailor function list` lists the functions, which are named as follows:
+
+- `resolver--<namespace>--<resolver>` for a resolver, also one in a labelled resolver namespace
+- `executor--<executor>` for an executor
+- `workflow--<job>` for each job of a workflow. The job needs no label of its own while the workflow is kept.
+- `auth-hook--<auth>--before-login` for an Auth service with a `beforeLogin` hook
 
 **Migration Handling (Beta):**
 
@@ -354,6 +417,7 @@ Pass the global `--json` / `-j` flag to get machine-readable output.
   - A `missingDependentApp` entry names the missing application's `appId`, the `reason` it depends on this deploy, and the resource whose event publishing turns off when applying without it (`resourceType` and `name`, plus `namespace` for a TailorDB table or resolver). An entry about a workflow's jobs rather than the workflow itself has `scope: "jobs"`.
 - `conflicts` — resources owned by another application that conflict with the current config. Require confirmation in apply mode; apply is cancelled if declined.
 - `takeovers` — present only for a [workspace config](../workspace.md#first-deploy-after-defineconfig) (Beta) that finds resources `defineConfig()` configs deployed: each entry has `resourceType`, `name`, `action` (`"update"` for a resource the workspace config takes over, `"delete"` for one it deletes), and, when known, `currentOwner`, the application that deployed it. Require confirmation in apply mode.
+- `kept` — present only when the plan leaves resources in place because of their `sdk-keep` label (see Resources Managed Outside the Config above): each entry has `resourceType`, `name`, and, for a resource inside a namespace, `namespace`.
 - `inProgressMigrations` (Beta) — present only when an earlier deploy left a [multi-step migration](../services/tailordb/migration.md#editing-steps-of-a-migration-in-progress) in progress. Each entry has `namespace`, `migrationNumber`, `nextDeploy`, and `message`, plus `suggestion` when there is something to do. `nextDeploy` is `"resume"`, `"rerun"` (every step runs again), `"wait"` (the deploy takes the earlier run's result, after waiting for it when it is still running), or `"unknown"` (the earlier run could not be read). `"resume"` comes with `completedSteps`, the step it `resumesAt` unless every step completed, and the `error` that step failed with. `"rerun"` comes with `completedSteps`, the `rerunSteps` among them, and, unless `rerunSteps` is empty, `migrationSkipSteps`, the steps to pass to `--migration-skip-steps` as `<namespace>/<step>` entries to keep `rerunSteps` from running again. It has only `completedSteps` while the earlier run is still running, because more steps can complete, and when the result of a completed step could not be read, because that step is missing from the list. When no earlier run is available, it has none of the three.
 - `confirmations` — everything applying this plan asks to confirm (see Confirmation above); empty when it asks nothing. Each entry has `type`, `resourceType`, and `name`, and one that deletes a workflow with executions that have not ended also has their number as `openExecutions`, or `"unknown"` when they could not be counted, which a `workflowExecutionsNotCounted` warning explains:
   - `migrationCheckpointReset` (Beta) — `name` is the TailorDB namespace whose migration checkpoint is reset from migration `from` to `to`.
@@ -362,7 +426,7 @@ Pass the global `--json` / `-j` flag to get machine-readable output.
   - `unmanaged` — the same fields as its entry in `warnings`.
   - `takeover` (Beta) — the same fields as its entry in `takeovers`, plus `openExecutions` as above.
   - `delete` and `replace` — a deletion, or a deletion followed by a create, from the Confirmation list, plus `namespace` for a resource inside one, such as a TailorDB table. A resource that a `takeover` entry deletes is not listed again, but each resource inside it whose deletion needs confirmation is, as a `delete` entry.
-- `resourceType` in `warnings`, `conflicts`, and `confirmations` is a stable identifier of the resource kind, such as `executor`, `tailordb.service`, or `secret.secret`. The human-readable plan shows a display name instead.
+- `resourceType` in `warnings`, `conflicts`, `confirmations`, and `kept` is a stable identifier of the resource kind, such as `executor`, `tailordb.service`, or `secret.secret`. The human-readable plan shows a display name instead.
 
 **Apply** (`--json`): writes a JSON object to stdout. For the plan above, which needs confirmation, `tailor deploy --json --yes` prints the object below on one line:
 
@@ -415,7 +479,7 @@ Pass the global `--json` / `-j` flag to get machine-readable output.
 
 <!-- deploy-apply-json:end -->
 
-Some deploys also add `tailordbMaintenance` or `deployedHooks`, as described under **JSON result** above, or `warnings` and `notes`, described below. Each is left out when it has no entries. A deploy that created its workspace adds `workspaceCreated: true`; one that removed the resources of finished `workflow run` runs adds their count as `reclaimedWorkflowRuns`; and one that generated, kept, or moved app ids adds them as `appIdChanges`, in the order it wrote them, each an `appIdRecorded` (`key`, `id`, and `movedFrom` for an app directory that moved), `appIdInjected` (`configPath` and `id`), or `appIdMovedToLock` (`key`) entry.
+Some deploys also add `tailordbMaintenance` or `deployedHooks`, as described under **JSON result** above, `kept`, as in the dry run, or `warnings` and `notes`, described below. Each is left out when it has no entries. A deploy that created its workspace adds `workspaceCreated: true`; one that removed the resources of finished `workflow run` runs adds their count as `reclaimedWorkflowRuns`; and one that generated, kept, or moved app ids adds them as `appIdChanges`, in the order it wrote them, each an `appIdRecorded` (`key`, `id`, and `movedFrom` for an app directory that moved), `appIdInjected` (`configPath` and `id`), or `appIdMovedToLock` (`key`) entry.
 
 After applying, `deploy` records its SDK version on the workspace as the `sdk-version` label, keeping the workspace's other labels.
 
@@ -436,7 +500,7 @@ For a [workspace config](../workspace.md#deploying) (Beta), `warnings` lists the
 
 {{politty:command:remove}}
 
-With `--json`, stdout gets whether anything was removed (`changed`), the `workspaceId`, the `application`, whether the removal is `complete`, and the `removed` resources, each with its `resourceType`, `name`, and, for a resource inside a namespace such as a TailorDB table, `namespace`, and, when there are any, the `warnings` the command reported.
+With `--json`, stdout gets whether anything was removed (`changed`), the `workspaceId`, the `application`, whether the removal is `complete`, and the `removed` resources, each with its `resourceType`, `name`, and, for a resource inside a namespace such as a TailorDB table, `namespace`. When there are any, it also gets the resources left in place because of their `sdk-keep` label (`kept`, in the same form as `removed`; see Resources Managed Outside the Config under [deploy](./application.md#deploy)), which do not make `complete` false, and the `warnings` the command reported.
 
 A [workspace config](../workspace.md#commands) (Beta) is rejected with `CONFIG_KIND_UNSUPPORTED`. To remove an application or service, remove it from the config and run `tailor deploy`; to remove everything, run `tailor workspace delete`.
 
