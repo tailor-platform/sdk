@@ -1570,6 +1570,11 @@ export const cliErrorCodes = {
     description:
       "the secret value that `tailor secret create` or `tailor secret update` read from standard input is larger than 128 KiB, not counting one trailing newline.",
   },
+  SEED_DATA_FILE_IDP_AMBIGUOUS: {
+    description:
+      "the seed data file `_User.jsonl` in the seed plugin's `data` directory holds rows, but Auth services of the workspace config use several built-in IdPs, and seed data names the users of each by its IdP. `error.context.file` names the file, and `error.context.entities` the seed data names of each IdP's users.",
+    beta: true,
+  },
   SEED_DATA_FILE_SHARED_TABLE_NAME: {
     description:
       "a seed data file named after a table alone, `<Table>.jsonl` in the seed plugin's `data` directory, holds rows, but several TailorDB namespaces of the workspace config define a table of that name, and seed data names each of those tables by its namespace. `error.context.file` names the file, and `error.context.entities` the seed data names of those tables.",
@@ -1587,7 +1592,7 @@ export const cliErrorCodes = {
   },
   SEED_IDP_USER_AUTH_AMBIGUOUS: {
     description:
-      "several Auth services of a workspace config use a built-in IdP with a `userProfile`, but `seedPlugin` seeds the users of only one. The `tailor seed` commands and `tailor tailordb migration test --data seed` report it with `error.context.auths` listing those Auth services; `tailor generate` reports it in the `error.context.failures` of `PLUGIN_GENERATION_FAILED`.",
+      "Auth services of the workspace config with a `userProfile` use several built-in IdPs, and the installed `@tailor-platform/sdk-plugin-seed` is a version whose `tailor seed` commands cannot tell their users apart. `error.context.auths` lists those Auth services, and `error.context.file` names the config.",
     beta: true,
   },
   SEED_MESSAGE_SIZE_EXCEEDED: {

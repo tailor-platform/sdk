@@ -1301,6 +1301,7 @@ describe("seedApplyCommand", () => {
       config: { path: "/workspace/tailor.config.ts" },
       distPath: "/seed",
       idpUser: {
+        idpNamespace: "idp",
         seedScriptCode: "seed-user-code",
         truncateScriptCode: "truncate-user-code",
       },
@@ -1745,5 +1746,94 @@ describe("seedApplyCommand with a table name several namespaces define", () => {
       tables: ["Customer"],
       onProgress: sdk.printTruncateProgress,
     });
+  });
+});
+
+describe("users of several IdPs", () => {
+  const idpOf = (name: string) => ({
+    entityName: `${name}._User`,
+    idpNamespace: name,
+    seedScriptCode: `seed-${name}`,
+    listScriptCode: `list-${name}`,
+    truncateScriptCode: `truncate-${name}`,
+  });
+
+  beforeEach(() => {
+    sdk.loadSeedContext.mockResolvedValue({
+      config: { path: "/workspace/tailor.config.ts" },
+      distPath: "/seed",
+      idpUser: null,
+      idpUsers: [idpOf("shop-idp"), idpOf("crm-idp")],
+      machineUserName: undefined,
+      namespaces: [],
+    });
+    jsonl.loadLocatedSeedRows.mockImplementation((_dirs: string[], entity: string) =>
+      locatedUserRows([{ name: `alice@${entity}` }]),
+    );
+    workflow.runScript.mockImplementation(({ name }: { name: string }) =>
+      Promise.resolve({
+        error: undefined,
+        logs: "",
+        result: name.includes("idp-list")
+          ? '{"success":true,"users":[{"id":"1","name":"Ada"}]}'
+          : '{"success":true,"processed":1,"deleted":1}',
+        success: true,
+      }),
+    );
+  });
+
+  const ranScripts = () => workflow.runScript.mock.calls.map(([{ name }]) => name);
+
+  test("seeds each IdP from its own data file", async () => {
+    await runApply(["--json"]);
+
+    expect(sdk.loadSeedContext).toHaveBeenCalledWith(
+      expect.objectContaining({ allowSeveralIdps: true }),
+    );
+    expect(seedModule.hookSeedRows).toHaveBeenCalledWith(
+      expect.objectContaining({ table: "crm-idp._User" }),
+    );
+    expect(sdk.withScriptWorkflow).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "tailor-seed-idp-seed--crm-idp", code: "seed-crm-idp" }),
+      expect.any(Function),
+    );
+    expect(workflow.runScript).toHaveBeenCalledWith({
+      name: "tailor-seed-idp-seed--crm-idp",
+      arg: expect.objectContaining({
+        users: [expect.objectContaining({ name: "alice@crm-idp._User" })],
+      }),
+    });
+    expect(logger.out).toHaveBeenCalledWith({
+      success: true,
+      processed: { "shop-idp._User": 1, "crm-idp._User": 1 },
+    });
+  });
+
+  test("truncates and seeds only the named IdP, overriding a configured skipIdp", async () => {
+    sdk.loadSeedContext.mockResolvedValue({
+      ...(await sdk.loadSeedContext()),
+      defaults: { skipIdp: true },
+    });
+
+    await runApply(["crm-idp._User", "--truncate", "--yes"]);
+
+    expect(ranScripts()).toEqual([
+      "tailor-seed-idp-list--crm-idp",
+      "tailor-seed-idp-truncate--crm-idp",
+      "tailor-seed-idp-seed--crm-idp",
+    ]);
+  });
+
+  test("truncates every IdP by default", async () => {
+    await runApply(["--truncate", "--yes"]);
+
+    expect(ranScripts()).toEqual([
+      "tailor-seed-idp-list--shop-idp",
+      "tailor-seed-idp-truncate--shop-idp",
+      "tailor-seed-idp-list--crm-idp",
+      "tailor-seed-idp-truncate--crm-idp",
+      "tailor-seed-idp-seed--shop-idp",
+      "tailor-seed-idp-seed--crm-idp",
+    ]);
   });
 });

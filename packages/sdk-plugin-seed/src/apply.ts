@@ -32,7 +32,7 @@ import {
   selectDatasets,
   upsertResolver,
 } from "./datasets";
-import { selectEntities } from "./entities";
+import { seededIdps, selectEntities } from "./entities";
 import {
   entityNameOf,
   keyedByEntityName,
@@ -50,7 +50,7 @@ import {
 import { topologicalSort } from "./topo-sort";
 import { IDP_SEED_WORKFLOW_KINDS, seedWorkflowName } from "./workflow-name";
 import type { UpsertRun } from "./datasets";
-import type { EntitySelection } from "./entities";
+import type { EntitySelection, SeedIdp } from "./entities";
 import type { LocatedSeedRow } from "./jsonl";
 import type { SeedWorkflowKind } from "./workflow-name";
 import type {
@@ -59,7 +59,6 @@ import type {
   SeedBundleBuildOptions,
   SeedData,
   SeedContext,
-  SeedIdpUserContext,
   SeedNamespaceConfig,
 } from "@tailor-platform/sdk/cli";
 
@@ -369,8 +368,7 @@ function readCount(result: Record<string, unknown>, key: string): number {
 
 interface SeedIdpUserParams {
   execution: SeedExecutionContext;
-  idpNamespace: string;
-  scriptCode: string;
+  idp: SeedIdp;
   rows: SeedData[string];
   upsert: boolean;
 }
@@ -408,8 +406,7 @@ function resolveRunFlags(
 
 interface SeedIdpUserRunsParams {
   execution: SeedExecutionContext;
-  idpNamespace: string;
-  scriptCode: string;
+  idp: SeedIdp;
   rows: LocatedSeedRow[];
   upsertRuns: UpsertRun[];
 }
@@ -450,15 +447,16 @@ async function seedIdpUserRuns(params: SeedIdpUserRunsParams): Promise<IdpSeedRe
 
 async function hookIdpUserRows(
   schemaDir: string,
+  entityName: string,
   source: LocatedSeedRow[],
 ): Promise<LocatedSeedRow[]> {
   const { hookSeedRows } = await import("./seed-data");
   const hooked = (await hookSeedRows({
     schemaDir,
-    table: "_User",
+    table: entityName,
     rows: source.map(({ row }) => row),
   })) as SeedData[string];
-  // A password the schema hook supplied (not one written in _User.jsonl) only applies when the
+  // A password the schema hook supplied (not one written in the data file) only applies when the
   // user is created, so --upsert does not reset the password of a user that already exists.
   return hooked.map((row, index) => {
     const { row: written, location } = source[index];
@@ -471,7 +469,7 @@ async function hookIdpUserRows(
   });
 }
 
-function assertUniqueIdpUserNames(rows: LocatedSeedRow[]): void {
+function assertUniqueIdpUserNames(entityName: string, rows: LocatedSeedRow[]): void {
   const firstLocationByName = new Map<string, LocatedSeedRow["location"]>();
   const duplicates: string[] = [];
   let firstRepeatLocation: LocatedSeedRow["location"] | undefined;
@@ -490,7 +488,7 @@ function assertUniqueIdpUserNames(rows: LocatedSeedRow[]): void {
   if (firstRepeatLocation) {
     throw withSourceLocation(
       new Error(
-        `_User has rows that repeat a name, so nothing was applied. ` +
+        `${entityName} has rows that repeat a name, so nothing was applied. ` +
           `Remove the repeated rows and run the command again.\n${duplicates.join("\n")}`,
       ),
       firstRepeatLocation,
@@ -499,14 +497,15 @@ function assertUniqueIdpUserNames(rows: LocatedSeedRow[]): void {
 }
 
 async function seedIdpUser(params: SeedIdpUserParams): Promise<IdpSeedResult> {
-  const { execution, idpNamespace, scriptCode, rows, upsert } = params;
-  logger.info("  Seeding _User via tailor.idp.Client...", { mode: "plain" });
+  const { execution, idp, rows, upsert } = params;
+  const { entityName, idpNamespace } = idp;
+  logger.info(`  Seeding ${entityName} via tailor.idp.Client...`, { mode: "plain" });
 
   if (rows.length === 0) {
-    logger.log(styles.dim("    No _User data to seed"));
+    logger.log(styles.dim(`    No ${entityName} data to seed`));
     return { success: true, processed: 0 };
   }
-  logger.log(styles.dim(`    Processing ${rows.length} _User records...`));
+  logger.log(styles.dim(`    Processing ${rows.length} ${entityName} records...`));
 
   const chunks = chunkIdpUsers(rows);
   const logChunkProgress = createChunkProgressLogger(chunks.length);
@@ -523,17 +522,17 @@ async function seedIdpUser(params: SeedIdpUserParams): Promise<IdpSeedResult> {
     const message = upsert
       ? `${created} created, ${updated} updated${skippedSuffix}`
       : `${processed} rows processed`;
-    logger.log(styles.success(`    ✓ _User: ${message}`));
+    logger.log(styles.success(`    ✓ ${entityName}: ${message}`));
   };
 
   let success = true;
   const totals = { processed: 0, created: 0, updated: 0 };
   const warnInterruptedChunk = () => {
     logger.warn(
-      `    _User: ${totals.processed}/${rows.length} rows confirmed processed before the failure ` +
+      `    ${entityName}: ${totals.processed}/${rows.length} rows confirmed processed before the failure ` +
         `(${totals.created} created, ${totals.updated} updated). ` +
         "The interrupted chunk may still have been applied server-side; " +
-        "re-run the same command narrowed to `_User` with `--upsert` to retry safely.",
+        `re-run the same command narrowed to \`${entityName}\` with \`--upsert\` to retry safely.`,
       { mode: "plain" },
     );
   };
@@ -545,7 +544,7 @@ async function seedIdpUser(params: SeedIdpUserParams): Promise<IdpSeedResult> {
         kind: "idp-seed",
         namespace: idpNamespace,
         description: `Temporary function for seeding IdP namespace ${idpNamespace}`,
-        code: scriptCode,
+        code: idp.seedScriptCode,
       },
       async (runScript) => {
         for (const [index, chunk] of chunks.entries()) {
@@ -611,14 +610,12 @@ function readListedUsers(parsed: Record<string, unknown>): IdpUserRef[] | undefi
   return parsed.users;
 }
 
-async function truncateIdpUser(
-  execution: SeedExecutionContext,
-  scripts: Pick<SeedIdpUserContext, "idpNamespace" | "listScriptCode" | "truncateScriptCode">,
-): Promise<boolean> {
-  logger.info("Truncating _User via tailor.idp.Client...", { mode: "plain" });
+async function truncateIdpUser(execution: SeedExecutionContext, idp: SeedIdp): Promise<boolean> {
+  const { entityName } = idp;
+  logger.info(`Truncating ${entityName} via tailor.idp.Client...`, { mode: "plain" });
 
   // Only an older @tailor-platform/sdk omits the listing script.
-  if (!scripts.listScriptCode) {
+  if (!idp.listScriptCode) {
     throw new Error(
       "The installed @tailor-platform/sdk does not provide the IdP user listing script. " +
         "Update it to the version @tailor-platform/sdk-plugin-seed requires.",
@@ -629,9 +626,9 @@ async function truncateIdpUser(
     {
       execution,
       kind: "idp-list",
-      namespace: scripts.idpNamespace,
-      description: `Temporary function for listing the users of IdP namespace ${scripts.idpNamespace}`,
-      code: scripts.listScriptCode,
+      namespace: idp.idpNamespace,
+      description: `Temporary function for listing the users of IdP namespace ${idp.idpNamespace}`,
+      code: idp.listScriptCode,
     },
     (runScript) => runIdpScript({ runScript, arg: {}, indent: "  " }),
   );
@@ -644,10 +641,10 @@ async function truncateIdpUser(
     return false;
   }
   if (users.length === 0) {
-    logger.log(styles.dim("  No _User records to delete"));
+    logger.log(styles.dim(`  No ${entityName} records to delete`));
     return true;
   }
-  logger.log(styles.dim(`  Deleting ${users.length} _User records...`));
+  logger.log(styles.dim(`  Deleting ${users.length} ${entityName} records...`));
 
   const chunks = chunkIdpUsers(users);
   const logChunkProgress = createChunkProgressLogger(chunks.length, "  ");
@@ -657,7 +654,7 @@ async function truncateIdpUser(
   const warnInterruptedChunk = () => {
     const confirmed = totals.deleted + totals.notFound;
     logger.warn(
-      `  _User: ${confirmed}/${users.length} users confirmed deleted before the failure ` +
+      `  ${entityName}: ${confirmed}/${users.length} users confirmed deleted before the failure ` +
         `(${totals.deleted} deleted, ${totals.notFound} already deleted). ` +
         "The interrupted chunk may still have been applied server-side; " +
         "re-run the same command to retry safely.",
@@ -668,9 +665,9 @@ async function truncateIdpUser(
     {
       execution,
       kind: "idp-truncate",
-      namespace: scripts.idpNamespace,
-      description: `Temporary function for deleting the users of IdP namespace ${scripts.idpNamespace}`,
-      code: scripts.truncateScriptCode,
+      namespace: idp.idpNamespace,
+      description: `Temporary function for deleting the users of IdP namespace ${idp.idpNamespace}`,
+      code: idp.truncateScriptCode,
     },
     async (runScript) => {
       for (const [index, chunk] of chunks.entries()) {
@@ -703,10 +700,10 @@ async function truncateIdpUser(
   const notFoundSuffix = totals.notFound > 0 ? `, ${totals.notFound} already deleted` : "";
   const summary = `${totals.deleted} users deleted${notFoundSuffix}`;
   if (success) {
-    logger.log(styles.success(`  ✓ _User: ${summary}`));
+    logger.log(styles.success(`  ✓ ${entityName}: ${summary}`));
   } else {
     const failed = users.length - totals.deleted - totals.notFound;
-    logger.warn(`  _User: ${summary}, ${failed} failed; re-run the command to retry.`, {
+    logger.warn(`  ${entityName}: ${summary}, ${failed} failed; re-run the command to retry.`, {
       mode: "plain",
     });
   }
@@ -773,7 +770,7 @@ async function truncateTables(params: TruncateParams): Promise<void> {
     ),
   );
   if (tablesToTruncate.length === 0) {
-    logger.log(styles.dim("No TailorDB tables to truncate (only _User was specified)."));
+    logger.log(styles.dim("No TailorDB tables to truncate (only IdP users were specified)."));
   } else if (!sharesTableName) {
     // One call checks every table before truncating any.
     await truncate({ ...options, tables: tablesToTruncate.flatMap(({ tables }) => tables) });
@@ -793,21 +790,22 @@ interface TruncateBeforeSeedingParams extends TruncateParams {
 
 async function truncateBeforeSeeding(params: TruncateBeforeSeedingParams): Promise<void> {
   const { args, context, selection, execution, namespaces, skipIdp } = params;
-  const truncatesUser =
-    !skipIdp &&
-    !args.namespace &&
-    (args.entities.length === 0 || (selection.entitiesToProcess ?? []).includes("_User"));
-  const idpUser = truncatesUser ? context.idpUser : null;
-  const idpNamespace = idpUser?.idpNamespace;
+  const idpUsers =
+    skipIdp || args.namespace
+      ? []
+      : seededIdps(context).filter(
+          ({ entityName }) =>
+            args.entities.length === 0 || selection.entitiesToProcess?.includes(entityName),
+        );
   await assertNoActiveScriptWorkflow({
     client: execution.operatorClient,
     workspaceId: execution.workspaceId,
     profile: args.profile,
     names: [
       ...namespaces.map((namespace) => seedWorkflowName("tailordb", namespace)),
-      ...(idpNamespace
-        ? IDP_SEED_WORKFLOW_KINDS.map((kind) => seedWorkflowName(kind, idpNamespace))
-        : []),
+      ...idpUsers.flatMap(({ idpNamespace }) =>
+        IDP_SEED_WORKFLOW_KINDS.map((kind) => seedWorkflowName(kind, idpNamespace)),
+      ),
     ],
   });
 
@@ -820,19 +818,24 @@ async function truncateBeforeSeeding(params: TruncateBeforeSeedingParams): Promi
 
   logger.info("Truncating tables...");
   await truncateTables(params);
-  if (idpUser && !(await truncateIdpUser(execution, idpUser))) {
-    throw new Error("IdP user truncation failed.");
+  for (const idpUser of idpUsers) {
+    if (!(await truncateIdpUser(execution, idpUser))) {
+      throw new Error("IdP user truncation failed.");
+    }
   }
   logger.success("Truncate completed.");
+}
+
+interface IdpUserSeedPlan {
+  idp: SeedIdp;
+  rows: LocatedSeedRow[];
 }
 
 interface SeedEntitiesParams {
   execution: SeedExecutionContext;
   context: SeedContext;
   plans: NamespaceSeedPlan[];
-  /** Null when the _User rows are not seeded. */
-  idpUser: SeedIdpUserContext | null;
-  idpUserRows: LocatedSeedRow[];
+  idpUserPlans: IdpUserSeedPlan[];
   upsertRuns: UpsertRun[];
 }
 
@@ -842,7 +845,7 @@ interface SeedEntitiesResult extends SeedResult {
 }
 
 async function seedEntities(params: SeedEntitiesParams): Promise<SeedEntitiesResult> {
-  const { execution, context, plans, idpUser, idpUserRows, upsertRuns } = params;
+  const { execution, context, plans, idpUserPlans, upsertRuns } = params;
   const result: SeedEntitiesResult = { success: true, processed: {} };
   for (const plan of plans) {
     const seeded = await seedNamespace({
@@ -857,20 +860,15 @@ async function seedEntities(params: SeedEntitiesParams): Promise<SeedEntitiesRes
     result.success &&= seeded.success;
   }
 
-  if (idpUser) {
-    const seededUsers = await seedIdpUserRuns({
-      execution,
-      idpNamespace: idpUser.idpNamespace,
-      scriptCode: idpUser.seedScriptCode,
-      rows: idpUserRows,
-      upsertRuns,
-    });
+  for (const { idp, rows } of idpUserPlans) {
+    const seededUsers = await seedIdpUserRuns({ execution, idp, rows, upsertRuns });
     result.success &&= seededUsers.success;
+    if (seededUsers.processed > 0) {
+      result.processed[idp.entityName] = seededUsers.processed;
+    }
     if ("transportError" in seededUsers) {
       result.transportFailure = { error: seededUsers.transportError };
-    }
-    if (seededUsers.processed > 0) {
-      result.processed._User = seededUsers.processed;
+      break;
     }
   }
   return result;
@@ -910,7 +908,7 @@ export const seedApplyCommand = defineAppCommand({
     }),
     "skip-idp": arg(z.boolean().optional(), {
       description:
-        "Skip the IdP user (_User) entity (default: the seedPlugin options; --skip-idp=false turns it off)",
+        "Skip the IdP user (_User) entities (default: the seedPlugin options; --skip-idp=false turns it off)",
     }),
     truncate: arg(z.boolean().optional(), {
       description:
@@ -929,7 +927,8 @@ export const seedApplyCommand = defineAppCommand({
     ...noBaseArg,
     entities: arg(z.array(z.string()).default([]), {
       positional: true,
-      description: "Entity names to seed, including _User (default: all)",
+      description:
+        "Entity names to seed, including _User, or <idp>._User when several IdPs are seeded (default: all)",
     }),
   }),
   run: async (args) => {
@@ -937,19 +936,22 @@ export const seedApplyCommand = defineAppCommand({
     const context = await loadSeedContext({
       configPath: args.config,
       allowSharedTableNames: true,
+      allowSeveralIdps: true,
     });
     printTypeDefinitions(context.typeDefinitions);
     const datasets = selectDatasets(context, args.dataset, args["all-datasets"]);
     const noBase = resolveNoBase(args["no-base"], context.defaults, datasets, "apply");
     const { skipIdp: configuredSkipIdp, shouldTruncate } = resolveRunFlags(args, context.defaults);
+    const idps = seededIdps(context);
+    const idpEntities = idps.map(({ entityName }) => entityName);
     const skipIdp =
-      args["skip-idp"] ?? (args.entities.includes("_User") ? false : configuredSkipIdp);
+      args["skip-idp"] ??
+      (args.entities.some((entity) => idpEntities.includes(entity)) ? false : configuredSkipIdp);
 
     const namespaceTables = namespaceEntityNames(context);
-    const hasIdpUser = context.idpUser !== null;
     const selection = selectEntities({
       namespaceTables,
-      hasIdpUser,
+      idpEntities,
       namespace: args.namespace,
       entities: args.entities,
       skipIdp,
@@ -995,14 +997,20 @@ export const seedApplyCommand = defineAppCommand({
       assertNoDuplicateIdsAcrossRuns({ nsConfig, typesToSeed, dataDirs, upsertRuns });
       return [buildNamespaceSeedPlan({ nsConfig, typesToSeed, upsertRuns })];
     });
-    const shouldSeedUser =
-      hasIdpUser &&
-      !skipIdp &&
-      (!selection.entitiesToProcess || selection.entitiesToProcess.includes("_User"));
-    const idpUserRows = shouldSeedUser
-      ? await hookIdpUserRows(dataDir, loadLocatedSeedRows(dataDirs, "_User", { keyField: "name" }))
-      : [];
-    assertUniqueIdpUserNames(idpUserRows);
+    const idpUserPlans: IdpUserSeedPlan[] = [];
+    for (const idp of skipIdp ? [] : idps) {
+      const { entityName } = idp;
+      if (selection.entitiesToProcess && !selection.entitiesToProcess.includes(entityName)) {
+        continue;
+      }
+      const rows = await hookIdpUserRows(
+        dataDir,
+        entityName,
+        loadLocatedSeedRows(dataDirs, entityName, { keyField: "name" }),
+      );
+      assertUniqueIdpUserNames(entityName, rows);
+      idpUserPlans.push({ idp, rows });
+    }
 
     const { invoker, appName } = await resolveSeedInvoker({
       context,
@@ -1047,8 +1055,7 @@ export const seedApplyCommand = defineAppCommand({
       execution,
       context,
       plans,
-      idpUser: shouldSeedUser ? context.idpUser : null,
-      idpUserRows,
+      idpUserPlans,
       upsertRuns,
     });
     reportSeedResult(result, datasets.names);

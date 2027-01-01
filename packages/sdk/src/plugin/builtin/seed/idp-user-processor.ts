@@ -2,43 +2,52 @@ import ml from "#/utils/multiline";
 import { SEED_SCHEMA_MODULE } from "./schema-module";
 import type { GeneratorAuthInput } from "#/plugin/types";
 
+/** Name the users of a built-in IdP go by in seed data when the config has only one. */
+export const IDP_USER_ENTITY = "_User";
+
+interface IdpUserProfileTable {
+  usernameField: string;
+  userTableName: string;
+  /** TailorDB namespace of the user profile table. */
+  userTableNamespace?: string | undefined;
+}
+
 export interface IdpUserMetadata {
-  name: "_User";
-  dependencies: string[];
-  dataFile: string;
+  /** Name the users go by in seed data: `_User`, or `<idp>._User` when several IdPs are seeded. */
+  name: string;
   idpNamespace: string;
-  schema: {
-    usernameField: string;
-    userTableName: string;
-    /** TailorDB namespace of the user profile table. */
-    userTableNamespace?: string | undefined;
-  };
+  /** User profile tables of the Auth services that use the IdP. */
+  userProfiles: IdpUserProfileTable[];
 }
 
 /**
- * Processes auth configuration to generate IdP user seed metadata
- * @param auth - Auth configuration from generator
- * @returns IdP user metadata or undefined if not applicable
+ * Collect the built-in IdPs whose users the seed holds, one entry per IdP however many Auth
+ * services use it.
+ * @param auths - Auth configurations from the generator
+ * @returns The IdPs used by an Auth service with a userProfile, in the order of `auths`
  */
-export function processIdpUser(auth: GeneratorAuthInput): IdpUserMetadata | undefined {
-  // Only process if idProvider is BuiltInIdP and userProfile is defined
-  if (auth.idProvider?.kind !== "BuiltInIdP" || !auth.userProfile) {
-    return undefined;
+export function processIdpUsers(auths: Iterable<GeneratorAuthInput>): IdpUserMetadata[] {
+  const profilesByIdp = new Map<string, IdpUserProfileTable[]>();
+  for (const { idProvider, userProfile } of auths) {
+    if (idProvider?.kind !== "BuiltInIdP" || !userProfile) continue;
+    const { tableName, usernameField, namespace } = userProfile;
+    const profiles = profilesByIdp.get(idProvider.namespace) ?? [];
+    profilesByIdp.set(idProvider.namespace, profiles);
+    const isKnown = profiles.some(
+      (profile) =>
+        profile.userTableName === tableName &&
+        profile.userTableNamespace === namespace &&
+        profile.usernameField === usernameField,
+    );
+    if (!isKnown) {
+      profiles.push({ usernameField, userTableName: tableName, userTableNamespace: namespace });
+    }
   }
-
-  const { tableName, usernameField, namespace } = auth.userProfile;
-
-  return {
-    name: "_User",
-    dependencies: [tableName],
-    dataFile: "data/_User.jsonl",
-    idpNamespace: auth.idProvider.namespace,
-    schema: {
-      usernameField,
-      userTableName: tableName,
-      userTableNamespace: namespace,
-    },
-  };
+  return [...profilesByIdp].map(([idpNamespace, userProfiles]) => ({
+    name: profilesByIdp.size > 1 ? `${idpNamespace}.${IDP_USER_ENTITY}` : IDP_USER_ENTITY,
+    idpNamespace,
+    userProfiles,
+  }));
 }
 
 export const IDP_USER_CONCURRENCY = 16;
@@ -62,9 +71,13 @@ const mapWithConcurrencyFunction = ml /* ts */ `
  * Generates the server-side IDP seed script code.
  * Uses the global tailor.idp.Client - no bundling required.
  * @param idpNamespace - The IDP namespace name
+ * @param entityName - Name the users go by in log lines
  * @returns Script code string
  */
-export function generateIdpSeedScriptCode(idpNamespace: string): string {
+export function generateIdpSeedScriptCode(
+  idpNamespace: string,
+  entityName: string = IDP_USER_ENTITY,
+): string {
   return ml /* ts */ `
     ${mapWithConcurrencyFunction}
 
@@ -84,7 +97,7 @@ export function generateIdpSeedScriptCode(idpNamespace: string): string {
       const outcomes = new Array(input.users.length);
       const fail = (i, message) => {
         outcomes[i] = { error: message };
-        console.error(\`[_User] Row \${offset + i + 1} failed: \${message}\`);
+        console.error(\`[${entityName}] Row \${offset + i + 1} failed: \${message}\`);
       };
 
       const firstRowByName = new Map();
@@ -138,7 +151,7 @@ export function generateIdpSeedScriptCode(idpNamespace: string): string {
             await client.createUser(createInput);
           }
           outcomes[i] = { status };
-          console.log(\`[_User] \${offset + i + 1}/\${total}: \${input.users[i].name}\`);
+          console.log(\`[${entityName}] \${offset + i + 1}/\${total}: \${input.users[i].name}\`);
         } catch (error) {
           fail(i, error instanceof Error ? error.message : String(error));
         }
@@ -207,9 +220,13 @@ export function generateIdpListUsersScriptCode(idpNamespace: string): string {
  * older seed plugins that call it without input keep working. A user that is already
  * gone counts as deleted.
  * @param idpNamespace - The IDP namespace name
+ * @param entityName - Name the users go by in log lines
  * @returns Script code string
  */
-export function generateIdpTruncateScriptCode(idpNamespace: string): string {
+export function generateIdpTruncateScriptCode(
+  idpNamespace: string,
+  entityName: string = IDP_USER_ENTITY,
+): string {
   return ml /* ts */ `
     ${listIdpUsersFunction}
     ${mapWithConcurrencyFunction}
@@ -226,15 +243,15 @@ export function generateIdpTruncateScriptCode(idpNamespace: string): string {
       const outcomes = await mapWithConcurrency(users, ${String(IDP_USER_CONCURRENCY)}, async (user, i) => {
         try {
           await client.deleteUser(user.id);
-          console.log(\`[_User] Deleted \${offset + i + 1}/\${total}: \${user.name}\`);
+          console.log(\`[${entityName}] Deleted \${offset + i + 1}/\${total}: \${user.name}\`);
           return { status: "deleted" };
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
           if (/user not found/i.test(message)) {
-            console.log(\`[_User] Already deleted \${offset + i + 1}/\${total}: \${user.name}\`);
+            console.log(\`[${entityName}] Already deleted \${offset + i + 1}/\${total}: \${user.name}\`);
             return { status: "notFound" };
           }
-          console.error(\`[_User] Delete failed for \${user.name}: \${message}\`);
+          console.error(\`[${entityName}] Delete failed for \${user.name}: \${message}\`);
           return { error: \`User \${user.id} (\${user.name}): \${message}\` };
         }
       });
@@ -256,42 +273,36 @@ export function generateIdpTruncateScriptCode(idpNamespace: string): string {
 }
 
 type GenerateIdpUserSchemaFileOptions = {
-  usernameField: string;
-  userTableName: string;
-  /**
-   * When `true` (default), emit a foreign key from `_User.name` to the
-   * userProfile table's username field so that seed validation rejects `_User`
-   * rows without a matching userProfile row. Set to `false` to seed `_User`
-   * rows that do not yet have a corresponding userProfile row.
-   */
-  includeUserProfileFK?: boolean;
+  /** Name the users go by in seed data. Defaults to `_User`. */
+  entityName?: string;
+  /** TailorDB user table and its username field, or undefined for no foreign key to one. */
+  userProfile?: { usernameField: string; userTableName: string } | undefined;
 };
 
 /**
- * Generates the schema file content for IdP users. Emits the
- * `_User.name -> <userProfile>.<usernameField>` foreign key by default; pass
- * `includeUserProfileFK: false` to omit it (e.g. when seeding `_User` rows
- * that do not yet have a corresponding userProfile row).
+ * Generates the schema file content for IdP users. With `userProfile`, emits the
+ * `_User.name -> <userProfile>.<usernameField>` foreign key, so that seed validation rejects
+ * `_User` rows without a matching userProfile row.
  * @param options - Schema generation options
- * @param options.usernameField - Username field name
- * @param options.userTableName - TailorDB user table name
- * @param options.includeUserProfileFK - Whether to emit the `_User -> userProfile` foreign key (default `true`)
+ * @param options.entityName - Name the users go by in seed data (default `_User`)
+ * @param options.userProfile - TailorDB user table the foreign key references
  * @returns Schema file contents
  */
 export function generateIdpUserSchemaFile(options: GenerateIdpUserSchemaFileOptions): string {
-  const { usernameField, userTableName, includeUserProfileFK = true } = options;
-  const schemaBody = includeUserProfileFK
+  const { entityName = IDP_USER_ENTITY, userProfile } = options;
+  const indexName = `${entityName.toLowerCase()}_name_unique_idx`;
+  const schemaBody = userProfile
     ? ml`
       primaryKey: "name",
       indexes: [
-        { name: "_user_name_unique_idx", columns: ["name"], unique: true },
+        { name: "${indexName}", columns: ["name"], unique: true },
       ],
       foreignKeys: [
         {
           column: "name",
           references: {
-            table: "${userTableName}",
-            column: "${usernameField}",
+            table: "${userProfile.userTableName}",
+            column: "${userProfile.usernameField}",
           },
         },
       ],
@@ -299,7 +310,7 @@ export function generateIdpUserSchemaFile(options: GenerateIdpUserSchemaFileOpti
     : ml`
       primaryKey: "name",
       indexes: [
-        { name: "_user_name_unique_idx", columns: ["name"], unique: true },
+        { name: "${indexName}", columns: ["name"], unique: true },
       ],
     `;
 

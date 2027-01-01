@@ -1,13 +1,39 @@
+import type { SeedContext, SeedIdpUserContext } from "@tailor-platform/sdk/cli";
+
+const IDP_USER_ENTITY = "_User";
+
+/** A built-in IdP whose users the config seeds, with the name they go by in seed data. */
+export type SeedIdp = SeedIdpUserContext & { entityName: string };
+
+/**
+ * The built-in IdPs whose users the config seeds.
+ * @param context - Seed context of the project
+ * @returns Each IdP's seeding context with its entity name
+ */
+export function seededIdps(context: Pick<SeedContext, "idpUser" | "idpUsers">): SeedIdp[] {
+  const idps = context.idpUsers ?? (context.idpUser ? [context.idpUser] : []);
+  return idps.map((idp) => ({ ...idp, entityName: idp.entityName ?? IDP_USER_ENTITY }));
+}
+
+/**
+ * Whether an entity name stands for the users of an IdP: `_User`, or `<idp>._User`.
+ * @param entity - Entity name
+ * @returns Whether the entity holds IdP users
+ */
+export function isIdpUserEntity(entity: string): boolean {
+  return entity === IDP_USER_ENTITY || entity.endsWith(`.${IDP_USER_ENTITY}`);
+}
+
 export interface SelectEntitiesOptions {
   /** Table names per TailorDB namespace. */
   namespaceTables: Record<string, string[]>;
-  /** Whether the config seeds IdP `_User` records. */
-  hasIdpUser: boolean;
+  /** Entity names of the IdP `_User` records the config seeds. */
+  idpEntities: readonly string[];
   /** Namespace filter (mutually exclusive with `entities`). */
   namespace?: string | undefined;
   /** Explicit entity names to process (mutually exclusive with `namespace`). */
   entities: string[];
-  /** Whether to exclude the IdP `_User` entity. */
+  /** Whether to exclude the IdP `_User` entities. */
   skipIdp: boolean;
   skipIdpWasExplicit?: boolean | undefined;
 }
@@ -22,26 +48,16 @@ export interface EntitySelection {
 }
 
 /**
- * Every entity a project seeds: its TailorDB tables, and IdP `_User` when the
- * config seeds IdP users.
- * @param tables - TailorDB table names
- * @param hasIdpUser - Whether the config seeds IdP `_User` records
- * @returns The seedable entity names
- */
-export function seedableEntities(tables: string[], hasIdpUser: boolean): string[] {
-  return hasIdpUser ? [...tables, "_User"] : tables;
-}
-
-/**
  * Resolve which entities a seed run should process from the namespace/entity
  * filters, mirroring the selection rules of the generated seed script.
  * @param options - Selection filters and available entities
  * @returns The resolved selection and any warnings
  */
 export function selectEntities(options: SelectEntitiesOptions): EntitySelection {
-  const { namespaceTables, hasIdpUser, namespace, entities, skipIdp, skipIdpWasExplicit } = options;
+  const { namespaceTables, idpEntities, namespace, entities, skipIdp, skipIdpWasExplicit } =
+    options;
   const tables = Object.values(namespaceTables).flat();
-  const allEntities = seedableEntities(tables, hasIdpUser);
+  const allEntities = [...tables, ...idpEntities];
   const warnings: string[] = [];
 
   if (namespace && entities.length > 0) {
@@ -79,7 +95,9 @@ export function selectEntities(options: SelectEntitiesOptions): EntitySelection 
   }
 
   if (skipIdp) {
-    entitiesToProcess = (entitiesToProcess ?? tables).filter((entity) => entity !== "_User");
+    entitiesToProcess = (entitiesToProcess ?? tables).filter(
+      (entity) => !idpEntities.includes(entity),
+    );
   }
 
   return {

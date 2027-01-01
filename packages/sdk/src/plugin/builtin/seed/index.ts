@@ -1,27 +1,17 @@
 import * as path from "pathe";
 import { assertDefined } from "#/utils/assert";
-import { PluginValidationError } from "#/utils/plugin-validation-error";
 import {
   namesSharedAcrossNamespaces,
   qualifiedTailorDBTypeName,
 } from "#/utils/tailordb-type-names";
-import {
-  processIdpUser,
-  generateIdpUserSchemaFile,
-  type IdpUserMetadata,
-} from "./idp-user-processor";
+import { processIdpUsers, generateIdpUserSchemaFile } from "./idp-user-processor";
 import {
   processLinesDb,
   generateLinesDbSchemaFile,
   generateLinesDbSchemaFileWithPluginAPI,
   type PluginSchemaParams,
 } from "./lines-db-processor";
-import type {
-  GeneratorAuthInput,
-  GeneratorResult,
-  Plugin,
-  TailorDBReadyContext,
-} from "#/plugin/types";
+import type { GeneratorResult, Plugin, TailorDBReadyContext } from "#/plugin/types";
 
 /** Unique identifier for the seed generator plugin. */
 export const SeedGeneratorID = "@tailor-platform/seed";
@@ -110,29 +100,6 @@ function resolveIdpUserSyncFKs(option: SeedPluginOptions["disableIdpUserSync"]):
     emitIdpToUserFK: !(option?.idpToUser ?? false),
   };
 }
-/**
- * Find the one Auth service whose built-in IdP users the seed holds.
- * @param auths - Auth services by name
- * @returns The IdP user metadata of that Auth service, or null when none has a built-in IdP with a userProfile
- */
-export function soleIdpUser(
-  auths: Readonly<Record<string, GeneratorAuthInput>>,
-): IdpUserMetadata | null {
-  const idpUsers = Object.entries(auths).flatMap(([name, auth]) => {
-    const idpUser = processIdpUser(auth);
-    return idpUser ? [{ name, idpUser }] : [];
-  });
-  if (idpUsers.length > 1) {
-    const names = idpUsers.map(({ name }) => name);
-    throw new PluginValidationError({
-      code: "SEED_IDP_USER_AUTH_AMBIGUOUS",
-      message: `seedPlugin seeds the users of one built-in IdP, but these Auth services each use one: ${names.join(", ")}.`,
-      suggestion: "Keep one Auth service with a built-in IdP and a userProfile in the config.",
-      context: { pluginId: SeedGeneratorID, auths: names },
-    });
-  }
-  return idpUsers[0]?.idpUser ?? null;
-}
 
 /**
  * Plugin that generates seed data and schema files consumed by the
@@ -154,8 +121,8 @@ export function seedPlugin(options: SeedPluginOptions): Plugin<unknown, SeedPlug
       const files: GeneratorResult["files"] = [];
       const outputDir = path.resolve(path.dirname(ctx.configPath), ctx.pluginConfig.distPath);
 
-      // Process IdP user early so we can add reverse FK to the user profile type
-      const idpUser = soleIdpUser(ctx.auths);
+      // Process IdP users early so we can add reverse FK to the user profile types
+      const idpUsers = processIdpUsers(Object.values(ctx.auths));
       const idpUserSyncFKs = resolveIdpUserSyncFKs(ctx.pluginConfig.disableIdpUserSync);
 
       const sharedTypeNames = namesSharedAcrossNamespaces(
@@ -179,19 +146,36 @@ export function seedPlugin(options: SeedPluginOptions): Plugin<unknown, SeedPlug
             },
           }));
           const fileStem = fileStemOf(tableName);
+          // lines-db keeps the indexes of every table in one namespace and skips a repeated name.
+          if (fileStem !== tableName) {
+            linesDb.indexes = linesDb.indexes.map((index) => ({
+              ...index,
+              name: `${ns.namespace}.${index.name}`,
+            }));
+          }
 
-          // Add reverse FK from userProfile table to _User (opt-out via disableIdpUserSync.userToIdp: true)
+          // Add reverse FK from userProfile table to _User (opt-out via disableIdpUserSync.userToIdp: true).
+          // A table whose users are spread over several IdPs cannot reference any one of them.
+          const usernameReferences = idpUsers.flatMap((idpUser) =>
+            idpUser.userProfiles
+              .filter(
+                (profile) =>
+                  profile.userTableName === tableName &&
+                  (profile.userTableNamespace === undefined ||
+                    profile.userTableNamespace === ns.namespace),
+              )
+              .map((profile) => ({ column: profile.usernameField, idpUser })),
+          );
+          const [usernameReference] = usernameReferences;
           if (
             idpUserSyncFKs.emitUserToIdpFK &&
-            idpUser &&
-            tableName === idpUser.schema.userTableName &&
-            (idpUser.schema.userTableNamespace === undefined ||
-              idpUser.schema.userTableNamespace === ns.namespace)
+            usernameReference &&
+            usernameReferences.length === 1
           ) {
             linesDb.foreignKeys.push({
-              column: idpUser.schema.usernameField,
+              column: usernameReference.column,
               references: {
-                table: "_User",
+                table: usernameReference.idpUser.name,
                 column: "name",
               },
             });
@@ -260,28 +244,37 @@ export function seedPlugin(options: SeedPluginOptions): Plugin<unknown, SeedPlug
         }
       }
 
-      if (idpUser) {
+      for (const idpUser of idpUsers) {
         // Generate empty JSONL data file
         files.push({
-          path: path.join(outputDir, idpUser.dataFile),
+          path: path.join(outputDir, "data", `${idpUser.name}.jsonl`),
           content: "",
           skipIfExists: true,
         });
 
-        // Generate schema file with foreign key (opt-out via disableIdpUserSync.idpToUser: true)
+        // Generate schema file with foreign key (opt-out via disableIdpUserSync.idpToUser: true).
+        // A user of an IdP with several userProfile tables has a row in any one of them.
+        const [profile] = idpUser.userProfiles;
+        const referencesProfile =
+          idpUserSyncFKs.emitIdpToUserFK && idpUser.userProfiles.length === 1;
         files.push({
           path: path.join(outputDir, "data", `${idpUser.name}.schema.ts`),
           content: generateIdpUserSchemaFile({
-            usernameField: idpUser.schema.usernameField,
-            userTableName:
-              idpUser.schema.userTableNamespace === undefined
-                ? idpUser.schema.userTableName
-                : qualifiedTailorDBTypeName(
-                    idpUser.schema.userTableNamespace,
-                    idpUser.schema.userTableName,
-                    sharedTypeNames,
-                  ),
-            includeUserProfileFK: idpUserSyncFKs.emitIdpToUserFK,
+            entityName: idpUser.name,
+            userProfile:
+              profile && referencesProfile
+                ? {
+                    usernameField: profile.usernameField,
+                    userTableName:
+                      profile.userTableNamespace === undefined
+                        ? profile.userTableName
+                        : qualifiedTailorDBTypeName(
+                            profile.userTableNamespace,
+                            profile.userTableName,
+                            sharedTypeNames,
+                          ),
+                  }
+                : undefined,
           }),
         });
       }
