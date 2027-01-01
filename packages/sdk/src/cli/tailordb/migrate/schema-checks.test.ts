@@ -746,6 +746,84 @@ describe("verifyRemoteSchema", () => {
       expect(result).toMatchObject({ hasDrift: false, interruptedMigration: 1 });
     });
 
+    describe("a read-only table that the next migration adds", () => {
+      const readOnly = { gqlOperations: { create: false, update: false, delete: false } };
+
+      type AddingPostOptions = {
+        user: RemoteTailorDBType;
+        userSettings?: typeof readOnly;
+        postSettings?: typeof readOnly;
+        namespaceDefault?: "query";
+        labels?: Record<string, string>;
+      };
+
+      function verifyAddingPost(options: AddingPostOptions) {
+        const { user, userSettings, postSettings, namespaceDefault, labels } = options;
+        const dir = migrationsDirWith({
+          User: { ...snapshotType("User"), ...(userSettings && { settings: userSettings }) },
+        });
+        writeDiff(dir, 1, [
+          {
+            kind: "table_added",
+            tableName: "Post",
+            after: { ...snapshotType("Post"), ...(postSettings && { settings: postSettings }) },
+          },
+        ]);
+        const client = remoteClient({ labels: { "sdk-migration": "m0000", ...labels } }, [
+          user,
+          restrictedRemoteType("Post", ["id", "name"]),
+        ]);
+        return verifyAcceptingInterrupted(client, dir, {
+          db: { tailordb: { files: [], ...(namespaceDefault && { gqlOperations: "query" }) } },
+        } as unknown as LoadedConfig);
+      }
+
+      const restrictedUser = restrictedRemoteType("User", ["id", "name"]);
+
+      test.each([
+        [
+          "the tables that accept writes are not restricted",
+          { user: remoteType("User", ["id", "name"]), postSettings: readOnly },
+        ],
+        [
+          "every table is read-only",
+          { user: restrictedUser, userSettings: readOnly, postSettings: readOnly },
+        ],
+        [
+          "every table is read-only by the namespace default",
+          { user: restrictedUser, namespaceDefault: "query" as const },
+        ],
+      ])("is drift when %s", async (_label, options) => {
+        const [result] = await verifyAddingPost(options);
+
+        expect(result).toMatchObject({
+          hasDrift: true,
+          drifts: [expect.objectContaining({ tableName: "Post" })],
+        });
+        expect(result).not.toHaveProperty("interruptedMigration");
+      });
+
+      test.each([
+        [
+          "a table that accepts writes is restricted",
+          { user: restrictedUser, postSettings: readOnly },
+        ],
+        [
+          "the namespace records that a deploy started the migration",
+          {
+            user: restrictedUser,
+            userSettings: readOnly,
+            postSettings: readOnly,
+            labels: { "sdk-migration-pre-phase": "m0001" },
+          },
+        ],
+      ])("is accepted when %s", async (_label, options) => {
+        const [result] = await verifyAddingPost(options);
+
+        expect(result).toMatchObject({ hasDrift: false, interruptedMigration: 1 });
+      });
+    });
+
     test.each([
       ["no checkpoint yet", {}, 0],
       [
