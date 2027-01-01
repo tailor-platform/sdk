@@ -13,10 +13,10 @@ The content mapper needs TypeScript 7.1 or later.
 
 ## How the Types Come From the Config
 
-- `tsconfig.json` adds the SDK as a content mapper for `.tailor` files:
+- `tsconfig.json` adds the SDK as a content mapper:
 
   ```json
-  "contentMappers": [{ "package": "@tailor-platform/sdk", "extensions": [".tailor"] }]
+  "contentMappers": [{ "package": "@tailor-platform/sdk" }]
   ```
 
 - The `typecheck` script runs `tsrs --runExternalCode --noEmit`, and the `lint` script sets `TSRS_LINT_RUN_EXTERNAL_CODE=1` through `cross-env`. With these, tsrs runs `tailor.config.ts` and the files it imports each time it checks the project, so use it only for code you trust.

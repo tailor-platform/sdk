@@ -151,11 +151,11 @@ export default defineConfig({
 
 `tailor generate` and `tailor deploy` write `tailor.d.ts`, which declares the names and values your config defines (`Env`, `Attributes`, `MachineUserName`, `IdpName`, and so on) so your code is checked and autocompleted against them. With TypeScript 7.1 or later, TypeScript can read them from `tailor.config.ts` itself, so they are current without running either command.
 
-Add the SDK as a content mapper for `.tailor` files in `tsconfig.json`:
+Add the SDK as a content mapper in `tsconfig.json`:
 
 ```json
 {
-  "contentMappers": [{ "package": "@tailor-platform/sdk", "extensions": [".tailor"] }]
+  "contentMappers": [{ "package": "@tailor-platform/sdk" }]
 }
 ```
 
@@ -668,7 +668,7 @@ kyselyTypePlugin({ contentMapper: true });
 import { getDB } from "@tailor-platform/sdk/plugin/kysely-type/db";
 ```
 
-TypeScript 7.1 or later derives the types of that `getDB()` from your TailorDB definitions and the plugin options, `temporal` included, when the SDK is enabled as a content mapper for `.tailor` files as described in [Type Definitions Without `tailor generate`](#type-definitions-without-tailor-generate-beta). Without the mapper, `getDB()` accepts no namespace name, so every call fails to type-check; use `distPath` instead of `contentMapper: true` so `tailor generate` writes the types file, and import `getDB()` from that file.
+TypeScript 7.1 or later derives the types of that `getDB()` from your TailorDB definitions and the plugin options, `temporal` included, when the SDK is enabled as a content mapper as described in [Type Definitions Without `tailor generate`](#type-definitions-without-tailor-generate-beta). Without the mapper, `getDB()` accepts no namespace name, so every call fails to type-check; use `distPath` instead of `contentMapper: true` so `tailor generate` writes the types file, and import `getDB()` from that file.
 
 To let some of your code reach only some namespaces, create a `getDB` narrowed to them with `createScopedGetDB` from the same module, and import that one in place of the SDK's:
 

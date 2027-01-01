@@ -11,7 +11,7 @@ vi.mock("find-up-simple", async (importOriginal) => {
   return { ...actual, findUpSync: vi.fn(actual.findUpSync) };
 });
 
-const MAPPER = { contentMappers: [{ package: "@tailor-platform/sdk", extensions: [".tailor"] }] };
+const MAPPER = { contentMappers: [{ package: "@tailor-platform/sdk" }] };
 
 function write(file: string, content: unknown): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -22,6 +22,16 @@ describe("isContentMapperEnabled", () => {
   test("is true when the tsconfig next to the config enables the mapper", () => {
     using t = tempDir("mapper-config-");
     write(path.join(t.dir, "tsconfig.json"), MAPPER);
+    write(path.join(t.dir, "tailor.config.ts"), "");
+
+    expect(isContentMapperEnabled(path.join(t.dir, "tailor.config.ts"))).toBe(true);
+  });
+
+  test("is true when the tsconfig lists the .tailor extension itself", () => {
+    using t = tempDir("mapper-config-");
+    write(path.join(t.dir, "tsconfig.json"), {
+      contentMappers: [{ package: "@tailor-platform/sdk", extensions: [".tailor"] }],
+    });
     write(path.join(t.dir, "tailor.config.ts"), "");
 
     expect(isContentMapperEnabled(path.join(t.dir, "tailor.config.ts"))).toBe(true);
@@ -104,6 +114,10 @@ describe("isContentMapperEnabled", () => {
     {
       name: "the SDK's mapper without the .tailor extension",
       contentMappers: [{ package: "@tailor-platform/sdk", extensions: [".sql"] }],
+    },
+    {
+      name: "the SDK's mapper with no extensions",
+      contentMappers: [{ package: "@tailor-platform/sdk", extensions: [] }],
     },
   ])("is false for $name", ({ contentMappers }) => {
     using t = tempDir("mapper-config-");

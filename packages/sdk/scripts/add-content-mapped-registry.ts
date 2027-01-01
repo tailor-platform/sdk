@@ -8,7 +8,7 @@ const REGISTRY_NOTE = [
   "// TypeScript does not read this file. The content mapper in @tailor-platform/sdk derives",
   "// the declarations tailor.d.ts used to hold (Env, Attributes, MachineUserName, ...) from",
   "// tailor.config.ts, so they stay current without running `tailor generate`.",
-  '// Enable it in tsconfig.json: "contentMappers": [{ "package": "@tailor-platform/sdk", "extensions": [".tailor"] }]',
+  '// Enable it in tsconfig.json: "contentMappers": [{ "package": "@tailor-platform/sdk" }]',
   "",
 ].join("\n");
 
@@ -16,7 +16,7 @@ const DB_NOTE = [
   "// TypeScript does not read this file. The content mapper in @tailor-platform/sdk derives",
   "// the Kysely types (getDB and friends) from the TailorDB definitions and the kyselyTypePlugin",
   "// in tailor.config.ts, so they stay current without running `tailor generate`.",
-  '// Enable it in tsconfig.json: "contentMappers": [{ "package": "@tailor-platform/sdk", "extensions": [".tailor"] }]',
+  '// Enable it in tsconfig.json: "contentMappers": [{ "package": "@tailor-platform/sdk" }]',
   "",
 ].join("\n");
 

@@ -20,9 +20,10 @@ const TSCONFIG = "tsconfig.json";
 function isSdkMapper(entry: unknown): boolean {
   if (typeof entry !== "object" || entry === null) return false;
   const { package: name, extensions } = entry as ContentMapperEntry;
-  return (
-    name === SDK_PACKAGE && Array.isArray(extensions) && extensions.includes(TAILOR_FILE_EXTENSION)
-  );
+  if (name !== SDK_PACKAGE) return false;
+  // TypeScript falls back to the extensions in the SDK's package.json only when the key is absent.
+  if (extensions === undefined) return true;
+  return Array.isArray(extensions) && extensions.includes(TAILOR_FILE_EXTENSION);
 }
 
 function includes(tsconfigPath: string, file: string): Project | undefined {
