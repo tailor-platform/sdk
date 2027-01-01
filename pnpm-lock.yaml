@@ -201,7 +201,7 @@ snapshots:
 				"@tailor-platform/sdk": "workspace:^",
 				"@tailor-platform/shared": "workspace:^",
 				"@types/node": "26.6.12",
-				"eslint-plugin-zod": "5.6.2",
+				"eslint-plugin-zod": "5.6.4",
 				"knip": "6.59.0",
 				"lefthook": "2.3.3",
 				"madge": "8.0.0",
@@ -229,7 +229,7 @@ snapshots:
 				"@tailor-platform/sdk-plugin-seed": "workspace:^",
 				"@tailor-platform/sdk-plugin-tailordb-erd": "workspace:^",
 				"@types/node": "26.6.12",
-				"eslint-plugin-zod": "5.6.2",
+				"eslint-plugin-zod": "5.6.4",
 				"graphql": "17.1.0",
 				"graphql-request": "7.4.0",
 				"multiline-ts": "4.0.1",
@@ -263,7 +263,7 @@ snapshots:
 			"devDependencies": {
 				"@tailor-platform/shared": "workspace:^",
 				"@types/node": "26.6.12",
-				"eslint-plugin-zod": "5.6.2",
+				"eslint-plugin-zod": "5.6.4",
 				"oxlint": "1.99.0",
 				"tsdown": "0.23.11",
 				"tsrs": "7.1.0",
@@ -487,7 +487,7 @@ snapshots:
 				"@types/semver": "7.8.0",
 				"@vitest/coverage-v8": "5.1.2",
 				"date-fns": "4.4.0",
-				"eslint-plugin-zod": "5.6.2",
+				"eslint-plugin-zod": "5.6.4",
 				"graphql": "17.1.0",
 				"mootant": "0.7.0",
 				"oxfmt": "0.84.0",
@@ -520,7 +520,7 @@ snapshots:
 				"@types/node": "26.6.12",
 				"@types/picomatch": "4.0.3",
 				"@types/semver": "7.8.0",
-				"eslint-plugin-zod": "5.6.2",
+				"eslint-plugin-zod": "5.6.4",
 				"oxlint": "1.99.0",
 				"tsdown": "0.23.11",
 				"tsrs": "7.1.0",
@@ -1715,8 +1715,8 @@ snapshots:
 			"engines": {"node": "^12.0.0 || ^14.0.0 || >=16.0.0"},
 		},
 
-		"@eslint-zod/utils@9.0.2": {
-			"integrity": "sha512-QH4X/T5IRD8cm2appFiiedWf9Ze7wvnJdWOtQV8Z+1rP44ug/Oobq9HGaCVYPWXOffVRmZs5Ihzakr2uJi5TIA==",
+		"@eslint-zod/utils@9.0.4": {
+			"integrity": "sha512-Td7RP4eXxkTLtJ57XQfjAxOYcs9gYVgY35SNdzBVjchwZDKHQlKGctMjyHBuRBAq1THvCyHPA+ujJxX53o01KQ==",
 			"engines": {"node": "^20.19 || ^22.12 || >=24"},
 			"dependencies": {
 				"@typescript-eslint/types": "8.75.0",
@@ -5668,8 +5668,8 @@ snapshots:
 			},
 		},
 
-		"eslint-plugin-zod@5.6.2": {
-			"integrity": "sha512-TByfaVJNZaza9+i+RQAnJejbzZeTPf/LA7fmI0j9Qfi9i9EHwqmgik8uW6FAdaoeYNe2XfzZdTmgJkAJMS4DXA==",
+		"eslint-plugin-zod@5.6.4": {
+			"integrity": "sha512-M+aIbQcu7M7uPI6NW59hcUzZVUZFHDbk7AdgwQ5SO4zcG9fXU08MQX4fRYm7CuN8WgUVePQr7m0XjLDB8pyfYA==",
 			"engines": {"node": "^20.19 || ^22.12 || >=24"},
 			"peerDependencies": {
 				"eslint": {
@@ -5689,7 +5689,7 @@ snapshots:
 				},
 			},
 			"dependencies": {
-				"@eslint-zod/utils": "9.0.2",
+				"@eslint-zod/utils": "9.0.4",
 				"@typescript-eslint/types": "8.75.0",
 			},
 		},
