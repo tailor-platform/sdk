@@ -7,6 +7,8 @@ export type StaticWebsite = {
   description?: string | undefined;
   /** IP addresses allowed to access the website */
   allowedIpAddresses?: string[] | undefined;
+  /** StaticWebsite authentication profile. Set false to disable. Omit to preserve the current setting. */
+  authentication?: string | false | undefined;
   /** Custom domains for the static website */
   customDomains?:
     | (

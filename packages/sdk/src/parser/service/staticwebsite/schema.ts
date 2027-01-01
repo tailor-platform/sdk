@@ -23,6 +23,12 @@ export const StaticWebsiteSchema = z.strictObject({
     .array(z.string())
     .optional()
     .describe("IP addresses allowed to access the website"),
+  authentication: z
+    .union([z.string().regex(/^[a-z][a-z0-9-]{0,62}$/), z.literal(false)])
+    .optional()
+    .describe(
+      "StaticWebsite authentication profile. Set false to disable. Omit to preserve the current setting.",
+    ),
   customDomains: z
     .array(CustomDomainEntrySchema)
     .superRefine((entries, ctx) => {

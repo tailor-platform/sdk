@@ -49,6 +49,7 @@ type CustomDomainEntry = string | { domain: string; transferTo: { workspaceId: s
 
 type MockWebsite = {
   name: string;
+  authenticationProfile?: string;
   description?: string;
   allowedIpAddresses?: string[];
   label?: string;
@@ -59,7 +60,7 @@ type MockWebsite = {
 };
 
 function createMockApplication(
-  overrides?: Partial<{ customDomains: CustomDomainEntry[] }>,
+  overrides?: Partial<{ authentication: string | false; customDomains: CustomDomainEntry[] }>,
 ): Application {
   return {
     name: appName,
@@ -89,6 +90,7 @@ function createMockClient(websites: MockWebsite[], transfers: MockTransfer[] = [
     listStaticWebsites: {
       staticwebsites: websites.map((website) => ({
         name: website.name,
+        authenticationProfile: website.authenticationProfile,
         description: website.description ?? "",
         allowedIpAddresses: website.allowedIpAddresses ?? [],
         url: "",
@@ -175,6 +177,27 @@ function createContext(
 }
 
 describe("planStaticWebsite", () => {
+  test.each([
+    { authentication: undefined, expected: undefined },
+    { authentication: "staff", expected: undefined },
+    { authentication: "operators", expected: "operators" },
+    { authentication: false as const, expected: "" },
+  ])("plans profile changes for $authentication", async ({ authentication, expected }) => {
+    const client = createMockClient([
+      {
+        name: "site-a",
+        label: appName,
+        description: "Marketing site",
+        allowedIpAddresses: ["1.1.1.1", "2.2.2.2"],
+        authenticationProfile: "staff",
+      },
+    ]);
+    const app = createMockApplication(authentication === undefined ? {} : { authentication });
+    const { changeSet } = await planStaticWebsite(createContext(client, app));
+    expect(changeSet.updates).toHaveLength(expected === undefined ? 0 : 1);
+    expect(changeSet.updates[0]?.request.staticwebsite?.authenticationProfile).toBe(expected);
+  });
+
   test("keeps static websites but omits custom domains stripped for migration-test deployments", async () => {
     const client = createMockClient([]);
     const application = createMockApplication({ customDomains: ["example.com"] });

@@ -55,11 +55,19 @@ export async function applyStaticWebsite(
     // StaticWebsites
     await Promise.all([
       ...changeSet.creates.map(async (create) => {
-        await client.createStaticWebsite(create.request);
+        const response = await client.createStaticWebsite(create.request);
+        const profile = create.request.staticwebsite?.authenticationProfile;
+        if (profile && response.staticwebsite?.authenticationProfile !== profile) {
+          throw new Error("StaticWebsite authentication was not confirmed by the server");
+        }
         await writeMetadataLabels(client, create.metaRequest);
       }),
       ...changeSet.updates.map(async (update) => {
-        await client.updateStaticWebsite(update.request);
+        const response = await client.updateStaticWebsite(update.request);
+        const profile = update.request.staticwebsite?.authenticationProfile;
+        if (profile && response.staticwebsite?.authenticationProfile !== profile) {
+          throw new Error("StaticWebsite authentication was not confirmed by the server");
+        }
         await writeMetadataLabels(client, update.metaRequest);
       }),
       ...writeLabelRefreshes(client, changeSet.unchanged),
@@ -607,6 +615,9 @@ export async function planStaticWebsite(context: PlanContext) {
         workspaceId,
         staticwebsite: {
           name,
+          ...(config.authentication !== undefined && {
+            authenticationProfile: config.authentication === false ? "" : config.authentication,
+          }),
           description: config.description || "",
           allowedIpAddresses: config.allowedIpAddresses || [],
         },
@@ -622,7 +633,13 @@ export async function planStaticWebsite(context: PlanContext) {
     ...labeledResourceChecks(ownership, "staticwebsite"),
     isConfigUnchanged: (website, existing) =>
       isRequestUnchanged(staticWebsiteComparison, website.request, {
-        staticwebsite: existing.resource,
+        staticwebsite: {
+          ...existing.resource,
+          authenticationProfile:
+            website.request.staticwebsite?.authenticationProfile === undefined
+              ? undefined
+              : (existing.resource.authenticationProfile ?? ""),
+        },
       }),
     create: ({ name, request, metaRequest }) => ({ name, request, metaRequest }),
     update: ({ name, request, metaRequest }) => ({ name, request, metaRequest }),
