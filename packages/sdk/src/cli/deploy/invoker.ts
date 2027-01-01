@@ -2,7 +2,7 @@ import { internalError, locatedCLIError } from "#/cli/errors/errors";
 import { fetchAll, isNotFoundError, type OperatorClient } from "#/cli/platform/client";
 import { authNamespacesDefining } from "#/cli/platform/machine-user";
 import { configAuthNamespaces } from "./deploy-application";
-import type { AuthInvoker } from "#/types/auth.generated";
+import type { AuthInvokerObject } from "#/types/auth.generated";
 import type { PlanContext } from "./types";
 
 /**
@@ -51,10 +51,10 @@ function definitionContext(definition: DefinitionRef): Record<string, string> {
  * @returns Object form of the invoker, or undefined
  */
 export function normalizeInvoker(
-  invoker: string | AuthInvoker | undefined,
+  invoker: string | AuthInvokerObject | undefined,
   scope: InvokerScope,
   definition: DefinitionRef,
-): AuthInvoker | undefined {
+): AuthInvokerObject | undefined {
   if (invoker === undefined) return undefined;
   const resolved = resolveInvoker({ invoker, scope, definition });
   if (scope.machineUsers) {
@@ -69,12 +69,12 @@ export function normalizeInvoker(
 }
 
 type ResolveInvokerParams = {
-  invoker: string | AuthInvoker;
+  invoker: string | AuthInvokerObject;
   scope: InvokerScope;
   definition: DefinitionRef;
 };
 
-function resolveInvoker(params: ResolveInvokerParams): AuthInvoker {
+function resolveInvoker(params: ResolveInvokerParams): AuthInvokerObject {
   const {
     invoker,
     scope: { authNamespaces, machineUsers },
@@ -139,7 +139,7 @@ function resolveInvoker(params: ResolveInvokerParams): AuthInvoker {
 }
 
 type AssertInvokerMachineUserParams = {
-  invoker: AuthInvoker;
+  invoker: AuthInvokerObject;
   /** File that names the invoker's Auth namespace: the config for a string invoker. */
   namespaceFile: string;
   definition: DefinitionRef;
@@ -193,7 +193,7 @@ type ListInvokerMachineUsersParams = {
   client: OperatorClient;
   workspaceId: string;
   /** Invokers whose Auth namespaces to list. */
-  invokers: Iterable<string | AuthInvoker | undefined>;
+  invokers: Iterable<string | AuthInvokerObject | undefined>;
   /** Auth namespaces of the config, which string invokers refer to. */
   authNamespaces: ReadonlyArray<string>;
   /** Machine users that each Auth namespace has after this deploy run, for the namespaces a config in the run defines. */
@@ -262,7 +262,7 @@ async function listWorkspaceMachineUsers(
  */
 export async function planInvokerScope(
   context: PlanContext,
-  invokers: Iterable<string | AuthInvoker | undefined>,
+  invokers: Iterable<string | AuthInvokerObject | undefined>,
 ): Promise<InvokerScope> {
   const authNamespaces = configAuthNamespaces(context);
   return {
