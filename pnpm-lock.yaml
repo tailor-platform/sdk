@@ -230,7 +230,7 @@ snapshots:
 				"@tailor-platform/sdk-plugin-tailordb-erd": "workspace:^",
 				"@types/node": "26.6.12",
 				"eslint-plugin-zod": "5.6.2",
-				"graphql": "17.1.0",
+				"graphql": "17.2.0",
 				"graphql-request": "7.4.0",
 				"multiline-ts": "4.0.1",
 				"oxfmt": "0.84.0",
@@ -391,7 +391,7 @@ snapshots:
 				"@tailor-platform/eslint-plugin-sdk": "workspace:^",
 				"@tailor-platform/sdk": "workspace:^",
 				"@types/node": "26.6.12",
-				"graphql": "17.1.0",
+				"graphql": "17.2.0",
 				"graphql-request": "7.4.0",
 				"oxfmt": "0.84.0",
 				"oxlint": "1.99.0",
@@ -488,7 +488,7 @@ snapshots:
 				"@vitest/coverage-v8": "5.1.2",
 				"date-fns": "4.4.0",
 				"eslint-plugin-zod": "5.6.2",
-				"graphql": "17.1.0",
+				"graphql": "17.2.0",
 				"mootant": "0.7.0",
 				"oxfmt": "0.84.0",
 				"oxlint": "1.99.0",
@@ -743,7 +743,7 @@ snapshots:
 			"peerDependencies": {
 				"graphql": {
 					"specifier": "^14.0.0 || ^15.0.0 || ^16.0.0 || ^17.0.0",
-					"version": "17.1.0",
+					"version": "17.2.0",
 					"optional": true,
 				},
 			},
@@ -1811,7 +1811,7 @@ snapshots:
 			"peerDependencies": {
 				"graphql": {
 					"specifier": "^0.8.0 || ^0.9.0 || ^0.10.0 || ^0.11.0 || ^0.12.0 || ^0.13.0 || ^14.0.0 || ^15.0.0 || ^16.0.0 || ^17.0.0",
-					"version": "17.1.0",
+					"version": "17.2.0",
 				},
 			},
 		},
@@ -6069,7 +6069,7 @@ snapshots:
 			"peerDependencies": {
 				"graphql": {
 					"specifier": "14 - 16",
-					"version": "17.1.0",
+					"version": "17.2.0",
 				},
 			},
 			"dependencies": {
@@ -6077,8 +6077,8 @@ snapshots:
 			},
 		},
 
-		"graphql@17.1.0": {
-			"integrity": "sha512-JKCOa7rSQNrket/JFhuua86hljUO+IIpyUHfKxlKD6FEfbrLX8jc1FDrA0KPKI+s8OspBCF/5npYccAICHXPpQ==",
+		"graphql@17.2.0": {
+			"integrity": "sha512-lK/IAo0D0XU7U9cdLRhPtcNT1YzqSf1F4sutsrZhYNDe/pro6sRWk3gWGX6bhximts3AVh7Td1sPoMNSr+w1/w==",
 			"engines": {"node": "^22.0.0 || ^24.0.0 || >=26.0.0"},
 		},
 
