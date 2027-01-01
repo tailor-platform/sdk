@@ -292,6 +292,9 @@
       "exec": [
         "node",
         "dist/cli/content-mapper/mapper-main.mjs"
+      ],
+      "extensions": [
+        ".tailor"
       ]
     }
   },

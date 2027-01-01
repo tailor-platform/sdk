@@ -16,8 +16,7 @@
   "include": ["**/*.ts"],
   "contentMappers": [
     {
-      "package": "@tailor-platform/sdk",
-      "extensions": [".tailor"]
+      "package": "@tailor-platform/sdk"
     }
   ]
 }
