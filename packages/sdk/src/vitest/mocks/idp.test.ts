@@ -168,6 +168,31 @@ describe('mockIdp({ onUnhandled: "memory" })', () => {
     await expect(client.user("u-1")).resolves.toMatchObject({ name: "alice", ...mfa });
   });
 
+  test("unenrollMfa fails for a factor the user does not have", async () => {
+    using idp = mockIdp({ onUnhandled: "memory" });
+    idp.stored("people").set("u-1", { name: "alice", mfaFactorIds: ["f-1"] });
+    const client = clientOf("people");
+
+    await expect(client.unenrollMfa({ userId: "u-1", mfaFactorId: "f-2" })).rejects.toThrow(
+      `unenrollMfa failed: code: 'Some requested entity was not found', message: "user or factor not found"`,
+    );
+    await expect(client.user("u-1")).resolves.toMatchObject({ mfaFactorIds: ["f-1"] });
+  });
+
+  test("updateUser refuses password together with clearPassword", async () => {
+    using idp = mockIdp({ onUnhandled: "memory" });
+    const users = idp.stored("people").set("u-1", { name: "alice", password: "secret-1" });
+    const client = clientOf("people");
+    const password = "secret-2";
+
+    await expect(client.updateUser({ id: "u-1", password, clearPassword: true })).rejects.toThrow(
+      "updateUser: cannot set password and clearPassword at the same time",
+    );
+    expect(users.get("u-1")?.password).toBe("secret-1");
+    await client.updateUser({ id: "u-1", password, clearPassword: false });
+    expect(users.get("u-1")?.password).toBe(password);
+  });
+
   test("changing a returned user leaves the kept one alone", async () => {
     using idp = mockIdp({ onUnhandled: "memory" });
     idp.stored("people").set("u-1", { name: "alice", mfaFactorIds: ["f-1"] });
@@ -213,15 +238,46 @@ describe('mockIdp({ onUnhandled: "memory" })', () => {
       await expect(namesByPage({ first: 3, query })).resolves.toEqual([pages.flat()]);
     });
 
-    test("goes on after a deleted user, but not in a query", async () => {
+    test("goes on after a deleted user", async () => {
       using idp = mockUsers(3);
       const client = clientOf("people");
       const after = (await client.users({ first: 2 })).nextPageToken!;
       idp.stored("people").delete("id-2");
       const list = await client.users({ after });
       expect(list.users.map((user) => user.name)).toEqual(["user 3"]);
+    });
+
+    test("does not go on after a deleted user in a query", async () => {
+      using idp = mockUsers(3);
+      const client = clientOf("people");
       const query = { names: ["user 2", "user 3"] };
+      const after = (await client.users({ first: 1, query })).nextPageToken!;
+      idp.stored("people").delete("id-2");
       await expect(client.users({ after, query })).resolves.toMatchObject({ users: [] });
+    });
+
+    test.each(["id-2", "nobody", "user-999999"])(
+      "refuses %j as the page token of a query",
+      async (after) => {
+        using _idp = mockUsers(3);
+        const query = { ids: ["id-2", "id-1"] };
+        await expect(clientOf("people").users({ after, query })).rejects.toThrow(
+          `users failed: code: 'Client specified an invalid argument', message: "invalid page token: invalid token format"`,
+        );
+      },
+    );
+
+    test("a query takes at most 100 IDs and names together, repeated ones included", async () => {
+      using _idp = mockUsers(3);
+      const client = clientOf("people");
+      const ids = Array.from({ length: 60 }, () => "id-1");
+      const names = Array.from({ length: 40 }, () => "user 2");
+      await expect(client.users({ query: { ids, names } })).resolves.toMatchObject({
+        totalCount: 2,
+      });
+      await expect(client.users({ query: { ids, names: [...names, "user 3"] } })).rejects.toThrow(
+        "too many identifiers: 101 exceeds maximum of 100",
+      );
     });
 
     test.each([

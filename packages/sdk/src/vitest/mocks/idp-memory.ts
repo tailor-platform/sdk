@@ -29,6 +29,24 @@ function idpError(method: keyof IdpClientInstance, code: string, message: string
   return new Error(`${method} failed: code: '${code}', message: ${JSON.stringify(message)}`);
 }
 
+const INVALID_ARGUMENT = "Client specified an invalid argument";
+const MAX_IDENTIFIERS = 100;
+
+// The page token of a list with a query. Unlike that of a list without one, it is not a user ID.
+const queryToken = (id: string) => btoa(`${encodeURIComponent(id)}:0`);
+
+function idOfQueryToken(token: string): string {
+  let decoded = "";
+  try {
+    decoded = atob(token);
+  } catch {
+    // Not base64, so the format check below refuses it.
+  }
+  const id = /^([^:]+):0$/.exec(decoded)?.[1];
+  if (id !== undefined) return decodeURIComponent(id);
+  throw idpError("users", INVALID_ARGUMENT, "invalid page token: invalid token format");
+}
+
 /**
  * Create `tailor.idp.Client` instances that keep the users of each namespace in memory.
  * @returns The clients, access to the kept users, and a way to remove them all
@@ -74,20 +92,29 @@ export function createIdpMemory() {
       async users(options) {
         const { first, after, query } = options ?? {};
         const listed = [...(query?.ids ?? []), ...(query?.names ?? []).map(idOf)];
+        if (listed.length > MAX_IDENTIFIERS) {
+          const message = `too many identifiers: ${listed.length} exceeds maximum of ${MAX_IDENTIFIERS}`;
+          throw idpError("users", INVALID_ARGUMENT, message);
+        }
         const filtered = listed.length > 0;
         const ids = filtered
           ? [...new Set(listed)].filter((id) => users.has(id))
           : [...users.keys()].toSorted();
         let rest = ids;
         if (after && !filtered) rest = ids.filter((id) => id > after);
-        else if (after) rest = ids.includes(after) ? ids.slice(ids.indexOf(after) + 1) : [];
+        else if (after) {
+          const last = idOfQueryToken(after);
+          rest = ids.includes(last) ? ids.slice(ids.indexOf(last) + 1) : [];
+        }
         const size = first && first >= 1 ? Math.trunc(first) : 100;
         const page = rest.slice(0, size);
         // A list without a query has a token after every full page, even when nothing follows.
         const hasToken = filtered ? rest.length > size : page.length === size;
+        const lastId = page.at(-1);
+        const token = filtered && lastId !== undefined ? queryToken(lastId) : lastId;
         return {
           users: page.map((id) => toUser(id, find("users", id))),
-          nextPageToken: hasToken ? (page.at(-1) ?? null) : null,
+          nextPageToken: hasToken ? (token ?? null) : null,
           totalCount: ids.length,
         };
       },
@@ -108,6 +135,9 @@ export function createIdpMemory() {
       async updateUser(input) {
         const { id, name, clearPassword, disabled } = input;
         const password = input.password ?? undefined;
+        if (password !== undefined && clearPassword) {
+          throw new Error("updateUser: cannot set password and clearPassword at the same time");
+        }
         const updated = { ...find("updateUser", id) };
         const { passwordUpdatedAt } = toUser(id, updated);
         if (name !== undefined) requireFreeName("updateUser", name, id);
@@ -127,6 +157,10 @@ export function createIdpMemory() {
       sendPasswordResetEmail: async (input) => !!find("sendPasswordResetEmail", input.userId),
       async unenrollMfa(input) {
         const { mfaFactorIds = [], ...user } = find("unenrollMfa", input.userId);
+        if (!mfaFactorIds.includes(input.mfaFactorId)) {
+          const code = "Some requested entity was not found";
+          throw idpError("unenrollMfa", code, "user or factor not found");
+        }
         const left = mfaFactorIds.filter((id) => id !== input.mfaFactorId);
         users.set(input.userId, { ...user, mfaFactorIds: left });
         return true;
