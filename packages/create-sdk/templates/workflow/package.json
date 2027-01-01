@@ -18,7 +18,7 @@
     "@tailor-platform/eslint-plugin-sdk": "workspace:^",
     "@tailor-platform/sdk": "workspace:^",
     "@types/node": "26.6.12",
-    "graphql": "17.1.0",
+    "graphql": "17.2.0",
     "graphql-request": "7.4.0",
     "oxfmt": "0.84.0",
     "oxlint": "1.99.0",
