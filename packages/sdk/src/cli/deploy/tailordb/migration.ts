@@ -77,6 +77,7 @@ import {
   MIGRATION_HISTORY_LABEL_KEY,
   MIGRATION_IN_PROGRESS_LABEL_KEY,
   MIGRATION_LABEL_KEY,
+  MIGRATION_PRE_PHASE_LABEL_KEY,
   sanitizeMigrationLabel,
 } from "#/cli/tailordb/migrate/types";
 import { assertDefined } from "#/utils/assert";
@@ -699,6 +700,7 @@ export async function removeRunResources(
  * @param historyId - Optional migration history ID to set atomically with the checkpoint
  * @param recordMaintenanceMode - Whether to record, atomically with the checkpoint, that the namespace's tables are still in maintenance mode
  * @param recordCleanup - Whether to record, atomically with the checkpoint, that the tables the migration removed are still to be deleted
+ * @param nextMigration - Migration the deploy starts next, recorded atomically with the checkpoint
  * @returns Whether the labels changed
  */
 export async function updateMigrationLabel(
@@ -709,6 +711,7 @@ export async function updateMigrationLabel(
   historyId?: string,
   recordMaintenanceMode = false,
   recordCleanup = false,
+  nextMigration?: number,
 ): Promise<boolean> {
   const trn = resourceTrn(workspaceId, "tailordb", namespace);
 
@@ -723,8 +726,12 @@ export async function updateMigrationLabel(
       ...(recordCleanup
         ? { [MIGRATION_CLEANUP_LABEL_KEY]: sanitizeMigrationLabel(migrationNumber) }
         : {}),
+      ...(nextMigration === undefined
+        ? {}
+        : { [MIGRATION_PRE_PHASE_LABEL_KEY]: sanitizeMigrationLabel(nextMigration) }),
     },
     remove: [
+      ...(nextMigration === undefined ? [MIGRATION_PRE_PHASE_LABEL_KEY] : []),
       ...(historyId ? [] : [MIGRATION_HISTORY_LABEL_KEY]),
       ...(recordCleanup ? [] : [MIGRATION_CLEANUP_LABEL_KEY]),
       MIGRATION_IN_PROGRESS_LABEL_KEY,
@@ -827,6 +834,43 @@ async function writeMigrationInProgress(
       ...(executionId ? { [MIGRATION_EXECUTION_LABEL_KEY]: executionIdToLabel(executionId) } : {}),
     },
     remove: executionId ? undefined : [MIGRATION_EXECUTION_LABEL_KEY],
+  });
+}
+
+/**
+ * Record that a deploy is about to start a migration's pre-migration schema changes, so a deploy
+ * that stops before the migration is recorded as in progress leaves the next one able to tell
+ * those changes from tables that were there before.
+ * @param client - Operator client instance
+ * @param workspaceId - Workspace ID
+ * @param migration - Migration about to start
+ */
+export async function recordMigrationPrePhase(
+  client: OperatorClient,
+  workspaceId: string,
+  migration: PendingMigration,
+): Promise<void> {
+  await writeMetadataLabelsDroppingOnAppLabels(client, {
+    trn: resourceTrn(workspaceId, "tailordb", migration.namespace),
+    labels: { [MIGRATION_PRE_PHASE_LABEL_KEY]: sanitizeMigrationLabel(migration.number) },
+  });
+}
+
+/**
+ * Remove the record of a migration whose pre-migration schema changes were rolled back.
+ * @param client - Operator client instance
+ * @param workspaceId - Workspace ID
+ * @param namespace - TailorDB namespace
+ */
+export async function clearMigrationPrePhase(
+  client: OperatorClient,
+  workspaceId: string,
+  namespace: string,
+): Promise<void> {
+  await writeMetadataLabelsDirect(client, {
+    trn: resourceTrn(workspaceId, "tailordb", namespace),
+    labels: {},
+    remove: [MIGRATION_PRE_PHASE_LABEL_KEY],
   });
 }
 

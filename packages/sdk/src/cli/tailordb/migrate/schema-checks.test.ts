@@ -646,9 +646,25 @@ describe("verifyRemoteSchema", () => {
       expect(result).toMatchObject({ hasDrift: false, interruptedMigration: 1 });
     });
 
-    test("accepts a table in the Pre-phase shape outside maintenance mode when maintenance mode is off", async () => {
+    test.each(["migration", "deploy", false] as const)(
+      "accepts a table in the Pre-phase shape that a deploy recorded as started (maintenanceMode: %s)",
+      async (maintenanceMode) => {
+        const client = remoteClient(
+          { labels: { "sdk-migration": "m0000", "sdk-migration-pre-phase": "m0001" } },
+          [withOptionalEmail(remoteType("User", ["id", "name"]))],
+        );
+
+        const [result] = await verifyAcceptingInterrupted(client, migrationsDirAddingEmail(), {
+          maintenanceMode,
+        } as LoadedConfig);
+
+        expect(result).toMatchObject({ hasDrift: false, interruptedMigration: 1 });
+      },
+    );
+
+    test("accepts a restricted table when maintenance mode has been turned off since", async () => {
       const client = remoteClient({ labels: { "sdk-migration": "m0000" } }, [
-        withOptionalEmail(remoteType("User", ["id", "name"])),
+        withOptionalEmail(restrictedRemoteType("User", ["id", "name"])),
       ]);
 
       const [result] = await verifyAcceptingInterrupted(client, migrationsDirAddingEmail(), {
@@ -658,16 +674,30 @@ describe("verifyRemoteSchema", () => {
       expect(result).toMatchObject({ hasDrift: false, interruptedMigration: 1 });
     });
 
-    test("reports drift for a table in the Pre-phase shape outside maintenance mode", async () => {
-      const client = remoteClient({ labels: { "sdk-migration": "m0000" } }, [
-        withOptionalEmail(remoteType("User", ["id", "name"])),
-      ]);
+    test.each([
+      ["no started migration", "migration", {}],
+      ["no started migration", false, {}],
+      [
+        "a migration the checkpoint covers as started",
+        false,
+        { "sdk-migration-pre-phase": "m0000" },
+      ],
+      ["a later migration as started", false, { "sdk-migration-pre-phase": "m0002" }],
+    ] as const)(
+      "reports drift for a table in the Pre-phase shape in a namespace that records %s (maintenanceMode: %s)",
+      async (_label, maintenanceMode, record) => {
+        const client = remoteClient({ labels: { "sdk-migration": "m0000", ...record } }, [
+          withOptionalEmail(remoteType("User", ["id", "name"])),
+        ]);
 
-      const [result] = await verifyAcceptingInterrupted(client, migrationsDirAddingEmail());
+        const [result] = await verifyAcceptingInterrupted(client, migrationsDirAddingEmail(), {
+          maintenanceMode,
+        } as LoadedConfig);
 
-      expect(result).toMatchObject({ hasDrift: true });
-      expect(result).not.toHaveProperty("interruptedMigration");
-    });
+        expect(result).toMatchObject({ hasDrift: true });
+        expect(result).not.toHaveProperty("interruptedMigration");
+      },
+    );
 
     test("reports drift for a table that matches neither the checkpoint nor the Pre-phase", async () => {
       const client = remoteClient({ labels: { "sdk-migration": "m0000" } }, [

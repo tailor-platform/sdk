@@ -954,6 +954,32 @@ describe("migration", () => {
       });
     });
 
+    test("records the migration that starts next atomically with the checkpoint", async () => {
+      const client = createMetadataClient({
+        labels: { [MIGRATION_LABEL_KEY]: "m0001", "sdk-migration-pre-phase": "m0002" },
+      });
+
+      await updateMigrationLabel(client, workspaceId, namespace, 2, undefined, false, false, 3);
+
+      expect(client.setMetadata).toHaveBeenCalledWith({
+        trn: expectedTrn,
+        labels: { [MIGRATION_LABEL_KEY]: "m0002", "sdk-migration-pre-phase": "m0003" },
+      });
+    });
+
+    test("removes the started migration with any other checkpoint write", async () => {
+      const client = createMetadataClient({
+        labels: { [MIGRATION_LABEL_KEY]: "m0001", "sdk-migration-pre-phase": "m0002" },
+      });
+
+      await updateMigrationLabel(client, workspaceId, namespace, 2);
+
+      expect(client.setMetadata).toHaveBeenCalledWith({
+        trn: expectedTrn,
+        labels: { [MIGRATION_LABEL_KEY]: "m0002" },
+      });
+    });
+
     test("handles missing metadata gracefully", async () => {
       const client = createMetadataClient(undefined);
 

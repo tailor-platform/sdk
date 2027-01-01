@@ -191,7 +191,7 @@ export const cliWarningTypes = {
   },
   migrationRecordNotRemoved: {
     description:
-      "a record that a TailorDB migration left in the namespace's metadata could not be removed, and a later deploy removes it. `context.namespace` names the namespace, `context.record` the record (`pendingDeletion` or `maintenanceMode`), and `context.error` holds the failure in the form `--json` prints an error.",
+      "a record that a TailorDB migration left in the namespace's metadata could not be removed, and a later deploy removes it. `context.namespace` names the namespace, `context.record` the record (`pendingDeletion`, `maintenanceMode`, or `startedMigration`), and `context.error` holds the failure in the form `--json` prints an error.",
     beta: true,
   },
   migrationRestorationFailed: {

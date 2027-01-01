@@ -535,6 +535,8 @@ type InterruptedMigrationCheck = {
   migrationsDir: string;
   checkpoint: number;
   checkpointSnapshot: SchemaSnapshot;
+  /** Whether the namespace records that a deploy may have started the next migration. */
+  recorded: boolean;
   config: ServiceSettings;
   tailorDBInputs: ReadonlyArray<TailorDBDeployInput>;
 };
@@ -555,9 +557,10 @@ function withGqlPermissionsOf(snapshot: SchemaSnapshot, source: SchemaSnapshot):
 /**
  * Find the migration whose Pre-phase an interrupted deploy left in place: every table must
  * match the checkpoint, or match the next migration's Pre-phase schema, with the GraphQL
- * permission of either, because the Pre-phase writes permissions after every table. With
- * maintenance mode on, a table in the Pre-phase shape must also be in maintenance mode, and the
- * settings maintenance mode overrides are not compared on tables in maintenance mode. A table
+ * permission of either, because the Pre-phase writes permissions after every table. Without a
+ * record of the migration on the namespace, which an SDK before that record does not write, a
+ * table in the Pre-phase shape must be in maintenance mode. The settings maintenance mode
+ * overrides are not compared on tables in maintenance mode. A table
  * the checkpoint's migration deletes never counts as Pre-phase shaped, because a deploy whose
  * cleanup failed leaves it in place.
  * @param check - Remote schema and the checkpoint it is compared against
@@ -570,13 +573,13 @@ function findInterruptedMigration(check: InterruptedMigrationCheck): number | un
     migrationsDir,
     checkpoint,
     checkpointSnapshot,
+    recorded,
     config,
     tailorDBInputs,
   } = check;
   const nextMigration = checkpoint + 1;
   const prePhaseSnapshot = reconstructPreMigrationSnapshot(migrationsDir, nextMigration);
   if (!prePhaseSnapshot) return undefined;
-  const maintenanceMode = config.maintenanceMode !== false;
   const compare = (snapshot: SchemaSnapshot) =>
     compareRemoteSchemaWithSnapshot(
       remote,
@@ -584,7 +587,7 @@ function findInterruptedMigration(check: InterruptedMigrationCheck): number | un
       snapshot,
       config,
       tailorDBInputs,
-      maintenanceMode ? MIGRATION_RESTRICTION_SETTINGS : [],
+      MIGRATION_RESTRICTION_SETTINGS,
       "maintenance-mode",
     );
   const restrictedTables = new Set(
@@ -605,7 +608,7 @@ function findInterruptedMigration(check: InterruptedMigrationCheck): number | un
     (drift) =>
       !prePhaseMismatches.has(drift.tableName) &&
       !deletedByCheckpoint.has(drift.tableName) &&
-      (!maintenanceMode || restrictedTables.has(drift.tableName)),
+      (recorded || restrictedTables.has(drift.tableName)),
   );
   return accepted ? nextMigration : undefined;
 }
@@ -762,6 +765,7 @@ export async function verifyRemoteSchema(
             migrationsDir,
             checkpoint: remoteMigrationNumber,
             checkpointSnapshot: expected.snapshot,
+            recorded: remoteState.prePhaseMigration === remoteMigrationNumber + 1,
             config,
             tailorDBInputs,
           })

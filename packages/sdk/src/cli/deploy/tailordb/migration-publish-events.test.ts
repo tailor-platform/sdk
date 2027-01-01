@@ -51,6 +51,8 @@ vi.mock("./migration", async (importOriginal) => ({
   detectPendingMigrations: vi.fn(),
   executeMigrations: vi.fn().mockResolvedValue(undefined),
   updateMigrationLabel: vi.fn(),
+  recordMigrationPrePhase: vi.fn(),
+  clearMigrationPrePhase: vi.fn(),
 }));
 
 vi.mock("#/cli/tailordb/migrate/config", () => ({

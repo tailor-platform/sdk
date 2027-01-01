@@ -47,6 +47,13 @@ export const MIGRATION_HISTORY_LABEL_KEY = "sdk-migration-history";
  */
 export const MIGRATION_IN_PROGRESS_LABEL_KEY = "sdk-migration-in-progress";
 
+/**
+ * Label key naming the migration whose pre-migration schema changes a deploy may have started.
+ * Write it before the first change of the migration, whatever the maintenance mode, and remove it
+ * only once the tables have the schema of the checkpoint again.
+ */
+export const MIGRATION_PRE_PHASE_LABEL_KEY = "sdk-migration-pre-phase";
+
 /** Suffix of an in-progress label value that names a `main` run rather than steps. */
 const MAIN_RUN_LABEL_SUFFIX = "-main";
 

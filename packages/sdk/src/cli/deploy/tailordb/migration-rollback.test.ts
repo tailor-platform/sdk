@@ -3715,6 +3715,7 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
           undefined,
           true,
           false,
+          undefined,
         );
         expect(removeMigrationWorkflowResources).toHaveBeenCalledWith(
           client,
@@ -3814,6 +3815,7 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
         undefined,
         true,
         false,
+        undefined,
       );
       expect(removeMigrationWorkflowResources).toHaveBeenCalledWith(
         client,

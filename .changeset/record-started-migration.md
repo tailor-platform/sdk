@@ -1,0 +1,5 @@
+---
+"@tailor-platform/sdk": patch
+---
+
+Stop `tailor deploy` from deleting a table that was already in the workspace when a TailorDB migration that adds it fails and `maintenanceMode` is `false`. Such a table, for example one that `tailor deploy --no-schema-check` created before you generated the migration, was taken for one that an interrupted deploy had left, so a failed `migrate.ts` deleted it with all its records. `tailor deploy` now records on the namespace which migration it starts, and with `maintenanceMode: false` a table without that record stops the deploy with `MIGRATION_REMOTE_DRIFT` before anything changes, as it already did with maintenance mode on. If you see this error, see [Remote schema drift detected](https://github.com/tailor-platform/sdk/blob/main/packages/sdk/docs/services/tailordb/migration-operations.md#remote-schema-drift-detected). A deploy that was interrupted is still continued by the next one, now also after you change `maintenanceMode` in between. A deploy that an earlier SDK version left interrupted with `maintenanceMode: false` has no such record and stops once with the same error.

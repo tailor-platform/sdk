@@ -35,6 +35,7 @@ import { reportDeployProgress } from "../progress";
 import { deployStep } from "../signal";
 import {
   clearMigrationInProgress,
+  recordMigrationPrePhase,
   removeRunResources,
   resolveMigrationMachineUsers,
   updateMigrationLabel,
@@ -78,6 +79,7 @@ import {
 } from "./migration-preparation";
 import {
   clearRecordAfterRelease,
+  clearSettledPrePhaseRecords,
   verifyRestorationCheckpoints,
   keepPartialMigrationsRestricted,
   releaseHeldMaintenanceMode,
@@ -689,6 +691,9 @@ async function applyWithMigrations(
     });
   }
   warnIncompleteRollbacks(flow, restoration, runLog, unrestored);
+  if (failure && !endedDeployLock() && Object.keys(restorationFailures).length === 0) {
+    await clearSettledPrePhaseRecords(flow, restoration, runLog, unrestored);
+  }
   if (failure) {
     flow.timeline?.finish();
     const { error } = failure;
@@ -731,6 +736,9 @@ async function runPendingMigrations(
 ): Promise<MigrationFailure | undefined> {
   const { client, migrationContext } = flow;
   try {
+    for (const migration of flow.pending.firstByNamespace.values()) {
+      await recordMigrationPrePhase(client, migrationContext.workspaceId, migration);
+    }
     flow.timeline?.enter("restrict");
     // A committed checkpoint drops its migration from the next run's pending set.
     if (flow.phaseSettings.restricted) {
