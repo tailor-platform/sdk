@@ -69,6 +69,14 @@ tailor seed studio --dataset cogs
 
 When several TailorDB namespaces define a table with the same name, each goes by `<namespace>.<Table>`: its files are `seed/data/shop-db.Customer.jsonl` and `seed/data/shop-db.Customer.schema.ts`, the commands take that name as an entity (`tailor seed apply shop-db.Customer`), and `--json` results key it that way. A table whose name only one namespace defines keeps its own name. The commands stop when `seed/data/Customer.jsonl` still holds rows for such a table; move each row to the file of its namespace's table.
 
+### Users of several built-in IdPs
+
+When Auth services with a `userProfile` use several built-in IdPs, the users of each go by `<idp>._User`: their files are `seed/data/shop-idp._User.jsonl` and `seed/data/shop-idp._User.schema.ts`, the commands take that name as an entity (`tailor seed apply shop-idp._User`), and `--json` results key it that way. With one IdP they go by `_User`, and what this page says about `_User` applies to each IdP's users. `--skip-idp` skips the users of every IdP. The commands stop when `seed/data/_User.jsonl` still holds rows in a config with several IdPs; move each row to the file of its IdP.
+
+The users are seeded as the one machine user the command runs as, so that machine user needs access to every seeded IdP and TailorDB namespace.
+
+`tailor seed validate` checks that each `_User` row has a user profile row and the other way around. It leaves out a direction that has no single table to look in: from the users of an IdP that serves several user profile tables, and from a user profile table whose Auth services use several IdPs.
+
 ## Datasets
 
 The JSONL files in `<distPath>/data/` are the base seed data, applied to every environment. A **dataset** is a directory under it holding more rows for some of the tables — the rows only one scenario needs, or the rows that differ per environment — so they can sit next to the base data instead of being copied in and out of it:

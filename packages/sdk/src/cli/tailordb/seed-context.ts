@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "pathe";
 import { configOf, machineUserAuths } from "#/cli/config/config-file";
-import { atConfigSource, tailorDBTypeNameGroupsOf } from "#/cli/config/config-loader";
+import { tailorDBTypeNameGroupsOf } from "#/cli/config/config-loader";
 import { CLIError, locatedCLIError } from "#/cli/errors/errors";
 import { configIssuesError } from "#/cli/errors/validation-errors";
 import { resolveMachineUser } from "#/cli/platform/machine-user";
@@ -11,10 +11,11 @@ import {
   generateIdpListUsersScriptCode,
   generateIdpSeedScriptCode,
   generateIdpTruncateScriptCode,
+  IDP_USER_ENTITY,
+  processIdpUsers,
 } from "#/plugin/builtin/seed/idp-user-processor";
 import {
   SeedGeneratorID,
-  soleIdpUser,
   type SeedDirectoryOptions,
   type SeedPluginOptions,
   type SeedRunDefaults,
@@ -34,10 +35,14 @@ import type { AuthInvokerObject } from "#/types/auth.generated";
 export type { SeedNamespaceConfig };
 
 /**
- * IdP `_User` seeding context, present when the config uses the built-in IdP
- * with a user profile type.
+ * Seeding context of one built-in IdP's `_User` records.
  */
 export interface SeedIdpUserContext {
+  /**
+   * Name the records go by in seed data files and on the command line: `_User`, or `<idp>._User`
+   * when several built-in IdPs are seeded. Always set by {@link loadSeedContext}.
+   */
+  entityName?: string | undefined;
   /** IdP namespace the `_User` records belong to. */
   idpNamespace: string;
   /** Server-side script that creates `_User` records from seed rows. */
@@ -70,8 +75,16 @@ export interface SeedContext {
   defaults?: SeedRunDefaults | undefined;
   /** Seed ordering information per TailorDB namespace. */
   namespaces: SeedNamespaceConfig[];
-  /** IdP `_User` seeding context, or null when not applicable. */
+  /**
+   * IdP `_User` seeding context when the config seeds the users of exactly one built-in IdP, else
+   * null. {@link SeedContext.idpUsers} holds every IdP's.
+   */
   idpUser: SeedIdpUserContext | null;
+  /**
+   * IdP `_User` seeding context per built-in IdP that an Auth service with a user profile uses.
+   * Always set by {@link loadSeedContext}; optional so a context built elsewhere stays valid.
+   */
+  idpUsers?: SeedIdpUserContext[] | undefined;
   /**
    * Application the seed's temporary resources are labeled with, or undefined when no single
    * application owns them.
@@ -97,6 +110,11 @@ export interface LoadSeedContextOptions {
    * {@link SeedNamespaceConfig.entityNames}. Without it, such a config is rejected.
    */
   allowSharedTableNames?: boolean | undefined;
+  /**
+   * Accept several built-in IdPs whose users are seeded, which a caller reads from
+   * {@link SeedContext.idpUsers}. Without it, such a config is rejected.
+   */
+  allowSeveralIdps?: boolean | undefined;
 }
 
 /**
@@ -154,33 +172,41 @@ export async function loadSeedContext(options: LoadSeedContextOptions = {}): Pro
   // userProfile is only populated once auth namespaces are resolved (the
   // generate flow does the same after loading TailorDB namespaces).
   await Promise.all(services.authServices.map((authService) => authService.resolveNamespaces()));
-  let idpUserMeta: ReturnType<typeof soleIdpUser>;
-  try {
-    idpUserMeta = soleIdpUser(
-      Object.fromEntries(
-        services.authServices.map((authService) => [
-          authService.config.name,
-          getAuthInput(authService),
-        ]),
-      ),
+  const auths = services.authServices.map(getAuthInput);
+  const idpUsers = processIdpUsers(auths).map(
+    ({ name, idpNamespace }): SeedIdpUserContext & { entityName: string } => ({
+      entityName: name,
+      idpNamespace,
+      seedScriptCode: generateIdpSeedScriptCode(idpNamespace, name),
+      listScriptCode: generateIdpListUsersScriptCode(idpNamespace),
+      truncateScriptCode: generateIdpTruncateScriptCode(idpNamespace, name),
+    }),
+  );
+  if (!options.allowSeveralIdps && idpUsers.length > 1) {
+    const names = auths
+      .filter((auth) => processIdpUsers([auth]).length > 0)
+      .map(({ name }) => name);
+    throw locatedCLIError(
+      { file: config.path },
+      {
+        code: "SEED_IDP_USER_AUTH_AMBIGUOUS",
+        message: `These Auth services use several built-in IdPs, whose users this seed command cannot tell apart: ${names.join(", ")}.`,
+        suggestion: "Upgrade @tailor-platform/sdk-plugin-seed.",
+        context: { auths: names },
+      },
     );
-  } catch (error) {
-    throw atConfigSource(error, config.path);
   }
-  const idpUser: SeedIdpUserContext | null = idpUserMeta
-    ? {
-        idpNamespace: idpUserMeta.idpNamespace,
-        seedScriptCode: generateIdpSeedScriptCode(idpUserMeta.idpNamespace),
-        listScriptCode: generateIdpListUsersScriptCode(idpUserMeta.idpNamespace),
-        truncateScriptCode: generateIdpTruncateScriptCode(idpUserMeta.idpNamespace),
-      }
-    : null;
 
-  const auths = machineUserAuths(loaded);
+  const machineUsers = machineUserAuths(loaded);
   const distPath = path.resolve(path.dirname(config.path), pluginOptions.distPath);
   const datasets = parseDatasets(pluginOptions.datasets, config.path);
   const seedNamespaces = buildSeedNamespaceConfigs(namespaces);
-  assertNoSharedTableFileUnderItsOwnName(seedNamespaces, path.join(distPath, "data"));
+  const dataDir = path.join(distPath, "data");
+  assertNoSharedTableFileUnderItsOwnName(seedNamespaces, dataDir);
+  assertNoIdpUserFileWithoutItsIdp(
+    idpUsers.map(({ entityName }) => entityName),
+    dataDir,
+  );
   return {
     config: loaded.kind === "config" ? loaded.config : (config as unknown as LoadedConfig),
     distPath,
@@ -189,9 +215,10 @@ export async function loadSeedContext(options: LoadSeedContextOptions = {}): Pro
     directoryOptions: parseDirectoryOptions(pluginOptions.directoryOptions, config.path, datasets),
     defaults: parseRunDefaults(pluginOptions.defaults, config.path),
     namespaces: seedNamespaces,
-    idpUser,
+    idpUser: idpUsers.length === 1 ? (idpUsers[0] ?? null) : null,
+    idpUsers,
     appName: loaded.kind === "config" ? loaded.config.name : undefined,
-    resolveMachineUser: (value) => resolveMachineUser({ value, auths }),
+    resolveMachineUser: (value) => resolveMachineUser({ value, auths: machineUsers }),
     typeDefinitions,
   };
 }
@@ -210,7 +237,7 @@ function assertNoSharedTableFileUnderItsOwnName(
   }
   for (const [table, entities] of entitiesByTable) {
     const file = path.join(dataDir, `${table}.jsonl`);
-    if (fs.existsSync(file) && fs.readFileSync(file, "utf8").trim() !== "") {
+    if (hasRows(file)) {
       throw CLIError({
         code: "SEED_DATA_FILE_SHARED_TABLE_NAME",
         message: `${file} holds rows for table "${table}", which several namespaces define.`,
@@ -219,6 +246,22 @@ function assertNoSharedTableFileUnderItsOwnName(
       });
     }
   }
+}
+
+function assertNoIdpUserFileWithoutItsIdp(entities: readonly string[], dataDir: string): void {
+  const file = path.join(dataDir, `${IDP_USER_ENTITY}.jsonl`);
+  if (entities.length > 1 && hasRows(file)) {
+    throw CLIError({
+      code: "SEED_DATA_FILE_IDP_AMBIGUOUS",
+      message: `${file} holds IdP users, but the config's Auth services use several built-in IdPs.`,
+      suggestion: `Move each row to the data file of its IdP: ${entities.map((entity) => `${entity}.jsonl`).join(", ")}.`,
+      context: { file, entities: [...entities] },
+    });
+  }
+}
+
+function hasRows(file: string): boolean {
+  return fs.existsSync(file) && fs.readFileSync(file, "utf8").trim() !== "";
 }
 
 function machineUserValue(

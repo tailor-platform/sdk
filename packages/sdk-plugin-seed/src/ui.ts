@@ -356,6 +356,6 @@ export function createSeedUiHandler(options: SeedUiOptions) {
 }
 
 export default createSeedUiHandler({
-  loadContext: () => loadSeedContext({ allowSharedTableNames: true }),
+  loadContext: () => loadSeedContext({ allowSharedTableNames: true, allowSeveralIdps: true }),
   loadOnStart: true,
 });

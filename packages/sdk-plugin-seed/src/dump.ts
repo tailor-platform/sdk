@@ -16,7 +16,7 @@ import {
 import * as path from "pathe";
 import { z } from "zod";
 import { datasetDumpDirectory } from "./datasets";
-import { selectEntities } from "./entities";
+import { isIdpUserEntity, selectEntities } from "./entities";
 import { entityNameOf, namespaceEntityNames, selectedTables } from "./entity-names";
 import { parseExecutionResult } from "./execution-result";
 import { resolveSeedInvoker } from "./invoker";
@@ -206,7 +206,7 @@ export const seedDumpCommand = defineAppCommand({
     if (args.dataset !== undefined && args.out !== undefined) {
       throw new Error("--dataset and --out cannot be combined.");
     }
-    if (args.entities.includes("_User")) {
+    if (args.entities.some(isIdpUserEntity)) {
       throw new Error(
         "IdP `_User` records cannot be dumped: the export would carry authentication data " +
           "that does not survive the round trip through seed JSONL. " +
@@ -217,6 +217,7 @@ export const seedDumpCommand = defineAppCommand({
     const context = await loadSeedContext({
       configPath: args.config,
       allowSharedTableNames: true,
+      allowSeveralIdps: true,
     });
     printTypeDefinitions(context.typeDefinitions);
     const datasetDir =
@@ -225,7 +226,7 @@ export const seedDumpCommand = defineAppCommand({
     const namespaceTables = namespaceEntityNames(context);
     const selection = selectEntities({
       namespaceTables,
-      hasIdpUser: false,
+      idpEntities: [],
       namespace: args.namespace,
       entities: args.entities,
       skipIdp: false,

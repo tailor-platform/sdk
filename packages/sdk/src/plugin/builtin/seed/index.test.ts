@@ -152,11 +152,11 @@ describe("seedPlugin", () => {
     );
   });
 
-  const builtInIdpAuth = (name: string, idp: string) =>
+  const builtInIdpAuth = (name: string, idp: string, namespace?: string) =>
     ({
       name,
       idProvider: { kind: "BuiltInIdP", namespace: idp },
-      userProfile: { tableName: "User", usernameField: "email" },
+      userProfile: { tableName: "User", usernameField: "email", namespace },
     }) as unknown as GeneratorAuthInput;
   const run = (auths: Record<string, GeneratorAuthInput>) => {
     const plugin = seedPlugin({ distPath: "./seed" });
@@ -181,15 +181,88 @@ describe("seedPlugin", () => {
     expect(result.files.map((file) => path.basename(file.path))).toContain("_User.schema.ts");
   });
 
-  test("rejects a config whose Auth services use several built-in IdPs", async () => {
-    await expect(
-      run({
-        "shop-auth": builtInIdpAuth("shop-auth", "shop-idp"),
-        "admin-auth": builtInIdpAuth("admin-auth", "admin-idp"),
-      }),
-    ).rejects.toMatchObject({
-      code: "SEED_IDP_USER_AUTH_AMBIGUOUS",
-      context: { auths: ["shop-auth", "admin-auth"] },
+  const usersOf = (namespace: string) => ({
+    namespace,
+    tables: {
+      User: {
+        name: "User",
+        fields: {
+          email: { name: "email", config: { type: "string", required: true, unique: true } },
+        },
+      },
+    },
+    sourceInfo: new Map([
+      ["User", { filePath: `/proj/app/${namespace}/user.ts`, exportName: "user" }],
+    ]),
+    pluginAttachments: new Map(),
+  });
+  const runWithTables = async (
+    namespaces: string[],
+    auths: Record<string, GeneratorAuthInput>,
+  ): Promise<Record<string, string>> => {
+    const plugin = seedPlugin({ distPath: "./seed" });
+    const result = await assertDefined(
+      plugin.onTailorDBReady,
+      "onTailorDBReady missing",
+    )({
+      tailordb: namespaces.map(usersOf),
+      auths,
+      baseDir: "/proj/.tailor/generated/seed",
+      configPath: "/proj/app/tailor.config.ts",
+      pluginConfig: { distPath: "./seed" },
+    } as unknown as Parameters<NonNullable<typeof plugin.onTailorDBReady>>[0]);
+    return Object.fromEntries(result.files.map((file) => [path.basename(file.path), file.content]));
+  };
+
+  test("generates user files per IdP, each tied to its own Auth service's user table", async () => {
+    const files = await runWithTables(["shop-db", "crm-db"], {
+      "shop-auth": builtInIdpAuth("shop-auth", "shop-idp", "shop-db"),
+      "crm-auth": builtInIdpAuth("crm-auth", "crm-idp", "crm-db"),
     });
+
+    expect(Object.keys(files).toSorted()).toEqual([
+      "crm-db.User.jsonl",
+      "crm-db.User.schema.ts",
+      "crm-idp._User.jsonl",
+      "crm-idp._User.schema.ts",
+      "shop-db.User.jsonl",
+      "shop-db.User.schema.ts",
+      "shop-idp._User.jsonl",
+      "shop-idp._User.schema.ts",
+    ]);
+    expect(files["shop-idp._User.schema.ts"]).toContain('table: "shop-db.User"');
+    expect(files["crm-idp._User.schema.ts"]).toContain('table: "crm-db.User"');
+    expect(files["shop-db.User.schema.ts"]).toContain("shop-idp._User");
+    expect(files["shop-db.User.schema.ts"]).not.toContain("crm-idp._User");
+    expect(files["crm-db.User.schema.ts"]).toContain("crm-idp._User");
+  });
+
+  test("names the indexes of a table that several namespaces define after its namespace", async () => {
+    const files = await runWithTables(["shop-db", "crm-db"], {});
+
+    expect(files["shop-db.User.schema.ts"]).toContain("shop-db.user_email_unique_idx");
+    expect(files["crm-db.User.schema.ts"]).toContain("crm-db.user_email_unique_idx");
+  });
+
+  test("lets a user of a shared IdP belong to any one of its user tables", async () => {
+    const files = await runWithTables(["shop-db", "crm-db"], {
+      "shop-auth": builtInIdpAuth("shop-auth", "corp-idp", "shop-db"),
+      "crm-auth": builtInIdpAuth("crm-auth", "corp-idp", "crm-db"),
+    });
+
+    expect(files["_User.schema.ts"]).not.toContain("foreignKeys");
+    expect(files["shop-db.User.schema.ts"]).toContain('"_User"');
+    expect(files["crm-db.User.schema.ts"]).toContain('"_User"');
+  });
+
+  test("lets a row of a user table that several IdPs use belong to any one of them", async () => {
+    const files = await runWithTables(["shop-db"], {
+      "staff-auth": builtInIdpAuth("staff-auth", "staff-idp", "shop-db"),
+      "buyer-auth": builtInIdpAuth("buyer-auth", "buyer-idp", "shop-db"),
+    });
+
+    expect(files["User.schema.ts"]).not.toContain("_User");
+    expect(files["staff-idp._User.schema.ts"]).toContain('table: "User"');
+    expect(files["buyer-idp._User.schema.ts"]).toContain('table: "User"');
   });
 });

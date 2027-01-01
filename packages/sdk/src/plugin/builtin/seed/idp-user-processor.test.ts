@@ -5,7 +5,7 @@ import {
   generateIdpSeedScriptCode,
   generateIdpTruncateScriptCode,
   generateIdpUserSchemaFile,
-  processIdpUser,
+  processIdpUsers,
 } from "./idp-user-processor";
 import type { GeneratorAuthInput } from "#/plugin/types";
 
@@ -71,78 +71,97 @@ async function loadSeedMain(code: string): Promise<(input: SeedInput) => Promise
   return mod.main;
 }
 
-describe("processIdpUser", () => {
-  test("returns undefined when idProvider is not BuiltInIdP", () => {
-    const auth: GeneratorAuthInput = {
-      name: "main-auth",
-      machineUsers: { admin: { attributes: { role: "admin" } } },
-    };
-    expect(processIdpUser(auth)).toBeUndefined();
+describe("processIdpUsers", () => {
+  const authOf = (
+    name: string,
+    idp: string | undefined,
+    userProfile?: GeneratorAuthInput["userProfile"],
+  ): GeneratorAuthInput => ({
+    name,
+    ...(idp
+      ? { idProvider: { name: idp, kind: "BuiltInIdP", namespace: idp, clientName: "default" } }
+      : {}),
+    ...(userProfile ? { userProfile } : {}),
+  });
+  const profile = (namespace: string, tableName = "User") => ({
+    tableName,
+    namespace,
+    usernameField: "email",
   });
 
-  test("returns undefined when idProvider is BuiltInIdP but userProfile is missing", () => {
-    const auth: GeneratorAuthInput = {
-      name: "main-auth",
-      idProvider: {
-        name: "my-idp",
-        kind: "BuiltInIdP",
-        namespace: "my-idp",
-        clientName: "default",
-      },
-    };
-    expect(processIdpUser(auth)).toBeUndefined();
+  test("returns nothing for an Auth service without a built-in IdP or a userProfile", () => {
+    expect(
+      processIdpUsers([
+        authOf("no-idp", undefined, profile("main-db")),
+        authOf("no-profile", "my-idp"),
+      ]),
+    ).toEqual([]);
   });
 
-  test("returns metadata when idProvider is BuiltInIdP and userProfile is defined", () => {
-    const auth: GeneratorAuthInput = {
-      name: "main-auth",
-      idProvider: {
-        name: "my-idp",
-        kind: "BuiltInIdP",
-        namespace: "my-idp",
-        clientName: "default",
+  test("names the users of the only IdP _User", () => {
+    expect(processIdpUsers([authOf("main-auth", "my-idp", profile("main-db"))])).toEqual([
+      {
+        name: "_User",
+        idpNamespace: "my-idp",
+        userProfiles: [
+          { usernameField: "email", userTableName: "User", userTableNamespace: "main-db" },
+        ],
       },
-      userProfile: {
-        tableName: "User",
-        namespace: "main-db",
-        usernameField: "email",
+    ]);
+  });
+
+  test("names the users of several IdPs after their IdP", () => {
+    expect(
+      processIdpUsers([
+        authOf("shop-auth", "shop-idp", profile("shop-db")),
+        authOf("crm-auth", "crm-idp", profile("crm-db")),
+      ]),
+    ).toMatchObject([
+      { name: "shop-idp._User", idpNamespace: "shop-idp" },
+      { name: "crm-idp._User", idpNamespace: "crm-idp" },
+    ]);
+  });
+
+  test("returns an IdP that several Auth services use once, with each of their user tables", () => {
+    expect(
+      processIdpUsers([
+        authOf("shop-auth", "corp-idp", profile("shop-db")),
+        authOf("admin-auth", "corp-idp", profile("shop-db")),
+        authOf("crm-auth", "corp-idp", profile("crm-db", "Staff")),
+      ]),
+    ).toMatchObject([
+      {
+        name: "_User",
+        userProfiles: [
+          { userTableName: "User", userTableNamespace: "shop-db" },
+          { userTableName: "Staff", userTableNamespace: "crm-db" },
+        ],
       },
-    };
-    const result = processIdpUser(auth);
-    expect(result).toEqual({
-      name: "_User",
-      dependencies: ["User"],
-      dataFile: "data/_User.jsonl",
-      idpNamespace: "my-idp",
-      schema: {
-        usernameField: "email",
-        userTableName: "User",
-        userTableNamespace: "main-db",
-      },
-    });
+    ]);
   });
 });
 
 describe("generateIdpUserSchemaFile", () => {
-  const options = { usernameField: "email", userTableName: "User" };
-
-  test("emits the userProfile foreign key by default", () => {
-    const output = generateIdpUserSchemaFile(options);
+  test("emits a foreign key to the userProfile table", () => {
+    const output = generateIdpUserSchemaFile({
+      userProfile: { usernameField: "email", userTableName: "User" },
+    });
     expect(output).toContain("foreignKeys: [");
     expect(output).toContain('table: "User"');
     expect(output).toContain('column: "email"');
   });
 
-  test("emits the userProfile foreign key when includeUserProfileFK is true", () => {
-    const output = generateIdpUserSchemaFile({ ...options, includeUserProfileFK: true });
-    expect(output).toContain("foreignKeys: [");
-  });
-
-  test("omits the userProfile foreign key when includeUserProfileFK is false", () => {
-    const output = generateIdpUserSchemaFile({ ...options, includeUserProfileFK: false });
+  test("omits the foreign key without a userProfile table", () => {
+    const output = generateIdpUserSchemaFile({});
     expect(output).not.toContain("foreignKeys");
     expect(output).toContain('primaryKey: "name"');
-    expect(output).toContain("_user_name_unique_idx");
+    expect(output).toContain('"_user_name_unique_idx"');
+  });
+
+  test("names the index after the entity, so two IdPs do not share one", () => {
+    expect(generateIdpUserSchemaFile({ entityName: "shop-idp._User" })).toContain(
+      '"shop-idp._user_name_unique_idx"',
+    );
   });
 });
 
@@ -720,7 +739,7 @@ describe("generateIdpTruncateScriptCode", () => {
 
 describe("generateIdpUserSchemaFile password source", () => {
   test("hook fills the password from the environment", () => {
-    const output = generateIdpUserSchemaFile({ usernameField: "email", userTableName: "User" });
+    const output = generateIdpUserSchemaFile({});
     expect(output).toContain(
       'import { defineSchema, fillIdpUserPassword } from "@tailor-platform/sdk-plugin-seed/schema"',
     );

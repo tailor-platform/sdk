@@ -36,6 +36,7 @@ function fakeNamespace(namespace: string, types: TailorDBType[]): TailorDBNamesp
 }
 
 type FakeLoadResult = {
+  configPath?: string;
   plugins?: Plugin[];
   application?: Partial<Application>;
   namespaces?: TailorDBNamespaceData[];
@@ -46,7 +47,7 @@ function mockLoadResult(result: FakeLoadResult): void {
   loadConfigFileNamespaces.mockResolvedValue({
     loaded: {
       kind: "config",
-      config: { name: "app", path: "/proj/tailor.config.ts" },
+      config: { name: "app", path: result.configPath ?? "/proj/tailor.config.ts" },
       plugins: result.plugins ?? [],
     },
     services: { tailorDBServices: [], authServices: [], ...result.application },
@@ -433,21 +434,59 @@ describe("loadSeedContext", () => {
     ]);
   });
 
-  test("reports Auth services that each use a built-in IdP with a CLI error code", async () => {
-    const builtInIdpAuth = (name: string) =>
-      fakeAuthService(
-        { name, machineUsers: {}, idProvider: { kind: "BuiltInIdP", namespace: `${name}-idp` } },
-        { type: { name: "Staff" }, namespace: "main-db", usernameField: "email" },
-      );
-    mockLoadResult({
-      plugins: [seedPluginInstance({ distPath: "./seed" })],
-      application: { authServices: [builtInIdpAuth("shop-auth"), builtInIdpAuth("staff-auth")] },
+  describe("several built-in IdPs", () => {
+    function mockSeveralIdps(configPath?: string): void {
+      const builtInIdpAuth = (name: string) =>
+        fakeAuthService(
+          { name, machineUsers: {}, idProvider: { kind: "BuiltInIdP", namespace: `${name}-idp` } },
+          { type: { name: "Staff" }, namespace: "main-db", usernameField: "email" },
+        );
+      mockLoadResult({
+        ...(configPath ? { configPath } : {}),
+        plugins: [seedPluginInstance({ distPath: "./seed" })],
+        application: { authServices: [builtInIdpAuth("shop"), builtInIdpAuth("staff")] },
+      });
+    }
+
+    test("gives a caller that tells them apart a context per IdP", async () => {
+      mockSeveralIdps();
+
+      const context = await loadSeedContext({ allowSeveralIdps: true });
+
+      expect(context.idpUser).toBeNull();
+      expect(context.idpUsers).toMatchObject([
+        { entityName: "shop-idp._User", idpNamespace: "shop-idp" },
+        { entityName: "staff-idp._User", idpNamespace: "staff-idp" },
+      ]);
+      expect(context.idpUsers?.[0]?.seedScriptCode).toContain("[shop-idp._User]");
     });
 
-    const error = await loadSeedContext().catch((caught: unknown) => caught);
+    test("asks a caller that does not tell them apart to upgrade", async () => {
+      mockSeveralIdps();
 
-    expect(isCLIError(error)).toBe(true);
-    expect(error).toMatchObject({ code: "SEED_IDP_USER_AUTH_AMBIGUOUS" satisfies CLIErrorCode });
+      const error = await loadSeedContext().catch((caught: unknown) => caught);
+
+      expect(isCLIError(error)).toBe(true);
+      expect(error).toMatchObject({
+        code: "SEED_IDP_USER_AUTH_AMBIGUOUS" satisfies CLIErrorCode,
+        suggestion: expect.stringContaining("@tailor-platform/sdk-plugin-seed"),
+        context: { auths: ["shop", "staff"] },
+      });
+    });
+
+    test("stops when _User.jsonl still holds rows", async () => {
+      using tmp = tempDir("seed-context-");
+      const file = path.join(tmp.dir, "seed", "data", "_User.jsonl");
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, '{"name":"alice@example.com"}\n');
+      mockSeveralIdps(path.join(tmp.dir, "tailor.config.ts"));
+
+      await expect(loadSeedContext({ allowSeveralIdps: true })).rejects.toMatchObject({
+        code: "SEED_DATA_FILE_IDP_AMBIGUOUS" satisfies CLIErrorCode,
+        suggestion:
+          "Move each row to the data file of its IdP: shop-idp._User.jsonl, staff-idp._User.jsonl.",
+      });
+    });
   });
 
   test("treats a null machineUserName as unset", async () => {

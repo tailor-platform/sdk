@@ -63,6 +63,7 @@ export const seedFillCommand = defineAppCommand({
       const context = await loadSeedContext({
         configPath: args.config,
         allowSharedTableNames: true,
+        allowSeveralIdps: true,
       });
       printTypeDefinitions(context.typeDefinitions);
       targetPath = path.join(context.distPath, "data");

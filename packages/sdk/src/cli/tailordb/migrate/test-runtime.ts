@@ -868,6 +868,7 @@ async function prepareMigrationTest(
     seedContext = await loadSeedContext({
       configPath: loaded.config.path,
       allowSharedTableNames: true,
+      allowSeveralIdps: true,
     });
     printTypeDefinitions(seedContext.typeDefinitions);
     assertSeedDataDirectory(path.join(seedContext.distPath, "data"));
