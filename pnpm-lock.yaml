@@ -440,7 +440,7 @@ snapshots:
 				"@opentelemetry/semantic-conventions": "1.45.0",
 				"@oxc-project/types": "0.164.0",
 				"@politty/zod": "0.11.2",
-				"@secretlint/core": "15.1.0",
+				"@secretlint/core": "15.5.0",
 				"@standard-schema/spec": "1.1.0",
 				"@tailor-platform/function-kysely-tailordb": "0.1.4",
 				"@toiroakr/read-multiline": "0.4.4",
@@ -4030,8 +4030,8 @@ snapshots:
 			"integrity": "sha512-831qok9r2t8AlxLko40y2ebgSDhenenCatLVeW/uBtnHPyhHOvG0C7TvfgecV+wHzIm5KUICgzmVpWS+IMEAeg==",
 		},
 
-		"@secretlint/core@15.1.0": {
-			"integrity": "sha512-HV6W5bj++fhv4Jt49btgiDDl9NWm2A1ctOgPpyZbAvowUNtZ67aJfC9qtw5uyO2mX1E4/Ccw01H/w3aOQPprsQ==",
+		"@secretlint/core@15.5.0": {
+			"integrity": "sha512-vhY7sxkyxo6f5lNxp6Qm0apDJEJfFI2vuT7UROgMmaGxanqt48afGHbIwkfWkKjgX42l4FYrChNZ6D/Fz2drVg==",
 			"engines": {"node": ">=22.18.0"},
 			"peerDependencies": {
 				"supports-color": {
@@ -4040,8 +4040,8 @@ snapshots:
 				},
 			},
 			"dependencies": {
-				"@secretlint/profiler": "15.1.0",
-				"@secretlint/types": "15.1.0",
+				"@secretlint/profiler": "15.5.0",
+				"@secretlint/types": "15.5.0",
 				"@textlint/regexp-string-matcher": "2.0.4",
 				"debug": "4.4.3",
 				"picomatch": "4.0.7",
@@ -4049,13 +4049,13 @@ snapshots:
 			},
 		},
 
-		"@secretlint/profiler@15.1.0": {
-			"integrity": "sha512-oyMgswL3BbZDKCR2d92B41bLB1qglze9tl/HDfabl0jIjVMVlmhoXlZrdofzD/0XcTlPdgh/W0aIpi0mrcLy0w==",
+		"@secretlint/profiler@15.5.0": {
+			"integrity": "sha512-/ONhrKuaEOMY1xbfANrciS+7lk3JPsRO+HxbGPl1gIGKv6rxlLPAQxqkJKZoEe1k0qndfficSvr7pF2Xj0rqSw==",
 			"engines": {"node": ">=22.18.0"},
 		},
 
-		"@secretlint/types@15.1.0": {
-			"integrity": "sha512-5BK7yGI/2Vaz5M8FYqSCVvBwIAXitPFy4WOgkFS9uQMsdk2iZdqYJ51+3DWx8e+R05Q46wqQ0yVS3q5WzliGsg==",
+		"@secretlint/types@15.5.0": {
+			"integrity": "sha512-QE5RWFBYags9SATgLp+q1tfJfqvYYASrAQW9QVZ64YaMF8bNdXLab+8Czg/qXhyH22SNJfF/j611JbLxki/jDg==",
 			"engines": {"node": ">=22.18.0"},
 		},
 
