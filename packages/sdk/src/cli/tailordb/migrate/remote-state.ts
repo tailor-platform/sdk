@@ -13,6 +13,7 @@ import {
   MIGRATION_HISTORY_LABEL_KEY,
   MIGRATION_IN_PROGRESS_LABEL_KEY,
   MIGRATION_LABEL_KEY,
+  MIGRATION_PRE_PHASE_LABEL_KEY,
   parseExecutionLabel,
   parseInProgressLabel,
   parseMigrationHistoryId,
@@ -34,6 +35,8 @@ export interface RemoteMigrationState {
   maintenanceModeCheckpoint: number | null;
   /** Checkpoint whose migration's table deletions a deploy did not finish. */
   cleanupCheckpoint: number | null;
+  /** Migration whose pre-migration schema changes a deploy may have started. */
+  prePhaseMigration: number | null;
 }
 
 function parseInProgress(labels: Record<string, string>): {
@@ -86,12 +89,14 @@ export async function fetchRemoteMigrationState(
       inProgressInvalid: false,
       maintenanceModeCheckpoint: null,
       cleanupCheckpoint: null,
+      prePhaseMigration: null,
     };
   }
 
   const migrationLabel = metadata.labels[MIGRATION_LABEL_KEY];
   const maintenanceModeLabel = metadata.labels[MAINTENANCE_MODE_LABEL_KEY];
   const cleanupLabel = metadata.labels[MIGRATION_CLEANUP_LABEL_KEY];
+  const prePhaseLabel = metadata.labels[MIGRATION_PRE_PHASE_LABEL_KEY];
   const historyLabel = metadata.labels[MIGRATION_HISTORY_LABEL_KEY];
   const historyId = historyLabel ? parseMigrationHistoryId(historyLabel) : null;
   return {
@@ -104,6 +109,7 @@ export async function fetchRemoteMigrationState(
       ? parseMigrationLabelNumber(maintenanceModeLabel)
       : null,
     cleanupCheckpoint: cleanupLabel ? parseMigrationLabelNumber(cleanupLabel) : null,
+    prePhaseMigration: prePhaseLabel ? parseMigrationLabelNumber(prePhaseLabel) : null,
   };
 }
 

@@ -520,7 +520,13 @@ describe("tailordb migration resolve", () => {
 
     expect(result.success).toBe(true);
     expect(client.setMetadata).toHaveBeenCalledWith(
-      expect.objectContaining({ labels: { "sdk-migration": "m0001", "sdk-name": "my-app" } }),
+      expect.objectContaining({
+        labels: {
+          "sdk-migration": "m0001",
+          "sdk-migration-pre-phase": "m0001",
+          "sdk-name": "my-app",
+        },
+      }),
     );
   });
 
@@ -601,7 +607,13 @@ describe("tailordb migration resolve", () => {
     );
     expect(update?.[0].tailordbType?.schema?.fields).toEqual({});
     expect(client.setMetadata).toHaveBeenCalledWith(
-      expect.objectContaining({ labels: { "sdk-migration": "m0002", "sdk-name": "my-app" } }),
+      expect.objectContaining({
+        labels: {
+          "sdk-migration": "m0002",
+          "sdk-migration-pre-phase": "m0002",
+          "sdk-name": "my-app",
+        },
+      }),
     );
   });
 
@@ -685,7 +697,13 @@ describe("tailordb migration resolve", () => {
 
     expect(result.success).toBe(true);
     expect(client.setMetadata).toHaveBeenCalledWith(
-      expect.objectContaining({ labels: { "sdk-migration": "m0002", "sdk-name": "my-app" } }),
+      expect.objectContaining({
+        labels: {
+          "sdk-migration": "m0002",
+          "sdk-migration-pre-phase": "m0002",
+          "sdk-name": "my-app",
+        },
+      }),
     );
   });
 
@@ -923,7 +941,13 @@ describe("tailordb migration resolve", () => {
       );
       expect(state.stderr.join("")).toMatch(/Run: succeeded/);
       expect(client.setMetadata).toHaveBeenCalledWith(
-        expect.objectContaining({ labels: { "sdk-migration": "m0002", "sdk-name": "my-app" } }),
+        expect.objectContaining({
+          labels: {
+            "sdk-migration": "m0002",
+            "sdk-migration-pre-phase": "m0002",
+            "sdk-name": "my-app",
+          },
+        }),
       );
     });
 

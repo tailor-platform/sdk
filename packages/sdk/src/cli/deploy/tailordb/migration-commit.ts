@@ -85,6 +85,7 @@ export async function commitMigration(
       expectedHistoryId ?? undefined,
       recordsMaintenanceMode,
       recordsCleanup,
+      migration.number < attempt.finalMigration.number ? migration.number + 1 : undefined,
     );
   } catch (error) {
     await confirmCheckpointAfterUpdateFailure(

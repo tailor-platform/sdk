@@ -198,7 +198,11 @@ describe("tailordb migration sync", () => {
     expect(client.updateTailorDBGQLPermission).not.toHaveBeenCalled();
     expect(client.setMetadata).toHaveBeenCalledWith(
       expect.objectContaining({
-        labels: { "sdk-migration": "m0001", "sdk-name": "my-app" },
+        labels: {
+          "sdk-migration": "m0001",
+          "sdk-migration-pre-phase": "m0001",
+          "sdk-name": "my-app",
+        },
       }),
     );
   });
@@ -362,7 +366,11 @@ describe("tailordb migration sync", () => {
     const result = await runCommand(syncCommand, ["1", "--yes"], { deps });
 
     expect(result.success).toBe(true);
-    expect(labels).toEqual({ "sdk-migration": "m0001", "sdk-name": "my-app" });
+    expect(labels).toEqual({
+      "sdk-migration": "m0001",
+      "sdk-migration-pre-phase": "m0001",
+      "sdk-name": "my-app",
+    });
   });
 
   test("refuses to sync while a migration is in progress", async () => {
@@ -426,7 +434,11 @@ describe("tailordb migration sync", () => {
   }>([
     {
       name: "the remote already matches",
-      labels: { "sdk-migration": "m0000", "sdk-name": "my-app" },
+      labels: {
+        "sdk-migration": "m0000",
+        "sdk-migration-pre-phase": "m0000",
+        "sdk-name": "my-app",
+      },
       previousMigrationNumber: 0,
       changed: false,
     },
@@ -434,6 +446,7 @@ describe("tailordb migration sync", () => {
       name: "only a maintenance mode record is removed",
       labels: {
         "sdk-migration": "m0000",
+        "sdk-migration-pre-phase": "m0000",
         "sdk-maintenance-mode": "m0000",
         "sdk-name": "my-app",
       },
@@ -482,6 +495,7 @@ describe("tailordb migration sync", () => {
       expect.objectContaining({
         labels: {
           "sdk-migration": "m0001",
+          "sdk-migration-pre-phase": "m0001",
           "sdk-migration-history": "hcurrent",
           "sdk-name": "my-app",
         },
@@ -502,7 +516,11 @@ describe("tailordb migration sync", () => {
     expect(client.createTailorDBType).toHaveBeenCalledTimes(1);
     expect(client.setMetadata).toHaveBeenCalledWith(
       expect.objectContaining({
-        labels: { "sdk-migration": "m0001", "sdk-migration-history": "hcurrent" },
+        labels: {
+          "sdk-migration": "m0001",
+          "sdk-migration-pre-phase": "m0001",
+          "sdk-migration-history": "hcurrent",
+        },
       }),
     );
   });
@@ -530,7 +548,11 @@ describe("tailordb migration sync", () => {
     expect(client.createTailorDBType).toHaveBeenCalledTimes(1);
     expect(client.setMetadata).toHaveBeenCalledWith(
       expect.objectContaining({
-        labels: { "sdk-migration": "m0001", "sdk-name": "my-app" },
+        labels: {
+          "sdk-migration": "m0001",
+          "sdk-migration-pre-phase": "m0001",
+          "sdk-name": "my-app",
+        },
       }),
     );
   });
@@ -584,7 +606,7 @@ describe("tailordb migration sync", () => {
     expect(result.success).toBe(true);
     expect(client.setMetadata).toHaveBeenCalledWith(
       expect.objectContaining({
-        labels: { "sdk-migration": "m0001" },
+        labels: { "sdk-migration": "m0001", "sdk-migration-pre-phase": "m0001" },
       }),
     );
   });

@@ -105,6 +105,17 @@ describe("fetchRemoteMigrationState", () => {
     expect(state.cleanupCheckpoint).toBe(checkpoint);
   });
 
+  test.each([
+    ["m0003", 3],
+    ["three", null],
+  ])("reads the started migration %s", async (label, migration) => {
+    const state = await fetchRemoteMigrationState(
+      clientWithLabels({ "sdk-migration": "m0002", "sdk-migration-pre-phase": label }),
+      "trn",
+    );
+    expect(state.prePhaseMigration).toBe(migration);
+  });
+
   test("reports nothing in progress for a namespace that was never deployed", async () => {
     const state = await fetchRemoteMigrationState(clientWithLabels(undefined), "trn");
     expect(state).toMatchObject({
@@ -113,6 +124,7 @@ describe("fetchRemoteMigrationState", () => {
       inProgressInvalid: false,
       maintenanceModeCheckpoint: null,
       cleanupCheckpoint: null,
+      prePhaseMigration: null,
     });
   });
 });
@@ -127,6 +139,7 @@ describe("assertNoMigrationInProgress", () => {
     inProgressInvalid: false,
     maintenanceModeCheckpoint: null,
     cleanupCheckpoint: null,
+    prePhaseMigration: null,
   });
 
   test("names a deploy and both ways to settle a migration whose steps partly committed", () => {
@@ -197,6 +210,7 @@ describe("isStaleMigrationInProgress", () => {
     inProgressInvalid: false,
     maintenanceModeCheckpoint: null,
     cleanupCheckpoint: null,
+    prePhaseMigration: null,
   });
 
   test.each([
@@ -224,6 +238,7 @@ describe("matchesLocalMigrationHistory", () => {
     inProgressInvalid: false,
     maintenanceModeCheckpoint: null,
     cleanupCheckpoint: null,
+    prePhaseMigration: null,
   });
 
   test.each([

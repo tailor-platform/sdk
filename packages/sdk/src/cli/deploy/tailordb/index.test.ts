@@ -4501,6 +4501,170 @@ describe("applyTailorDB migration label reconciliation", () => {
       expect(postWritesAfterDeletion).toEqual([]);
     });
 
+    describe("the record of the migration a deploy started", () => {
+      const startedMigration = "sdk-migration-pre-phase";
+
+      function keepingLabels(client: ReturnType<typeof interruptedClient>) {
+        let labels: Record<string, string> = { "sdk-migration": "m0000" };
+        client.getMetadata.mockImplementation(async ({ trn }) => ({
+          metadata: { labels: trn === namespaceTrn ? labels : {} },
+        }));
+        client.setMetadata.mockImplementation(async (request) => {
+          if (request.trn === namespaceTrn) labels = { ...request.labels };
+          return {};
+        });
+        return { read: () => labels };
+      }
+
+      function deployRunning(migrations: number, maintenanceMode: "migration" | false) {
+        const userType = userSnapshotType();
+        writeUserSchemaSnapshot(userType);
+        writeEmptyMigrationsThrough(migrations);
+        const planResult = planWithDeployDerivedSettings(userType);
+        const { context } = planResult;
+        context.config = { ...context.config, maintenanceMode };
+        context.pendingMigrations = Array.from({ length: migrations }, (_, index) => ({
+          namespace: "test-tailordb",
+          number: index + 1,
+        }));
+        const client = interruptedClient([remoteTable("User", unchangedRemoteSettings())]);
+        return { planResult, client, labels: keepingLabels(client) };
+      }
+
+      test.each(["migration", false] as const)(
+        "names each migration before it starts and the checkpoint once all completed (maintenanceMode: %s)",
+        async (maintenanceMode) => {
+          using _stderr = captureStderr();
+          const { planResult, client, labels } = deployRunning(2, maintenanceMode);
+
+          await applyTailorDB(client, planResult, "create-update");
+
+          const written = client.setMetadata.mock.calls
+            .filter(([request]) => request.trn === namespaceTrn)
+            .map(([{ labels: sent }]) => [sent?.["sdk-migration"], sent?.[startedMigration]]);
+          expect(written.slice(0, 3)).toEqual([
+            ["m0000", "m0001"],
+            ["m0001", "m0002"],
+            ["m0002", "m0002"],
+          ]);
+          expect(labels.read()).toMatchObject({ [startedMigration]: "m0002" });
+        },
+      );
+
+      function deployAddingPost(maintenanceMode: "migration" | false) {
+        const scene = postCreatedByEarlierPrePhase();
+        const { context, changeSet } = scene.planResult;
+        context.config = { ...context.config, maintenanceMode };
+        const update = changeSet.type.updates.findIndex(({ name }) => name === "Post");
+        const [post] = changeSet.type.updates.splice(update, 1);
+        changeSet.type.creates.push({
+          name: "Post",
+          request: {
+            workspaceId: "test-workspace",
+            namespaceName: "test-tailordb",
+            tailordbType: { name: "Post" },
+          },
+          metaRequest: post!.metaRequest,
+        });
+        scene.client.listTailorDBTypes.mockResolvedValue({
+          tailordbTypes: [remoteTable("User", unchangedRemoteSettings())],
+          nextPageToken: "",
+        });
+        return { ...scene, labels: keepingLabels(scene.client) };
+      }
+
+      test.each(["migration", false] as const)(
+        "is written before any table and names the checkpoint once the failed migration is rolled back (maintenanceMode: %s)",
+        async (maintenanceMode) => {
+          using _stderr = captureStderr();
+          const { planResult, client, labels } = deployAddingPost(maintenanceMode);
+          client.createTailorDBType.mockRejectedValueOnce(new Error("Pre-phase create failed"));
+
+          await expect(applyTailorDB(client, planResult, "create-update")).rejects.toThrow(
+            "Pre-phase create failed",
+          );
+
+          const recordedAt = client.setMetadata.mock.invocationCallOrder[0]!;
+          expect(client.setMetadata.mock.calls[0]?.[0].labels).toMatchObject({
+            [startedMigration]: "m0001",
+          });
+          for (const write of [client.createTailorDBType, client.updateTailorDBType]) {
+            for (const order of write.mock.invocationCallOrder) {
+              expect(order).toBeGreaterThan(recordedAt);
+            }
+          }
+          expect(labels.read()).toEqual({ "sdk-migration": "m0000", [startedMigration]: "m0000" });
+        },
+      );
+
+      test.each(["migration", false] as const)(
+        "stays when the failed migration cannot be rolled back (maintenanceMode: %s)",
+        async (maintenanceMode) => {
+          using _stderr = captureStderr();
+          const { planResult, client, labels } = deployAddingPost(maintenanceMode);
+          client.createTailorDBType.mockRejectedValueOnce(new Error("Pre-phase create failed"));
+          client.deleteTailorDBType.mockRejectedValue(new Error("Rollback failed"));
+
+          await expect(applyTailorDB(client, planResult, "create-update")).rejects.toThrow(
+            "Pre-phase create failed",
+          );
+
+          expect(labels.read()).toMatchObject({ [startedMigration]: "m0001" });
+        },
+      );
+
+      test("warns when it cannot be settled after a rollback", async () => {
+        const { planResult, client } = deployAddingPost(false);
+        client.createTailorDBType.mockRejectedValueOnce(new Error("Pre-phase create failed"));
+        const write = client.setMetadata.getMockImplementation()!;
+        client.setMetadata.mockImplementation(async (request) => {
+          if (request.labels?.[startedMigration] === "m0000") throw new Error("no metadata");
+          return write(request);
+        });
+
+        const { warnings } = await collectWarnings(() =>
+          expect(applyTailorDB(client, planResult, "create-update")).rejects.toThrow(
+            "Pre-phase create failed",
+          ),
+        );
+
+        expect(warnings).toContainEqual(
+          expect.objectContaining({
+            type: "migrationRecordNotRemoved",
+            context: expect.objectContaining({
+              namespace: "test-tailordb",
+              record: "startedMigration",
+            }),
+          }),
+        );
+      });
+
+      test.each(["migration", false] as const)(
+        "is required for a table that was in the workspace (maintenanceMode: %s)",
+        async (maintenanceMode) => {
+          using _stderr = captureStderr();
+          const { planResult, client } = postCreatedByEarlierPrePhase();
+          const { context } = planResult;
+          context.config = { ...context.config, maintenanceMode };
+          client.listTailorDBTypes.mockResolvedValue({
+            tailordbTypes: [
+              remoteTable("User", unchangedRemoteSettings()),
+              remoteTable("Post", unchangedRemoteSettings()),
+            ],
+            nextPageToken: "",
+          });
+
+          await expect(applyTailorDB(client, planResult, "create-update")).rejects.toMatchObject({
+            code: "MIGRATION_REMOTE_DRIFT",
+          });
+
+          expect(client.setMetadata).not.toHaveBeenCalled();
+          expect(client.updateTailorDBType).not.toHaveBeenCalled();
+          expect(client.deleteTailorDBType).not.toHaveBeenCalled();
+        },
+      );
+    });
+
     test("names the tables the earlier deploy restricted when it cannot restore them", async () => {
       using _stderr = captureStderr();
       const { planResult, client } = postCreatedByEarlierPrePhase(restrictedSettings);
@@ -4815,7 +4979,10 @@ describe("applyTailorDB migration label reconciliation", () => {
     await applyTailorDB(client, planUserDeletion(), "create-update");
 
     expectUserDeletedOnce(client);
-    expect(labels[NAMESPACE_TRN]).toEqual({ "sdk-migration": "m0001" });
+    expect(labels[NAMESPACE_TRN]).toEqual({
+      "sdk-migration": "m0001",
+      "sdk-migration-pre-phase": "m0001",
+    });
   });
 
   test("does not announce the tables the checkpoint's migration left behind again before deleting them", async () => {
@@ -4880,7 +5047,10 @@ describe("applyTailorDB migration label reconciliation", () => {
         ([request]) => request.tailordbType?.name === "User",
       ),
     ).toEqual([]);
-    expect(labels[NAMESPACE_TRN]).toEqual({ "sdk-migration": "m0002" });
+    expect(labels[NAMESPACE_TRN]).toEqual({
+      "sdk-migration": "m0002",
+      "sdk-migration-pre-phase": "m0002",
+    });
   });
 
   test("deletes a table the checkpoint's migration left behind, then creates it again for the next migration that adds it back", async () => {
@@ -5124,7 +5294,10 @@ describe("applyTailorDB migration label reconciliation", () => {
 
     expectUserDeletedOnce(client);
     expect(labels[NAMESPACE_TRN]).toEqual({ "sdk-migration": "m0001" });
-    expect(labels[otherTrn]).toEqual({ "sdk-migration": "m0001" });
+    expect(labels[otherTrn]).toEqual({
+      "sdk-migration": "m0001",
+      "sdk-migration-pre-phase": "m0001",
+    });
   });
 
   test("rejects an unrelated remote-only type without a recorded removal", async () => {
@@ -5520,11 +5693,14 @@ describe("applyTailorDB migration label reconciliation", () => {
       const writtenCheckpoints = client.setMetadata.mock.calls.map(
         (call) => call[0].labels?.["sdk-migration"],
       );
-      expect(writtenCheckpoints).toEqual(["m0000", "m0001", "m0001"]);
+      expect(writtenCheckpoints).toEqual(["m0000", "m0000", "m0001", "m0001"]);
       expect(client.setMetadata.mock.calls[1]?.[0].labels).toMatchObject({
+        "sdk-migration-pre-phase": "m0001",
+      });
+      expect(client.setMetadata.mock.calls[2]?.[0].labels).toMatchObject({
         "sdk-maintenance-mode": "m0001",
       });
-      expect(client.setMetadata.mock.calls[2]?.[0].labels).not.toHaveProperty(
+      expect(client.setMetadata.mock.calls[3]?.[0].labels).not.toHaveProperty(
         "sdk-maintenance-mode",
       );
       expect(client.setMetadata.mock.calls[0]?.[0].labels).toMatchObject({

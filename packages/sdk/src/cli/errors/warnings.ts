@@ -139,7 +139,7 @@ type WarningContexts = CheckedWarningContexts<{
   migrationRecordEventsNotPublished: { namespace: string; tables: string[] };
   migrationRecordNotRemoved: {
     namespace: string;
-    record: "maintenanceMode" | "pendingDeletion";
+    record: "maintenanceMode" | "pendingDeletion" | "startedMigration";
     error: WarningError;
   };
   migrationRestorationFailed: Partial<RestrictedTablesContext> & {

@@ -535,6 +535,8 @@ type InterruptedMigrationCheck = {
   migrationsDir: string;
   checkpoint: number;
   checkpointSnapshot: SchemaSnapshot;
+  /** Last migration the namespace records as started, or `null` when no SDK recorded one. */
+  startedMigration: number | null;
   config: ServiceSettings;
   tailorDBInputs: ReadonlyArray<TailorDBDeployInput>;
 };
@@ -553,11 +555,44 @@ function withGqlPermissionsOf(snapshot: SchemaSnapshot, source: SchemaSnapshot):
 }
 
 /**
+ * List the tables that look restricted while maintenance mode is on. A table whose own settings
+ * accept no writes always looks restricted, so the tables count only when one that does accept
+ * them is restricted too: maintenance mode covers the whole namespace.
+ * @param remoteTypes - Tables on the remote
+ * @param snapshots - Schemas that define the tables' own settings, the first that has a table wins
+ * @param defaultOperations - GraphQL operations the namespace disables by default
+ * @returns Names of the tables in maintenance mode
+ */
+function tablesInMaintenanceMode(
+  remoteTypes: readonly ProtoTailorDBType[],
+  snapshots: readonly SchemaSnapshot[],
+  defaultOperations: SnapshotGqlOperations | undefined,
+): ReadonlySet<string> {
+  const restricted = remoteTypes
+    .filter((type) => isMigrationRestricted(type.schema?.settings))
+    .map((type) => type.name);
+  const acceptsWrites = (tableName: string) => {
+    const table = snapshots.map(({ tables }) => tables[tableName]).find(Boolean);
+    if (!table) return false;
+    const { bulkUpsert, publishEvents, gqlOperations = defaultOperations } = table.settings ?? {};
+    return (
+      bulkUpsert === true ||
+      publishEvents === true ||
+      gqlOperations?.create !== false ||
+      gqlOperations.update !== false ||
+      gqlOperations.delete !== false
+    );
+  };
+  return new Set(restricted.some(acceptsWrites) ? restricted : []);
+}
+
+/**
  * Find the migration whose Pre-phase an interrupted deploy left in place: every table must
  * match the checkpoint, or match the next migration's Pre-phase schema, with the GraphQL
- * permission of either, because the Pre-phase writes permissions after every table. With
- * maintenance mode on, a table in the Pre-phase shape must also be in maintenance mode, and the
- * settings maintenance mode overrides are not compared on tables in maintenance mode. A table
+ * permission of either, because the Pre-phase writes permissions after every table. A table in the
+ * Pre-phase shape counts only when the namespace records the migration as started or, where an SDK
+ * before that record left no record at all, when it is in maintenance mode. The settings maintenance mode
+ * overrides are not compared on tables in maintenance mode. A table
  * the checkpoint's migration deletes never counts as Pre-phase shaped, because a deploy whose
  * cleanup failed leaves it in place.
  * @param check - Remote schema and the checkpoint it is compared against
@@ -570,13 +605,13 @@ function findInterruptedMigration(check: InterruptedMigrationCheck): number | un
     migrationsDir,
     checkpoint,
     checkpointSnapshot,
+    startedMigration,
     config,
     tailorDBInputs,
   } = check;
   const nextMigration = checkpoint + 1;
   const prePhaseSnapshot = reconstructPreMigrationSnapshot(migrationsDir, nextMigration);
   if (!prePhaseSnapshot) return undefined;
-  const maintenanceMode = config.maintenanceMode !== false;
   const compare = (snapshot: SchemaSnapshot) =>
     compareRemoteSchemaWithSnapshot(
       remote,
@@ -584,13 +619,13 @@ function findInterruptedMigration(check: InterruptedMigrationCheck): number | un
       snapshot,
       config,
       tailorDBInputs,
-      maintenanceMode ? MIGRATION_RESTRICTION_SETTINGS : [],
+      MIGRATION_RESTRICTION_SETTINGS,
       "maintenance-mode",
     );
-  const restrictedTables = new Set(
-    remote.types
-      .filter((type) => isMigrationRestricted(type.schema?.settings))
-      .map((type) => type.name),
+  const restrictedTables = tablesInMaintenanceMode(
+    remote.types,
+    [checkpointSnapshot, prePhaseSnapshot],
+    configuredDisabledGqlOperations(namespaceGqlOperations(config, tailorDBInputs, namespace)),
   );
   const checkpointDiff = loadMigrationDiff(migrationsDir, checkpoint);
   const deletedByCheckpoint = checkpointDiff
@@ -605,7 +640,9 @@ function findInterruptedMigration(check: InterruptedMigrationCheck): number | un
     (drift) =>
       !prePhaseMismatches.has(drift.tableName) &&
       !deletedByCheckpoint.has(drift.tableName) &&
-      (!maintenanceMode || restrictedTables.has(drift.tableName)),
+      (startedMigration === null
+        ? restrictedTables.has(drift.tableName)
+        : startedMigration === nextMigration),
   );
   return accepted ? nextMigration : undefined;
 }
@@ -762,6 +799,7 @@ export async function verifyRemoteSchema(
             migrationsDir,
             checkpoint: remoteMigrationNumber,
             checkpointSnapshot: expected.snapshot,
+            startedMigration: remoteState.prePhaseMigration,
             config,
             tailorDBInputs,
           })

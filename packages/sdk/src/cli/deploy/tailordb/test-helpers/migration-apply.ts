@@ -250,6 +250,7 @@ export function mockPendingMigrations(
           inProgressInvalid: false,
           maintenanceModeCheckpoint: null,
           cleanupCheckpoint: null,
+          prePhaseMigration: null,
           ...remoteStateOf(namespace),
         });
       }
