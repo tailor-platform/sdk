@@ -481,7 +481,7 @@ snapshots:
 				"@informalsystems/quint": "0.35.1",
 				"@tailor-platform/shared": "workspace:^",
 				"@tailor-platform/tailor-proto": "workspace:^",
-				"@toiroakr/chisel": "0.9.35",
+				"@toiroakr/chisel": "0.9.38",
 				"@types/mime-types": "3.0.1",
 				"@types/node": "26.6.12",
 				"@types/semver": "7.8.0",
@@ -4064,8 +4064,8 @@ snapshots:
 			"engines": {"node": ">=18"},
 		},
 
-		"@soasme/manyan@0.33.2": {
-			"integrity": "sha512-I2g3UREGz12FhV1v9ALJW7eEyp9QvUps/oRc6TOLqcUYgOz5HK5wRF4uny/hcqbTa/MacfszI1nplGrZfVJEZA==",
+		"@soasme/manyan@0.38.2": {
+			"integrity": "sha512-MEBm6B9JT8EyJvbL5jG6Ft9hUAzNeM0XfiwbfLYs9ZOyrHgTNO6aU58ppVN52ZFX+OfTniuAon4sznSfMqkqZA==",
 			"engines": {"node": ">=20"},
 			"hasBin": true,
 		},
@@ -4182,8 +4182,8 @@ snapshots:
 			"integrity": "sha512-wK/RrUO/UsfxKa/Flhu2583n2Om38w4Ds5uh4nMedIX/+wL1uL9FH8vgK9YDlsO4jNkp5LbjTp5XDnQTd1VYPg==",
 		},
 
-		"@toiroakr/chisel@0.9.35": {
-			"integrity": "sha512-6mlxb4YcWNit1PCGKnkKFQRIxYWijLTgjqjuhwo3H9vZofdnC1NoLvlsh03Q0AYfidSSUw4yzJKWJ3DWfJQ6ag==",
+		"@toiroakr/chisel@0.9.38": {
+			"integrity": "sha512-j14+/N66LyiJgZoxR6bsuPcXPqwjhF0xfJqE5thW+Eg5AAgrhUOCLyuXheKNAiimAu/LaPq53LvRexyVDeZqXg==",
 			"engines": {"node": "^22.22.0 || ^24.15.0 || >=26.0.0"},
 			"hasBin": true,
 			"peerDependencies": {
@@ -4203,7 +4203,7 @@ snapshots:
 			},
 			"dependencies": {
 				"@politty/zod": "0.10.3",
-				"@soasme/manyan": "0.33.2",
+				"@soasme/manyan": "0.38.2",
 				"decimal.js": "10.6.0",
 				"temporal-spec": "1.0.1",
 				"tsx": "4.23.16",
