@@ -803,6 +803,28 @@ describe("verifyRemoteSchema", () => {
         expect(result).not.toHaveProperty("interruptedMigration");
       });
 
+      test("is drift when tables are restricted but the record names the checkpoint", async () => {
+        const [result] = await verifyAddingPost({
+          user: restrictedUser,
+          labels: { "sdk-migration-pre-phase": "m0000" },
+        });
+
+        expect(result).toMatchObject({ hasDrift: true });
+        expect(result?.drifts).toContainEqual(expect.objectContaining({ tableName: "Post" }));
+        expect(result).not.toHaveProperty("interruptedMigration");
+      });
+
+      test("does not stop a namespace whose default no longer is read-only when no table was added early", async () => {
+        const client = remoteClient(
+          { labels: { "sdk-migration": "m0000", "sdk-migration-pre-phase": "m0000" } },
+          [restrictedUser],
+        );
+
+        const [result] = await verifyAcceptingInterrupted(client, migrationsDirAddingEmail());
+
+        expect(result).toMatchObject({ hasDrift: false });
+      });
+
       test.each([
         [
           "a table that accepts writes is restricted",

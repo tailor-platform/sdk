@@ -20,7 +20,7 @@ import { logger } from "#/cli/ui/logger";
 import { assertDefined } from "#/utils/assert";
 import { resourceTrn } from "../label";
 import { reportDeployProgress } from "../progress";
-import { clearMaintenanceModeRecord, clearMigrationPrePhase } from "./migration";
+import { clearMaintenanceModeRecord, recordMigrationPrePhase } from "./migration";
 import {
   restoreMigrationRestrictions,
   type MigrationSnapshotCache,
@@ -668,15 +668,15 @@ export async function clearRecordAfterRelease(
 }
 
 /**
- * Remove the record of the migration a failed deploy started, in the namespaces whose tables are
- * back at a checkpoint. It stays where a pre-migration change may remain, so the next deploy runs
+ * Record that no migration is started after a failed deploy, in the namespaces whose tables are
+ * back at a checkpoint. The record stays as it is where a pre-migration change may remain, so the next deploy runs
  * the migration again instead of reporting drift.
  * @param flow - Migration flow
  * @param restoration - What the tables returned to
  * @param runLog - What the migrations left behind
  * @param unrestored - Tables the restore could not lift
  */
-export async function clearSettledPrePhaseRecords(
+export async function settlePrePhaseRecords(
   flow: MigrationFlow,
   restoration: RestorationState,
   runLog: MigrationRunLog,
@@ -692,12 +692,17 @@ export async function clearSettledPrePhaseRecords(
   for (const namespace of restoration.snapshots.keys()) {
     if (unsettled.has(namespace)) continue;
     try {
-      await clearMigrationPrePhase(flow.client, flow.migrationContext.workspaceId, namespace);
+      await recordMigrationPrePhase(
+        flow.client,
+        flow.migrationContext.workspaceId,
+        namespace,
+        restoration.checkpoints.get(namespace)?.number ?? 0,
+      );
     } catch (error) {
       reportWarning({
         type: "migrationRecordNotRemoved",
-        message: `The tables of namespace '${namespace}' returned to the migration checkpoint, but the record of the migration this deploy started could not be removed: ${toError(error).message}`,
-        suggestion: "A later deploy removes it.",
+        message: `The tables of namespace '${namespace}' returned to the migration checkpoint, but the record of the migration this deploy started could not be reset: ${toError(error).message}`,
+        suggestion: "A later deploy updates it.",
         context: { namespace, record: "startedMigration", error: errorToJson(error).error },
       });
     }

@@ -287,7 +287,10 @@ describe("tailordb migration commands with a workspace config", () => {
     await run(resolveCommand, ["--rollback", "--yes"]);
 
     expect(entryFields()).toEqual(["title"]);
-    expect(remote.labels.get(LEDGER_TRN)).toEqual({ "sdk-migration": "m0000" });
+    expect(remote.labels.get(LEDGER_TRN)).toEqual({
+      "sdk-migration": "m0000",
+      "sdk-migration-pre-phase": "m0000",
+    });
   });
 
   test("rebaseline collapses the migrations of a namespace no application lists", async () => {
@@ -299,6 +302,7 @@ describe("tailordb migration commands with a workspace config", () => {
     const { rebaseline } = loadSnapshot(path.join(migrationsDir, "0000", "schema.json"));
     expect(remote.labels.get(LEDGER_TRN)).toEqual({
       "sdk-migration": "m0000",
+      "sdk-migration-pre-phase": "m0000",
       "sdk-migration-history": rebaseline?.historyId,
     });
   });

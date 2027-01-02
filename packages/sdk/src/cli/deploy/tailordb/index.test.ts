@@ -4532,7 +4532,7 @@ describe("applyTailorDB migration label reconciliation", () => {
       }
 
       test.each(["migration", false] as const)(
-        "names each migration before it starts and is gone once all completed (maintenanceMode: %s)",
+        "names each migration before it starts and the checkpoint once all completed (maintenanceMode: %s)",
         async (maintenanceMode) => {
           using _stderr = captureStderr();
           const { planResult, client, labels } = deployRunning(2, maintenanceMode);
@@ -4545,9 +4545,9 @@ describe("applyTailorDB migration label reconciliation", () => {
           expect(written.slice(0, 3)).toEqual([
             ["m0000", "m0001"],
             ["m0001", "m0002"],
-            ["m0002", undefined],
+            ["m0002", "m0002"],
           ]);
-          expect(labels.read()).not.toHaveProperty(startedMigration);
+          expect(labels.read()).toMatchObject({ [startedMigration]: "m0002" });
         },
       );
 
@@ -4574,7 +4574,7 @@ describe("applyTailorDB migration label reconciliation", () => {
       }
 
       test.each(["migration", false] as const)(
-        "is written before any table and removed once the failed migration is rolled back (maintenanceMode: %s)",
+        "is written before any table and names the checkpoint once the failed migration is rolled back (maintenanceMode: %s)",
         async (maintenanceMode) => {
           using _stderr = captureStderr();
           const { planResult, client, labels } = deployAddingPost(maintenanceMode);
@@ -4593,7 +4593,7 @@ describe("applyTailorDB migration label reconciliation", () => {
               expect(order).toBeGreaterThan(recordedAt);
             }
           }
-          expect(labels.read()).toEqual({ "sdk-migration": "m0000" });
+          expect(labels.read()).toEqual({ "sdk-migration": "m0000", [startedMigration]: "m0000" });
         },
       );
 
@@ -4613,12 +4613,12 @@ describe("applyTailorDB migration label reconciliation", () => {
         },
       );
 
-      test("warns when it cannot be removed after a rollback", async () => {
+      test("warns when it cannot be settled after a rollback", async () => {
         const { planResult, client } = deployAddingPost(false);
         client.createTailorDBType.mockRejectedValueOnce(new Error("Pre-phase create failed"));
         const write = client.setMetadata.getMockImplementation()!;
         client.setMetadata.mockImplementation(async (request) => {
-          if (!request.labels?.[startedMigration]) throw new Error("no metadata");
+          if (request.labels?.[startedMigration] === "m0000") throw new Error("no metadata");
           return write(request);
         });
 
@@ -4979,7 +4979,10 @@ describe("applyTailorDB migration label reconciliation", () => {
     await applyTailorDB(client, planUserDeletion(), "create-update");
 
     expectUserDeletedOnce(client);
-    expect(labels[NAMESPACE_TRN]).toEqual({ "sdk-migration": "m0001" });
+    expect(labels[NAMESPACE_TRN]).toEqual({
+      "sdk-migration": "m0001",
+      "sdk-migration-pre-phase": "m0001",
+    });
   });
 
   test("does not announce the tables the checkpoint's migration left behind again before deleting them", async () => {
@@ -5044,7 +5047,10 @@ describe("applyTailorDB migration label reconciliation", () => {
         ([request]) => request.tailordbType?.name === "User",
       ),
     ).toEqual([]);
-    expect(labels[NAMESPACE_TRN]).toEqual({ "sdk-migration": "m0002" });
+    expect(labels[NAMESPACE_TRN]).toEqual({
+      "sdk-migration": "m0002",
+      "sdk-migration-pre-phase": "m0002",
+    });
   });
 
   test("deletes a table the checkpoint's migration left behind, then creates it again for the next migration that adds it back", async () => {
@@ -5288,7 +5294,10 @@ describe("applyTailorDB migration label reconciliation", () => {
 
     expectUserDeletedOnce(client);
     expect(labels[NAMESPACE_TRN]).toEqual({ "sdk-migration": "m0001" });
-    expect(labels[otherTrn]).toEqual({ "sdk-migration": "m0001" });
+    expect(labels[otherTrn]).toEqual({
+      "sdk-migration": "m0001",
+      "sdk-migration-pre-phase": "m0001",
+    });
   });
 
   test("rejects an unrelated remote-only type without a recorded removal", async () => {

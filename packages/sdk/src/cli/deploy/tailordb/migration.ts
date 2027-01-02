@@ -726,12 +726,9 @@ export async function updateMigrationLabel(
       ...(recordCleanup
         ? { [MIGRATION_CLEANUP_LABEL_KEY]: sanitizeMigrationLabel(migrationNumber) }
         : {}),
-      ...(nextMigration === undefined
-        ? {}
-        : { [MIGRATION_PRE_PHASE_LABEL_KEY]: sanitizeMigrationLabel(nextMigration) }),
+      [MIGRATION_PRE_PHASE_LABEL_KEY]: sanitizeMigrationLabel(nextMigration ?? migrationNumber),
     },
     remove: [
-      ...(nextMigration === undefined ? [MIGRATION_PRE_PHASE_LABEL_KEY] : []),
       ...(historyId ? [] : [MIGRATION_HISTORY_LABEL_KEY]),
       ...(recordCleanup ? [] : [MIGRATION_CLEANUP_LABEL_KEY]),
       MIGRATION_IN_PROGRESS_LABEL_KEY,
@@ -838,39 +835,23 @@ async function writeMigrationInProgress(
 }
 
 /**
- * Record that a deploy is about to start a migration's pre-migration schema changes, so a deploy
- * that stops before the migration is recorded as in progress leaves the next one able to tell
- * those changes from tables that were there before.
+ * Record the last migration whose pre-migration schema changes a deploy may have started. A deploy
+ * writes it before those changes, so the next one can tell them from tables that were there before,
+ * and writes the checkpoint once nothing of a later migration remains.
  * @param client - Operator client instance
  * @param workspaceId - Workspace ID
- * @param migration - Migration about to start
+ * @param namespace - TailorDB namespace
+ * @param migrationNumber - Migration about to start, or the checkpoint when none is
  */
 export async function recordMigrationPrePhase(
   client: OperatorClient,
   workspaceId: string,
-  migration: PendingMigration,
+  namespace: string,
+  migrationNumber: number,
 ): Promise<void> {
   await writeMetadataLabelsDroppingOnAppLabels(client, {
-    trn: resourceTrn(workspaceId, "tailordb", migration.namespace),
-    labels: { [MIGRATION_PRE_PHASE_LABEL_KEY]: sanitizeMigrationLabel(migration.number) },
-  });
-}
-
-/**
- * Remove the record of a migration whose pre-migration schema changes were rolled back.
- * @param client - Operator client instance
- * @param workspaceId - Workspace ID
- * @param namespace - TailorDB namespace
- */
-export async function clearMigrationPrePhase(
-  client: OperatorClient,
-  workspaceId: string,
-  namespace: string,
-): Promise<void> {
-  await writeMetadataLabelsDirect(client, {
     trn: resourceTrn(workspaceId, "tailordb", namespace),
-    labels: {},
-    remove: [MIGRATION_PRE_PHASE_LABEL_KEY],
+    labels: { [MIGRATION_PRE_PHASE_LABEL_KEY]: sanitizeMigrationLabel(migrationNumber) },
   });
 }
 

@@ -218,6 +218,7 @@ describe("tailordb migration rebaseline", () => {
       expect.objectContaining({
         labels: {
           "sdk-migration": "m0000",
+          "sdk-migration-pre-phase": "m0000",
           "sdk-migration-history": baseline.rebaseline.historyId,
           "sdk-name": "my-app",
         },

@@ -535,8 +535,8 @@ type InterruptedMigrationCheck = {
   migrationsDir: string;
   checkpoint: number;
   checkpointSnapshot: SchemaSnapshot;
-  /** Whether the namespace records that a deploy may have started the next migration. */
-  recorded: boolean;
+  /** Last migration the namespace records as started, or `null` when no SDK recorded one. */
+  startedMigration: number | null;
   config: ServiceSettings;
   tailorDBInputs: ReadonlyArray<TailorDBDeployInput>;
 };
@@ -589,9 +589,9 @@ function tablesInMaintenanceMode(
 /**
  * Find the migration whose Pre-phase an interrupted deploy left in place: every table must
  * match the checkpoint, or match the next migration's Pre-phase schema, with the GraphQL
- * permission of either, because the Pre-phase writes permissions after every table. Without a
- * record of the migration on the namespace, which an SDK before that record does not write, a
- * table in the Pre-phase shape must be in maintenance mode. The settings maintenance mode
+ * permission of either, because the Pre-phase writes permissions after every table. A table in the
+ * Pre-phase shape counts only when the namespace records the migration as started or, where an SDK
+ * before that record left no record at all, when it is in maintenance mode. The settings maintenance mode
  * overrides are not compared on tables in maintenance mode. A table
  * the checkpoint's migration deletes never counts as Pre-phase shaped, because a deploy whose
  * cleanup failed leaves it in place.
@@ -605,7 +605,7 @@ function findInterruptedMigration(check: InterruptedMigrationCheck): number | un
     migrationsDir,
     checkpoint,
     checkpointSnapshot,
-    recorded,
+    startedMigration,
     config,
     tailorDBInputs,
   } = check;
@@ -640,7 +640,9 @@ function findInterruptedMigration(check: InterruptedMigrationCheck): number | un
     (drift) =>
       !prePhaseMismatches.has(drift.tableName) &&
       !deletedByCheckpoint.has(drift.tableName) &&
-      (recorded || restrictedTables.has(drift.tableName)),
+      (startedMigration === null
+        ? restrictedTables.has(drift.tableName)
+        : startedMigration === nextMigration),
   );
   return accepted ? nextMigration : undefined;
 }
@@ -797,7 +799,7 @@ export async function verifyRemoteSchema(
             migrationsDir,
             checkpoint: remoteMigrationNumber,
             checkpointSnapshot: expected.snapshot,
-            recorded: remoteState.prePhaseMigration === remoteMigrationNumber + 1,
+            startedMigration: remoteState.prePhaseMigration,
             config,
             tailorDBInputs,
           })

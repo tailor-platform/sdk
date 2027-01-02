@@ -854,7 +854,7 @@ describe("migration", () => {
 
       expect(client.setMetadata).toHaveBeenCalledWith({
         trn: expectedTrn,
-        labels: { [MIGRATION_LABEL_KEY]: "m0005" },
+        labels: { [MIGRATION_LABEL_KEY]: "m0005", "sdk-migration-pre-phase": "m0005" },
       });
     });
 
@@ -871,6 +871,7 @@ describe("migration", () => {
           "existing-label": "value",
           "another-label": "another-value",
           [MIGRATION_LABEL_KEY]: "m0003",
+          "sdk-migration-pre-phase": "m0003",
         },
       });
     });
@@ -885,6 +886,7 @@ describe("migration", () => {
         labels: {
           "existing-label": "value",
           [MIGRATION_LABEL_KEY]: "m0000",
+          "sdk-migration-pre-phase": "m0000",
           [MIGRATION_HISTORY_LABEL_KEY]: "hcurrent",
         },
       });
@@ -905,8 +907,8 @@ describe("migration", () => {
         trn: expectedTrn,
         labels: {
           "sdk-managed": "workspace",
-          "sdk-on-app-admin": "",
           [MIGRATION_LABEL_KEY]: "m0002",
+          "sdk-migration-pre-phase": "m0002",
         },
       });
     });
@@ -926,6 +928,7 @@ describe("migration", () => {
         labels: {
           "existing-label": "value",
           [MIGRATION_LABEL_KEY]: "m0001",
+          "sdk-migration-pre-phase": "m0001",
         },
       });
     });
@@ -937,7 +940,11 @@ describe("migration", () => {
 
       expect(client.setMetadata).toHaveBeenCalledWith({
         trn: expectedTrn,
-        labels: { [MIGRATION_LABEL_KEY]: "m0002", "sdk-migration-cleanup": "m0002" },
+        labels: {
+          [MIGRATION_LABEL_KEY]: "m0002",
+          "sdk-migration-pre-phase": "m0002",
+          "sdk-migration-cleanup": "m0002",
+        },
       });
     });
 
@@ -950,7 +957,7 @@ describe("migration", () => {
 
       expect(client.setMetadata).toHaveBeenCalledWith({
         trn: expectedTrn,
-        labels: { [MIGRATION_LABEL_KEY]: "m0002" },
+        labels: { [MIGRATION_LABEL_KEY]: "m0002", "sdk-migration-pre-phase": "m0002" },
       });
     });
 
@@ -967,7 +974,7 @@ describe("migration", () => {
       });
     });
 
-    test("removes the started migration with any other checkpoint write", async () => {
+    test("records the checkpoint as the started migration with any other checkpoint write", async () => {
       const client = createMetadataClient({
         labels: { [MIGRATION_LABEL_KEY]: "m0001", "sdk-migration-pre-phase": "m0002" },
       });
@@ -976,7 +983,7 @@ describe("migration", () => {
 
       expect(client.setMetadata).toHaveBeenCalledWith({
         trn: expectedTrn,
-        labels: { [MIGRATION_LABEL_KEY]: "m0002" },
+        labels: { [MIGRATION_LABEL_KEY]: "m0002", "sdk-migration-pre-phase": "m0002" },
       });
     });
 
@@ -987,7 +994,7 @@ describe("migration", () => {
 
       expect(client.setMetadata).toHaveBeenCalledWith({
         trn: expectedTrn,
-        labels: { [MIGRATION_LABEL_KEY]: "m0001" },
+        labels: { [MIGRATION_LABEL_KEY]: "m0001", "sdk-migration-pre-phase": "m0001" },
       });
     });
 
@@ -1000,7 +1007,7 @@ describe("migration", () => {
         await updateMigrationLabel(batchClient, workspaceId, namespace, 2);
         expect(client.setMetadata).toHaveBeenCalledWith({
           trn: expectedTrn,
-          labels: { [MIGRATION_LABEL_KEY]: "m0002" },
+          labels: { [MIGRATION_LABEL_KEY]: "m0002", "sdk-migration-pre-phase": "m0002" },
         });
       });
 
